@@ -1,0 +1,7 @@
+build/
+*.img
+*.vdi
+*.vmdk
+*.log
+OVMF_CODE.fd
+OVMF_VARS.fd
