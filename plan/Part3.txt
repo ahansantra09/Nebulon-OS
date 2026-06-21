@@ -1,0 +1,864 @@
+=================================================================
+PHASE 7: GRAPHICS STACK
+Color: PURPLE
+=================================================================
+
+Description:
+Implement the complete graphical subsystem responsible for
+rendering, compositing, window management and hardware
+accelerated graphics.
+
+Start With:
+Stable driver framework and security subsystem.
+
+End Goal:
+A modern graphical environment capable of running desktop
+applications.
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.1: GRAPHICS DEVICE MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement graphics hardware abstraction.
+
+Start With:
+Display driver framework.
+
+End Goal:
+Graphics devices managed through a unified interface.
+
+Dependencies:
+4.10
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.2: FRAMEBUFFER SYSTEM
+-----------------------------------------------------------------
+
+Description:
+Implement basic graphical rendering.
+
+Start With:
+Graphics device manager.
+
+End Goal:
+Pixels can be rendered to displays.
+
+Dependencies:
+7.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.3: GRAPHICS MEMORY MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement VRAM allocation and management.
+
+Start With:
+Framebuffer system.
+
+End Goal:
+Graphics memory handled efficiently.
+
+Dependencies:
+7.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.4: FONT ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement scalable text rendering.
+
+Start With:
+Framebuffer system.
+
+End Goal:
+Unicode text rendering operational.
+
+Dependencies:
+7.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.5: 2D GRAPHICS ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement shapes, images and UI rendering.
+
+Start With:
+Graphics memory manager.
+
+End Goal:
+2D rendering API operational.
+
+Dependencies:
+7.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.6: IMAGE CODECS
+-----------------------------------------------------------------
+
+Description:
+Implement image decoding support.
+
+Start With:
+2D graphics engine.
+
+End Goal:
+PNG, JPEG, BMP and ICO supported.
+
+Dependencies:
+7.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.7: WINDOW OBJECT SYSTEM
+-----------------------------------------------------------------
+
+Description:
+Implement graphical window objects.
+
+Start With:
+Graphics engine.
+
+End Goal:
+Applications can create windows.
+
+Dependencies:
+7.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.8: WINDOW MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement window positioning and control.
+
+Start With:
+Window object system.
+
+End Goal:
+Windows can move, resize and stack.
+
+Dependencies:
+7.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.9: COMPOSITOR
+-----------------------------------------------------------------
+
+Description:
+Implement desktop composition.
+
+Start With:
+Window manager.
+
+End Goal:
+Smooth desktop rendering.
+
+Dependencies:
+7.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.10: CURSOR SYSTEM
+-----------------------------------------------------------------
+
+Description:
+Implement mouse cursor rendering.
+
+Start With:
+Window manager.
+
+End Goal:
+Cursor support operational.
+
+Dependencies:
+7.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.11: INPUT ROUTING
+-----------------------------------------------------------------
+
+Description:
+Implement keyboard and mouse event delivery.
+
+Start With:
+Window manager.
+
+End Goal:
+Input reaches correct applications.
+
+Dependencies:
+7.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.12: THEME ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement visual styling framework.
+
+Start With:
+Compositor.
+
+End Goal:
+Themes and skins supported.
+
+Dependencies:
+7.9
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.13: GPU ACCELERATION
+-----------------------------------------------------------------
+
+Description:
+Implement hardware accelerated rendering.
+
+Start With:
+Graphics memory manager.
+
+End Goal:
+GPU accelerated graphics operational.
+
+Dependencies:
+7.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.14: GRAPHICS API
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon graphics programming interface.
+
+Start With:
+Graphics subsystem.
+
+End Goal:
+Applications can render graphics.
+
+Dependencies:
+7.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.15: GRAPHICS VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform graphics subsystem testing.
+
+Start With:
+All graphics components complete.
+
+End Goal:
+Graphics subsystem approved.
+
+Dependencies:
+7.1-7.14
+
+Completed: No
+
+=================================================================
+PHASE 8: DESKTOP ENVIRONMENT
+Color: CYAN
+=================================================================
+
+Description:
+Implement the complete Nebulon desktop experience.
+
+Start With:
+Operational graphics subsystem.
+
+End Goal:
+A fully usable desktop operating system.
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.1: SESSION MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement user desktop sessions.
+
+Start With:
+Graphics stack.
+
+End Goal:
+Users can start graphical sessions.
+
+Dependencies:
+7.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.2: LOGIN MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement graphical authentication.
+
+Start With:
+Session manager.
+
+End Goal:
+Users can log into Nebulon graphically.
+
+Dependencies:
+8.1
+6.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.3: NEBULON SHELL
+-----------------------------------------------------------------
+
+Description:
+Implement the primary desktop shell.
+
+Start With:
+Login manager.
+
+End Goal:
+Desktop shell operational.
+
+Dependencies:
+8.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.4: DESKTOP SURFACE
+-----------------------------------------------------------------
+
+Description:
+Implement wallpaper and desktop icons.
+
+Start With:
+Nebulon shell.
+
+End Goal:
+Desktop workspace operational.
+
+Dependencies:
+8.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.5: TASKBAR
+-----------------------------------------------------------------
+
+Description:
+Implement running application management.
+
+Start With:
+Desktop shell.
+
+End Goal:
+Taskbar operational.
+
+Dependencies:
+8.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.6: START MENU
+-----------------------------------------------------------------
+
+Description:
+Implement application launcher.
+
+Start With:
+Taskbar.
+
+End Goal:
+Users can launch applications.
+
+Dependencies:
+8.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.7: FILE EXPLORER
+-----------------------------------------------------------------
+
+Description:
+Implement graphical file manager.
+
+Start With:
+Desktop shell.
+
+End Goal:
+Filesystem can be managed graphically.
+
+Dependencies:
+8.3
+3.14
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.8: SETTINGS APPLICATION
+-----------------------------------------------------------------
+
+Description:
+Implement system configuration UI.
+
+Start With:
+Desktop shell.
+
+End Goal:
+Users can configure Nebulon.
+
+Dependencies:
+8.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.9: NOTIFICATION CENTER
+-----------------------------------------------------------------
+
+Description:
+Implement system notifications.
+
+Start With:
+Desktop shell.
+
+End Goal:
+Notifications displayed consistently.
+
+Dependencies:
+8.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.10: LOCK SCREEN
+-----------------------------------------------------------------
+
+Description:
+Implement session locking.
+
+Start With:
+Authentication support.
+
+End Goal:
+Users can lock sessions securely.
+
+Dependencies:
+8.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.11: SCREEN SAVER FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement NBSS screen saver architecture.
+
+Start With:
+Desktop environment.
+
+End Goal:
+Screen savers supported.
+
+Dependencies:
+8.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.12: CLIPBOARD SYSTEM
+-----------------------------------------------------------------
+
+Description:
+Implement cross-application clipboard.
+
+Start With:
+Desktop shell.
+
+End Goal:
+Copy and paste supported.
+
+Dependencies:
+8.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.13: FILE ASSOCIATIONS
+-----------------------------------------------------------------
+
+Description:
+Implement default application mappings.
+
+Start With:
+File explorer.
+
+End Goal:
+Files open with appropriate programs.
+
+Dependencies:
+8.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.14: DESKTOP SEARCH
+-----------------------------------------------------------------
+
+Description:
+Implement file and application search.
+
+Start With:
+Desktop shell.
+
+End Goal:
+Users can search system resources.
+
+Dependencies:
+8.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.15: DESKTOP VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform desktop environment testing.
+
+Start With:
+All desktop features complete.
+
+End Goal:
+Desktop environment approved.
+
+Dependencies:
+8.1-8.14
+
+Completed: No
+
+=================================================================
+PHASE 9: NETWORKING
+Color: BROWN
+=================================================================
+
+Description:
+Implement complete networking support for local and internet
+communication.
+
+Start With:
+Stable driver framework and execution environment.
+
+End Goal:
+Nebulon fully supports modern networking.
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.1: NETWORK DEVICE MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement network adapter management.
+
+Start With:
+Network driver framework.
+
+End Goal:
+Network devices recognized.
+
+Dependencies:
+4.13
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.2: PACKET FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement packet transmission infrastructure.
+
+Start With:
+Network device manager.
+
+End Goal:
+Raw packet transmission operational.
+
+Dependencies:
+9.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.3: ETHERNET
+-----------------------------------------------------------------
+
+Description:
+Implement Ethernet support.
+
+Start With:
+Packet framework.
+
+End Goal:
+Ethernet communication operational.
+
+Dependencies:
+9.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.4: IPV4
+-----------------------------------------------------------------
+
+Description:
+Implement IPv4 networking.
+
+Start With:
+Ethernet support.
+
+End Goal:
+IPv4 operational.
+
+Dependencies:
+9.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.5: IPV6
+-----------------------------------------------------------------
+
+Description:
+Implement IPv6 networking.
+
+Start With:
+Ethernet support.
+
+End Goal:
+IPv6 operational.
+
+Dependencies:
+9.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.6: UDP
+-----------------------------------------------------------------
+
+Description:
+Implement UDP transport.
+
+Start With:
+IP networking.
+
+End Goal:
+UDP communication operational.
+
+Dependencies:
+9.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.7: TCP
+-----------------------------------------------------------------
+
+Description:
+Implement TCP transport.
+
+Start With:
+IP networking.
+
+End Goal:
+Reliable connections supported.
+
+Dependencies:
+9.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.8: DHCP
+-----------------------------------------------------------------
+
+Description:
+Implement automatic network configuration.
+
+Start With:
+UDP support.
+
+End Goal:
+Automatic IP assignment operational.
+
+Dependencies:
+9.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.9: DNS
+-----------------------------------------------------------------
+
+Description:
+Implement domain name resolution.
+
+Start With:
+UDP support.
+
+End Goal:
+Domain names resolve correctly.
+
+Dependencies:
+9.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.10: SOCKET API
+-----------------------------------------------------------------
+
+Description:
+Implement networking APIs.
+
+Start With:
+TCP and UDP support.
+
+End Goal:
+Applications can access networking.
+
+Dependencies:
+9.6
+9.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.11: FIREWALL
+-----------------------------------------------------------------
+
+Description:
+Implement packet filtering and security.
+
+Start With:
+Networking stack.
+
+End Goal:
+Traffic filtering operational.
+
+Dependencies:
+9.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.12: WIFI FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement wireless networking support.
+
+Start With:
+Network device manager.
+
+End Goal:
+Wi-Fi support operational.
+
+Dependencies:
+9.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.13: VPN FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement virtual private networking.
+
+Start With:
+Networking stack.
+
+End Goal:
+VPN connections supported.
+
+Dependencies:
+9.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.14: REMOTE SERVICES
+-----------------------------------------------------------------
+
+Description:
+Implement remote management and access.
+
+Start With:
+Networking stack.
+
+End Goal:
+Remote access services operational.
+
+Dependencies:
+9.10
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.15: NETWORK VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform networking subsystem testing.
+
+Start With:
+All networking components complete.
+
+End Goal:
+Networking subsystem approved.
+
+Dependencies:
+9.1-9.14
+
+Completed: No

@@ -1,0 +1,911 @@
+NEBULON OS MASTER ROADMAP
+Version: 1.0
+Part: 1 of 4
+
+=================================================================
+PHASE 1: CORE SPECIFICATIONS
+Color: BLACK
+=================================================================
+
+Description:
+Define and freeze the fundamental architecture of Nebulon OS
+before major implementation begins.
+
+Start With:
+Nothing.
+
+End Goal:
+All major system specifications are documented, reviewed,
+internally consistent, and approved.
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.1: NOBJ OBJECT MODEL
+-----------------------------------------------------------------
+
+Description:
+Design the universal object architecture used throughout Nebulon OS.
+
+Start With:
+Nothing.
+
+End Goal:
+A complete object model covering files, devices, drivers,
+processes, threads, windows, users and security objects.
+
+Dependencies:
+None
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.2: NXFS FILESYSTEM SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define the complete NXFS filesystem architecture.
+
+Start With:
+NOBJ object model.
+
+End Goal:
+NXFS structures, metadata, permissions, journaling,
+allocation and recovery mechanisms fully specified.
+
+Dependencies:
+1.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.3: NXFS FORMATTER DESIGN
+-----------------------------------------------------------------
+
+Description:
+Design the official NXFS volume creation utility.
+
+Start With:
+NXFS specification.
+
+End Goal:
+Formatter behavior and volume initialization rules defined.
+
+Dependencies:
+1.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.4: NXFS LINUX MODULE DESIGN
+-----------------------------------------------------------------
+
+Description:
+Design Linux compatibility support for NXFS.
+
+Start With:
+NXFS specification.
+
+End Goal:
+Linux kernel module architecture defined.
+
+Dependencies:
+1.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.5: NXE EXECUTABLE SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define the Nebulon executable format.
+
+Start With:
+NOBJ architecture.
+
+End Goal:
+NXE format frozen and documented.
+
+Dependencies:
+1.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.6: NMO MODULE SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define Nebulon shared library architecture.
+
+Start With:
+NXE specification.
+
+End Goal:
+NMO format frozen and documented.
+
+Dependencies:
+1.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.7: NBDRV DRIVER SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define Nebulon driver format and ABI.
+
+Start With:
+NMO specification.
+
+End Goal:
+Driver framework specification frozen.
+
+Dependencies:
+1.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.8: SECURITY ARCHITECTURE
+-----------------------------------------------------------------
+
+Description:
+Define authentication, authorization,
+ACLs, tokens and privileges.
+
+Start With:
+NOBJ architecture.
+
+End Goal:
+Security model frozen.
+
+Dependencies:
+1.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.9: NCONFIG ARCHITECTURE
+-----------------------------------------------------------------
+
+Description:
+Define the Nebulon configuration database.
+
+Start With:
+Security architecture.
+
+End Goal:
+Registry-equivalent architecture frozen.
+
+Dependencies:
+1.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.10: IPC ARCHITECTURE
+-----------------------------------------------------------------
+
+Description:
+Define inter-process communication systems.
+
+Start With:
+Object model.
+
+End Goal:
+Pipes, messages, shared memory and service IPC defined.
+
+Dependencies:
+1.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.11: NETWORK ARCHITECTURE
+-----------------------------------------------------------------
+
+Description:
+Define networking subsystem structure.
+
+Start With:
+Object model.
+
+End Goal:
+Complete networking architecture approved.
+
+Dependencies:
+1.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.12: GRAPHICS ARCHITECTURE
+-----------------------------------------------------------------
+
+Description:
+Define rendering, windows and compositing architecture.
+
+Start With:
+Object model.
+
+End Goal:
+Graphics architecture frozen.
+
+Dependencies:
+1.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.13: KERNEL ARCHITECTURE
+-----------------------------------------------------------------
+
+Description:
+Design Nucleus kernel subsystems.
+
+Start With:
+Filesystem, security and executable designs.
+
+End Goal:
+Kernel architecture approved.
+
+Dependencies:
+1.2
+1.5
+1.7
+1.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.14: BOOT ARCHITECTURE
+-----------------------------------------------------------------
+
+Description:
+Design firmware-to-kernel startup process.
+
+Start With:
+Kernel architecture.
+
+End Goal:
+Boot process fully specified.
+
+Dependencies:
+1.13
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.15: SYSTEM REVIEW
+-----------------------------------------------------------------
+
+Description:
+Perform full architecture review.
+
+Start With:
+All specifications completed.
+
+End Goal:
+Nebulon Architecture v1.0 approved.
+
+Dependencies:
+1.1-1.14
+
+Completed: No
+
+=================================================================
+PHASE 2: CORE IMPLEMENTATION
+Color: RED
+=================================================================
+
+Description:
+Implement the Nucleus kernel and all foundational runtime
+components according to the approved specifications.
+
+Start With:
+Approved architecture.
+
+End Goal:
+A stable multitasking kernel capable of loading software.
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.1: BOOTLOADER STAGE 0
+-----------------------------------------------------------------
+
+Description:
+Implement firmware entry component.
+
+Start With:
+Boot architecture.
+
+End Goal:
+Control transferred from firmware to Nebulon loader.
+
+Dependencies:
+1.14
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.2: BOOTLOADER STAGE 1
+-----------------------------------------------------------------
+
+Description:
+Implement advanced loader functionality.
+
+Start With:
+Stage 0 loader.
+
+End Goal:
+Kernel image loaded into memory.
+
+Dependencies:
+2.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.3: CPU INITIALIZATION
+-----------------------------------------------------------------
+
+Description:
+Initialize processor execution environment.
+
+Start With:
+Kernel loading support.
+
+End Goal:
+64-bit operating mode active.
+
+Dependencies:
+2.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.4: MEMORY MAP DETECTION
+-----------------------------------------------------------------
+
+Description:
+Detect available physical memory.
+
+Start With:
+CPU initialization.
+
+End Goal:
+System memory map available.
+
+Dependencies:
+2.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.5: PHYSICAL MEMORY MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement physical page allocation.
+
+Start With:
+Memory map.
+
+End Goal:
+Physical memory allocation operational.
+
+Dependencies:
+2.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.6: VIRTUAL MEMORY MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement paging and virtual memory.
+
+Start With:
+Physical memory manager.
+
+End Goal:
+Virtual memory subsystem operational.
+
+Dependencies:
+2.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.7: KERNEL HEAP
+-----------------------------------------------------------------
+
+Description:
+Implement dynamic memory allocation.
+
+Start With:
+Virtual memory manager.
+
+End Goal:
+Kernel heap operational.
+
+Dependencies:
+2.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.8: INTERRUPT SYSTEM
+-----------------------------------------------------------------
+
+Description:
+Implement exception and interrupt handling.
+
+Start With:
+CPU initialization.
+
+End Goal:
+Interrupt subsystem operational.
+
+Dependencies:
+2.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.9: TIMER SUBSYSTEM
+-----------------------------------------------------------------
+
+Description:
+Implement system timing support.
+
+Start With:
+Interrupt system.
+
+End Goal:
+Reliable timer events available.
+
+Dependencies:
+2.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.10: KERNEL OBJECT MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement NOBJ runtime support.
+
+Start With:
+Memory management.
+
+End Goal:
+Kernel object infrastructure operational.
+
+Dependencies:
+2.5
+2.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.11: THREAD MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement thread creation and control.
+
+Start With:
+Kernel object manager.
+
+End Goal:
+Thread subsystem operational.
+
+Dependencies:
+2.10
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.12: SCHEDULER
+-----------------------------------------------------------------
+
+Description:
+Implement multitasking scheduler.
+
+Start With:
+Thread manager.
+
+End Goal:
+Multiple threads execute correctly.
+
+Dependencies:
+2.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.13: PROCESS MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement process creation and management.
+
+Start With:
+Scheduler.
+
+End Goal:
+Process subsystem operational.
+
+Dependencies:
+2.12
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.14: SYSTEM CALL INTERFACE
+-----------------------------------------------------------------
+
+Description:
+Implement user-to-kernel communication.
+
+Start With:
+Process manager.
+
+End Goal:
+Stable syscall interface operational.
+
+Dependencies:
+2.13
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.15: CONSOLE SUBSYSTEM
+-----------------------------------------------------------------
+
+Description:
+Implement text output and input.
+
+Start With:
+Interrupt system.
+
+End Goal:
+Interactive console available.
+
+Dependencies:
+2.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.16: NXE LOADER
+-----------------------------------------------------------------
+
+Description:
+Implement executable loading support.
+
+Start With:
+Process manager.
+
+End Goal:
+NXE files executable.
+
+Dependencies:
+2.13
+1.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.17: NMO LOADER
+-----------------------------------------------------------------
+
+Description:
+Implement shared library loading.
+
+Start With:
+NXE loader.
+
+End Goal:
+NMO modules load correctly.
+
+Dependencies:
+2.16
+1.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 2.18: KERNEL DEBUGGER
+-----------------------------------------------------------------
+
+Description:
+Implement low-level debugging support.
+
+Start With:
+Core kernel functionality.
+
+End Goal:
+Kernel debugging operational.
+
+Dependencies:
+2.15
+
+Completed: No
+
+=================================================================
+PHASE 3: NXFS STORAGE SUBSYSTEM
+Color: ORANGE
+=================================================================
+
+Description:
+Implement NXFS storage technologies and supporting tools.
+
+Start With:
+Stable kernel.
+
+End Goal:
+Reliable storage subsystem with full NXFS support.
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.1: BLOCK DEVICE LAYER
+-----------------------------------------------------------------
+
+Description:
+Implement generic block device abstraction.
+
+Start With:
+Kernel storage access.
+
+End Goal:
+Unified storage interface operational.
+
+Dependencies:
+2.13
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.2: SATA SUPPORT
+-----------------------------------------------------------------
+
+Description:
+Implement SATA storage support.
+
+Start With:
+Block device layer.
+
+End Goal:
+SATA drives accessible.
+
+Dependencies:
+3.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.3: NVME SUPPORT
+-----------------------------------------------------------------
+
+Description:
+Implement NVMe storage support.
+
+Start With:
+Block device layer.
+
+End Goal:
+NVMe drives accessible.
+
+Dependencies:
+3.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.4: NXFS CORE
+-----------------------------------------------------------------
+
+Description:
+Implement NXFS structures and metadata.
+
+Start With:
+Block device layer.
+
+End Goal:
+NXFS volumes mount successfully.
+
+Dependencies:
+3.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.5: FILE OPERATIONS
+-----------------------------------------------------------------
+
+Description:
+Implement file creation, reading, writing and deletion.
+
+Start With:
+NXFS core.
+
+End Goal:
+Functional filesystem operations.
+
+Dependencies:
+3.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.6: DIRECTORY OPERATIONS
+-----------------------------------------------------------------
+
+Description:
+Implement directory management.
+
+Start With:
+NXFS core.
+
+End Goal:
+Directory operations functional.
+
+Dependencies:
+3.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.7: PERMISSIONS
+-----------------------------------------------------------------
+
+Description:
+Implement NXFS security integration.
+
+Start With:
+Security architecture.
+
+End Goal:
+Filesystem permissions operational.
+
+Dependencies:
+1.8
+3.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.8: JOURNALING
+-----------------------------------------------------------------
+
+Description:
+Implement transaction logging and recovery.
+
+Start With:
+NXFS core.
+
+End Goal:
+Crash-safe filesystem.
+
+Dependencies:
+3.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.9: CACHE MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement storage caching.
+
+Start With:
+Filesystem operations.
+
+End Goal:
+Read and write caching operational.
+
+Dependencies:
+3.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.10: VOLUME MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement partition and volume support.
+
+Start With:
+NXFS implementation.
+
+End Goal:
+Multiple volumes supported.
+
+Dependencies:
+3.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.11: NXFS FORMATTER
+-----------------------------------------------------------------
+
+Description:
+Implement official volume creation utility.
+
+Start With:
+NXFS operational.
+
+End Goal:
+Blank disks can be formatted as NXFS.
+
+Dependencies:
+3.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.12: NXFS REPAIR TOOL
+-----------------------------------------------------------------
+
+Description:
+Implement filesystem consistency checker.
+
+Start With:
+Journaling support.
+
+End Goal:
+Filesystem repair utility operational.
+
+Dependencies:
+3.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.13: NXFS LINUX MODULE
+-----------------------------------------------------------------
+
+Description:
+Implement Linux kernel support for NXFS.
+
+Start With:
+Stable NXFS implementation.
+
+End Goal:
+Linux systems can mount NXFS volumes.
+
+Dependencies:
+3.4
+3.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 3.14: STORAGE VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform storage subsystem testing and validation.
+
+Start With:
+All storage components complete.
+
+End Goal:
+NXFS v1 approved for production use.
+
+Dependencies:
+3.1-3.13
+
+Completed: No
