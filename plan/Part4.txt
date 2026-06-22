@@ -1,51 +1,53 @@
 =================================================================
-PHASE 10: APPLICATION PLATFORM & DEVELOPER ECOSYSTEM
-Color: WHITE
+PHASE 10: MEDIA, DOCUMENTS & PRODUCTIVITY PLATFORM
+Color: SILVER
 =================================================================
 
 Description:
-Create the complete software development ecosystem for Nebulon OS.
+Implement the complete Nebulon document, graphics, audio,
+video and productivity ecosystem including all remaining
+user-facing content formats.
 
 Start With:
-Stable desktop environment and networking stack.
+Nebulon Development Platform v1 approved.
 
 End Goal:
-Third-party developers can build, package, distribute and maintain
-applications for Nebulon OS.
+Nebulon users can create, view, edit, print, stream and
+manage documents and multimedia content entirely through
+native Nebulon technologies.
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.1: NEBULON SDK
+STEP 10.1: NXPS FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Create official software development kit.
+Implement Nebulon XML Print Specification support.
 
 Start With:
-Stable system APIs.
+Document platform planning.
 
 End Goal:
-Developers can build Nebulon applications.
+NXPS documents can be created and parsed.
 
 Dependencies:
-5.13
-7.15
+1.50
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.2: NEBULON API
+STEP 10.2: DOCUMENT RENDERING ENGINE
 -----------------------------------------------------------------
 
 Description:
-Create official operating system API layer.
+Implement fixed-layout document rendering.
 
 Start With:
-SDK foundation.
+NXPS implementation.
 
 End Goal:
-Consistent application interface available.
+NXPS documents display correctly.
 
 Dependencies:
 10.1
@@ -53,71 +55,72 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.3: STANDARD LIBRARIES
+STEP 10.3: PRINT SPOOLER
 -----------------------------------------------------------------
 
 Description:
-Implement official application libraries.
+Implement printing infrastructure.
 
 Start With:
-Nebulon API.
+Document rendering engine.
 
 End Goal:
-Core libraries available.
+Print jobs can be processed.
 
 Dependencies:
 10.2
+4.26
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.4: COMPILER TOOLCHAIN
+STEP 10.4: PRINT MANAGEMENT SERVICE
 -----------------------------------------------------------------
 
 Description:
-Provide compiler, linker and build tools.
+Implement printer and queue management.
 
 Start With:
-SDK.
+Print spooler.
 
 End Goal:
-Applications can be built natively.
+Printing system operational.
 
 Dependencies:
-10.1
+10.3
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.5: PACKAGE FORMAT
+STEP 10.5: NWMF FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Define application package format.
+Implement Nebulon Window Metafile support.
 
 Start With:
-SDK.
+Graphics subsystem.
 
 End Goal:
-Official application packaging system approved.
+NWMF files can be loaded and saved.
 
 Dependencies:
-10.1
+6.2
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.6: INSTALLER FRAMEWORK
+STEP 10.6: NWMF VECTOR ENGINE
 -----------------------------------------------------------------
 
 Description:
-Implement software installation infrastructure.
+Implement vector graphics rendering.
 
 Start With:
-Package format.
+NWMF implementation.
 
 End Goal:
-Applications install cleanly.
+Vector graphics operational.
 
 Dependencies:
 10.5
@@ -125,17 +128,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.7: PACKAGE MANAGER
+STEP 10.7: NEMF FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement package installation and updates.
+Implement Nebulon Enhanced Metafile support.
 
 Start With:
-Installer framework.
+NWMF vector engine.
 
 End Goal:
-Package management operational.
+NEMF files can be loaded and saved.
 
 Dependencies:
 10.6
@@ -143,17 +146,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.8: APPLICATION STORE
+STEP 10.8: ADVANCED VECTOR ENGINE
 -----------------------------------------------------------------
 
 Description:
-Implement centralized application distribution.
+Implement advanced vector rendering features.
 
 Start With:
-Package manager.
+NEMF implementation.
 
 End Goal:
-App store operational.
+Advanced vector graphics operational.
 
 Dependencies:
 10.7
@@ -161,35 +164,35 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.9: DEBUGGER
+STEP 10.9: NASF FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement application debugging tools.
+Implement Nebulon Advanced Stream Format support.
 
 Start With:
-Execution subsystem.
+Media platform planning.
 
 End Goal:
-Applications can be debugged.
+NASF containers can be processed.
 
 Dependencies:
-5.13
+7.15
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.10: PROFILER
+STEP 10.10: MEDIA CONTAINER ENGINE
 -----------------------------------------------------------------
 
 Description:
-Implement performance analysis tools.
+Implement multimedia container infrastructure.
 
 Start With:
-Debugger.
+NASF implementation.
 
 End Goal:
-Performance profiling operational.
+Media containers operational.
 
 Dependencies:
 10.9
@@ -197,17 +200,201 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.11: DOCUMENTATION SYSTEM
+STEP 10.11: NWMA FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Create official developer documentation.
+Implement Nebulon Wave Media Audio support.
 
 Start With:
-Stable APIs.
+Media container engine.
 
 End Goal:
-Developer documentation complete.
+NWMA audio files can be processed.
+
+Dependencies:
+10.10
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.12: AUDIO CODEC FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement audio codec infrastructure.
+
+Start With:
+NWMA implementation.
+
+End Goal:
+Audio decoding and encoding operational.
+
+Dependencies:
+10.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.13: AUDIO PLAYBACK ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement media playback services.
+
+Start With:
+Audio codec framework.
+
+End Goal:
+Audio playback operational.
+
+Dependencies:
+10.12
+4.18
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.14: AUDIO RECORDING ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement audio capture support.
+
+Start With:
+Audio playback engine.
+
+End Goal:
+Audio recording operational.
+
+Dependencies:
+10.13
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.15: NWMV FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon Wave Media Video support.
+
+Start With:
+Media container engine.
+
+End Goal:
+NWMV video files can be processed.
+
+Dependencies:
+10.10
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.16: VIDEO CODEC FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement video codec infrastructure.
+
+Start With:
+NWMV implementation.
+
+End Goal:
+Video decoding and encoding operational.
+
+Dependencies:
+10.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.17: VIDEO PLAYBACK ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement video rendering pipeline.
+
+Start With:
+Video codec framework.
+
+End Goal:
+Video playback operational.
+
+Dependencies:
+10.16
+6.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.18: VIDEO RECORDING ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement video capture support.
+
+Start With:
+Video playback engine.
+
+End Goal:
+Video recording operational.
+
+Dependencies:
+10.17
+4.24
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.19: STREAMING FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement media streaming infrastructure.
+
+Start With:
+Media playback engines.
+
+End Goal:
+Streaming operational.
+
+Dependencies:
+10.13
+10.17
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.20: IMAGE VIEWER
+-----------------------------------------------------------------
+
+Description:
+Implement native image viewing application.
+
+Start With:
+Graphics platform.
+
+End Goal:
+Images can be viewed.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.21: DOCUMENT VIEWER
+-----------------------------------------------------------------
+
+Description:
+Implement native document viewer.
+
+Start With:
+NXPS platform.
+
+End Goal:
+Documents can be viewed.
 
 Dependencies:
 10.2
@@ -215,88 +402,222 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.12: APPLICATION CERTIFICATION
+STEP 10.22: MEDIA PLAYER
 -----------------------------------------------------------------
 
 Description:
-Create application validation framework.
+Implement native media player application.
 
 Start With:
-Package system.
+Media playback engines.
 
 End Goal:
-Certified application ecosystem available.
+Audio and video playable.
 
 Dependencies:
-10.7
+10.13
+10.17
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 10.13: PLATFORM VALIDATION
+STEP 10.23: AUDIO EDITOR
 -----------------------------------------------------------------
 
 Description:
-Perform ecosystem-wide testing.
+Implement basic audio editing tools.
 
 Start With:
-All platform features complete.
+Audio recording support.
 
 End Goal:
-Application platform approved.
+Audio editing operational.
 
 Dependencies:
-10.1-10.12
+10.14
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.24: VIDEO EDITOR
+-----------------------------------------------------------------
+
+Description:
+Implement basic video editing tools.
+
+Start With:
+Video recording support.
+
+End Goal:
+Video editing operational.
+
+Dependencies:
+10.18
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.25: VECTOR GRAPHICS EDITOR
+-----------------------------------------------------------------
+
+Description:
+Implement vector graphics creation tools.
+
+Start With:
+Vector graphics engines.
+
+End Goal:
+NWMF and NEMF editing operational.
+
+Dependencies:
+10.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.26: SCREEN CAPTURE ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement screenshot and screen recording.
+
+Start With:
+Graphics subsystem and media encoders.
+
+End Goal:
+Screen capture operational.
+
+Dependencies:
+6.3
+10.16
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.27: THUMBNAIL GENERATION SERVICE
+-----------------------------------------------------------------
+
+Description:
+Implement preview generation infrastructure.
+
+Start With:
+Document and media support.
+
+End Goal:
+File previews operational.
+
+Dependencies:
+10.21
+10.22
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.28: SEARCH CONTENT INDEXER
+-----------------------------------------------------------------
+
+Description:
+Implement document and media indexing.
+
+Start With:
+NIX search platform.
+
+End Goal:
+Content searchable system-wide.
+
+Dependencies:
+3.17
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.29: PRODUCTIVITY SUITE FOUNDATION
+-----------------------------------------------------------------
+
+Description:
+Implement foundation for office-style applications.
+
+Start With:
+Document platform.
+
+End Goal:
+Productivity framework operational.
+
+Dependencies:
+10.21
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 10.30: MEDIA & PRODUCTIVITY VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform complete media and productivity testing.
+
+Start With:
+All media and productivity features complete.
+
+End Goal:
+Nebulon Media Platform v1 approved.
+
+Dependencies:
+10.1-10.29
 
 Completed: No
 
 =================================================================
-PHASE 11: ADVANCED SYSTEM FEATURES
+PHASE 11: SYSTEM MANAGEMENT, DIAGNOSTICS, RELIABILITY &
+RELEASE ENGINEERING
 Color: GOLD
 =================================================================
 
 Description:
-Implement advanced enterprise, workstation and power-user
-features expected from a modern operating system.
+Implement the complete Nebulon system management,
+observability, diagnostics, reliability, maintenance,
+enterprise administration and release engineering platform.
 
 Start With:
-Complete application platform.
+Nebulon Media Platform v1 approved.
 
 End Goal:
-Nebulon becomes feature-complete against modern desktop OSes.
+Nebulon becomes a production-grade operating system with
+enterprise diagnostics, logging, crash analysis, boot
+management, maintenance and release infrastructure.
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.1: NCONFIG ENGINE
+STEP 11.1: NBM FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement Nebulon configuration database.
+Implement Nebulon Boot Manager format support.
 
 Start With:
-NConfig specification.
+Boot platform.
 
 End Goal:
-Centralized configuration operational.
+NBM files can be created and loaded.
 
 Dependencies:
-1.9
+2.1
+2.2
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.2: NCONFIG EDITOR
+STEP 11.2: ADVANCED BOOT MANAGER
 -----------------------------------------------------------------
 
 Description:
-Implement graphical configuration editor.
+Implement production boot management.
 
 Start With:
-NConfig engine.
+NBM implementation.
 
 End Goal:
-Configuration editable through UI.
+Multi-boot and recovery boot support operational.
 
 Dependencies:
 11.1
@@ -304,107 +625,107 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.3: SEARCH INDEXER
+STEP 11.3: NBT FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement system-wide search indexing.
+Implement Nebulon Boot Table support.
 
 Start With:
-Desktop search framework.
+Boot manager.
 
 End Goal:
-Fast search available.
+NBT files can be created and parsed.
 
 Dependencies:
-8.14
+11.2
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.4: EVENT LOGGING SYSTEM
+STEP 11.4: BOOT CONFIGURATION SERVICE
 -----------------------------------------------------------------
 
 Description:
-Implement centralized event collection.
+Implement boot configuration management.
 
 Start With:
-Stable operating system.
+NBT implementation.
 
 End Goal:
-System events stored and searchable.
+Boot entries manageable.
 
 Dependencies:
-6.13
+11.3
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.5: EVENT VIEWER
+STEP 11.5: NKR FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement event inspection tools.
+Implement Nebulon Kernel Resource format support.
 
 Start With:
-Event logging system.
+Kernel platform.
 
 End Goal:
-Administrators can inspect logs.
+NKR resources can be loaded.
 
 Dependencies:
-11.4
+2.25
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.6: TASK MANAGER
+STEP 11.6: KERNEL COMPONENT MANAGER
 -----------------------------------------------------------------
 
 Description:
-Implement process monitoring utility.
+Implement modular kernel component loading.
 
 Start With:
-Execution subsystem.
+NKR implementation.
 
 End Goal:
-Processes can be monitored and controlled.
+Kernel resources manageable.
 
 Dependencies:
-5.13
+11.5
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.7: RESOURCE MONITOR
+STEP 11.7: NEL FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement resource utilization monitoring.
+Implement Nebulon Event Log support.
 
 Start With:
-Task manager.
+System service infrastructure.
 
 End Goal:
-Resource tracking available.
+NEL files can be created and parsed.
 
 Dependencies:
-11.6
+5.20
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.8: PERFORMANCE MONITOR
+STEP 11.8: EVENT LOGGING ENGINE
 -----------------------------------------------------------------
 
 Description:
-Implement advanced performance metrics.
+Implement centralized event logging.
 
 Start With:
-Resource monitor.
+NEL implementation.
 
 End Goal:
-Performance monitoring operational.
+System events recorded automatically.
 
 Dependencies:
 11.7
@@ -412,73 +733,71 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.9: SYSTEM RESTORE
+STEP 11.9: EVENT VIEWER
 -----------------------------------------------------------------
 
 Description:
-Implement restore point infrastructure.
+Implement graphical event inspection tools.
 
 Start With:
-NXFS and configuration system.
+Event logging engine.
 
 End Goal:
-System rollback supported.
+Administrators can inspect logs.
 
 Dependencies:
-3.14
-11.1
+11.8
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.10: UPDATE SERVICE
+STEP 11.10: NTL FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement operating system updates.
+Implement Nebulon Trace Log support.
 
 Start With:
-Package manager.
+Logging infrastructure.
 
 End Goal:
-Nebulon updates automatically.
+NTL files can be generated.
 
 Dependencies:
-10.7
+11.8
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.11: RECOVERY ENVIRONMENT
+STEP 11.11: TRACING FRAMEWORK
 -----------------------------------------------------------------
 
 Description:
-Implement system recovery tools.
+Implement low-level system tracing.
 
 Start With:
-Update and restore support.
+NTL implementation.
 
 End Goal:
-System recovery operational.
+Kernel and userspace tracing operational.
 
 Dependencies:
-11.9
 11.10
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.12: SAFE MODE
+STEP 11.12: PERFORMANCE ANALYZER
 -----------------------------------------------------------------
 
 Description:
-Implement diagnostic boot mode.
+Implement performance diagnostics.
 
 Start With:
-Recovery environment.
+Tracing framework.
 
 End Goal:
-Minimal recovery startup available.
+Performance analysis operational.
 
 Dependencies:
 11.11
@@ -486,35 +805,35 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.13: HYPERVISOR
+STEP 11.13: NDMP FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement native virtualization platform.
+Implement Nebulon Dump format support.
 
 Start With:
-Stable kernel.
+Crash infrastructure planning.
 
 End Goal:
-Virtual machines supported.
+NDMP files can be generated.
 
 Dependencies:
-5.13
+5.24
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.14: CONTAINERS
+STEP 11.14: MEMORY DUMP ENGINE
 -----------------------------------------------------------------
 
 Description:
-Implement operating system containers.
+Implement full memory dump generation.
 
 Start With:
-Hypervisor and execution environment.
+NDMP implementation.
 
 End Goal:
-Application containers operational.
+Kernel and application dumps operational.
 
 Dependencies:
 11.13
@@ -522,197 +841,346 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.15: PRINTING FRAMEWORK
+STEP 11.15: NCRH FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement printing infrastructure.
+Implement Nebulon Crash Report support.
 
 Start With:
-Driver framework.
+Crash infrastructure.
 
 End Goal:
-Printers supported.
+NCRH files can be generated.
 
 Dependencies:
-4.17
+5.25
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.16: BLUETOOTH STACK
+STEP 11.16: CRASH ANALYSIS ENGINE
 -----------------------------------------------------------------
 
 Description:
-Implement Bluetooth communications.
+Implement automated crash analysis.
 
 Start With:
-Driver framework.
+NCRH implementation.
 
 End Goal:
-Bluetooth devices supported.
+Crash diagnostics operational.
 
 Dependencies:
-4.17
+11.15
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.17: AUDIO ENGINE
+STEP 11.17: RELIABILITY MONITOR
 -----------------------------------------------------------------
 
 Description:
-Implement advanced audio processing.
+Implement system reliability tracking.
 
 Start With:
-Audio drivers.
+Crash analysis engine.
 
 End Goal:
-Modern audio subsystem operational.
+Reliability history available.
 
 Dependencies:
-4.12
+11.16
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.18: CAMERA FRAMEWORK
+STEP 11.18: SYSTEM HEALTH SERVICE
 -----------------------------------------------------------------
 
 Description:
-Implement camera and imaging support.
+Implement health monitoring infrastructure.
 
 Start With:
-Driver framework.
+Event and tracing systems.
 
 End Goal:
-Camera devices supported.
+System health monitoring operational.
 
 Dependencies:
-4.17
+11.8
+11.11
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.19: ACCESSIBILITY FRAMEWORK
+STEP 11.19: TASK MANAGER
 -----------------------------------------------------------------
 
 Description:
-Implement accessibility technologies.
+Implement advanced process monitoring.
 
 Start With:
-Desktop environment.
+System health service.
 
 End Goal:
-Accessibility features available.
+Processes and resources manageable.
 
 Dependencies:
-8.15
+11.18
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.20: CLOUD FRAMEWORK
+STEP 11.20: RESOURCE MONITOR
 -----------------------------------------------------------------
 
 Description:
-Implement cloud synchronization infrastructure.
+Implement real-time performance monitoring.
 
 Start With:
-Networking and security.
+Task manager.
 
 End Goal:
-Cloud services supported.
+Resource monitoring operational.
 
 Dependencies:
-9.15
-6.14
+11.19
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 11.21: ADVANCED FEATURE VALIDATION
+STEP 11.21: SYSTEM INFORMATION TOOL
 -----------------------------------------------------------------
 
 Description:
-Perform advanced system testing.
+Implement hardware and software inventory.
 
 Start With:
-All advanced features complete.
+Device platform and diagnostics.
 
 End Goal:
-Advanced subsystem approved.
+System information available.
 
 Dependencies:
-11.1-11.20
+4.31
+11.18
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 11.22: BACKUP FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement backup infrastructure.
+
+Start With:
+Snapshot platform.
+
+End Goal:
+Backup services operational.
+
+Dependencies:
+3.19
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 11.23: BACKUP SERVICE
+-----------------------------------------------------------------
+
+Description:
+Implement scheduled backup management.
+
+Start With:
+Backup framework.
+
+End Goal:
+Automated backups operational.
+
+Dependencies:
+11.22
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 11.24: RESTORE SERVICE
+-----------------------------------------------------------------
+
+Description:
+Implement backup restoration.
+
+Start With:
+Backup services.
+
+End Goal:
+System restoration operational.
+
+Dependencies:
+11.23
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 11.25: SYSTEM MAINTENANCE ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement automated maintenance tasks.
+
+Start With:
+Diagnostics infrastructure.
+
+End Goal:
+Maintenance automation operational.
+
+Dependencies:
+11.18
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 11.26: RELEASE BUILD SYSTEM
+-----------------------------------------------------------------
+
+Description:
+Implement official Nebulon release generation.
+
+Start With:
+Development and deployment platforms.
+
+End Goal:
+Official release builds reproducible.
+
+Dependencies:
+9.30
+8.35
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 11.27: INSTALLATION MEDIA GENERATOR
+-----------------------------------------------------------------
+
+Description:
+Implement bootable media generation.
+
+Start With:
+Release build system.
+
+End Goal:
+Official installation media produced.
+
+Dependencies:
+11.26
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 11.28: UPGRADE VALIDATION PLATFORM
+-----------------------------------------------------------------
+
+Description:
+Implement release upgrade testing.
+
+Start With:
+Release engineering infrastructure.
+
+End Goal:
+Upgrade validation operational.
+
+Dependencies:
+11.26
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 11.29: LONG-TERM STABILITY TESTING
+-----------------------------------------------------------------
+
+Description:
+Perform large-scale reliability testing.
+
+Start With:
+All system components complete.
+
+End Goal:
+Production stability verified.
+
+Dependencies:
+1.1-11.28
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 11.30: NEBULON OS 1.0 RELEASE CERTIFICATION
+-----------------------------------------------------------------
+
+Description:
+Perform final operating system certification.
+
+Start With:
+All platform validations complete.
+
+End Goal:
+Nebulon OS 1.0 officially approved for release.
+
+Dependencies:
+11.29
 
 Completed: No
 
 =================================================================
-PHASE 12: WINDOWS-CLASS COMPLETION
-Color: DIAMOND
+PHASE 12: ECOSYSTEM EXPANSION & POST-1.0 PLATFORM
+Color: WHITE
 =================================================================
 
 Description:
-Transform Nebulon from a feature-complete operating system
-into a production-grade, Windows-class platform.
+Expand Nebulon beyond a standalone operating system into a
+complete software ecosystem with cloud services, advanced
+security, virtualization, enterprise management and future
+platform technologies.
 
 Start With:
-All core and advanced features implemented.
+Nebulon OS 1.0 certified and released.
 
 End Goal:
-Nebulon OS 1.0 release candidate approved for public use.
+Nebulon evolves from an operating system into a complete
+platform ecosystem.
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.1: KERNEL OPTIMIZATION
+STEP 12.1: HYPERVISOR FOUNDATION
 -----------------------------------------------------------------
 
 Description:
-Optimize kernel performance and latency.
+Implement Nebulon virtualization platform.
 
 Start With:
-Stable kernel.
+Released OS.
 
 End Goal:
-Production-grade kernel performance.
+Virtual machines operational.
 
 Dependencies:
-11.21
+11.30
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.2: MEMORY OPTIMIZATION
+STEP 12.2: VIRTUAL MACHINE MANAGER
 -----------------------------------------------------------------
 
 Description:
-Optimize memory utilization.
+Implement VM creation and management.
 
 Start With:
-Kernel optimization.
+Hypervisor foundation.
 
 End Goal:
-Efficient memory usage.
-
-Dependencies:
-12.1
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.3: STORAGE OPTIMIZATION
------------------------------------------------------------------
-
-Description:
-Optimize NXFS performance.
-
-Start With:
-Storage subsystem.
-
-End Goal:
-High-performance storage operations.
+Virtual machines manageable.
 
 Dependencies:
 12.1
@@ -720,17 +1188,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.4: GRAPHICS OPTIMIZATION
+STEP 12.3: CONTAINER PLATFORM
 -----------------------------------------------------------------
 
 Description:
-Optimize graphical performance.
+Implement lightweight isolation technology.
 
 Start With:
-Graphics subsystem.
+Virtualization foundation.
 
 End Goal:
-Smooth desktop experience.
+Containers operational.
 
 Dependencies:
 12.1
@@ -738,125 +1206,143 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.5: BOOT OPTIMIZATION
+STEP 12.4: ADVANCED GPU COMPUTING
 -----------------------------------------------------------------
 
 Description:
-Reduce startup times.
+Implement compute acceleration APIs.
 
 Start With:
-Stable boot architecture.
+GPU platform.
 
 End Goal:
-Fast system startup.
+General-purpose GPU workloads supported.
 
 Dependencies:
-12.1
+6.30
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.6: POWER OPTIMIZATION
+STEP 12.5: ENTERPRISE DIRECTORY SERVICE
 -----------------------------------------------------------------
 
 Description:
-Improve battery and energy efficiency.
+Implement centralized identity management.
 
 Start With:
-Power management support.
+Security platform.
 
 End Goal:
-Efficient power consumption.
+Domain-style administration operational.
 
 Dependencies:
-12.1
+11.30
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.7: SECURITY AUDIT
+STEP 12.6: GROUP POLICY FRAMEWORK
 -----------------------------------------------------------------
 
 Description:
-Perform comprehensive security review.
+Implement centralized policy management.
 
 Start With:
-Complete operating system.
+Directory services.
 
 End Goal:
-Security certification approved.
+Enterprise policy control operational.
 
 Dependencies:
-12.1
+12.5
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.8: DRIVER CERTIFICATION
+STEP 12.7: REMOTE MANAGEMENT PLATFORM
 -----------------------------------------------------------------
 
 Description:
-Validate official drivers.
+Implement remote administration.
 
 Start With:
-Driver ecosystem.
+Enterprise services.
 
 End Goal:
-Certified hardware support.
+Systems manageable remotely.
 
 Dependencies:
-12.7
+12.5
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.9: APPLICATION COMPATIBILITY TESTING
+STEP 12.8: APPLICATION SANDBOXING
 -----------------------------------------------------------------
 
 Description:
-Validate application ecosystem.
+Implement application isolation.
 
 Start With:
-Application platform.
+Execution platform.
 
 End Goal:
-Application compatibility approved.
+Applications can run in sandboxes.
 
 Dependencies:
-12.8
+5.27
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.10: SYSTEM STRESS TESTING
+STEP 12.9: ADVANCED CODE SIGNING
 -----------------------------------------------------------------
 
 Description:
-Perform long-duration reliability testing.
+Implement enterprise trust infrastructure.
 
 Start With:
-Stable operating system.
+Package and driver signing.
 
 End Goal:
-Reliability targets achieved.
+Full trust chain operational.
 
 Dependencies:
-12.9
+8.16
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.11: DOCUMENTATION FREEZE
+STEP 12.10: CLOUD SYNCHRONIZATION
 -----------------------------------------------------------------
 
 Description:
-Finalize all documentation.
+Implement settings and file synchronization.
 
 Start With:
-Validated operating system.
+Networking platform.
 
 End Goal:
-Documentation complete.
+Cloud synchronization operational.
+
+Dependencies:
+7.28
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.11: ACCOUNT PLATFORM
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon online accounts.
+
+Start With:
+Cloud infrastructure.
+
+End Goal:
+Unified user accounts operational.
 
 Dependencies:
 12.10
@@ -864,17 +1350,127 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.12: INSTALLER SYSTEM
+STEP 12.12: APPLICATION MARKETPLACE 2.0
 -----------------------------------------------------------------
 
 Description:
-Implement official Nebulon installer.
+Implement publisher ecosystem.
 
 Start With:
-Stable operating system.
+Application store.
 
 End Goal:
-Users can install Nebulon easily.
+Developer marketplace operational.
+
+Dependencies:
+8.34
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.13: TELEMETRY FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement optional diagnostics collection.
+
+Start With:
+Diagnostics platform.
+
+End Goal:
+Telemetry infrastructure operational.
+
+Dependencies:
+11.18
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.14: ACCESSIBILITY EXPANSION
+-----------------------------------------------------------------
+
+Description:
+Implement advanced accessibility technologies.
+
+Start With:
+Accessibility framework.
+
+End Goal:
+Enterprise accessibility operational.
+
+Dependencies:
+6.28
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.15: AI SERVICE FOUNDATION
+-----------------------------------------------------------------
+
+Description:
+Implement OS-level AI infrastructure.
+
+Start With:
+Execution and networking platforms.
+
+End Goal:
+System AI services operational.
+
+Dependencies:
+5.27
+7.28
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.16: AI ASSISTANT PLATFORM
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon AI assistant.
+
+Start With:
+AI service foundation.
+
+End Goal:
+Integrated AI assistant operational.
+
+Dependencies:
+12.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.17: UNIVERSAL SEARCH PLATFORM
+-----------------------------------------------------------------
+
+Description:
+Implement system-wide intelligent search.
+
+Start With:
+Indexing and AI services.
+
+End Goal:
+Unified search operational.
+
+Dependencies:
+3.17
+12.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.18: CROSS-DEVICE PLATFORM
+-----------------------------------------------------------------
+
+Description:
+Implement device-to-device integration.
+
+Start With:
+Cloud services.
+
+End Goal:
+Multi-device ecosystem operational.
 
 Dependencies:
 12.10
@@ -882,56 +1478,37 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.13: RELEASE CANDIDATE
+STEP 12.19: LONG-TERM SUPPORT PLATFORM
 -----------------------------------------------------------------
 
 Description:
-Prepare first release candidate.
+Implement LTS release infrastructure.
 
 Start With:
-Installer and documentation complete.
+Release engineering.
 
 End Goal:
-Nebulon RC1 created.
+Long-term support releases operational.
 
 Dependencies:
-12.11
-12.12
+11.30
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.14: FINAL VALIDATION
+STEP 12.20: NEBULON PLATFORM 2.0 PLANNING
 -----------------------------------------------------------------
 
 Description:
-Perform complete operating system validation.
+Define next-generation architecture.
 
 Start With:
-Release candidate.
+Stable post-1.0 ecosystem.
 
 End Goal:
-Nebulon approved for release.
+Nebulon 2.0 roadmap approved.
 
 Dependencies:
-12.13
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.15: NEBULON OS 1.0
------------------------------------------------------------------
-
-Description:
-Official public release.
-
-Start With:
-Final validation.
-
-End Goal:
-Nebulon OS becomes a production operating system.
-
-Dependencies:
-12.14
+12.1-12.19
 
 Completed: No

@@ -1,52 +1,53 @@
 =================================================================
-PHASE 7: GRAPHICS STACK
-Color: PURPLE
+PHASE 7: NETWORKING & COMMUNICATION PLATFORM
+Color: BLUE
 =================================================================
 
 Description:
-Implement the complete graphical subsystem responsible for
-rendering, compositing, window management and hardware
-accelerated graphics.
+Implement the complete networking stack, internet services,
+remote communication framework, network security systems and
+Nebulon network infrastructure.
 
 Start With:
-Stable driver framework and security subsystem.
+Nebulon Desktop Platform v1 approved.
 
 End Goal:
-A modern graphical environment capable of running desktop
-applications.
+Nebulon systems can securely communicate across local and
+global networks and support modern internet applications.
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.1: GRAPHICS DEVICE MANAGER
+STEP 7.1: NETWORK DEVICE INTEGRATION
 -----------------------------------------------------------------
 
 Description:
-Implement graphics hardware abstraction.
+Connect networking drivers to kernel networking services.
 
 Start With:
-Display driver framework.
+Ethernet and Wi-Fi drivers.
 
 End Goal:
-Graphics devices managed through a unified interface.
+Network adapters available to the OS.
 
 Dependencies:
-4.10
+4.20
+4.21
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.2: FRAMEBUFFER SYSTEM
+STEP 7.2: NETWORK BUFFER MANAGER
 -----------------------------------------------------------------
 
 Description:
-Implement basic graphical rendering.
+Implement packet buffer management.
 
 Start With:
-Graphics device manager.
+Network device integration.
 
 End Goal:
-Pixels can be rendered to displays.
+Packet memory infrastructure operational.
 
 Dependencies:
 7.1
@@ -54,17 +55,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.3: GRAPHICS MEMORY MANAGER
+STEP 7.3: IPV4 IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement VRAM allocation and management.
+Implement IPv4 networking support.
 
 Start With:
-Framebuffer system.
+Network buffer manager.
 
 End Goal:
-Graphics memory handled efficiently.
+IPv4 communication operational.
 
 Dependencies:
 7.2
@@ -72,35 +73,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.4: FONT ENGINE
+STEP 7.4: IPV6 IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement scalable text rendering.
+Implement IPv6 networking support.
 
 Start With:
-Framebuffer system.
+IPv4 implementation.
 
 End Goal:
-Unicode text rendering operational.
-
-Dependencies:
-7.2
-
-Completed: No
-
------------------------------------------------------------------
-STEP 7.5: 2D GRAPHICS ENGINE
------------------------------------------------------------------
-
-Description:
-Implement shapes, images and UI rendering.
-
-Start With:
-Graphics memory manager.
-
-End Goal:
-2D rendering API operational.
+IPv6 communication operational.
 
 Dependencies:
 7.3
@@ -108,53 +91,74 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.6: IMAGE CODECS
+STEP 7.5: TCP IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement image decoding support.
+Implement reliable transport protocol support.
 
 Start With:
-2D graphics engine.
+IP implementation.
 
 End Goal:
-PNG, JPEG, BMP and ICO supported.
+TCP communication operational.
 
 Dependencies:
-7.5
+7.3
+7.4
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.7: WINDOW OBJECT SYSTEM
+STEP 7.6: UDP IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement graphical window objects.
+Implement connectionless transport support.
 
 Start With:
-Graphics engine.
+IP implementation.
 
 End Goal:
-Applications can create windows.
+UDP communication operational.
 
 Dependencies:
-7.5
+7.3
+7.4
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.8: WINDOW MANAGER
+STEP 7.7: SOCKET API
 -----------------------------------------------------------------
 
 Description:
-Implement window positioning and control.
+Implement application networking interface.
 
 Start With:
-Window object system.
+TCP and UDP support.
 
 End Goal:
-Windows can move, resize and stack.
+Applications can use networking.
+
+Dependencies:
+7.5
+7.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.8: DNS CLIENT
+-----------------------------------------------------------------
+
+Description:
+Implement domain name resolution.
+
+Start With:
+Socket API.
+
+End Goal:
+Hostnames resolve successfully.
 
 Dependencies:
 7.7
@@ -162,71 +166,35 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.9: COMPOSITOR
+STEP 7.9: DHCP CLIENT
 -----------------------------------------------------------------
 
 Description:
-Implement desktop composition.
+Implement automatic network configuration.
 
 Start With:
-Window manager.
+Socket API.
 
 End Goal:
-Smooth desktop rendering.
+IP configuration obtained automatically.
 
 Dependencies:
-7.8
+7.7
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.10: CURSOR SYSTEM
+STEP 7.10: NETWORK CONFIGURATION SERVICE
 -----------------------------------------------------------------
 
 Description:
-Implement mouse cursor rendering.
+Implement persistent network configuration.
 
 Start With:
-Window manager.
+DHCP support.
 
 End Goal:
-Cursor support operational.
-
-Dependencies:
-7.8
-
-Completed: No
-
------------------------------------------------------------------
-STEP 7.11: INPUT ROUTING
------------------------------------------------------------------
-
-Description:
-Implement keyboard and mouse event delivery.
-
-Start With:
-Window manager.
-
-End Goal:
-Input reaches correct applications.
-
-Dependencies:
-7.8
-
-Completed: No
-
------------------------------------------------------------------
-STEP 7.12: THEME ENGINE
------------------------------------------------------------------
-
-Description:
-Implement visual styling framework.
-
-Start With:
-Compositor.
-
-End Goal:
-Themes and skins supported.
+Network settings manageable.
 
 Dependencies:
 7.9
@@ -234,35 +202,54 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.13: GPU ACCELERATION
+STEP 7.11: FIREWALL FRAMEWORK
 -----------------------------------------------------------------
 
 Description:
-Implement hardware accelerated rendering.
+Implement packet filtering infrastructure.
 
 Start With:
-Graphics memory manager.
+TCP/IP stack.
 
 End Goal:
-GPU accelerated graphics operational.
+Network traffic filtering operational.
 
 Dependencies:
-7.3
+7.5
+7.6
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.14: GRAPHICS API
+STEP 7.12: FIREWALL MANAGEMENT SERVICE
 -----------------------------------------------------------------
 
 Description:
-Implement Nebulon graphics programming interface.
+Implement firewall configuration support.
 
 Start With:
-Graphics subsystem.
+Firewall framework.
 
 End Goal:
-Applications can render graphics.
+Firewall rules manageable.
+
+Dependencies:
+7.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.13: TLS FOUNDATION
+-----------------------------------------------------------------
+
+Description:
+Implement secure communication infrastructure.
+
+Start With:
+TCP implementation.
+
+End Goal:
+Encrypted communication operational.
 
 Dependencies:
 7.5
@@ -270,51 +257,216 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 7.15: GRAPHICS VALIDATION
+STEP 7.14: CERTIFICATE STORE
 -----------------------------------------------------------------
 
 Description:
-Perform graphics subsystem testing.
+Implement trusted certificate management.
 
 Start With:
-All graphics components complete.
+TLS foundation.
 
 End Goal:
-Graphics subsystem approved.
+Certificate validation operational.
 
 Dependencies:
-7.1-7.14
-
-Completed: No
-
-=================================================================
-PHASE 8: DESKTOP ENVIRONMENT
-Color: CYAN
-=================================================================
-
-Description:
-Implement the complete Nebulon desktop experience.
-
-Start With:
-Operational graphics subsystem.
-
-End Goal:
-A fully usable desktop operating system.
+7.13
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 8.1: SESSION MANAGER
+STEP 7.15: HTTP CLIENT
 -----------------------------------------------------------------
 
 Description:
-Implement user desktop sessions.
+Implement web communication support.
 
 Start With:
-Graphics stack.
+TLS foundation.
 
 End Goal:
-Users can start graphical sessions.
+HTTP and HTTPS communication operational.
+
+Dependencies:
+7.13
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.16: FTP CLIENT
+-----------------------------------------------------------------
+
+Description:
+Implement file transfer support.
+
+Start With:
+Socket API.
+
+End Goal:
+FTP transfers operational.
+
+Dependencies:
+7.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.17: SMB CLIENT
+-----------------------------------------------------------------
+
+Description:
+Implement network file sharing support.
+
+Start With:
+TCP implementation.
+
+End Goal:
+Network shares accessible.
+
+Dependencies:
+7.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.18: SMB SERVER
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon file sharing.
+
+Start With:
+SMB client.
+
+End Goal:
+Nebulon can share files over networks.
+
+Dependencies:
+7.17
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.19: REMOTE LOGIN SERVICE
+-----------------------------------------------------------------
+
+Description:
+Implement secure remote access.
+
+Start With:
+TLS infrastructure.
+
+End Goal:
+Remote administration operational.
+
+Dependencies:
+7.13
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.20: NETWORK DISCOVERY
+-----------------------------------------------------------------
+
+Description:
+Implement local network discovery.
+
+Start With:
+Socket API.
+
+End Goal:
+Network devices discoverable.
+
+Dependencies:
+7.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.21: WIFI MANAGEMENT SERVICE
+-----------------------------------------------------------------
+
+Description:
+Implement wireless network management.
+
+Start With:
+Wi-Fi drivers.
+
+End Goal:
+Wireless networks manageable.
+
+Dependencies:
+4.21
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.22: BLUETOOTH SERVICE
+-----------------------------------------------------------------
+
+Description:
+Implement Bluetooth communication services.
+
+Start With:
+Bluetooth drivers.
+
+End Goal:
+Bluetooth devices manageable.
+
+Dependencies:
+4.22
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.23: NETWORK MONITORING SERVICE
+-----------------------------------------------------------------
+
+Description:
+Implement traffic monitoring infrastructure.
+
+Start With:
+TCP/IP stack.
+
+End Goal:
+Network statistics available.
+
+Dependencies:
+7.5
+7.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.24: NETWORK DIAGNOSTICS TOOLS
+-----------------------------------------------------------------
+
+Description:
+Implement ping, traceroute and diagnostics.
+
+Start With:
+Network monitoring.
+
+End Goal:
+Diagnostic tools operational.
+
+Dependencies:
+7.23
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.25: PROXY FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement proxy support.
+
+Start With:
+HTTP client.
+
+End Goal:
+Proxy connections operational.
 
 Dependencies:
 7.15
@@ -322,36 +474,127 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 8.2: LOGIN MANAGER
+STEP 7.26: VPN FRAMEWORK
 -----------------------------------------------------------------
 
 Description:
-Implement graphical authentication.
+Implement virtual private networking support.
 
 Start With:
-Session manager.
+TLS infrastructure.
 
 End Goal:
-Users can log into Nebulon graphically.
+VPN connections operational.
 
 Dependencies:
-8.1
-6.1
+7.13
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 8.3: NEBULON SHELL
+STEP 7.27: NETWORK PERFORMANCE OPTIMIZATION
 -----------------------------------------------------------------
 
 Description:
-Implement the primary desktop shell.
+Optimize networking performance.
 
 Start With:
-Login manager.
+Core networking complete.
 
 End Goal:
-Desktop shell operational.
+High-performance networking stack.
+
+Dependencies:
+7.1-7.26
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 7.28: NETWORK PLATFORM VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform complete networking validation.
+
+Start With:
+All networking features complete.
+
+End Goal:
+Nebulon Networking Platform v1 approved.
+
+Dependencies:
+7.1-7.27
+
+Completed: No
+
+=================================================================
+PHASE 8: SOFTWARE DISTRIBUTION, DEPLOYMENT & RECOVERY PLATFORM
+Color: PURPLE
+=================================================================
+
+Description:
+Implement the complete Nebulon software installation,
+application packaging, update management, deployment,
+recovery and operating system servicing ecosystem.
+
+Start With:
+Nebulon Networking Platform v1 approved.
+
+End Goal:
+Applications, updates, operating system images, firmware
+updates and recovery environments can be securely deployed
+and managed through Nebulon-native formats.
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.1: NPK FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon package format support.
+
+Start With:
+Package specifications.
+
+End Goal:
+NPK files can be created and parsed.
+
+Dependencies:
+1.10
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.2: NPK PACKAGE ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement package installation framework.
+
+Start With:
+NPK implementation.
+
+End Goal:
+Software packages can be installed.
+
+Dependencies:
+8.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.3: NID FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement installation definition support.
+
+Start With:
+NPK package engine.
+
+End Goal:
+NID metadata can be processed.
 
 Dependencies:
 8.2
@@ -359,53 +602,53 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 8.4: DESKTOP SURFACE
+STEP 8.4: PACKAGE DATABASE
 -----------------------------------------------------------------
 
 Description:
-Implement wallpaper and desktop icons.
+Implement installed software tracking.
 
 Start With:
-Nebulon shell.
+Package engine.
 
 End Goal:
-Desktop workspace operational.
+Installed package database operational.
 
 Dependencies:
-8.3
+8.2
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 8.5: TASKBAR
+STEP 8.5: NPT FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement running application management.
+Implement patch package support.
 
 Start With:
-Desktop shell.
+Package database.
 
 End Goal:
-Taskbar operational.
+NPT files can be processed.
 
 Dependencies:
-8.3
+8.4
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 8.6: START MENU
+STEP 8.6: PATCH ENGINE
 -----------------------------------------------------------------
 
 Description:
-Implement application launcher.
+Implement software update patching.
 
 Start With:
-Taskbar.
+NPT implementation.
 
 End Goal:
-Users can launch applications.
+Incremental updates operational.
 
 Dependencies:
 8.5
@@ -413,72 +656,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 8.7: FILE EXPLORER
+STEP 8.7: NAP FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement graphical file manager.
+Implement application package support.
 
 Start With:
-Desktop shell.
+Package infrastructure.
 
 End Goal:
-Filesystem can be managed graphically.
-
-Dependencies:
-8.3
-3.14
-
-Completed: No
-
------------------------------------------------------------------
-STEP 8.8: SETTINGS APPLICATION
------------------------------------------------------------------
-
-Description:
-Implement system configuration UI.
-
-Start With:
-Desktop shell.
-
-End Goal:
-Users can configure Nebulon.
-
-Dependencies:
-8.3
-
-Completed: No
-
------------------------------------------------------------------
-STEP 8.9: NOTIFICATION CENTER
------------------------------------------------------------------
-
-Description:
-Implement system notifications.
-
-Start With:
-Desktop shell.
-
-End Goal:
-Notifications displayed consistently.
-
-Dependencies:
-8.3
-
-Completed: No
-
------------------------------------------------------------------
-STEP 8.10: LOCK SCREEN
------------------------------------------------------------------
-
-Description:
-Implement session locking.
-
-Start With:
-Authentication support.
-
-End Goal:
-Users can lock sessions securely.
+NAP files can be installed.
 
 Dependencies:
 8.2
@@ -486,53 +674,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 8.11: SCREEN SAVER FRAMEWORK
+STEP 8.8: APPLICATION INSTALLER
 -----------------------------------------------------------------
 
 Description:
-Implement NBSS screen saver architecture.
+Implement application installation services.
 
 Start With:
-Desktop environment.
+NAP implementation.
 
 End Goal:
-Screen savers supported.
-
-Dependencies:
-8.3
-
-Completed: No
-
------------------------------------------------------------------
-STEP 8.12: CLIPBOARD SYSTEM
------------------------------------------------------------------
-
-Description:
-Implement cross-application clipboard.
-
-Start With:
-Desktop shell.
-
-End Goal:
-Copy and paste supported.
-
-Dependencies:
-8.3
-
-Completed: No
-
------------------------------------------------------------------
-STEP 8.13: FILE ASSOCIATIONS
------------------------------------------------------------------
-
-Description:
-Implement default application mappings.
-
-Start With:
-File explorer.
-
-End Goal:
-Files open with appropriate programs.
+Applications install correctly.
 
 Dependencies:
 8.7
@@ -540,88 +692,541 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 8.14: DESKTOP SEARCH
+STEP 8.9: NAB FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement file and application search.
+Implement application bundle support.
 
 Start With:
-Desktop shell.
+NAP implementation.
 
 End Goal:
-Users can search system resources.
+NAB files can be processed.
 
 Dependencies:
-8.3
+8.7
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 8.15: DESKTOP VALIDATION
+STEP 8.10: APPLICATION BUNDLE ENGINE
 -----------------------------------------------------------------
 
 Description:
-Perform desktop environment testing.
+Implement multi-package installation support.
 
 Start With:
-All desktop features complete.
+NAB implementation.
 
 End Goal:
-Desktop environment approved.
+Application bundles install correctly.
 
 Dependencies:
-8.1-8.14
+8.9
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.11: NSIX FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement modern application package support.
+
+Start With:
+NAP implementation.
+
+End Goal:
+NSIX files can be processed.
+
+Dependencies:
+8.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.12: NSIX INSTALLER
+-----------------------------------------------------------------
+
+Description:
+Implement modern application deployment.
+
+Start With:
+NSIX implementation.
+
+End Goal:
+NSIX applications install successfully.
+
+Dependencies:
+8.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.13: NSIB FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement installation bundle support.
+
+Start With:
+NSIX implementation.
+
+End Goal:
+NSIB files can be processed.
+
+Dependencies:
+8.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.14: NSIB DEPLOYMENT ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement bundled deployment support.
+
+Start With:
+NSIB implementation.
+
+End Goal:
+NSIB packages deploy correctly.
+
+Dependencies:
+8.13
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.15: NCAT FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon catalog support.
+
+Start With:
+Security infrastructure.
+
+End Goal:
+NCAT files can be validated.
+
+Dependencies:
+1.34
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.16: CATALOG VERIFICATION ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement trusted package verification.
+
+Start With:
+NCAT implementation.
+
+End Goal:
+Package signatures verified.
+
+Dependencies:
+8.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.17: NMUM FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement update manifest support.
+
+Start With:
+Patch infrastructure.
+
+End Goal:
+NMUM files can be processed.
+
+Dependencies:
+8.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.18: UPDATE MANIFEST ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement update dependency resolution.
+
+Start With:
+NMUM implementation.
+
+End Goal:
+Update chains validated.
+
+Dependencies:
+8.17
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.19: SYSTEM UPDATE SERVICE
+-----------------------------------------------------------------
+
+Description:
+Implement operating system update platform.
+
+Start With:
+Patch and manifest engines.
+
+End Goal:
+System updates operational.
+
+Dependencies:
+8.18
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.20: NIM FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement operating system image support.
+
+Start With:
+Deployment specifications.
+
+End Goal:
+NIM files can be mounted and deployed.
+
+Dependencies:
+1.24
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.21: IMAGE DEPLOYMENT ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement operating system deployment.
+
+Start With:
+NIM implementation.
+
+End Goal:
+Operating systems deploy successfully.
+
+Dependencies:
+8.20
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.22: NESD FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement compressed deployment image support.
+
+Start With:
+NIM implementation.
+
+End Goal:
+NESD files can be processed.
+
+Dependencies:
+8.20
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.23: NESD DEPLOYMENT ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement compressed image deployment.
+
+Start With:
+NESD implementation.
+
+End Goal:
+Compressed deployments operational.
+
+Dependencies:
+8.22
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.24: NSWM FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement split deployment image support.
+
+Start With:
+NIM implementation.
+
+End Goal:
+NSWM files can be processed.
+
+Dependencies:
+8.20
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.25: NSWM DEPLOYMENT ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement split-image deployment.
+
+Start With:
+NSWM implementation.
+
+End Goal:
+Split image deployments operational.
+
+Dependencies:
+8.24
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.26: NFFU FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement flash update image support.
+
+Start With:
+Deployment infrastructure.
+
+End Goal:
+NFFU files can be processed.
+
+Dependencies:
+8.21
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.27: FIRMWARE UPDATE ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement device firmware updating.
+
+Start With:
+NFFU implementation.
+
+End Goal:
+Firmware updates operational.
+
+Dependencies:
+8.26
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.28: NFW FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement firmware package support.
+
+Start With:
+Firmware update infrastructure.
+
+End Goal:
+NFW files can be processed.
+
+Dependencies:
+8.27
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.29: FIRMWARE PACKAGE MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement firmware package deployment.
+
+Start With:
+NFW implementation.
+
+End Goal:
+Firmware package management operational.
+
+Dependencies:
+8.28
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.30: NREC FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement recovery image support.
+
+Start With:
+Deployment infrastructure.
+
+End Goal:
+NREC files can be processed.
+
+Dependencies:
+8.21
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.31: RECOVERY ENVIRONMENT
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon recovery platform.
+
+Start With:
+NREC implementation.
+
+End Goal:
+Recovery environment operational.
+
+Dependencies:
+8.30
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.32: FACTORY RESET ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement operating system restoration.
+
+Start With:
+Recovery environment.
+
+End Goal:
+System restoration operational.
+
+Dependencies:
+8.31
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.33: PACKAGE REPOSITORY SERVICE
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon package repositories.
+
+Start With:
+Package infrastructure.
+
+End Goal:
+Remote software repositories operational.
+
+Dependencies:
+8.2
+7.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.34: APPLICATION STORE PLATFORM
+-----------------------------------------------------------------
+
+Description:
+Implement official Nebulon software store.
+
+Start With:
+Package repositories.
+
+End Goal:
+Applications install from store.
+
+Dependencies:
+8.33
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 8.35: SOFTWARE DISTRIBUTION VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform complete deployment, recovery and update testing.
+
+Start With:
+All software distribution features complete.
+
+End Goal:
+Nebulon Distribution Platform v1 approved.
+
+Dependencies:
+8.1-8.34
 
 Completed: No
 
 =================================================================
-PHASE 9: NETWORKING
-Color: BROWN
+PHASE 9: DEVELOPMENT PLATFORM & SDK ECOSYSTEM
+Color: MAGENTA
 =================================================================
 
 Description:
-Implement complete networking support for local and internet
-communication.
+Implement the complete Nebulon software development ecosystem
+including SDKs, project systems, debugging infrastructure,
+resource compilation, documentation systems and developer tools.
 
 Start With:
-Stable driver framework and execution environment.
+Nebulon Distribution Platform v1 approved.
 
 End Goal:
-Nebulon fully supports modern networking.
+Developers can build, debug, package, document and distribute
+applications entirely within the Nebulon ecosystem.
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.1: NETWORK DEVICE MANAGER
+STEP 9.1: NDKP FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement network adapter management.
+Implement Nebulon Development Kit Package support.
 
 Start With:
-Network driver framework.
+SDK specifications.
 
 End Goal:
-Network devices recognized.
+NDKP files can be created and installed.
 
 Dependencies:
-4.13
+1.40
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.2: PACKET FRAMEWORK
+STEP 9.2: SDK MANAGER
 -----------------------------------------------------------------
 
 Description:
-Implement packet transmission infrastructure.
+Implement SDK installation and management.
 
 Start With:
-Network device manager.
+NDKP implementation.
 
 End Goal:
-Raw packet transmission operational.
+SDK packages manageable.
 
 Dependencies:
 9.1
@@ -629,17 +1234,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.3: ETHERNET
+STEP 9.3: COMPILER TOOLCHAIN FOUNDATION
 -----------------------------------------------------------------
 
 Description:
-Implement Ethernet support.
+Implement Nebulon compiler infrastructure.
 
 Start With:
-Packet framework.
+SDK manager.
 
 End Goal:
-Ethernet communication operational.
+Applications can be compiled.
 
 Dependencies:
 9.2
@@ -647,17 +1252,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.4: IPV4
+STEP 9.4: ASSEMBLER
 -----------------------------------------------------------------
 
 Description:
-Implement IPv4 networking.
+Implement Nebulon assembler.
 
 Start With:
-Ethernet support.
+Compiler toolchain foundation.
 
 End Goal:
-IPv4 operational.
+Assembly source compiles into objects.
 
 Dependencies:
 9.3
@@ -665,17 +1270,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.5: IPV6
+STEP 9.5: C17 COMPILER
 -----------------------------------------------------------------
 
 Description:
-Implement IPv6 networking.
+Implement Nebulon C17 compiler support.
 
 Start With:
-Ethernet support.
+Compiler toolchain foundation.
 
 End Goal:
-IPv6 operational.
+C17 applications compile successfully.
 
 Dependencies:
 9.3
@@ -683,108 +1288,54 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.6: UDP
+STEP 9.6: LINKER
 -----------------------------------------------------------------
 
 Description:
-Implement UDP transport.
+Implement executable and module linking.
 
 Start With:
-IP networking.
+Compiler infrastructure.
 
 End Goal:
-UDP communication operational.
+NXE and NMO binaries can be produced.
 
 Dependencies:
 9.4
+9.5
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.7: TCP
+STEP 9.7: NRES FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement TCP transport.
+Implement Nebulon resource support.
 
 Start With:
-IP networking.
+Compiler infrastructure.
 
 End Goal:
-Reliable connections supported.
+NRES files can be compiled and loaded.
 
 Dependencies:
-9.4
+9.3
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.8: DHCP
+STEP 9.8: RESOURCE COMPILER
 -----------------------------------------------------------------
 
 Description:
-Implement automatic network configuration.
+Implement resource compilation tools.
 
 Start With:
-UDP support.
+NRES implementation.
 
 End Goal:
-Automatic IP assignment operational.
-
-Dependencies:
-9.6
-
-Completed: No
-
------------------------------------------------------------------
-STEP 9.9: DNS
------------------------------------------------------------------
-
-Description:
-Implement domain name resolution.
-
-Start With:
-UDP support.
-
-End Goal:
-Domain names resolve correctly.
-
-Dependencies:
-9.6
-
-Completed: No
-
------------------------------------------------------------------
-STEP 9.10: SOCKET API
------------------------------------------------------------------
-
-Description:
-Implement networking APIs.
-
-Start With:
-TCP and UDP support.
-
-End Goal:
-Applications can access networking.
-
-Dependencies:
-9.6
-9.7
-
-Completed: No
-
------------------------------------------------------------------
-STEP 9.11: FIREWALL
------------------------------------------------------------------
-
-Description:
-Implement packet filtering and security.
-
-Start With:
-Networking stack.
-
-End Goal:
-Traffic filtering operational.
+Resources compile into applications.
 
 Dependencies:
 9.7
@@ -792,53 +1343,53 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.12: WIFI FRAMEWORK
+STEP 9.9: NSLN FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement wireless networking support.
+Implement Nebulon solution support.
 
 Start With:
-Network device manager.
+Development platform foundation.
 
 End Goal:
-Wi-Fi support operational.
+NSLN files can be created and loaded.
 
 Dependencies:
-9.1
+9.2
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.13: VPN FRAMEWORK
+STEP 9.10: NPRJ FORMAT IMPLEMENTATION
 -----------------------------------------------------------------
 
 Description:
-Implement virtual private networking.
+Implement Nebulon project support.
 
 Start With:
-Networking stack.
+NSLN implementation.
 
 End Goal:
-VPN connections supported.
+NPRJ files can be created and loaded.
 
 Dependencies:
-9.7
+9.9
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.14: REMOTE SERVICES
+STEP 9.11: BUILD SYSTEM
 -----------------------------------------------------------------
 
 Description:
-Implement remote management and access.
+Implement automated build infrastructure.
 
 Start With:
-Networking stack.
+Project system.
 
 End Goal:
-Remote access services operational.
+Projects build automatically.
 
 Dependencies:
 9.10
@@ -846,19 +1397,346 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 9.15: NETWORK VALIDATION
+STEP 9.12: DEPENDENCY MANAGER
 -----------------------------------------------------------------
 
 Description:
-Perform networking subsystem testing.
+Implement project dependency resolution.
 
 Start With:
-All networking components complete.
+Build system.
 
 End Goal:
-Networking subsystem approved.
+Dependencies resolve automatically.
 
 Dependencies:
-9.1-9.14
+9.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.13: NDBG FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement debug database support.
+
+Start With:
+Compiler and linker.
+
+End Goal:
+NDBG files generated successfully.
+
+Dependencies:
+9.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.14: DEBUG SYMBOL ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement debug symbol processing.
+
+Start With:
+NDBG implementation.
+
+End Goal:
+Symbols available to debuggers.
+
+Dependencies:
+9.13
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.15: USERSPACE DEBUGGER
+-----------------------------------------------------------------
+
+Description:
+Implement application debugging tools.
+
+Start With:
+Debug symbol engine.
+
+End Goal:
+Applications can be debugged.
+
+Dependencies:
+9.14
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.16: PROFILER
+-----------------------------------------------------------------
+
+Description:
+Implement performance analysis tools.
+
+Start With:
+Debugger infrastructure.
+
+End Goal:
+Applications can be profiled.
+
+Dependencies:
+9.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.17: TEST FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement unit and integration testing tools.
+
+Start With:
+Build system.
+
+End Goal:
+Automated testing operational.
+
+Dependencies:
+9.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.18: CODE COVERAGE ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement test coverage analysis.
+
+Start With:
+Test framework.
+
+End Goal:
+Coverage reporting operational.
+
+Dependencies:
+9.17
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.19: NHLP FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon help package support.
+
+Start With:
+Documentation platform planning.
+
+End Goal:
+NHLP files can be created and loaded.
+
+Dependencies:
+9.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.20: HELP AUTHORING TOOLS
+-----------------------------------------------------------------
+
+Description:
+Implement help package generation.
+
+Start With:
+NHLP implementation.
+
+End Goal:
+Help content can be produced.
+
+Dependencies:
+9.19
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.21: NCHM FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement compiled help manual support.
+
+Start With:
+NHLP implementation.
+
+End Goal:
+NCHM files can be generated.
+
+Dependencies:
+9.19
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.22: DOCUMENTATION VIEWER
+-----------------------------------------------------------------
+
+Description:
+Implement help viewing infrastructure.
+
+Start With:
+NCHM implementation.
+
+End Goal:
+Compiled documentation viewable.
+
+Dependencies:
+9.21
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.23: SDK DOCUMENTATION PLATFORM
+-----------------------------------------------------------------
+
+Description:
+Implement developer documentation ecosystem.
+
+Start With:
+Documentation viewer.
+
+End Goal:
+SDK documentation operational.
+
+Dependencies:
+9.22
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.24: IDE FOUNDATION
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon integrated development environment.
+
+Start With:
+Project system and debugger.
+
+End Goal:
+Core IDE operational.
+
+Dependencies:
+9.10
+9.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.25: CODE EDITOR
+-----------------------------------------------------------------
+
+Description:
+Implement source code editing support.
+
+Start With:
+IDE foundation.
+
+End Goal:
+Source editing operational.
+
+Dependencies:
+9.24
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.26: PROJECT DESIGNER
+-----------------------------------------------------------------
+
+Description:
+Implement visual project management.
+
+Start With:
+IDE foundation.
+
+End Goal:
+Projects manageable through GUI.
+
+Dependencies:
+9.24
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.27: DEBUGGING INTEGRATION
+-----------------------------------------------------------------
+
+Description:
+Implement IDE debugging support.
+
+Start With:
+IDE foundation.
+
+End Goal:
+Integrated debugging operational.
+
+Dependencies:
+9.24
+9.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.28: BUILD INTEGRATION
+-----------------------------------------------------------------
+
+Description:
+Implement IDE build support.
+
+Start With:
+IDE foundation.
+
+End Goal:
+Projects compile directly from IDE.
+
+Dependencies:
+9.24
+9.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.29: PACKAGE PUBLISHING TOOLS
+-----------------------------------------------------------------
+
+Description:
+Implement NPK, NAP and NSIX publishing.
+
+Start With:
+Distribution platform.
+
+End Goal:
+Developers can publish software.
+
+Dependencies:
+8.34
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 9.30: DEVELOPMENT PLATFORM VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform complete SDK and development platform testing.
+
+Start With:
+All development platform features complete.
+
+End Goal:
+Nebulon Development Platform v1 approved.
+
+Dependencies:
+9.1-9.29
 
 Completed: No
