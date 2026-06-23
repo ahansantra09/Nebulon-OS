@@ -1132,37 +1132,39 @@ Dependencies:
 Completed: No
 
 =================================================================
-PHASE 12: ECOSYSTEM EXPANSION & POST-1.0 PLATFORM
+PHASE 12: ADVANCED OPERATING SYSTEM FEATURES
 Color: WHITE
 =================================================================
 
 Description:
-Expand Nebulon beyond a standalone operating system into a
-complete software ecosystem with cloud services, advanced
-security, virtualization, enterprise management and future
-platform technologies.
+Implement the advanced operating system features expected
+from a mature desktop OS including system repair,
+reliability monitoring, crash recovery, deployment services,
+security hardening, administration tools and user experience
+enhancements.
 
 Start With:
-Nebulon OS 1.0 certified and released.
+Nebulon OS 1.0 released.
 
 End Goal:
-Nebulon evolves from an operating system into a complete
-platform ecosystem.
+Nebulon reaches feature parity with the most recognizable
+advanced operating system features found in modern desktop
+operating systems.
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.1: HYPERVISOR FOUNDATION
+STEP 12.1: SYSTEM FILE PROTECTION
 -----------------------------------------------------------------
 
 Description:
-Implement Nebulon virtualization platform.
+Implement protected operating system files.
 
 Start With:
 Released OS.
 
 End Goal:
-Virtual machines operational.
+Critical system files protected from corruption.
 
 Dependencies:
 11.30
@@ -1170,17 +1172,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.2: VIRTUAL MACHINE MANAGER
+STEP 12.2: SYSTEM FILE CHECKER
 -----------------------------------------------------------------
 
 Description:
-Implement VM creation and management.
+Implement SFC-equivalent utility.
 
 Start With:
-Hypervisor foundation.
+System file protection.
 
 End Goal:
-Virtual machines manageable.
+Corrupted files can be detected and repaired.
 
 Dependencies:
 12.1
@@ -1188,17 +1190,17 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.3: CONTAINER PLATFORM
+STEP 12.3: COMPONENT STORE
 -----------------------------------------------------------------
 
 Description:
-Implement lightweight isolation technology.
+Implement centralized OS component repository.
 
 Start With:
-Virtualization foundation.
+System file protection.
 
 End Goal:
-Containers operational.
+Operating system components stored safely.
 
 Dependencies:
 12.1
@@ -1206,17 +1208,395 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.4: ADVANCED GPU COMPUTING
+STEP 12.4: DEPLOYMENT SERVICING ENGINE
 -----------------------------------------------------------------
 
 Description:
-Implement compute acceleration APIs.
+Implement DISM-equivalent servicing platform.
 
 Start With:
-GPU platform.
+Component store.
 
 End Goal:
-General-purpose GPU workloads supported.
+Offline and online image servicing operational.
+
+Dependencies:
+12.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.5: FEATURE MANAGEMENT PLATFORM
+-----------------------------------------------------------------
+
+Description:
+Implement optional feature installation.
+
+Start With:
+Servicing engine.
+
+End Goal:
+Features can be enabled and disabled.
+
+Dependencies:
+12.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.6: RELIABILITY DATABASE
+-----------------------------------------------------------------
+
+Description:
+Implement system reliability tracking database.
+
+Start With:
+Reliability monitor foundation.
+
+End Goal:
+Reliability history stored permanently.
+
+Dependencies:
+11.17
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.7: RELIABILITY MONITOR UI
+-----------------------------------------------------------------
+
+Description:
+Implement graphical reliability monitor.
+
+Start With:
+Reliability database.
+
+End Goal:
+Reliability timeline operational.
+
+Dependencies:
+12.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.8: ADVANCED CRASH ANALYSIS
+-----------------------------------------------------------------
+
+Description:
+Implement automated crash diagnostics.
+
+Start With:
+Crash analysis engine.
+
+End Goal:
+Detailed failure diagnosis available.
+
+Dependencies:
+11.16
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.9: BSOD FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon fatal error screen.
+
+Start With:
+Crash subsystem.
+
+End Goal:
+Kernel crashes display diagnostic screens.
+
+Dependencies:
+11.14
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.10: BSOD DATA COLLECTION
+-----------------------------------------------------------------
+
+Description:
+Implement automatic crash evidence collection.
+
+Start With:
+BSOD framework.
+
+End Goal:
+Crash investigations simplified.
+
+Dependencies:
+12.9
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.11: SAFE MODE
+-----------------------------------------------------------------
+
+Description:
+Implement minimal diagnostic boot mode.
+
+Start With:
+Boot manager.
+
+End Goal:
+System can boot in repair mode.
+
+Dependencies:
+11.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.12: ADVANCED STARTUP OPTIONS
+-----------------------------------------------------------------
+
+Description:
+Implement recovery boot environment.
+
+Start With:
+Safe mode.
+
+End Goal:
+Startup troubleshooting available.
+
+Dependencies:
+12.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.13: TASK SCHEDULER
+-----------------------------------------------------------------
+
+Description:
+Implement scheduled task platform.
+
+Start With:
+Service framework.
+
+End Goal:
+Tasks can run automatically.
+
+Dependencies:
+5.20
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.14: EVENT SUBSCRIPTIONS
+-----------------------------------------------------------------
+
+Description:
+Implement trigger-based automation.
+
+Start With:
+Event logging platform.
+
+End Goal:
+Tasks can react to events.
+
+Dependencies:
+11.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.15: SERVICE CONTROL MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement advanced service management.
+
+Start With:
+Service framework.
+
+End Goal:
+Services configurable and controllable.
+
+Dependencies:
+5.20
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.16: DEVICE MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement graphical hardware management.
+
+Start With:
+Driver platform.
+
+End Goal:
+Devices manageable through GUI.
+
+Dependencies:
+4.31
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.17: DISK MANAGEMENT
+-----------------------------------------------------------------
+
+Description:
+Implement graphical storage management.
+
+Start With:
+Storage platform.
+
+End Goal:
+Partitions and volumes manageable.
+
+Dependencies:
+3.20
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.18: RESOURCE MONITOR ADVANCED
+-----------------------------------------------------------------
+
+Description:
+Implement deep system diagnostics.
+
+Start With:
+Resource monitor.
+
+End Goal:
+Detailed resource analysis available.
+
+Dependencies:
+11.20
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.19: PERFORMANCE MONITOR
+-----------------------------------------------------------------
+
+Description:
+Implement performance counter system.
+
+Start With:
+Tracing infrastructure.
+
+End Goal:
+Performance metrics available.
+
+Dependencies:
+11.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.20: REGISTRY EDITOR
+-----------------------------------------------------------------
+
+Description:
+Implement NCONFIG graphical editor.
+
+Start With:
+NCONFIG platform.
+
+End Goal:
+Configuration database editable.
+
+Dependencies:
+1.46
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.21: GROUP POLICY FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement centralized policy engine.
+
+Start With:
+NCONFIG platform.
+
+End Goal:
+System policies enforceable.
+
+Dependencies:
+12.20
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.22: SYSTEM RESTORE
+-----------------------------------------------------------------
+
+Description:
+Implement restore point technology.
+
+Start With:
+Snapshot subsystem.
+
+End Goal:
+System rollback operational.
+
+Dependencies:
+3.19
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.23: SHADOW COPY SERVICE
+-----------------------------------------------------------------
+
+Description:
+Implement live filesystem snapshots.
+
+Start With:
+System restore.
+
+End Goal:
+Background snapshots operational.
+
+Dependencies:
+12.22
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.24: WINDOWS-UPDATE EQUIVALENT
+-----------------------------------------------------------------
+
+Description:
+Implement enterprise update orchestration.
+
+Start With:
+Update platform.
+
+End Goal:
+Fully automated updates operational.
+
+Dependencies:
+8.19
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.25: CONTROL PANEL
+-----------------------------------------------------------------
+
+Description:
+Implement classic administration console.
+
+Start With:
+Desktop platform.
+
+End Goal:
+Administrative settings centralized.
 
 Dependencies:
 6.30
@@ -1224,291 +1604,91 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.5: ENTERPRISE DIRECTORY SERVICE
+STEP 12.26: SETTINGS APP
 -----------------------------------------------------------------
 
 Description:
-Implement centralized identity management.
+Implement modern configuration interface.
+
+Start With:
+Control panel.
+
+End Goal:
+Modern settings management operational.
+
+Dependencies:
+12.25
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.27: ACTION CENTER
+-----------------------------------------------------------------
+
+Description:
+Implement notifications and quick actions.
+
+Start With:
+Desktop services.
+
+End Goal:
+Central notification hub operational.
+
+Dependencies:
+6.27
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.28: SEARCH PLATFORM
+-----------------------------------------------------------------
+
+Description:
+Implement Windows Search equivalent.
+
+Start With:
+NIX indexing engine.
+
+End Goal:
+System-wide search operational.
+
+Dependencies:
+3.17
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 12.29: SYSTEM HARDENING SUITE
+-----------------------------------------------------------------
+
+Description:
+Implement advanced OS security protections.
 
 Start With:
 Security platform.
 
 End Goal:
-Domain-style administration operational.
+Enterprise-grade protections operational.
 
 Dependencies:
-11.30
+1.45
 
 Completed: No
 
 -----------------------------------------------------------------
-STEP 12.6: GROUP POLICY FRAMEWORK
+STEP 12.30: ADVANCED OS FEATURE VALIDATION
 -----------------------------------------------------------------
 
 Description:
-Implement centralized policy management.
+Validate all advanced operating system features.
 
 Start With:
-Directory services.
+All advanced features complete.
 
 End Goal:
-Enterprise policy control operational.
+Nebulon Advanced Platform approved.
 
 Dependencies:
-12.5
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.7: REMOTE MANAGEMENT PLATFORM
------------------------------------------------------------------
-
-Description:
-Implement remote administration.
-
-Start With:
-Enterprise services.
-
-End Goal:
-Systems manageable remotely.
-
-Dependencies:
-12.5
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.8: APPLICATION SANDBOXING
------------------------------------------------------------------
-
-Description:
-Implement application isolation.
-
-Start With:
-Execution platform.
-
-End Goal:
-Applications can run in sandboxes.
-
-Dependencies:
-5.27
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.9: ADVANCED CODE SIGNING
------------------------------------------------------------------
-
-Description:
-Implement enterprise trust infrastructure.
-
-Start With:
-Package and driver signing.
-
-End Goal:
-Full trust chain operational.
-
-Dependencies:
-8.16
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.10: CLOUD SYNCHRONIZATION
------------------------------------------------------------------
-
-Description:
-Implement settings and file synchronization.
-
-Start With:
-Networking platform.
-
-End Goal:
-Cloud synchronization operational.
-
-Dependencies:
-7.28
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.11: ACCOUNT PLATFORM
------------------------------------------------------------------
-
-Description:
-Implement Nebulon online accounts.
-
-Start With:
-Cloud infrastructure.
-
-End Goal:
-Unified user accounts operational.
-
-Dependencies:
-12.10
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.12: APPLICATION MARKETPLACE 2.0
------------------------------------------------------------------
-
-Description:
-Implement publisher ecosystem.
-
-Start With:
-Application store.
-
-End Goal:
-Developer marketplace operational.
-
-Dependencies:
-8.34
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.13: TELEMETRY FRAMEWORK
------------------------------------------------------------------
-
-Description:
-Implement optional diagnostics collection.
-
-Start With:
-Diagnostics platform.
-
-End Goal:
-Telemetry infrastructure operational.
-
-Dependencies:
-11.18
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.14: ACCESSIBILITY EXPANSION
------------------------------------------------------------------
-
-Description:
-Implement advanced accessibility technologies.
-
-Start With:
-Accessibility framework.
-
-End Goal:
-Enterprise accessibility operational.
-
-Dependencies:
-6.28
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.15: AI SERVICE FOUNDATION
------------------------------------------------------------------
-
-Description:
-Implement OS-level AI infrastructure.
-
-Start With:
-Execution and networking platforms.
-
-End Goal:
-System AI services operational.
-
-Dependencies:
-5.27
-7.28
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.16: AI ASSISTANT PLATFORM
------------------------------------------------------------------
-
-Description:
-Implement Nebulon AI assistant.
-
-Start With:
-AI service foundation.
-
-End Goal:
-Integrated AI assistant operational.
-
-Dependencies:
-12.15
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.17: UNIVERSAL SEARCH PLATFORM
------------------------------------------------------------------
-
-Description:
-Implement system-wide intelligent search.
-
-Start With:
-Indexing and AI services.
-
-End Goal:
-Unified search operational.
-
-Dependencies:
-3.17
-12.15
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.18: CROSS-DEVICE PLATFORM
------------------------------------------------------------------
-
-Description:
-Implement device-to-device integration.
-
-Start With:
-Cloud services.
-
-End Goal:
-Multi-device ecosystem operational.
-
-Dependencies:
-12.10
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.19: LONG-TERM SUPPORT PLATFORM
------------------------------------------------------------------
-
-Description:
-Implement LTS release infrastructure.
-
-Start With:
-Release engineering.
-
-End Goal:
-Long-term support releases operational.
-
-Dependencies:
-11.30
-
-Completed: No
-
------------------------------------------------------------------
-STEP 12.20: NEBULON PLATFORM 2.0 PLANNING
------------------------------------------------------------------
-
-Description:
-Define next-generation architecture.
-
-Start With:
-Stable post-1.0 ecosystem.
-
-End Goal:
-Nebulon 2.0 roadmap approved.
-
-Dependencies:
-12.1-12.19
+12.1-12.29
 
 Completed: No
