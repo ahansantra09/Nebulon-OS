@@ -1,0 +1,58 @@
+Extension,FullForm,Purpose,WindowsEquivalent,Completed,Builder,Implemented
+.nxe,Nebulon eXecutable,Executable application,.exe,false,false,false
+.nmo,Nebulon Module Object,Shared library or module,.dll,false,false,false
+.nbdrv,Nebulon Device Driver,Kernel or device driver,.sys,false,false,false
+.nsc,Nebulon Script Command,Script file,".bat,.cmd",false,false,false
+.n16,Nebulon 16-bit Executable,Legacy executable,.com,false,false,false
+.npk,Nebulon Package,Software installer package,.msi,false,false,false
+.npt,Nebulon Patch,Software update package,.msp,false,false,false
+.nar,Nebulon Archive,Compressed archive,.cab,false,false,false
+.nid,Nebulon Installation Definition,Driver or package metadata,.inf,false,false,false
+.nman,Nebulon Manifest,Application or package manifest,None,false,false,false
+.ncfg,Nebulon Configuration File,Configuration settings,".reg,.ini",false,false,false
+.nce,Nebulon Configuration Export,Exported configuration database,.reg,false,false,false
+.nsh,Nebulon Shortcut,Shortcut or link,.lnk,false,false,false
+.nth,Nebulon Theme,Desktop theme,.theme,false,false,false
+.nft,Nebulon Font,Font resource,".fon,.ttf,.otf",false,false,false
+.ncr,Nebulon Cursor Resource,Mouse cursor,.cur,false,false,false
+.nac,Nebulon Animated Cursor,Animated cursor,.ani,false,false,false
+.nbss,Nebulon Screen Saver,Screen saver executable,.scr,false,false,false
+.nvd,Nebulon Virtual Disk,Virtual disk image,.vhd,false,false,false
+.nvdx,Nebulon Virtual Disk eXtended,Advanced virtual disk,.vhdx,false,false,false
+.nim,Nebulon Installation Image,Operating system image,.wim,false,false,false
+.nesd,Nebulon Electronic System Deployment,Compressed deployment image,.esd,false,false,false
+.nswm,Nebulon Split Workspace Media,Split image segment,.swm,false,false,false
+.nffu,Nebulon Full Flash Update,Device flash image,.ffu,false,false,false
+.nfw,Nebulon Firmware,Firmware package,None,false,false,false
+.nrec,Nebulon Recovery Image,System recovery image,None,false,false,false
+.nel,Nebulon Event Log,System event log,.evtx,false,false,false
+.ntl,Nebulon Trace Log,Performance and diagnostic tracing,.etl,false,false,false
+.ndmp,Nebulon Dump,Memory dump,.dmp,false,false,false
+.ncrh,Nebulon Crash Report,Crash diagnostics,".wer,crash reports",false,false,false
+.ncat,Nebulon Catalog,Security signature catalog,.cat,false,false,false
+.nmum,Nebulon Manifest Update Metadata,Update manifest,.mum,false,false,false
+.nsln,Nebulon Solution,Development workspace,.sln,false,false,false
+.nprj,Nebulon Project,Development project,".vcxproj,.csproj",false,false,false
+.nres,Nebulon Resource,Application resources,.resx,false,false,false
+.ndbg,Nebulon Debug Database,Debug symbols,.pdb,false,false,false
+.ndkp,Nebulon Development Kit Package,SDK package,.nupkg,false,false,false
+.nap,Nebulon Application Package,Application package,.appx,false,false,false
+.nab,Nebulon Application Bundle,Bundle of application packages,.appxbundle,false,false,false
+.nsix,Nebulon System Installation eXtension,Modern application package,.msix,false,false,false
+.nsib,Nebulon System Installation Bundle,Bundle of modern packages,.msixbundle,false,false,false
+.nchm,Nebulon Compiled Help Manual,Compiled help documentation,.chm,false,false,false
+.nxps,Nebulon XML Print Specification,Fixed-layout document,.xps,false,false,false
+.nwmf,Nebulon Window Metafile,Vector graphic,.wmf,false,false,false
+.nemf,Nebulon Enhanced Metafile,Enhanced vector graphic,.emf,false,false,false
+.nobj,Nebulon Object Definition,Serialized object format,None,false,false,false
+.ntkn,Nebulon Token,Security token,None,false,false,false
+.ncrt,Nebulon Certificate,Digital certificate and trust chain,.cer,false,false,false
+.nsig,Nebulon Digital Signature,Detached signature file,".p7s,.sig",false,false,false
+.nsvc,Nebulon Service Definition,System service definition,None,false,false,false
+.nipc,Nebulon IPC Contract,Interprocess communication contract,None,false,false,false
+.nai,Nebulon AI Package,AI model or agent package,None,false,false,false
+.npol,Nebulon Policy,System or AI policy definition,Group Policy,false,false,false
+.nkrn,Nebulon Kernel Image,Kernel binary,ntoskrnl.exe,false,false,false
+.nbmgr,Nebulon Boot Manager,Boot manager executable,bootmgr,false,false,false
+.nbt,Nebulon Boot Configuration Table,Boot configuration database,.bcd,false,false,false
+.nrm,Nebulon Runtime Module,Core runtime service,System DLLs,false,false,false
