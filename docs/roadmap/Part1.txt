@@ -308,7 +308,7 @@ End Goal:
 NCE format documented.
 
 Dependencies:
-1.14
+1.15
 
 Completed: No
 
@@ -416,7 +416,7 @@ End Goal:
 NAC format documented.
 
 Dependencies:
-1.19
+1.21
 
 Completed: No
 
@@ -470,7 +470,7 @@ End Goal:
 NVDX format documented.
 
 Dependencies:
-1.22
+1.24
 
 Completed: No
 
@@ -506,7 +506,7 @@ End Goal:
 NESD format documented.
 
 Dependencies:
-1.24
+1.26
 
 Completed: No
 
@@ -524,7 +524,7 @@ End Goal:
 NSWM format documented.
 
 Dependencies:
-1.24
+1.26
 
 Completed: No
 
@@ -542,7 +542,7 @@ End Goal:
 NFFU format documented.
 
 Dependencies:
-1.25
+1.27 1.26
 
 Completed: No
 
@@ -560,7 +560,7 @@ End Goal:
 NFW format documented.
 
 Dependencies:
-1.27
+1.29
 
 Completed: No
 
@@ -614,7 +614,7 @@ End Goal:
 NTL format documented.
 
 Dependencies:
-1.30
+1.32
 
 Completed: No
 
@@ -650,7 +650,7 @@ End Goal:
 NCRH format documented.
 
 Dependencies:
-1.32
+1.34
 
 Completed: No
 
@@ -740,7 +740,7 @@ End Goal:
 NPRJ format documented.
 
 Dependencies:
-1.36
+1.39
 
 Completed: No
 
@@ -903,7 +903,7 @@ End Goal:
 Registry-equivalent architecture frozen.
 
 Dependencies:
-1.45
+1.48
 
 Completed: No
 
@@ -1050,7 +1050,7 @@ Dependencies:
 1.2
 1.5
 1.7
-1.45
+1.49
 
 Completed: No
 
@@ -1068,7 +1068,7 @@ End Goal:
 Boot process fully specified.
 
 Dependencies:
-1.50
+1.57
 
 Completed: No
 
@@ -1140,7 +1140,7 @@ End Goal:
 Nebulon Architecture v1.0 approved.
 
 Dependencies:
-1.1-1.51
+1.1-1.61
 
 Completed: No
 
