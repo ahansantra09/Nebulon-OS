@@ -259,7 +259,25 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.14: NCFG CONFIGURATION FILE SPECIFICATION
+STEP 1.14: NMAN MANIFEST SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define the universal Nebulon manifest format.
+
+Start With:
+NPK specification.
+
+End Goal:
+NMAN manifest format documented.
+
+Dependencies:
+1.10
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.15: NCFG CONFIGURATION FILE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -277,7 +295,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.15: NCE CONFIGURATION EXPORT SPECIFICATION
+STEP 1.16: NCE CONFIGURATION EXPORT SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -295,7 +313,25 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.16: NSH SHORTCUT SPECIFICATION
+STEP 1.17: NOBJ SERIALIZATION SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define serialization rules for Nebulon objects.
+
+Start With:
+NOBJ architecture.
+
+End Goal:
+NOBJ binary serialization format documented.
+
+Dependencies:
+1.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.18: NSH SHORTCUT SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -313,7 +349,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.17: NTH THEME SPECIFICATION
+STEP 1.19: NTH THEME SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -331,7 +367,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.18: NFT FONT SPECIFICATION
+STEP 1.20: NFT FONT SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -349,7 +385,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.19: NCR CURSOR SPECIFICATION
+STEP 1.21: NCR CURSOR SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -367,7 +403,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.20: NAC ANIMATED CURSOR SPECIFICATION
+STEP 1.22: NAC ANIMATED CURSOR SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -385,7 +421,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.21: NBSS SCREEN SAVER SPECIFICATION
+STEP 1.23: NBSS SCREEN SAVER SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -403,7 +439,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.22: NVD VIRTUAL DISK SPECIFICATION
+STEP 1.24: NVD VIRTUAL DISK SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -421,7 +457,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.23: NVDX EXTENDED VIRTUAL DISK SPECIFICATION
+STEP 1.25: NVDX EXTENDED VIRTUAL DISK SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -439,7 +475,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.24: NIM INSTALLATION IMAGE SPECIFICATION
+STEP 1.26: NIM INSTALLATION IMAGE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -457,7 +493,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.25: NESD DEPLOYMENT IMAGE SPECIFICATION
+STEP 1.27: NESD DEPLOYMENT IMAGE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -475,7 +511,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.26: NSWM SPLIT IMAGE SPECIFICATION
+STEP 1.28: NSWM SPLIT IMAGE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -493,7 +529,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.27: NFFU FLASH UPDATE SPECIFICATION
+STEP 1.29: NFFU FLASH UPDATE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -511,7 +547,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.28: NFW FIRMWARE PACKAGE SPECIFICATION
+STEP 1.30: NFW FIRMWARE PACKAGE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -529,7 +565,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.29: NREC RECOVERY IMAGE SPECIFICATION
+STEP 1.31: NREC RECOVERY IMAGE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -547,7 +583,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.30: NEL EVENT LOG SPECIFICATION
+STEP 1.32: NEL EVENT LOG SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -565,7 +601,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.31: NTL TRACE LOG SPECIFICATION
+STEP 1.33: NTL TRACE LOG SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -583,7 +619,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.32: NDMP MEMORY DUMP SPECIFICATION
+STEP 1.34: NDMP MEMORY DUMP SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -601,7 +637,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.33: NCRH CRASH REPORT SPECIFICATION
+STEP 1.35: NCRH CRASH REPORT SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -619,7 +655,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.34: NCAT SECURITY CATALOG SPECIFICATION
+STEP 1.36: NCAT SECURITY CATALOG SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -637,7 +673,25 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.35: NMUM UPDATE MANIFEST SPECIFICATION
+STEP 1.37: NTKN TOKEN SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define Nebulon security token format.
+
+Start With:
+Security architecture.
+
+End Goal:
+NTKN format documented.
+
+Dependencies:
+Security Architecture
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.38: NMUM UPDATE MANIFEST SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -655,7 +709,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.36: NSLN SOLUTION SPECIFICATION
+STEP 1.39: NSLN SOLUTION SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -673,7 +727,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.37: NPRJ PROJECT SPECIFICATION
+STEP 1.40: NPRJ PROJECT SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -691,7 +745,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.38: NRES RESOURCE SPECIFICATION
+STEP 1.41: NRES RESOURCE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -709,7 +763,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.39: NDBG DEBUG DATABASE SPECIFICATION
+STEP 1.42: NDBG DEBUG DATABASE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -727,7 +781,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.40: NDKP SDK PACKAGE SPECIFICATION
+STEP 1.43: NDKP SDK PACKAGE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -745,7 +799,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.41: NAP APPLICATION PACKAGE SPECIFICATION
+STEP 1.44: NAP APPLICATION PACKAGE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -763,7 +817,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.42: NAB APPLICATION BUNDLE SPECIFICATION
+STEP 1.45: NAB APPLICATION BUNDLE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -781,7 +835,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.43: NSIX INSTALLATION EXTENSION SPECIFICATION
+STEP 1.46: NSIX INSTALLATION EXTENSION SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -799,7 +853,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.44: NSIB INSTALLATION BUNDLE SPECIFICATION
+STEP 1.47: NSIB INSTALLATION BUNDLE SPECIFICATION
 -----------------------------------------------------------------
 
 Description:
@@ -817,7 +871,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.45: SECURITY ARCHITECTURE
+STEP 1.48: SECURITY ARCHITECTURE
 -----------------------------------------------------------------
 
 Description:
@@ -836,7 +890,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.46: NCONFIG ARCHITECTURE
+STEP 1.49: NCONFIG ARCHITECTURE
 -----------------------------------------------------------------
 
 Description:
@@ -854,7 +908,25 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.47: IPC ARCHITECTURE
+STEP 1.50: NPOL POLICY SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define system and AI policy file format.
+
+Start With:
+NCONFIG architecture.
+
+End Goal:
+NPOL format documented.
+
+Dependencies:
+NCONFIG Architecture
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.51: IPC ARCHITECTURE
 -----------------------------------------------------------------
 
 Description:
@@ -872,7 +944,43 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.48: NETWORK ARCHITECTURE
+STEP 1.52: NSVC SERVICE SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define Nebulon service definition format.
+
+Start With:
+IPC architecture.
+
+End Goal:
+NSVC format documented.
+
+Dependencies:
+IPC Architecture
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.53: NIPC IPC CONTRACT SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define IPC contract and interface format.
+
+Start With:
+IPC architecture.
+
+End Goal:
+NIPC format documented.
+
+Dependencies:
+IPC Architecture
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.54: NETWORK ARCHITECTURE
 -----------------------------------------------------------------
 
 Description:
@@ -890,7 +998,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.49: GRAPHICS ARCHITECTURE
+STEP 1.55: GRAPHICS ARCHITECTURE
 -----------------------------------------------------------------
 
 Description:
@@ -908,7 +1016,25 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.50: KERNEL ARCHITECTURE
+STEP 1.56: NRM RUNTIME MODULE SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define the Nebulon runtime module architecture.
+
+Start With:
+NMO specification.
+
+End Goal:
+NRM runtime subsystem documented.
+
+Dependencies:
+NMO
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.57: KERNEL ARCHITECTURE
 -----------------------------------------------------------------
 
 Description:
@@ -929,7 +1055,7 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.51: BOOT ARCHITECTURE
+STEP 1.58: BOOT ARCHITECTURE
 -----------------------------------------------------------------
 
 Description:
@@ -947,7 +1073,61 @@ Dependencies:
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.52: SYSTEM REVIEW
+STEP 1.59: NKRN KERNEL IMAGE SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define the Nebulon kernel image format.
+
+Start With:
+Kernel architecture.
+
+End Goal:
+NKRN format documented.
+
+Dependencies:
+Kernel Architecture
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.60: NBMGR BOOT MANAGER SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define the Nebulon Boot Manager executable format.
+
+Start With:
+Boot architecture.
+
+End Goal:
+NBMGR format documented.
+
+Dependencies:
+Boot Architecture
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.61: NAI PACKAGE SPECIFICATION
+-----------------------------------------------------------------
+
+Description:
+Define Nebulon AI package format.
+
+Start With:
+Package architecture.
+
+End Goal:
+NAI format documented.
+
+Dependencies:
+NPK
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.62: SYSTEM REVIEW
 -----------------------------------------------------------------
 
 Description:
