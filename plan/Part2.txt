@@ -1,0 +1,1646 @@
+=================================================================
+PHASE 4: DEVICE PLATFORM & DRIVER ECOSYSTEM
+Color: YELLOW
+=================================================================
+
+Description:
+Implement the complete Nebulon hardware ecosystem including
+driver infrastructure, device discovery, hardware abstraction,
+device management and the NBDRV platform.
+
+Start With:
+NXFS Storage Platform v1 approved.
+
+End Goal:
+Hardware devices can be discovered, managed and operated
+through standardized .nbdrv drivers.
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.1: NBDRV RUNTIME ABI
+-----------------------------------------------------------------
+
+Description:
+Implement the runtime ABI used by all Nebulon drivers.
+
+Start With:
+Kernel foundation.
+
+End Goal:
+Driver runtime contract operational.
+
+Dependencies:
+2.25
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.2: NBDRV FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement .nbdrv file parsing and validation.
+
+Start With:
+NBDRV runtime ABI.
+
+End Goal:
+NBDRV files can be loaded.
+
+Dependencies:
+4.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.3: NBDRV LOADER
+-----------------------------------------------------------------
+
+Description:
+Implement dynamic driver loading support.
+
+Start With:
+NBDRV implementation.
+
+End Goal:
+Drivers load into kernel memory.
+
+Dependencies:
+4.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.4: DRIVER MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement centralized driver management.
+
+Start With:
+NBDRV loader.
+
+End Goal:
+Drivers can be registered and tracked.
+
+Dependencies:
+4.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.5: DEVICE OBJECT MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement device object infrastructure.
+
+Start With:
+Driver manager.
+
+End Goal:
+Hardware represented as NOBJ devices.
+
+Dependencies:
+4.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.6: PCI ENUMERATION
+-----------------------------------------------------------------
+
+Description:
+Implement PCI and PCIe discovery.
+
+Start With:
+Device object manager.
+
+End Goal:
+PCI devices detected automatically.
+
+Dependencies:
+4.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.7: ACPI IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement ACPI support.
+
+Start With:
+PCI enumeration.
+
+End Goal:
+Power and configuration tables available.
+
+Dependencies:
+4.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.8: STORAGE DRIVER FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement storage-class driver support.
+
+Start With:
+Driver manager.
+
+End Goal:
+Storage drivers operational.
+
+Dependencies:
+4.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.9: SATA NBDRV
+-----------------------------------------------------------------
+
+Description:
+Implement official SATA driver.
+
+Start With:
+Storage driver framework.
+
+End Goal:
+SATA controller support available.
+
+Dependencies:
+4.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.10: NVME NBDRV
+-----------------------------------------------------------------
+
+Description:
+Implement official NVMe driver.
+
+Start With:
+Storage driver framework.
+
+End Goal:
+NVMe controller support available.
+
+Dependencies:
+4.8
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.11: USB HOST FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement USB host controller support.
+
+Start With:
+PCI enumeration.
+
+End Goal:
+USB controllers operational.
+
+Dependencies:
+4.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.12: USB DEVICE FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement USB device management.
+
+Start With:
+USB host framework.
+
+End Goal:
+USB devices operational.
+
+Dependencies:
+4.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.13: HID NBDRV
+-----------------------------------------------------------------
+
+Description:
+Implement keyboard and mouse drivers.
+
+Start With:
+USB device framework.
+
+End Goal:
+Input devices operational.
+
+Dependencies:
+4.12
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.14: DISPLAY DRIVER FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement graphics hardware abstraction.
+
+Start With:
+Driver manager.
+
+End Goal:
+Display devices manageable.
+
+Dependencies:
+4.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.15: FRAMEBUFFER NBDRV
+-----------------------------------------------------------------
+
+Description:
+Implement generic framebuffer driver.
+
+Start With:
+Display driver framework.
+
+End Goal:
+Basic graphical output available.
+
+Dependencies:
+4.14
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.16: GPU DRIVER FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement accelerated graphics driver support.
+
+Start With:
+Display framework.
+
+End Goal:
+GPU drivers supported.
+
+Dependencies:
+4.14
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.17: AUDIO DRIVER FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement audio hardware abstraction.
+
+Start With:
+Driver manager.
+
+End Goal:
+Audio devices manageable.
+
+Dependencies:
+4.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.18: AUDIO NBDRV
+-----------------------------------------------------------------
+
+Description:
+Implement official audio driver.
+
+Start With:
+Audio framework.
+
+End Goal:
+Audio playback operational.
+
+Dependencies:
+4.17
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.19: NETWORK DRIVER FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement networking hardware abstraction.
+
+Start With:
+Driver manager.
+
+End Goal:
+Network devices manageable.
+
+Dependencies:
+4.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.20: ETHERNET NBDRV
+-----------------------------------------------------------------
+
+Description:
+Implement Ethernet adapter support.
+
+Start With:
+Network framework.
+
+End Goal:
+Ethernet hardware operational.
+
+Dependencies:
+4.19
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.21: WIFI NBDRV
+-----------------------------------------------------------------
+
+Description:
+Implement Wi-Fi adapter support.
+
+Start With:
+Network framework.
+
+End Goal:
+Wireless networking hardware operational.
+
+Dependencies:
+4.19
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.22: BLUETOOTH NBDRV
+-----------------------------------------------------------------
+
+Description:
+Implement Bluetooth hardware support.
+
+Start With:
+Network framework.
+
+End Goal:
+Bluetooth hardware operational.
+
+Dependencies:
+4.19
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.23: CAMERA DRIVER FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement imaging device support.
+
+Start With:
+Driver manager.
+
+End Goal:
+Camera devices manageable.
+
+Dependencies:
+4.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.24: CAMERA NBDRV
+-----------------------------------------------------------------
+
+Description:
+Implement official camera driver.
+
+Start With:
+Camera framework.
+
+End Goal:
+Camera support operational.
+
+Dependencies:
+4.23
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.25: PRINTER DRIVER FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement printer support infrastructure.
+
+Start With:
+Driver manager.
+
+End Goal:
+Printer devices manageable.
+
+Dependencies:
+4.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.26: PRINTER NBDRV
+-----------------------------------------------------------------
+
+Description:
+Implement official printer drivers.
+
+Start With:
+Printer framework.
+
+End Goal:
+Printing hardware operational.
+
+Dependencies:
+4.25
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.27: POWER MANAGEMENT
+-----------------------------------------------------------------
+
+Description:
+Implement device power state handling.
+
+Start With:
+ACPI support.
+
+End Goal:
+Suspend and resume support available.
+
+Dependencies:
+4.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.28: PLUG AND PLAY
+-----------------------------------------------------------------
+
+Description:
+Implement automatic device discovery.
+
+Start With:
+Device manager.
+
+End Goal:
+Devices automatically configured.
+
+Dependencies:
+4.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.29: DRIVER SIGNATURE ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement NCAT-based driver verification.
+
+Start With:
+Security architecture.
+
+End Goal:
+Signed drivers can be validated.
+
+Dependencies:
+1.34
+1.45
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.30: DRIVER CERTIFICATION TOOLS
+-----------------------------------------------------------------
+
+Description:
+Implement driver validation utilities.
+
+Start With:
+Driver signature engine.
+
+End Goal:
+Driver certification framework operational.
+
+Dependencies:
+4.29
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 4.31: DEVICE PLATFORM VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform complete driver and hardware testing.
+
+Start With:
+All device platform features complete.
+
+End Goal:
+Nebulon Device Platform v1 approved.
+
+Dependencies:
+4.1-4.30
+
+Completed: No
+
+=================================================================
+PHASE 5: EXECUTION PLATFORM & RUNTIME ECOSYSTEM
+Color: GREEN
+=================================================================
+
+Description:
+Implement the complete Nebulon application execution platform,
+runtime environment, module system, scripting platform and
+legacy compatibility layers.
+
+Start With:
+Nebulon Device Platform v1 approved.
+
+End Goal:
+Applications, libraries, scripts and runtime services execute
+reliably using Nebulon-native formats.
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.1: NXE RUNTIME ABI
+-----------------------------------------------------------------
+
+Description:
+Implement the runtime ABI used by Nebulon executables.
+
+Start With:
+Kernel foundation.
+
+End Goal:
+Executable runtime contract operational.
+
+Dependencies:
+2.25
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.2: NXE FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement .nxe parsing and validation.
+
+Start With:
+NXE runtime ABI.
+
+End Goal:
+NXE files can be loaded.
+
+Dependencies:
+5.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.3: NXE LOADER
+-----------------------------------------------------------------
+
+Description:
+Implement executable loading support.
+
+Start With:
+NXE format implementation.
+
+End Goal:
+NXE applications can execute.
+
+Dependencies:
+5.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.4: PROCESS RUNTIME INTEGRATION
+-----------------------------------------------------------------
+
+Description:
+Integrate NXE execution with process manager.
+
+Start With:
+NXE loader.
+
+End Goal:
+Applications execute as managed processes.
+
+Dependencies:
+5.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.5: NMO FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon module format support.
+
+Start With:
+NXE loader.
+
+End Goal:
+NMO files can be loaded.
+
+Dependencies:
+5.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.6: NMO LOADER
+-----------------------------------------------------------------
+
+Description:
+Implement dynamic module loading.
+
+Start With:
+NMO implementation.
+
+End Goal:
+Shared modules load correctly.
+
+Dependencies:
+5.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.7: NMO LINKER
+-----------------------------------------------------------------
+
+Description:
+Implement runtime symbol resolution.
+
+Start With:
+NMO loader.
+
+End Goal:
+Modules can link dynamically.
+
+Dependencies:
+5.6
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.8: NRM USERSPACE RUNTIME
+-----------------------------------------------------------------
+
+Description:
+Implement userspace runtime services.
+
+Start With:
+NMO runtime support.
+
+End Goal:
+Core runtime modules operational.
+
+Dependencies:
+5.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.9: SYSTEM LIBRARY FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon shared library ecosystem.
+
+Start With:
+NMO linker.
+
+End Goal:
+System libraries operational.
+
+Dependencies:
+5.7
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.10: CONSOLE APPLICATION FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement text-mode application support.
+
+Start With:
+NXE execution.
+
+End Goal:
+Console applications operational.
+
+Dependencies:
+5.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.11: NSC FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon script format support.
+
+Start With:
+NXE runtime.
+
+End Goal:
+NSC files can be parsed.
+
+Dependencies:
+5.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.12: NSC SCRIPT ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement script execution engine.
+
+Start With:
+NSC implementation.
+
+End Goal:
+Scripts execute successfully.
+
+Dependencies:
+5.11
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.13: NSC STANDARD LIBRARY
+-----------------------------------------------------------------
+
+Description:
+Implement standard scripting APIs.
+
+Start With:
+Script engine.
+
+End Goal:
+Practical scripting environment available.
+
+Dependencies:
+5.12
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.14: SHELL RUNTIME
+-----------------------------------------------------------------
+
+Description:
+Implement command execution infrastructure.
+
+Start With:
+NSC engine.
+
+End Goal:
+Interactive shell support available.
+
+Dependencies:
+5.12
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.15: N16 FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement legacy executable support.
+
+Start With:
+NXE runtime.
+
+End Goal:
+N16 files can be recognized.
+
+Dependencies:
+5.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.16: N16 COMPATIBILITY LAYER
+-----------------------------------------------------------------
+
+Description:
+Implement legacy execution environment.
+
+Start With:
+N16 implementation.
+
+End Goal:
+Legacy applications execute.
+
+Dependencies:
+5.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.17: APPLICATION MEMORY MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement userspace memory management.
+
+Start With:
+Process runtime integration.
+
+End Goal:
+Application memory isolation operational.
+
+Dependencies:
+5.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.18: APPLICATION SECURITY TOKENS
+-----------------------------------------------------------------
+
+Description:
+Implement process-level security identities.
+
+Start With:
+Security architecture.
+
+End Goal:
+Application security contexts operational.
+
+Dependencies:
+1.45
+5.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.19: IPC RUNTIME
+-----------------------------------------------------------------
+
+Description:
+Implement process communication services.
+
+Start With:
+IPC architecture.
+
+End Goal:
+Application IPC operational.
+
+Dependencies:
+1.47
+5.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.20: SERVICE FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement background service infrastructure.
+
+Start With:
+IPC runtime.
+
+End Goal:
+Persistent services operational.
+
+Dependencies:
+5.19
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.21: SESSION MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement user session infrastructure.
+
+Start With:
+Security and service frameworks.
+
+End Goal:
+User sessions operational.
+
+Dependencies:
+5.18
+5.20
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.22: ENVIRONMENT MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement environment variables and execution context.
+
+Start With:
+Session manager.
+
+End Goal:
+Application environments operational.
+
+Dependencies:
+5.21
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.23: CRASH HANDLING RUNTIME
+-----------------------------------------------------------------
+
+Description:
+Implement application crash handling.
+
+Start With:
+Execution platform.
+
+End Goal:
+Crash reporting infrastructure operational.
+
+Dependencies:
+5.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.24: NDMP GENERATION ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement memory dump generation.
+
+Start With:
+Crash handling runtime.
+
+End Goal:
+NDMP dumps generated automatically.
+
+Dependencies:
+5.23
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.25: NCRH GENERATION ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement crash report generation.
+
+Start With:
+NDMP engine.
+
+End Goal:
+NCRH reports generated automatically.
+
+Dependencies:
+5.24
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.26: APPLICATION DEBUGGING SUPPORT
+-----------------------------------------------------------------
+
+Description:
+Implement userspace debugging support.
+
+Start With:
+Execution platform.
+
+End Goal:
+Applications can be debugged.
+
+Dependencies:
+5.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 5.27: EXECUTION PLATFORM VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform complete runtime validation.
+
+Start With:
+All execution platform features complete.
+
+End Goal:
+Nebulon Execution Platform v1 approved.
+
+Dependencies:
+5.1-5.26
+
+Completed: No
+
+=================================================================
+PHASE 6: GRAPHICS, DESKTOP & USER EXPERIENCE PLATFORM
+Color: CYAN
+=================================================================
+
+Description:
+Implement the complete graphical subsystem, desktop environment,
+window manager, user interface framework and all Nebulon
+desktop-related file formats.
+
+Start With:
+Nebulon Execution Platform v1 approved.
+
+End Goal:
+A fully functional graphical desktop capable of running
+graphical applications and utilizing Nebulon desktop resources.
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.1: GRAPHICS DEVICE INTERFACE
+-----------------------------------------------------------------
+
+Description:
+Implement the kernel-to-graphics abstraction layer.
+
+Start With:
+Graphics architecture.
+
+End Goal:
+Unified graphics interface operational.
+
+Dependencies:
+1.49
+4.15
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.2: 2D RENDERING ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement primitive rendering support.
+
+Start With:
+Graphics device interface.
+
+End Goal:
+Lines, shapes, images and text can be rendered.
+
+Dependencies:
+6.1
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.3: WINDOW COMPOSITOR
+-----------------------------------------------------------------
+
+Description:
+Implement desktop compositing engine.
+
+Start With:
+2D rendering engine.
+
+End Goal:
+Multiple graphical windows can be displayed.
+
+Dependencies:
+6.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.4: WINDOW MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement window creation and management.
+
+Start With:
+Window compositor.
+
+End Goal:
+Applications can create windows.
+
+Dependencies:
+6.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.5: DESKTOP SHELL FOUNDATION
+-----------------------------------------------------------------
+
+Description:
+Implement desktop shell infrastructure.
+
+Start With:
+Window manager.
+
+End Goal:
+Desktop environment operational.
+
+Dependencies:
+6.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.6: LOGIN MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement graphical login environment.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+Users can log into graphical sessions.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.7: TASKBAR FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement application management interface.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+Taskbar operational.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.8: START MENU FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement application launcher interface.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+Application launcher operational.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.9: FILE EXPLORER FOUNDATION
+-----------------------------------------------------------------
+
+Description:
+Implement graphical filesystem browser.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+Users can browse NXFS visually.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.10: NSH FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon shortcut format support.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+NSH files can be created and parsed.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.11: NSH SHORTCUT ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement shortcut resolution and launching.
+
+Start With:
+NSH implementation.
+
+End Goal:
+Shortcuts function correctly.
+
+Dependencies:
+6.10
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.12: NTH FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon theme format support.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+NTH files can be loaded.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.13: NTH THEME ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement desktop theme management.
+
+Start With:
+NTH implementation.
+
+End Goal:
+Themes can be applied system-wide.
+
+Dependencies:
+6.12
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.14: NFT FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement Nebulon font format support.
+
+Start With:
+Graphics subsystem.
+
+End Goal:
+NFT files can be loaded.
+
+Dependencies:
+6.2
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.15: FONT RENDERING ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement system font rendering.
+
+Start With:
+NFT implementation.
+
+End Goal:
+Fonts render correctly.
+
+Dependencies:
+6.14
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.16: NCR FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement cursor format support.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+NCR files can be loaded.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.17: CURSOR ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement mouse cursor rendering.
+
+Start With:
+NCR implementation.
+
+End Goal:
+Static cursors operational.
+
+Dependencies:
+6.16
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.18: NAC FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement animated cursor format support.
+
+Start With:
+NCR implementation.
+
+End Goal:
+NAC files can be loaded.
+
+Dependencies:
+6.16
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.19: ANIMATED CURSOR ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement animated cursor rendering.
+
+Start With:
+NAC implementation.
+
+End Goal:
+Animated cursors operational.
+
+Dependencies:
+6.18
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.20: NBSS FORMAT IMPLEMENTATION
+-----------------------------------------------------------------
+
+Description:
+Implement screen saver format support.
+
+Start With:
+NXE execution platform.
+
+End Goal:
+NBSS files can be loaded.
+
+Dependencies:
+5.3
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.21: SCREEN SAVER ENGINE
+-----------------------------------------------------------------
+
+Description:
+Implement screen saver runtime.
+
+Start With:
+NBSS implementation.
+
+End Goal:
+Screen savers operational.
+
+Dependencies:
+6.20
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.22: ICON FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement system icon infrastructure.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+Icons render correctly.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.23: DRAG AND DROP FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement graphical drag-and-drop support.
+
+Start With:
+Window manager.
+
+End Goal:
+Drag-and-drop operational.
+
+Dependencies:
+6.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.24: CLIPBOARD MANAGER
+-----------------------------------------------------------------
+
+Description:
+Implement graphical clipboard services.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+Clipboard operational.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.25: MULTI-MONITOR SUPPORT
+-----------------------------------------------------------------
+
+Description:
+Implement support for multiple displays.
+
+Start With:
+Display driver framework.
+
+End Goal:
+Multiple displays operational.
+
+Dependencies:
+4.14
+6.4
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.26: DISPLAY SETTINGS PANEL
+-----------------------------------------------------------------
+
+Description:
+Implement graphical display configuration.
+
+Start With:
+Multi-monitor support.
+
+End Goal:
+Display settings operational.
+
+Dependencies:
+6.25
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.27: DESKTOP NOTIFICATION SYSTEM
+-----------------------------------------------------------------
+
+Description:
+Implement graphical notification services.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+Notifications operational.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.28: ACCESSIBILITY FRAMEWORK
+-----------------------------------------------------------------
+
+Description:
+Implement accessibility infrastructure.
+
+Start With:
+Desktop shell foundation.
+
+End Goal:
+Accessibility services operational.
+
+Dependencies:
+6.5
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.29: GRAPHICS PERFORMANCE OPTIMIZATION
+-----------------------------------------------------------------
+
+Description:
+Optimize rendering and compositing.
+
+Start With:
+Core graphics functionality complete.
+
+End Goal:
+Responsive graphical environment.
+
+Dependencies:
+6.1-6.28
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 6.30: DESKTOP PLATFORM VALIDATION
+-----------------------------------------------------------------
+
+Description:
+Perform complete desktop subsystem validation.
+
+Start With:
+All graphics and desktop components complete.
+
+End Goal:
+Nebulon Desktop Platform v1 approved.
+
+Dependencies:
+6.1-6.29
+
+Completed: No
