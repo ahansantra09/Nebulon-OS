@@ -1,0 +1,587 @@
+=================================================================
+NEBULON ENGINEERING STANDARD
+PHASE 0.3: NAMING CONVENTIONS
+Version: 1.0
+Status: Approved
+================
+
+Title:
+Nebulon OS Naming Conventions
+
+Version:
+1.0
+
+Status:
+Approved
+
+Author:
+Ahan Santra
+
+Description:
+This document defines official naming standards for all Nebulon
+OS components, source code, modules, APIs, libraries, drivers,
+services, tools, specifications, and internal systems.
+
+Dependencies:
+0.2 Design Philosophy
+
+Revision History:
+
+v1.0
+Initial approved naming convention standard.
+
+=================================================================
+PURPOSE
+=======
+
+The purpose of this document is to establish a consistent naming
+system throughout Nebulon OS.
+
+Consistent naming improves:
+
+Readability
+
+Maintainability
+
+Documentation
+
+Developer Productivity
+
+Long-Term Scalability
+
+All official Nebulon components shall follow these standards.
+
+=================================================================
+GENERAL NAMING PRINCIPLES
+=========================
+
+RULE-1:
+Names should be descriptive.
+
+Avoid unclear abbreviations.
+
+Good:
+
+MemoryManager
+
+DriverLoader
+
+Bad:
+
+MM
+
+DL
+
+---
+
+RULE-2:
+Names should remain stable whenever practical.
+
+Renaming public components should be avoided.
+
+---
+
+RULE-3:
+Names should be unique.
+
+No two major components should share the same name.
+
+---
+
+RULE-4:
+Names should reflect responsibility.
+
+Examples:
+
+FileSystemManager
+
+ConfigurationService
+
+PackageInstaller
+
+---
+
+RULE-5:
+Official names are written in English.
+
+=================================================================
+PROJECT PREFIXES
+================
+
+The following prefixes are reserved for official Nebulon
+technologies.
+
+NX
+
+NB
+
+N
+
+Examples:
+
+NXFS
+
+NXCRYPT
+
+NCONFIG
+
+NebulonKernel
+
+NebulonRuntime
+
+Future core technologies should follow the established naming
+pattern.
+
+=================================================================
+DIRECTORY NAMING
+================
+
+Directory names use:
+
+lowercase_with_underscores
+
+Examples:
+
+boot
+
+kernel
+
+drivers
+
+filesystems
+
+libraries
+
+system_services
+
+user_services
+
+applications
+
+device_manager
+
+memory_manager
+
+Avoid:
+
+Spaces
+
+Mixed Naming Styles
+
+Special Characters
+
+=================================================================
+SOURCE FILE NAMING
+==================
+
+Source files use:
+
+lowercase_with_underscores
+
+Examples:
+
+memory_manager.c
+
+driver_loader.c
+
+process_scheduler.c
+
+configuration_parser.c
+
+Matching header example:
+
+memory_manager.h
+
+=================================================================
+HEADER FILE NAMING
+==================
+
+Header files should match the source file whenever practical.
+
+Example:
+
+memory_manager.c
+
+memory_manager.h
+
+Public API headers should clearly indicate their purpose.
+
+Examples:
+
+nxfs_api.h
+
+nconfig_api.h
+
+nxcrypt_api.h
+
+=================================================================
+TYPE NAMING
+===========
+
+Structures:
+
+PascalCase
+
+Examples:
+
+ProcessObject
+
+ThreadObject
+
+MemoryRegion
+
+DeviceDescriptor
+
+---
+
+Enumerations:
+
+PascalCase
+
+Examples:
+
+ProcessState
+
+ThreadPriority
+
+DeviceType
+
+---
+
+Union Names:
+
+PascalCase
+
+Examples:
+
+PageEntry
+
+FileMetadata
+
+=================================================================
+FUNCTION NAMING
+===============
+
+Public Functions:
+
+PascalCase
+
+Examples:
+
+NxCreateFile
+
+NxOpenFile
+
+NxCloseFile
+
+NxLoadDriver
+
+NxCreateProcess
+
+---
+
+Private Functions:
+
+lowercase_with_underscores
+
+Examples:
+
+validate_header
+
+parse_metadata
+
+allocate_region
+
+=================================================================
+VARIABLE NAMING
+===============
+
+Local Variables:
+
+snake_case
+
+Examples:
+
+process_id
+
+memory_size
+
+file_handle
+
+---
+
+Global Variables:
+
+g_
+
+Examples:
+
+g_kernel_state
+
+g_system_time
+
+g_driver_count
+
+---
+
+Static Variables:
+
+s_
+
+Examples:
+
+s_next_pid
+
+s_cache_entries
+
+=================================================================
+CONSTANT NAMING
+===============
+
+Constants use:
+
+UPPER_CASE
+
+Examples:
+
+MAX_PATH_LENGTH
+
+PAGE_SIZE
+
+MAX_PROCESS_COUNT
+
+DEFAULT_STACK_SIZE
+
+=================================================================
+MACRO NAMING
+============
+
+Macros use:
+
+UPPER_CASE
+
+Examples:
+
+NX_SUCCESS
+
+NX_FAILURE
+
+NX_ALIGN_UP
+
+NX_ALIGN_DOWN
+
+=================================================================
+ENUM VALUE NAMING
+=================
+
+Enum values use:
+
+TYPE_VALUE
+
+Examples:
+
+PROCESS_STATE_RUNNING
+
+PROCESS_STATE_WAITING
+
+PROCESS_STATE_TERMINATED
+
+DEVICE_TYPE_STORAGE
+
+DEVICE_TYPE_NETWORK
+
+=================================================================
+API NAMING
+==========
+
+Public APIs should begin with:
+
+Nx
+
+Examples:
+
+NxCreateProcess
+
+NxAllocateMemory
+
+NxCreateFile
+
+NxRegisterDriver
+
+NxMountVolume
+
+This identifies the function as part of the official Nebulon API.
+
+=================================================================
+INTERNAL API NAMING
+===================
+
+Internal-only interfaces may use:
+
+Nxp
+
+Examples:
+
+NxpCreateObject
+
+NxpAllocateHandle
+
+NxpResolvePath
+
+These interfaces are not guaranteed stable.
+
+=================================================================
+SERVICE NAMING
+==============
+
+Services should use descriptive names.
+
+Examples:
+
+ConfigurationService
+
+PackageService
+
+UpdateService
+
+SecurityService
+
+DeviceService
+
+=================================================================
+DRIVER NAMING
+=============
+
+Driver names should clearly indicate supported hardware.
+
+Examples:
+
+StorageDriver
+
+AhciDriver
+
+NvmeDriver
+
+UsbDriver
+
+AudioDriver
+
+=================================================================
+LIBRARY NAMING
+==============
+
+Libraries should describe their responsibility.
+
+Examples:
+
+RuntimeLibrary
+
+GraphicsLibrary
+
+NetworkingLibrary
+
+SecurityLibrary
+
+CompressionLibrary
+
+=================================================================
+SPECIFICATION NAMING
+====================
+
+Specification files should use:
+
+component_spec_version
+
+Examples:
+
+nxfs_spec_v1_0
+
+nconfig_spec_v1_0
+
+kernel_spec_v1_0
+
+=================================================================
+TEST NAMING
+===========
+
+Test files use:
+
+test_component_feature
+
+Examples:
+
+test_memory_allocator
+
+test_driver_loader
+
+test_nxfs_journal
+
+test_nconfig_permissions
+
+=================================================================
+VERSION IDENTIFIER NAMING
+=========================
+
+Version identifiers use:
+
+Major.Minor.Build.Revision
+
+Examples:
+
+1.0.0.0
+
+1.1.0.0
+
+2.0.0.0
+
+=================================================================
+RESERVED NAMES
+==============
+
+The following namespaces are reserved:
+
+Nebulon
+
+NX
+
+NB
+
+NCONFIG
+
+NXFS
+
+NXCRYPT
+
+Future official Nebulon technologies may reserve additional
+namespaces.
+
+=================================================================
+SUCCESS CRITERIA
+================
+
+This naming standard is considered successful when:
+
+Naming remains consistent throughout the operating system.
+
+Developers can identify component responsibilities from names.
+
+Public and internal interfaces remain distinguishable.
+
+Future expansion remains organized and maintainable.
+
+=================================================================
+APPROVAL
+========
+
+Reviewed:
+Yes
+
+Approved:
+Yes
+
+Completed:
+Yes
+
+=================================================================
+END OF DOCUMENT
+===============

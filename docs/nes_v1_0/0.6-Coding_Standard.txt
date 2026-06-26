@@ -1,0 +1,626 @@
+=================================================================
+NEBULON ENGINEERING STANDARD
+PHASE 0.6: CODING STANDARD
+Version: 1.0
+Status: Approved
+================
+
+Title:
+Nebulon OS Coding Standard
+
+Version:
+1.0
+
+Status:
+Approved
+
+Author:
+Ahan Santra
+
+Description:
+This document defines the official coding conventions,
+formatting rules, source code organization requirements,
+and development practices used throughout Nebulon OS.
+
+Dependencies:
+0.5 Specification Format
+
+Revision History:
+
+v1.0
+Initial approved coding standard.
+
+=================================================================
+PURPOSE
+=======
+
+The purpose of this standard is to ensure that Nebulon source
+code remains:
+
+Readable
+
+Consistent
+
+Maintainable
+
+Reviewable
+
+Scalable
+
+All core operating system code shall follow these rules unless
+an approved exception exists.
+
+=================================================================
+APPROVED LANGUAGES
+==================
+
+Approved core operating system languages:
+
+Assembly
+
+C17
+
+The following languages are not approved for core operating
+system development:
+
+C++
+
+Rust
+
+Python
+
+Go
+
+Java
+
+Zig
+
+Exceptions require formal architectural approval.
+
+=================================================================
+GENERAL PRINCIPLES
+==================
+
+RULE-1
+
+Code should prioritize:
+
+Correctness
+
+Reliability
+
+Security
+
+Maintainability
+
+before optimization.
+
+---
+
+RULE-2
+
+Readable code is preferred over clever code.
+
+---
+
+RULE-3
+
+All code should be understandable by future contributors.
+
+---
+
+RULE-4
+
+Code should be deterministic whenever practical.
+
+---
+
+RULE-5
+
+Undefined behavior should be avoided.
+
+=================================================================
+SOURCE FILE ORGANIZATION
+========================
+
+Recommended order:
+
+File Header
+
+Includes
+
+Macros
+
+Constants
+
+Types
+
+Global Variables
+
+Static Variables
+
+Public Functions
+
+Private Functions
+
+=================================================================
+FILE HEADER FORMAT
+==================
+
+Example:
+
+Copyright (c) YEAR Nebulon Contributors
+
+Component Name
+
+Brief Description
+
+License Information
+
+Every source file should begin with a header.
+
+=================================================================
+INDENTATION
+===========
+
+Indentation:
+
+4 Spaces
+
+Tabs are not permitted in source files.
+
+Example:
+
+if (condition)
+{
+perform_action();
+}
+
+=================================================================
+BRACE STYLE
+===========
+
+Opening braces appear on a new line.
+
+Example:
+
+if (status == NX_SUCCESS)
+{
+initialize_system();
+}
+
+Example:
+
+while (running)
+{
+process_events();
+}
+
+=================================================================
+LINE LENGTH
+===========
+
+Recommended maximum:
+
+120 Characters
+
+Exceptions allowed for:
+
+URLs
+
+Tables
+
+Generated Content
+
+=================================================================
+WHITESPACE RULES
+================
+
+Use spaces around operators.
+
+Good:
+
+value = count + 1;
+
+Bad:
+
+value=count+1;
+
+---
+
+Single blank lines should separate logical sections.
+
+=================================================================
+NAMING RULES
+============
+
+Public Functions:
+
+PascalCase
+
+Example:
+
+NxCreateFile
+
+NxCreateProcess
+
+NxMountVolume
+
+---
+
+Private Functions:
+
+snake_case
+
+Example:
+
+validate_header
+
+load_metadata
+
+allocate_region
+
+---
+
+Local Variables:
+
+snake_case
+
+Example:
+
+process_id
+
+memory_size
+
+buffer_length
+
+---
+
+Global Variables:
+
+g_
+
+Example:
+
+g_kernel_state
+
+g_system_time
+
+---
+
+Static Variables:
+
+s_
+
+Example:
+
+s_next_process_id
+
+=================================================================
+TYPE RULES
+==========
+
+Structures:
+
+PascalCase
+
+Example:
+
+ProcessObject
+
+ThreadObject
+
+DeviceDescriptor
+
+---
+
+Enumerations:
+
+PascalCase
+
+Example:
+
+ProcessState
+
+DeviceType
+
+=================================================================
+CONSTANTS
+=========
+
+Constants use:
+
+UPPER_CASE
+
+Examples:
+
+PAGE_SIZE
+
+MAX_PATH_LENGTH
+
+DEFAULT_STACK_SIZE
+
+=================================================================
+ENUM VALUES
+===========
+
+Format:
+
+TYPE_VALUE
+
+Examples:
+
+PROCESS_STATE_RUNNING
+
+PROCESS_STATE_WAITING
+
+DEVICE_TYPE_STORAGE
+
+DEVICE_TYPE_NETWORK
+
+=================================================================
+FUNCTION DESIGN RULES
+=====================
+
+Functions should:
+
+Perform One Responsibility
+
+Remain Understandable
+
+Have Clear Inputs
+
+Have Clear Outputs
+
+Large functions should be divided into smaller functions.
+
+=================================================================
+PARAMETER VALIDATION
+====================
+
+Public functions must validate:
+
+Pointers
+
+Ranges
+
+Lengths
+
+Flags
+
+Handles
+
+External input should never be trusted.
+
+=================================================================
+ERROR HANDLING
+==============
+
+Errors must be handled explicitly.
+
+Do not silently ignore failures.
+
+Example:
+
+status = NxOpenFile(...);
+
+if (status != NX_SUCCESS)
+{
+return status;
+}
+
+=================================================================
+RETURN VALUE RULES
+==================
+
+Functions should return:
+
+Status Codes
+
+Handles
+
+Pointers
+
+Structures
+
+in a consistent and documented manner.
+
+=================================================================
+MEMORY MANAGEMENT
+=================
+
+Memory allocations should:
+
+Check Results
+
+Handle Failures
+
+Release Resources Properly
+
+Avoid Leaks
+
+=================================================================
+SECURITY RULES
+==============
+
+Code must avoid:
+
+Buffer Overflows
+
+Integer Overflows
+
+Use-After-Free
+
+Null Pointer Dereferences
+
+Unchecked Inputs
+
+Security-sensitive code requires additional review.
+
+=================================================================
+COMMENT RULES
+=============
+
+Comments should explain:
+
+Why
+
+not merely:
+
+What
+
+Bad:
+
+Increment counter.
+
+counter++;
+
+Good:
+
+Increment counter to guarantee unique identifiers.
+
+counter++;
+
+=================================================================
+DOCUMENTATION RULES
+===================
+
+Public functions require documentation.
+
+Documentation should describe:
+
+Purpose
+
+Parameters
+
+Return Values
+
+Error Conditions
+
+=================================================================
+HEADER FILE RULES
+=================
+
+Header files should contain:
+
+Public Types
+
+Public Constants
+
+Public APIs
+
+Avoid exposing unnecessary internal details.
+
+=================================================================
+PREPROCESSOR RULES
+==================
+
+Use include guards.
+
+Example:
+
+#ifndef NX_MEMORY_MANAGER_H
+#define NX_MEMORY_MANAGER_H
+
+...
+
+#endif
+
+=================================================================
+MAGIC NUMBER RULES
+==================
+
+Avoid magic numbers.
+
+Good:
+
+#define PAGE_SIZE 4096
+
+Bad:
+
+buffer += 4096;
+
+=================================================================
+TESTABILITY RULES
+=================
+
+Code should be written to support:
+
+Unit Testing
+
+Integration Testing
+
+Regression Testing
+
+Whenever practical.
+
+=================================================================
+OPTIMIZATION RULES
+==================
+
+Optimization should occur only after:
+
+Correctness
+
+Testing
+
+Profiling
+
+Premature optimization is discouraged.
+
+=================================================================
+ASSEMBLY LANGUAGE RULES
+=======================
+
+Assembly should be used primarily for:
+
+Boot Code
+
+Interrupt Entry
+
+Context Switching
+
+Hardware-Specific Operations
+
+Most operating system logic should remain in C17.
+
+=================================================================
+LONG-TERM PRINCIPLE
+===================
+
+Nebulon source code should remain understandable and maintainable
+for decades.
+
+Readability and stability take precedence over short-term
+development speed.
+
+=================================================================
+SUCCESS CRITERIA
+================
+
+This standard is considered successful when:
+
+Source code remains consistent.
+
+Reviews become easier.
+
+Future contributors can understand existing code.
+
+Maintenance costs remain manageable.
+
+=================================================================
+APPROVAL
+========
+
+Reviewed:
+Yes
+
+Approved:
+Yes
+
+Completed:
+Yes
+
+=================================================================
+END OF DOCUMENT
+===============
