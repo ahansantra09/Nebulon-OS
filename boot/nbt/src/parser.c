@@ -1,0 +1,133 @@
+#include "internal.h"
+
+
+
+/*
+ * Parse NBT header
+ *
+ * Reads the header from
+ * the supplied table.
+ */
+NBT_ERROR_CODE
+nbt_parse_header(
+    NBT_HEADER *header
+)
+{
+
+    if(header == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+    return nbt_validate_header(header);
+}
+
+
+
+
+/*
+ * Locate NBT entry table
+ */
+NBT_ERROR_CODE
+nbt_parse_entries(
+    NBT_TABLE *table,
+    size_t size
+)
+{
+
+    if(table == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(size < sizeof(NBT_HEADER))
+    {
+        return NBT_ERROR_BUFFER_TOO_SMALL;
+    }
+
+
+
+    if(table->header.entry_count >
+       NBT_MAX_ENTRIES)
+    {
+        return NBT_ERROR_INVALID_ENTRY_TABLE;
+    }
+
+
+
+    size_t required_size;
+
+
+    required_size =
+        sizeof(NBT_HEADER) +
+        (sizeof(NBT_ENTRY) *
+        table->header.entry_count);
+
+
+
+    if(size < required_size)
+    {
+        return NBT_ERROR_CORRUPTED;
+    }
+
+
+
+    return NBT_SUCCESS;
+}
+
+
+
+
+
+/*
+ * Complete parser entry point
+ */
+NBT_ERROR_CODE
+nbt_parse(
+    NBT_HANDLE *handle
+)
+{
+
+    if(handle == NULL ||
+       handle->table == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    NBT_ERROR_CODE result;
+
+
+
+    /*
+     * Parse header
+     */
+    result =
+        nbt_parse_header(
+            &handle->table->header
+        );
+
+
+    if(result != NBT_SUCCESS)
+    {
+        return result;
+    }
+
+
+
+    /*
+     * Parse entries
+     */
+    result =
+        nbt_parse_entries(
+            handle->table,
+            handle->size
+        );
+
+
+
+    return result;
+}
