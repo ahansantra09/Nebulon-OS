@@ -1127,7 +1127,25 @@ NPK
 Completed: No
 
 -----------------------------------------------------------------
-STEP 1.62: SYSTEM REVIEW
+STEP 1.62: NSDK SOFTWARE DEVELOPMENT KIT ARCHITECTURE
+-----------------------------------------------------------------
+
+Description:
+Write full architecture for NSDK SDK.
+
+Start With:
+Goal
+
+End Goal:
+NSDK SDK Architecture frozen.
+
+Dependencies:
+--
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.63: SYSTEM REVIEW
 -----------------------------------------------------------------
 
 Description:
@@ -1140,7 +1158,25 @@ End Goal:
 Nebulon Architecture v1.0 approved.
 
 Dependencies:
-1.1-1.61
+1.1-1.62
+
+Completed: No
+
+-----------------------------------------------------------------
+STEP 1.64: PHASE 1 ARCHITECTURE FREEZE
+-----------------------------------------------------------------
+
+Description:
+Freeze Architecture
+
+Start With:
+All specifications completed.
+
+End Goal:
+Nebulon Architecture v1.0 approved.
+
+Dependencies:
+1.1-1.63
 
 Completed: No
 
