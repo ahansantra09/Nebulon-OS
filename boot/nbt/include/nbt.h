@@ -222,6 +222,25 @@ nbt_security_verify(
     NBT_SECURITY_CONTEXT *context
 );
 
+/*
+ * Change Edit
+ */
+NBT_ERROR_CODE
+nbt_update_entry(
+    NBT_HANDLE *handle,
+    uint32_t index,
+    const NBT_ENTRY *entry
+);
 
+/*
+ * Open existing NBT data
+ * for read/write access.
+ */
+NBT_ERROR_CODE
+nbt_open_rw(
+    NBT_HANDLE *handle,
+    void *buffer,
+    size_t size
+);
 
 #endif

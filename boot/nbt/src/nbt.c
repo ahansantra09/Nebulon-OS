@@ -56,7 +56,6 @@ nbt_open(
     size_t size
 )
 {
-
     if(handle == NULL ||
        buffer == NULL)
     {
@@ -398,5 +397,117 @@ nbt_close(
     handle->size = 0;
 
     handle->readonly = 0;
+
+}
+
+/*
+ * Open existing NBT table
+ * for read/write access.
+ */
+NBT_ERROR_CODE
+nbt_open_rw(
+    NBT_HANDLE *handle,
+    void *buffer,
+    size_t size
+)
+{
+
+    if(handle == NULL ||
+       buffer == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    if(size < sizeof(NBT_HEADER))
+    {
+        return NBT_ERROR_BUFFER_TOO_SMALL;
+    }
+
+
+
+    handle->table =
+        (NBT_TABLE *)buffer;
+
+
+
+    handle->size =
+        size;
+
+
+
+    /*
+     * Writable instance
+     */
+    handle->readonly = 0;
+
+
+
+    return NBT_SUCCESS;
+
+}
+
+/*
+ * Update boot entry
+ */
+NBT_ERROR_CODE
+nbt_update_entry(
+    NBT_HANDLE *handle,
+    uint32_t index,
+    const NBT_ENTRY *entry
+)
+{
+
+    if(handle == NULL ||
+       entry == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    NBT_ERROR_CODE result;
+
+
+
+    result =
+        nbt_check_writable(
+            handle
+        );
+
+
+
+    if(result != NBT_SUCCESS)
+    {
+        return result;
+    }
+
+
+
+    result =
+        nbt_check_index(
+            handle,
+            index
+        );
+
+
+
+    if(result != NBT_SUCCESS)
+    {
+        return result;
+    }
+
+
+
+    nbt_memory_copy(
+        &handle->table->entries[index],
+        entry,
+        sizeof(NBT_ENTRY)
+    );
+
+
+
+    return NBT_SUCCESS;
 
 }

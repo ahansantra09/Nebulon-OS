@@ -110,7 +110,7 @@ nbt_validate_entry(
     /*
      * Kernel path required
      */
-    if(entry->kernel_path[0] == '\0')
+    if(entry->nbm_path[0] == '\0')
     {
         return NBT_ERROR_INVALID_PATH;
     }

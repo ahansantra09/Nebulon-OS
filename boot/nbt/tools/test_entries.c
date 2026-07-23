@@ -36,7 +36,7 @@ int test_boot_entry(void)
         'A';
 
 
-    table.entries[0].kernel_path[0] =
+    table.entries[0].nbm_path[0] =
         'N';
 
 

@@ -38,7 +38,7 @@ int test_writer(void)
         'B';
 
 
-    table.entries[0].kernel_path[0] =
+    table.entries[0].nbm_path[0] =
         'K';
 
 

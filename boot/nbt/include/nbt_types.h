@@ -174,21 +174,14 @@ typedef struct
     /*
      * Kernel path
      */
-    char kernel_path[NBT_PATH_LENGTH];
-
-
-
-    /*
-     * Runtime path
-     */
-    char runtime_path[NBT_PATH_LENGTH];
+    char nbm_path[NBT_PATH_LENGTH];
 
 
 
     /*
      * Reserved extension area
      */
-    uint8_t reserved[64];
+    uint8_t reserved[320];
 
 
 } NBT_ENTRY;
