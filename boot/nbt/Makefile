@@ -21,10 +21,21 @@ AR := ar
 
 
 CFLAGS := \
-	-std=c17 \
-	-Wall \
-	-Wextra \
-	-Iinclude 
+    -std=c17 \
+    -Wall \
+    -Wextra \
+    -ffreestanding \
+    -fno-stack-protector \
+    -fno-stack-check \
+    -fshort-wchar \
+    -fpic \
+    -mno-red-zone \
+    -maccumulate-outgoing-args \
+    -mno-mmx \
+    -mno-sse \
+    -mno-sse2 \
+    -Iinclude \
+    -I../gnu-efi/inc
 
 
 # ============================================================

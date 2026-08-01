@@ -1,0 +1,7853 @@
+
+===== FILE: tools/mknbm/imports.c =====
+/*
+ * ============================================================
+ * Nebulon Import Table Builder
+ *
+ * Reads undefined ELF symbols and converts them into the
+ * Nebulon Import Table.
+ *
+ * Phase 2.2
+ * ============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+/*
+ * Add one import.
+ */
+/*
+ * Add one import.
+ */
+static MKNBM_ERROR
+nbm_add_import(
+    MKNBM_ELF *image,
+    const char *name
+)
+{
+    NBM_IMPORT *imports;
+
+    imports =
+        NBM_REALLOC(
+            image->imports,
+            sizeof(NBM_IMPORT) *
+            (image->import_count + 1)
+        );
+
+    if(imports == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+    image->imports =
+        imports;
+
+    imports =
+        &image->imports[
+            image->import_count
+        ];
+
+    memset(
+        imports,
+        0,
+        sizeof(NBM_IMPORT)
+    );
+
+    strncpy(
+        imports->symbol,
+        name,
+        sizeof(imports->symbol) - 1
+    );
+
+    image->import_count++;
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+
+
+/*
+ * Build import table.
+ */
+MKNBM_ERROR
+elf_build_imports(
+    MKNBM_ELF *image
+)
+{
+
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    image->imports = NULL;
+    image->import_count = 0;
+
+
+
+    for(uint32_t i = 0;
+        i < image->symbol_count;
+        i++)
+    {
+
+        Elf64_Sym *symbol =
+            &image->symbols[i];
+
+
+
+        /*
+         * Skip symbols that are
+         * defined locally.
+         */
+        if(symbol->st_shndx != SHN_UNDEF)
+        {
+            continue;
+        }
+
+
+
+        const char *name =
+            elf_symbol_name(
+                image,
+                symbol,
+                0
+            );
+
+
+
+        if(name == NULL)
+        {
+            continue;
+        }
+
+
+
+        if(name[0] == '\0')
+        {
+            continue;
+        }
+
+
+
+        MKNBM_ERROR result =
+            nbm_add_import(
+                image,
+                name
+            );
+
+
+
+        if(result !=
+           NBM_SUCCESS)
+        {
+            return result;
+        }
+
+    }
+
+
+
+    return MKNBM_SUCCESS;
+
+}
+
+===== FILE: tools/mknbm/internal.h =====
+#ifndef NEBULON_MKNBM_INTERNAL_H
+#define NEBULON_MKNBM_INTERNAL_H
+
+/*
+ * ============================================================
+ * Nebulon Module Builder
+ *
+ * File:
+ * internal.h
+ *
+ * Purpose:
+ * Internal definitions used by mknbm.
+ *
+ * This header is NOT part of the public API.
+ * ============================================================
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#include <elf.h>
+
+#include "../include/nbm.h"
+
+/*
+ * ------------------------------------------------------------
+ * Maximum path length
+ * ------------------------------------------------------------
+ */
+
+#define MKNBM_MAX_PATH_LENGTH    512
+
+
+
+/*
+ * ------------------------------------------------------------
+ * Error codes
+ * ------------------------------------------------------------
+ */
+
+typedef enum
+{
+
+    MKNBM_SUCCESS = 0,
+
+    MKNBM_ERROR_INVALID_PARAMETER,
+
+    MKNBM_ERROR_OUT_OF_MEMORY,
+
+    MKNBM_ERROR_FILE_OPEN,
+
+    MKNBM_ERROR_FILE_READ,
+
+    MKNBM_ERROR_FILE_WRITE,
+
+    MKNBM_ERROR_INVALID_ELF,
+
+    MKNBM_ERROR_INVALID_NBM,
+
+    MKNBM_ERROR_UNSUPPORTED,
+
+    MKNBM_ERROR_INTERNAL
+
+} MKNBM_ERROR;
+
+
+
+/*
+ * ------------------------------------------------------------
+ * ELF image
+ * ------------------------------------------------------------
+ */
+
+typedef struct
+{
+
+    /*
+     * Complete ELF file
+     */
+    void *buffer;
+
+    size_t size;
+
+
+
+    /*
+     * ELF header
+     */
+    Elf64_Ehdr header;
+
+
+
+    /*
+     * Section table
+     */
+    Elf64_Shdr *sections;
+
+    uint32_t section_count;
+
+
+
+    /*
+     * Symbols
+     */
+    Elf64_Sym *symbols;
+
+    uint32_t symbol_count;
+
+
+
+    /*
+     * Dynamic symbols
+     */
+    Elf64_Sym *dynamic_symbols;
+
+    uint32_t dynamic_symbol_count;
+
+
+
+    /*
+     * String tables
+     */
+    char *string_table;
+
+    uint32_t string_table_size;
+
+
+    char *dynamic_string_table;
+
+    uint32_t dynamic_string_table_size;
+
+
+
+    /*
+     * Relocations
+     */
+    NBM_RELOCATION *relocations;
+
+    uint32_t relocation_count;
+
+
+
+    /*
+     * Imports
+     */
+    NBM_IMPORT *imports;
+
+    uint32_t import_count;
+
+
+
+    /*
+     * Exports
+     */
+    NBM_EXPORT *exports;
+
+    uint32_t export_count;
+
+
+} MKNBM_ELF;
+
+
+
+/*
+ * ------------------------------------------------------------
+ * Output image
+ * ------------------------------------------------------------
+ */
+
+typedef struct
+{
+    uint8_t *buffer;
+
+    uint64_t size;
+
+    uint64_t relocation_offset;
+
+    uint64_t import_offset;
+
+    uint64_t export_offset;
+
+} NBM_IMAGE;
+
+const char *
+elf_symbol_name(
+    MKNBM_ELF *image,
+    Elf64_Sym *symbol,
+    int demangle
+);
+
+
+/*
+ * ------------------------------------------------------------
+ * Builder context
+ * ------------------------------------------------------------
+ */
+
+typedef struct
+{
+
+    /*
+     * Input ELF
+     */
+    char input_file[MKNBM_MAX_PATH_LENGTH];
+
+
+
+    /*
+     * Output NBM
+     */
+    char output_file[MKNBM_MAX_PATH_LENGTH];
+
+
+
+    /*
+     * ELF image
+     */
+    MKNBM_ELF elf;
+
+
+
+    /*
+     * Generated image
+     */
+    NBM_IMAGE image;
+
+} MKNBM_CONTEXT;
+
+
+
+/*
+ * ============================================================
+ * Lifecycle
+ * ============================================================
+ */
+
+MKNBM_ERROR
+mknbm_initialize(
+    MKNBM_CONTEXT *Context
+);
+
+void
+mknbm_destroy(
+    MKNBM_CONTEXT *Context
+);
+
+
+
+/*
+ * ============================================================
+ * CLI
+ * ============================================================
+ */
+
+MKNBM_ERROR
+mknbm_parse_arguments(
+    MKNBM_CONTEXT *Context,
+    int argc,
+    char **argv
+);
+
+
+
+/*
+ * ============================================================
+ * ELF
+ * ============================================================
+ */
+
+MKNBM_ERROR
+mknbm_load_elf(
+    MKNBM_CONTEXT *Context
+);
+
+
+
+/*
+ * ============================================================
+ * Build
+ * ============================================================
+ */
+
+MKNBM_ERROR
+mknbm_build_image(
+    MKNBM_CONTEXT *Context
+);
+
+
+
+/*
+ * ============================================================
+ * Output
+ * ============================================================
+ */
+
+MKNBM_ERROR
+mknbm_write_output(
+    MKNBM_CONTEXT *Context
+);
+
+/*
+============================================================
+ELF
+============================================================
+*/
+
+MKNBM_ERROR
+elf_load(
+    const char *path,
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_read_sections(
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_read_symbols(
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_read_strings(
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_read_relocations(
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_build_imports(
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_build_exports(
+    MKNBM_ELF *image
+);
+
+
+const char *
+elf_symbol_name(
+    MKNBM_ELF *image,
+    Elf64_Sym *symbol,
+    int dynamic
+);
+
+MKNBM_ERROR
+mknbm_layout_image(
+    MKNBM_CONTEXT *Context
+);
+
+
+MKNBM_ERROR
+mknbm_write_output(
+    MKNBM_CONTEXT *Context
+);
+#endif
+
+
+===== FILE: tools/mknbm/mknbm.c =====
+/*
+ * Nebulon Module Builder
+ *
+ * File:
+ * mknbm.c
+ *
+ * Compatibility layer for CLI
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+
+MKNBM_ERROR
+mknbm_initialize(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    memset(
+        Context,
+        0,
+        sizeof(MKNBM_CONTEXT)
+    );
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+
+
+void
+mknbm_destroy(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+        return;
+
+
+
+    if(Context->image.buffer)
+    {
+        NBM_FREE(Context->image.buffer);
+        Context->image.buffer = NULL;
+    }
+
+
+
+    if(Context->elf.buffer)
+    {
+        NBM_FREE(Context->elf.buffer);
+        Context->elf.buffer = NULL;
+    }
+
+
+
+    if(Context->elf.sections)
+    {
+        NBM_FREE(Context->elf.sections);
+        Context->elf.sections = NULL;
+    }
+
+
+
+    if(Context->elf.symbols)
+    {
+        NBM_FREE(Context->elf.symbols);
+        Context->elf.symbols = NULL;
+    }
+
+
+
+    if(Context->elf.string_table)
+    {
+        NBM_FREE(Context->elf.string_table);
+        Context->elf.string_table = NULL;
+    }
+
+
+
+    if(Context->elf.dynamic_string_table)
+    {
+        NBM_FREE(Context->elf.dynamic_string_table);
+        Context->elf.dynamic_string_table = NULL;
+    }
+
+
+
+    if(Context->elf.relocations)
+    {
+        NBM_FREE(Context->elf.relocations);
+        Context->elf.relocations = NULL;
+    }
+
+
+
+    if(Context->elf.imports)
+    {
+        NBM_FREE(Context->elf.imports);
+        Context->elf.imports = NULL;
+    }
+
+
+
+    if(Context->elf.exports)
+    {
+        NBM_FREE(Context->elf.exports);
+        Context->elf.exports = NULL;
+    }
+    memset(
+        Context,
+        0,
+        sizeof(MKNBM_CONTEXT)
+    );
+}
+
+
+
+
+
+
+MKNBM_ERROR
+mknbm_load_elf(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    return elf_load(
+        Context->input_file,
+        &Context->elf
+    );
+}
+
+
+
+
+
+
+MKNBM_ERROR
+mknbm_build_image(
+    MKNBM_CONTEXT *Context
+)
+{
+    MKNBM_ERROR result;
+
+
+
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    /*
+     * Read ELF sections
+     */
+
+    result =
+        elf_read_sections(
+            &Context->elf
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        goto fail;
+    }
+
+
+
+
+
+    /*
+     * Read strings
+     */
+
+    result =
+        elf_read_strings(
+            &Context->elf
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        goto fail;
+    }
+
+
+
+
+
+    /*
+     * Read symbols
+     */
+
+    result =
+        elf_read_symbols(
+            &Context->elf
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        goto fail;
+    }
+
+
+
+
+
+    /*
+     * Allocate NBM image buffer
+     */
+
+    Context->image.size =
+        4096 * 16;
+
+
+
+    Context->image.buffer =
+        NBM_MALLOC(
+            Context->image.size
+        );
+
+
+    if(Context->image.buffer == NULL)
+    {
+        result =
+            MKNBM_ERROR_OUT_OF_MEMORY;
+
+        goto fail;
+    }
+
+
+
+    memset(
+        Context->image.buffer,
+        0,
+        Context->image.size
+    );
+
+
+
+
+
+    /*
+     * Create NBM header
+     */
+
+    NBM_HEADER *Header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    Header->magic =
+        NBM_MAGIC;
+
+
+
+
+
+
+    /*
+     * Calculate layout
+     */
+
+    result =
+        mknbm_layout_image(
+            Context
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        goto fail;
+    }
+
+
+
+    return MKNBM_SUCCESS;
+
+
+
+fail:
+
+    return result;
+}
+
+===== FILE: tools/mknbm/symbols.c =====
+/*
+ * ==============================================================
+ * Nebulon ELF Symbol Reader
+ *
+ * Reads:
+ *
+ *      .symtab
+ *      .dynsym
+ *
+ * Used by:
+ *
+ *      Relocations
+ *      Imports
+ *      Exports
+ *
+ * Phase 2.2
+ * ==============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+/*
+ * --------------------------------------------------------------
+ * Load one symbol table
+ * --------------------------------------------------------------
+ */
+static MKNBM_ERROR
+elf_load_symbol_table(
+    FILE *file,
+    Elf64_Shdr *section,
+    Elf64_Sym **symbols,
+    uint32_t *count
+)
+{
+    if(file == NULL ||
+       section == NULL ||
+       symbols == NULL ||
+       count == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+    *count =
+        (uint32_t)(
+            section->sh_size /
+            sizeof(Elf64_Sym)
+        );
+
+    *symbols =
+        NBM_MALLOC(
+            section->sh_size
+        );
+
+    if(*symbols == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+    fseek(
+        file,
+        section->sh_offset,
+        SEEK_SET
+    );
+
+    if(fread(
+            *symbols,
+            sizeof(Elf64_Sym),
+            *count,
+            file
+        ) != *count)
+    {
+        NBM_FREE(*symbols);
+
+        *symbols = NULL;
+        *count   = 0;
+
+        return MKNBM_ERROR_FILE_READ;
+    }
+
+    return MKNBM_SUCCESS;
+}
+
+/*
+ * --------------------------------------------------------------
+ * Read all ELF symbol tables
+ * --------------------------------------------------------------
+ */
+MKNBM_ERROR
+elf_read_symbols(
+    MKNBM_ELF *image
+)
+{
+    FILE *file;
+
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+    file =
+        fopen(
+            "test.elf",
+            "rb"
+        );
+
+    if(file == NULL)
+    {
+        return MKNBM_ERROR_FILE_OPEN;
+    }
+
+    image->symbol_count = 0;
+    image->symbols = NULL;
+
+    /*
+     * DO NOT reset image->string_table here.
+     *
+     * strings.c already loaded:
+     *
+     *      image->string_table
+     *      image->dynamic_string_table
+     *
+     * This function only loads symbol tables.
+     */
+
+    for(uint32_t i = 0;
+        i < image->section_count;
+        i++)
+    {
+        Elf64_Shdr *section =
+            &image->sections[i];
+
+        switch(section->sh_type)
+        {
+            /*
+             * Static symbol table
+             */
+            case SHT_SYMTAB:
+
+                if(elf_load_symbol_table(
+                        file,
+                        section,
+                        &image->symbols,
+                        &image->symbol_count)
+                    != MKNBM_SUCCESS)
+                {
+                    fclose(file);
+
+                    return MKNBM_ERROR_INVALID_ELF;
+                }
+
+                break;
+
+            /*
+             * Dynamic symbol table
+             *
+             * Only load if no normal symbol table exists.
+             */
+            case SHT_DYNSYM:
+
+                if(image->symbols == NULL)
+                {
+                    if(elf_load_symbol_table(
+                            file,
+                            section,
+                            &image->symbols,
+                            &image->symbol_count)
+                        != MKNBM_SUCCESS)
+                    {
+                        fclose(file);
+
+                        return MKNBM_ERROR_INVALID_ELF;
+                    }
+                }
+
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    fclose(file);
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm/sections.c =====
+/*
+ * =============================================================
+ * Nebulon ELF Section Reader
+ *
+ * Reads ELF sections required to build an NBM image.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+
+
+
+/*
+ * Get section name
+ */
+static const char *
+elf_section_name(
+    MKNBM_ELF *image,
+    uint32_t index
+)
+{
+    if(image == NULL)
+        return NULL;
+
+
+    if(index >= image->section_count)
+        return NULL;
+
+
+    Elf64_Shdr *string_section =
+        &image->sections[
+            image->header.e_shstrndx
+        ];
+
+
+    if(image->buffer == NULL)
+        return NULL;
+
+
+    return
+        (char *)image->buffer +
+        string_section->sh_offset +
+        image->sections[index].sh_name;
+}
+
+
+
+/*
+ * Read ELF sections
+ */
+MKNBM_ERROR
+elf_read_sections(
+    MKNBM_ELF *image
+)
+{
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(image->buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_ELF;
+    }
+
+
+
+    /*
+     * Validate section table
+     */
+    if(image->sections == NULL)
+    {
+        return MKNBM_ERROR_INVALID_ELF;
+    }
+
+
+
+    for(uint32_t i = 0;
+        i < image->section_count;
+        i++)
+    {
+
+        Elf64_Shdr *section =
+            &image->sections[i];
+
+
+        const char *name =
+            elf_section_name(
+                image,
+                i
+            );
+
+
+        if(name == NULL)
+        {
+            continue;
+        }
+
+
+
+        /*
+         * Ignore empty sections
+         */
+        if(section->sh_size == 0)
+        {
+            continue;
+        }
+
+
+
+        /*
+         * Verify bounds
+         */
+        if(section->sh_offset +
+           section->sh_size >
+           image->size)
+        {
+            return MKNBM_ERROR_INVALID_ELF;
+        }
+
+
+
+        /*
+         * Future:
+         *
+         * NBM layout builder will use
+         * these section headers directly.
+         *
+         * We do not copy .text/.data here.
+         */
+
+
+
+        if(strcmp(name, ".text") == 0)
+        {
+            /*
+             * Code section
+             */
+            section->sh_flags |= SHF_ALLOC;
+        }
+
+
+
+        else if(strcmp(name, ".data") == 0)
+        {
+            /*
+             * Writable data
+             */
+            section->sh_flags |= SHF_ALLOC;
+        }
+
+
+
+        else if(strcmp(name, ".rodata") == 0)
+        {
+            /*
+             * Read-only data
+             */
+            section->sh_flags |= SHF_ALLOC;
+        }
+
+
+
+        else if(strcmp(name, ".bss") == 0)
+        {
+            /*
+             * NOBITS section.
+             *
+             * Size is stored in
+             * section header.
+             */
+        }
+
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm/memory.h =====
+/*
+==============================================================
+Nebulon Module Builder
+
+File:
+memory.h
+
+Purpose:
+Memory allocation, tracking, leak detection and debugging.
+
+==============================================================
+*/
+
+#ifndef NBM_MEMORY_H
+#define NBM_MEMORY_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+/*
+==============================================================
+Configuration
+==============================================================
+*/
+
+#define NBM_MEMORY_DEBUG 1
+
+#define NBM_MEMORY_HEADER_MAGIC 0x4E424D48u
+#define NBM_MEMORY_FOOTER_MAGIC 0x484D424Eu
+
+/*
+==============================================================
+Allocation Header
+==============================================================
+*/
+
+typedef struct MEMORY_HEADER
+{
+    uint32_t magic;
+
+    uint64_t allocation_id;
+
+    size_t size;
+
+    const char *file;
+    const char *function;
+    int line;
+
+    struct MEMORY_HEADER *prev;
+    struct MEMORY_HEADER *next;
+
+} MEMORY_HEADER;
+
+/*
+==============================================================
+Allocation Footer
+==============================================================
+*/
+
+typedef struct MEMORY_FOOTER
+{
+    uint32_t magic;
+
+} MEMORY_FOOTER;
+
+/*
+==============================================================
+Statistics
+==============================================================
+*/
+
+typedef struct MEMORY_STATS
+{
+    uint64_t allocations;
+
+    uint64_t frees;
+
+    uint64_t bytes_allocated;
+
+    uint64_t bytes_freed;
+
+    uint64_t current_bytes;
+
+    uint64_t peak_bytes;
+
+} MEMORY_STATS;
+
+/*
+==============================================================
+API
+==============================================================
+*/
+
+void
+nbm_memory_initialize(
+    void
+);
+
+void
+nbm_memory_shutdown(
+    void
+);
+
+void *
+nbm_malloc(
+    size_t size,
+    const char *file,
+    const char *function,
+    int line
+);
+
+void *
+nbm_calloc(
+    size_t count,
+    size_t size,
+    const char *file,
+    const char *function,
+    int line
+);
+
+void *
+nbm_realloc(
+    void *pointer,
+    size_t new_size,
+    const char *file,
+    const char *function,
+    int line
+);
+
+void
+nbm_free(
+    void *pointer
+);
+
+void
+nbm_memory_dump_leaks(
+    void
+);
+
+void
+nbm_memory_dump_statistics(
+    void
+);
+
+bool
+nbm_memory_validate(
+    void *pointer
+);
+
+/*
+==============================================================
+Macros
+==============================================================
+*/
+
+#define NBM_MALLOC(size) \
+    nbm_malloc( \
+        (size), \
+        __FILE__, \
+        __func__, \
+        __LINE__)
+
+#define NBM_CALLOC(count,size) \
+    nbm_calloc( \
+        (count), \
+        (size), \
+        __FILE__, \
+        __func__, \
+        __LINE__)
+
+#define NBM_REALLOC(ptr,size) \
+    nbm_realloc( \
+        (ptr), \
+        (size), \
+        __FILE__, \
+        __func__, \
+        __LINE__)
+
+#define NBM_FREE(ptr) \
+    nbm_free(ptr)
+
+#endif
+
+===== FILE: tools/mknbm/exports.c =====
+/*
+ * =============================================================
+ * Nebulon Export Table Builder
+ *
+ * Builds the NBM export table from symbols explicitly marked
+ * with the NBM_EXPORT attribute.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+/*
+ * Add one export
+ */
+static MKNBM_ERROR
+nbm_add_export(
+    MKNBM_ELF *image,
+    const char *name,
+    uint64_t address
+)
+{
+    if(image == NULL ||
+       name == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    NBM_EXPORT *exports =
+        NBM_REALLOC(
+            image->exports,
+            sizeof(NBM_EXPORT) *
+            (image->export_count + 1)
+        );
+
+
+    if(exports == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    image->exports =
+        exports;
+
+
+
+    exports =
+        &image->exports[
+            image->export_count
+        ];
+
+
+
+    memset(
+        exports,
+        0,
+        sizeof(NBM_EXPORT)
+    );
+
+
+
+    strncpy(
+        exports->symbol,
+        name,
+        sizeof(exports->symbol) - 1
+    );
+
+
+
+    exports->address =
+        address;
+
+
+
+    image->export_count++;
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Build export table
+ */
+MKNBM_ERROR
+elf_build_exports(
+    MKNBM_ELF *image
+)
+{
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    image->exports = NULL;
+
+    image->export_count = 0;
+
+
+
+    for(uint32_t i = 0;
+        i < image->symbol_count;
+        i++)
+    {
+
+        Elf64_Sym *symbol =
+            &image->symbols[i];
+
+
+
+        /*
+         * Undefined symbols
+         * cannot be exported.
+         */
+        if(symbol->st_shndx == SHN_UNDEF)
+        {
+            continue;
+        }
+
+
+
+        /*
+         * Export only functions.
+         */
+        if(ELF64_ST_TYPE(symbol->st_info)
+            != STT_FUNC)
+        {
+            continue;
+        }
+
+
+
+        const char *name =
+            elf_symbol_name(
+                image,
+                symbol,
+                0
+            );
+
+
+
+        if(name == NULL)
+        {
+            continue;
+        }
+
+
+
+        /*
+         * Temporary export marker.
+         *
+         * Later replaced by
+         * NBM_EXPORT attribute.
+         */
+        if(strncmp(
+                name,
+                "__nbm_export_",
+                13)
+            != 0)
+        {
+            continue;
+        }
+
+
+
+        MKNBM_ERROR result =
+            nbm_add_export(
+                image,
+                name + 13,
+                symbol->st_value
+            );
+
+
+
+        if(result != MKNBM_SUCCESS)
+        {
+            return result;
+        }
+
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm/validate.c =====
+/*
+ * =============================================================
+ * Nebulon Module Builder
+ *
+ * File:
+ * validate.c
+ *
+ * Purpose:
+ * Validate a completed NBM image before serialization.
+ *
+ * =============================================================
+ */
+
+#include "internal.h"
+
+
+
+/*
+ * Validate NBM header
+ */
+static MKNBM_ERROR
+validate_header(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+    if(Context->image.size <
+       sizeof(NBM_HEADER))
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    NBM_HEADER *header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    if(header->magic != NBM_MAGIC)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    if(header->version_major !=
+       NBM_VERSION_MAJOR)
+    {
+        return MKNBM_ERROR_UNSUPPORTED;
+    }
+
+
+
+    if(header->image_size >
+       Context->image.size)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Validate sections
+ */
+static MKNBM_ERROR
+validate_sections(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context->elf.sections == NULL)
+    {
+        return MKNBM_SUCCESS;
+    }
+
+
+
+    for(uint32_t i = 0;
+        i < Context->elf.section_count;
+        i++)
+    {
+        Elf64_Shdr *section =
+            &Context->elf.sections[i];
+
+
+        if(section->sh_offset +
+           section->sh_size >
+           Context->elf.size)
+        {
+            return MKNBM_ERROR_INVALID_ELF;
+        }
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Validate relocations
+ */
+static MKNBM_ERROR
+validate_relocations(
+    MKNBM_CONTEXT *Context
+)
+{
+    NBM_HEADER *header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    if(header->relocation_count == 0)
+    {
+        return MKNBM_SUCCESS;
+    }
+
+
+
+    if(header->relocation_table_offset >=
+       header->image_size)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Validate imports
+ */
+static MKNBM_ERROR
+validate_imports(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context->elf.imports == NULL)
+    {
+        return MKNBM_SUCCESS;
+    }
+
+
+
+    for(uint32_t i = 0;
+        i < Context->elf.import_count;
+        i++)
+    {
+        NBM_IMPORT *Import =
+            &Context->elf.imports[i];
+
+
+        if(Import->symbol[0] == '\0')
+        {
+            return MKNBM_ERROR_INVALID_NBM;
+        }
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Validate exports
+ */
+static MKNBM_ERROR
+validate_exports(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context->elf.exports == NULL)
+    {
+        return MKNBM_SUCCESS;
+    }
+
+
+
+    for(uint32_t i = 0;
+        i < Context->elf.export_count;
+        i++)
+    {
+        NBM_EXPORT *Export =
+            &Context->elf.exports[i];
+
+
+        if(Export->symbol[0] == '\0')
+        {
+            return MKNBM_ERROR_INVALID_NBM;
+        }
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Validate entry point
+ */
+static MKNBM_ERROR
+validate_entry(
+    MKNBM_CONTEXT *Context
+)
+{
+    NBM_HEADER *header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    if(header->entry_point >=
+       header->image_size)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * =============================================================
+ * Validate complete NBM image
+ * =============================================================
+ */
+MKNBM_ERROR
+mknbm_validate_image(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    MKNBM_ERROR Result;
+
+
+
+    Result =
+        validate_header(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    Result =
+        validate_sections(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    Result =
+        validate_relocations(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    Result =
+        validate_imports(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    Result =
+        validate_exports(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    Result =
+        validate_entry(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm/builder.c =====
+/*
+ * =============================================================
+ * Nebulon Module Builder
+ *
+ * File:
+ * builder.c
+ *
+ * Purpose:
+ * Build a valid .nbm image.
+ *
+ * Specification:
+ * NBM v1.0
+ * =============================================================
+ */
+
+#include "internal.h"
+
+
+
+
+
+/*
+ * Set preferred image base
+ */
+MKNBM_ERROR
+mknbm_set_image_base(
+    MKNBM_CONTEXT *Context,
+    uint64_t Base
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+    NBM_HEADER *Header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    Header->preferred_base =
+        Base;
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Set entry point
+ */
+MKNBM_ERROR
+mknbm_set_entry(
+    MKNBM_CONTEXT *Context,
+    uint64_t Offset
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+    NBM_HEADER *Header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    Header->entry_point =
+        Offset;
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Finalize NBM header
+ */
+MKNBM_ERROR
+mknbm_finalize(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    NBM_HEADER *Header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    Header->image_size =
+        Context->image.size;
+
+
+
+    Header->section_count =
+        Context->elf.section_count;
+
+
+
+    Header->relocation_count =
+        Context->elf.relocation_count;
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Copy final image to output buffer
+ */
+MKNBM_ERROR
+mknbm_write_image(
+    MKNBM_CONTEXT *Context,
+    void *Buffer,
+    size_t BufferSize
+)
+{
+    if(Context == NULL ||
+       Buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    if(BufferSize <
+       Context->image.size)
+    {
+        return MKNBM_ERROR_INTERNAL;
+    }
+
+
+
+    memcpy(
+        Buffer,
+        Context->image.buffer,
+        Context->image.size
+    );
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm/memory.c =====
+/*
+==============================================================
+Nebulon Module Builder
+
+File:
+memory.c
+
+Purpose:
+Memory allocation, tracking and debugging.
+==============================================================
+*/
+
+#include "memory.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/*
+==============================================================
+Globals
+==============================================================
+*/
+
+static MEMORY_HEADER *MemoryHead = NULL;
+static MEMORY_HEADER *MemoryTail = NULL;
+
+static MEMORY_STATS MemoryStats;
+
+static uint64_t NextAllocationId = 1;
+
+/*
+==============================================================
+Helpers
+==============================================================
+*/
+
+static MEMORY_HEADER *
+memory_header_from_pointer(
+    void *Pointer
+)
+{
+    if(Pointer == NULL)
+    {
+        return NULL;
+    }
+
+    return
+        (MEMORY_HEADER *)
+        (
+            (uint8_t *)Pointer -
+            sizeof(MEMORY_HEADER)
+        );
+}
+
+static MEMORY_FOOTER *
+memory_footer_from_header(
+    MEMORY_HEADER *Header
+)
+{
+    return
+        (MEMORY_FOOTER *)
+        (
+            (uint8_t *)Header +
+            sizeof(MEMORY_HEADER) +
+            Header->size
+        );
+}
+
+/*
+==============================================================
+Linked List
+==============================================================
+*/
+
+static void
+memory_insert(
+    MEMORY_HEADER *Header
+)
+{
+    Header->prev =
+        MemoryTail;
+
+    Header->next =
+        NULL;
+
+    if(MemoryTail)
+    {
+        MemoryTail->next =
+            Header;
+    }
+    else
+    {
+        MemoryHead =
+            Header;
+    }
+
+    MemoryTail =
+        Header;
+}
+
+static void
+memory_remove(
+    MEMORY_HEADER *Header
+)
+{
+    if(Header->prev)
+    {
+        Header->prev->next =
+            Header->next;
+    }
+    else
+    {
+        MemoryHead =
+            Header->next;
+    }
+
+    if(Header->next)
+    {
+        Header->next->prev =
+            Header->prev;
+    }
+    else
+    {
+        MemoryTail =
+            Header->prev;
+    }
+
+    Header->prev = NULL;
+    Header->next = NULL;
+}
+
+/*
+==============================================================
+Initialization
+==============================================================
+*/
+
+void
+nbm_memory_initialize(
+    void
+)
+{
+    memset(
+        &MemoryStats,
+        0,
+        sizeof(MemoryStats)
+    );
+
+    MemoryHead = NULL;
+    MemoryTail = NULL;
+
+    NextAllocationId = 1;
+}
+
+/*
+==============================================================
+Validation
+==============================================================
+*/
+
+bool
+nbm_memory_validate(
+    void *Pointer
+)
+{
+    MEMORY_HEADER *Header;
+    MEMORY_FOOTER *Footer;
+
+    if(Pointer == NULL)
+    {
+        return false;
+    }
+
+    Header =
+        memory_header_from_pointer(
+            Pointer
+        );
+
+    if(Header->magic !=
+       NBM_MEMORY_HEADER_MAGIC)
+    {
+        fprintf(
+            stderr,
+            "NBM: invalid memory header (%p)\n",
+            Pointer
+        );
+
+        return false;
+    }
+
+    Footer =
+        memory_footer_from_header(
+            Header
+        );
+
+    if(Footer->magic !=
+       NBM_MEMORY_FOOTER_MAGIC)
+    {
+        fprintf(
+            stderr,
+            "NBM: buffer overrun detected (%p)\n",
+            Pointer
+        );
+
+        return false;
+    }
+
+    return true;
+}
+
+/*
+==============================================================
+Malloc
+==============================================================
+*/
+
+void *
+nbm_malloc(
+    size_t Size,
+    const char *File,
+    const char *Function,
+    int Line
+)
+{
+    MEMORY_HEADER *Header;
+    MEMORY_FOOTER *Footer;
+    void *UserPointer;
+
+    if(Size == 0)
+    {
+        return NULL;
+    }
+
+    Header =
+        (MEMORY_HEADER *)malloc(
+            sizeof(MEMORY_HEADER) +
+            Size +
+            sizeof(MEMORY_FOOTER)
+        );
+
+    if(Header == NULL)
+    {
+        return NULL;
+    }
+
+    Header->magic =
+        NBM_MEMORY_HEADER_MAGIC;
+
+    Header->allocation_id =
+        NextAllocationId++;
+
+    Header->size =
+        Size;
+
+    Header->file =
+        File;
+
+    Header->function =
+        Function;
+
+    Header->line =
+        Line;
+
+    Header->prev = NULL;
+    Header->next = NULL;
+
+    UserPointer =
+        (uint8_t *)Header +
+        sizeof(MEMORY_HEADER);
+
+    Footer =
+        (MEMORY_FOOTER *)
+        (
+            (uint8_t *)UserPointer +
+            Size
+        );
+
+    Footer->magic =
+        NBM_MEMORY_FOOTER_MAGIC;
+
+    memory_insert(
+        Header
+    );
+
+    MemoryStats.allocations++;
+
+    MemoryStats.bytes_allocated +=
+        Size;
+
+    MemoryStats.current_bytes +=
+        Size;
+
+    if(MemoryStats.current_bytes >
+       MemoryStats.peak_bytes)
+    {
+        MemoryStats.peak_bytes =
+            MemoryStats.current_bytes;
+    }
+
+#if NBM_MEMORY_DEBUG
+
+    printf(
+        "[ALLOC #%llu] %p (%zu bytes) %s:%d (%s)\n",
+        (unsigned long long)
+        Header->allocation_id,
+        UserPointer,
+        Size,
+        File,
+        Line,
+        Function
+    );
+
+#endif
+
+    return UserPointer;
+}
+
+/*
+==============================================================
+Calloc
+==============================================================
+*/
+
+void *
+nbm_calloc(
+    size_t Count,
+    size_t Size,
+    const char *File,
+    const char *Function,
+    int Line
+)
+{
+    size_t Total;
+    void *Pointer;
+
+    if(Count == 0 ||
+       Size == 0)
+    {
+        return NULL;
+    }
+
+    Total =
+        Count * Size;
+
+    Pointer =
+        nbm_malloc(
+            Total,
+            File,
+            Function,
+            Line
+        );
+
+    if(Pointer != NULL)
+    {
+        memset(
+            Pointer,
+            0,
+            Total
+        );
+    }
+
+    return Pointer;
+}
+
+/*
+==============================================================
+Reallocate Memory
+==============================================================
+*/
+
+void *
+nbm_realloc(
+    void *Pointer,
+    size_t NewSize,
+    const char *File,
+    const char *Function,
+    int Line
+)
+{
+    MEMORY_HEADER *Header;
+    void *NewPointer;
+    size_t CopySize;
+
+    if(Pointer == NULL)
+    {
+        return
+            nbm_malloc(
+                NewSize,
+                File,
+                Function,
+                Line
+            );
+    }
+
+    if(NewSize == 0)
+    {
+        nbm_free(
+            Pointer
+        );
+
+        return NULL;
+    }
+
+    if(!nbm_memory_validate(
+            Pointer))
+    {
+        return NULL;
+    }
+
+    Header =
+        (MEMORY_HEADER *)
+        ((uint8_t *)Pointer -
+         sizeof(MEMORY_HEADER));
+
+    CopySize =
+        Header->size;
+
+    if(NewSize < CopySize)
+    {
+        CopySize =
+            NewSize;
+    }
+
+    NewPointer =
+        nbm_malloc(
+            NewSize,
+            File,
+            Function,
+            Line
+        );
+
+    if(NewPointer == NULL)
+    {
+        return NULL;
+    }
+
+    memcpy(
+        NewPointer,
+        Pointer,
+        CopySize
+    );
+
+    nbm_free(
+        Pointer
+    );
+
+    return NewPointer;
+}
+
+/*
+==============================================================
+Statistics
+==============================================================
+*/
+
+void
+nbm_memory_dump_statistics(
+    void
+)
+{
+    printf("\n");
+    printf("========================================\n");
+    printf("Nebulon Memory Statistics\n");
+    printf("========================================\n");
+
+    printf(
+        "Allocations     : %llu\n",
+        (unsigned long long)
+        MemoryStats.allocations
+    );
+
+    printf(
+        "Frees           : %llu\n",
+        (unsigned long long)
+        MemoryStats.frees
+    );
+
+    printf(
+        "Bytes Allocated : %llu\n",
+        (unsigned long long)
+        MemoryStats.bytes_allocated
+    );
+
+    printf(
+        "Bytes Freed     : %llu\n",
+        (unsigned long long)
+        MemoryStats.bytes_freed
+    );
+
+    printf(
+        "Current Bytes   : %llu\n",
+        (unsigned long long)
+        MemoryStats.current_bytes
+    );
+
+    printf(
+        "Peak Bytes      : %llu\n",
+        (unsigned long long)
+        MemoryStats.peak_bytes
+    );
+
+    printf(
+        "Outstanding     : %llu\n",
+        (unsigned long long)
+        (MemoryStats.allocations -
+         MemoryStats.frees)
+    );
+
+    printf("========================================\n");
+}
+
+void
+nbm_free(
+    void *Pointer
+)
+{
+    MEMORY_HEADER *Header;
+    MEMORY_FOOTER *Footer;
+
+    if(Pointer == NULL)
+    {
+        return;
+    }
+
+    if(!nbm_memory_validate(Pointer))
+    {
+        return;
+    }
+
+    Header =
+        memory_header_from_pointer(
+            Pointer
+        );
+
+    Footer =
+        memory_footer_from_header(
+            Header
+        );
+
+#if NBM_MEMORY_DEBUG
+
+    printf(
+        "[FREE  #%llu] %p (%zu bytes)\n",
+        (unsigned long long)
+        Header->allocation_id,
+        Pointer,
+        Header->size
+    );
+
+#endif
+
+    MemoryStats.frees++;
+
+    MemoryStats.bytes_freed +=
+        Header->size;
+
+    if(MemoryStats.current_bytes >=
+       Header->size)
+    {
+        MemoryStats.current_bytes -=
+            Header->size;
+    }
+    else
+    {
+        MemoryStats.current_bytes = 0;
+    }
+
+    memory_remove(
+        Header
+    );
+
+    Header->magic = 0;
+    Footer->magic = 0;
+
+    free(
+        Header
+    );
+}
+
+void
+nbm_memory_dump_leaks(
+    void
+)
+{
+    MEMORY_HEADER *Header;
+
+    size_t Count = 0;
+
+    Header =
+        MemoryHead;
+
+    printf("\n");
+    printf("========== Memory Leaks ==========\n");
+
+    while(Header)
+    {
+        printf(
+            "#%llu  %p  %zu bytes\n",
+            (unsigned long long)
+            Header->allocation_id,
+            (uint8_t *)Header +
+            sizeof(MEMORY_HEADER),
+            Header->size
+        );
+
+        printf(
+            "  %s:%d (%s)\n",
+            Header->file,
+            Header->line,
+            Header->function
+        );
+
+        Header =
+            Header->next;
+
+        Count++;
+    }
+
+    if(Count == 0)
+    {
+        printf(
+            "No memory leaks detected.\n"
+        );
+    }
+    else
+    {
+        printf(
+            "%zu leak(s) detected.\n",
+            Count
+        );
+    }
+
+    printf("===============================\n");
+}
+
+void
+nbm_memory_shutdown(
+    void
+)
+{
+    nbm_memory_dump_statistics();
+
+    nbm_memory_dump_leaks();
+}
+
+===== FILE: tools/mknbm/layout.c =====
+/*
+=============================================================
+Nebulon Module Builder
+
+File:
+layout.c
+
+Purpose:
+Calculate final NBM image layout.
+
+Does not write image data.
+Only computes offsets and final size.
+
+=============================================================
+*/
+
+#include "internal.h"
+
+
+/*
+---------------------------------------
+Align value upwards
+---------------------------------------
+*/
+static uint64_t
+align_up(
+    uint64_t value,
+    uint64_t alignment
+)
+{
+    return
+        (value + alignment - 1)
+        &
+        ~(alignment - 1);
+}
+
+
+/*
+---------------------------------------
+Layout ELF sections
+---------------------------------------
+*/
+static void
+layout_sections(
+    MKNBM_CONTEXT *Context,
+    uint64_t *offset
+)
+{
+    for(uint32_t i = 0;
+        i < Context->elf.section_count;
+        i++)
+    {
+        Elf64_Shdr *section =
+            &Context->elf.sections[i];
+
+
+        if(section->sh_size == 0)
+            continue;
+
+
+        *offset =
+            align_up(
+                *offset,
+                16
+            );
+
+
+        *offset +=
+            section->sh_size;
+    }
+}
+
+
+/*
+---------------------------------------
+Layout relocations
+---------------------------------------
+*/
+static void
+layout_relocations(
+    MKNBM_CONTEXT *Context,
+    uint64_t *offset
+)
+{
+    if(Context->elf.relocation_count == 0)
+        return;
+
+
+    *offset =
+        align_up(
+            *offset,
+            16
+        );
+
+
+    Context->image.relocation_offset =
+        *offset;
+
+
+    *offset +=
+        Context->elf.relocation_count *
+        sizeof(NBM_RELOCATION);
+}
+
+
+/*
+---------------------------------------
+Layout imports
+---------------------------------------
+*/
+static void
+layout_imports(
+    MKNBM_CONTEXT *Context,
+    uint64_t *offset
+)
+{
+    if(Context->elf.import_count == 0)
+        return;
+
+
+    *offset =
+        align_up(
+            *offset,
+            16
+        );
+
+
+    Context->image.import_offset =
+        *offset;
+
+
+    *offset +=
+        Context->elf.import_count *
+        sizeof(NBM_IMPORT);
+}
+
+
+/*
+---------------------------------------
+Layout exports
+---------------------------------------
+*/
+static void
+layout_exports(
+    MKNBM_CONTEXT *Context,
+    uint64_t *offset
+)
+{
+    if(Context->elf.export_count == 0)
+        return;
+
+
+    *offset =
+        align_up(
+            *offset,
+            16
+        );
+
+
+    Context->image.export_offset =
+        *offset;
+
+
+    *offset +=
+        Context->elf.export_count *
+        sizeof(NBM_EXPORT);
+}
+
+
+/*
+---------------------------------------
+Layout strings
+---------------------------------------
+*/
+static void
+layout_strings(
+    MKNBM_CONTEXT *Context,
+    uint64_t *offset
+)
+{
+    (void)Context;
+    (void)offset;
+}
+
+
+/*
+---------------------------------------
+Calculate complete image
+---------------------------------------
+*/
+MKNBM_ERROR
+mknbm_layout_image(
+    MKNBM_CONTEXT *Context
+)
+{
+    uint64_t offset;
+
+
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    offset =
+        sizeof(NBM_HEADER);
+
+
+    offset =
+        align_up(
+            offset,
+            4096
+        );
+
+
+    layout_sections(
+        Context,
+        &offset
+    );
+
+
+    layout_relocations(
+        Context,
+        &offset
+    );
+
+
+    layout_imports(
+        Context,
+        &offset
+    );
+
+
+    layout_exports(
+        Context,
+        &offset
+    );
+
+
+    layout_strings(
+        Context,
+        &offset
+    );
+
+
+    Context->image.size =
+        align_up(
+            offset,
+            4096
+        );
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm/elf.c =====
+/*
+ * =============================================================
+ * Nebulon ELF Reader
+ *
+ * Reads ELF64 executable and extracts everything required
+ * to build an NBM image.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+
+/*
+ * =============================================================
+ * Nebulon ELF Reader
+ *
+ * Reads ELF64 executable and extracts everything required
+ * to build an NBM image.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+MKNBM_ERROR
+elf_load(
+    const char *path,
+    MKNBM_ELF *image
+)
+{
+    FILE *file;
+
+
+
+    if(path == NULL ||
+       image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    file =
+        fopen(
+            path,
+            "rb"
+        );
+
+
+    if(file == NULL)
+    {
+        return MKNBM_ERROR_FILE_OPEN;
+    }
+
+
+
+    memset(
+        image,
+        0,
+        sizeof(MKNBM_ELF)
+    );
+
+
+
+    /*
+     * Get file size
+     */
+
+    fseek(
+        file,
+        0,
+        SEEK_END
+    );
+
+
+    image->size =
+        ftell(file);
+
+
+
+    fseek(
+        file,
+        0,
+        SEEK_SET
+    );
+
+
+
+    /*
+     * Load complete ELF
+     */
+
+    image->buffer =
+        NBM_MALLOC(
+            image->size
+        );
+
+
+    if(image->buffer == NULL)
+    {
+        fclose(file);
+
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    if(fread(
+            image->buffer,
+            1,
+            image->size,
+            file)
+       != image->size)
+    {
+        fclose(file);
+
+        NBM_FREE(
+            image->buffer
+        );
+
+        image->buffer = NULL;
+
+        return MKNBM_ERROR_FILE_READ;
+    }
+
+
+
+    fclose(file);
+
+
+
+    /*
+     * Validate ELF header
+     */
+
+    if(image->size <
+       sizeof(Elf64_Ehdr))
+    {
+        goto fail;
+    }
+
+
+
+    image->header =
+        *(Elf64_Ehdr *)
+        image->buffer;
+
+
+
+    if(memcmp(
+            image->header.e_ident,
+            ELFMAG,
+            SELFMAG)
+       != 0)
+    {
+        goto fail;
+    }
+
+
+
+    if(image->header.e_ident[EI_CLASS]
+       != ELFCLASS64)
+    {
+        goto fail;
+    }
+
+
+
+    /*
+     * Load section table
+     */
+
+    image->section_count =
+        image->header.e_shnum;
+
+
+
+    if(image->section_count != 0)
+    {
+
+        image->sections =
+            NBM_MALLOC(
+                sizeof(Elf64_Shdr) *
+                image->section_count
+            );
+
+
+        if(image->sections == NULL)
+        {
+            goto fail;
+        }
+
+
+
+        memcpy(
+            image->sections,
+            (uint8_t *)image->buffer +
+            image->header.e_shoff,
+            sizeof(Elf64_Shdr) *
+            image->section_count
+        );
+    }
+
+
+
+    return MKNBM_SUCCESS;
+
+
+
+fail:
+
+    if(image->sections)
+    {
+        NBM_FREE(
+            image->sections
+        );
+
+        image->sections = NULL;
+    }
+
+
+
+    if(image->buffer)
+    {
+        NBM_FREE(
+            image->buffer
+        );
+
+        image->buffer = NULL;
+    }
+
+
+
+    return MKNBM_ERROR_INVALID_ELF;
+}
+
+===== FILE: tools/mknbm/writer.c =====
+/*
+=============================================================
+Nebulon Module Builder
+
+File:
+writer.c
+
+Purpose:
+Serialize completed NBM image.
+=============================================================
+*/
+
+#include "internal.h"
+#include "memory.h"
+
+
+
+/*
+=============================================================
+Write header
+=============================================================
+*/
+
+static void
+write_header(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+        return;
+
+
+    NBM_HEADER *Header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+    Header->magic =
+        NBM_MAGIC;
+}
+/*
+=============================================================
+Write ELF sections
+=============================================================
+*/
+
+static void
+write_sections(
+    MKNBM_CONTEXT *Context
+)
+{
+    uint64_t offset;
+
+
+    offset =
+        sizeof(NBM_HEADER);
+
+
+
+    /*
+     * Align section area
+     */
+
+    offset =
+        (offset + 4095) &
+        ~4095ULL;
+
+
+
+    for(uint32_t i = 0;
+        i < Context->elf.section_count;
+        i++)
+    {
+
+        Elf64_Shdr *section =
+            &Context->elf.sections[i];
+
+
+
+        if(section->sh_size == 0)
+            continue;
+
+
+
+        /*
+         * Align section
+         */
+
+        offset =
+            (offset + 15) &
+            ~15ULL;
+
+
+
+        memcpy(
+            Context->image.buffer + offset,
+
+            (uint8_t *)
+            Context->elf.buffer +
+            section->sh_offset,
+
+            section->sh_size
+        );
+
+
+
+        offset +=
+            section->sh_size;
+    }
+}
+
+
+
+/*
+=============================================================
+Write relocations
+=============================================================
+*/
+
+static void
+write_relocations(
+    MKNBM_CONTEXT *Context
+)
+{
+
+    if(Context->elf.relocation_count == 0)
+        return;
+
+
+
+    memcpy(
+
+        Context->image.buffer +
+        Context->image.relocation_offset,
+
+        Context->elf.relocations,
+
+        Context->elf.relocation_count *
+        sizeof(NBM_RELOCATION)
+
+    );
+
+}
+
+
+
+/*
+=============================================================
+Write imports
+=============================================================
+*/
+
+static void
+write_imports(
+    MKNBM_CONTEXT *Context
+)
+{
+
+    if(Context->elf.import_count == 0)
+        return;
+
+
+
+    memcpy(
+
+        Context->image.buffer +
+        Context->image.import_offset,
+
+        Context->elf.imports,
+
+        Context->elf.import_count *
+        sizeof(NBM_IMPORT)
+
+    );
+
+}
+
+
+
+/*
+=============================================================
+Write exports
+=============================================================
+*/
+
+static void
+write_exports(
+    MKNBM_CONTEXT *Context
+)
+{
+
+    if(Context->elf.export_count == 0)
+        return;
+
+
+
+    memcpy(
+
+        Context->image.buffer +
+        Context->image.export_offset,
+
+        Context->elf.exports,
+
+        Context->elf.export_count *
+        sizeof(NBM_EXPORT)
+
+    );
+
+}
+
+
+
+/*
+=============================================================
+Write complete NBM file
+=============================================================
+*/
+
+MKNBM_ERROR
+mknbm_write_output(
+    MKNBM_CONTEXT *Context
+)
+{
+
+    FILE *file;
+
+
+
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    /*
+     * Serialize image
+     */
+
+    write_header(
+        Context
+    );
+
+
+    write_sections(
+        Context
+    );
+
+
+    write_relocations(
+        Context
+    );
+
+
+    write_imports(
+        Context
+    );
+
+
+    write_exports(
+        Context
+    );
+
+
+
+    /*
+     * Open output
+     */
+
+    file =
+        fopen(
+            Context->output_file,
+            "wb"
+        );
+
+
+    if(file == NULL)
+    {
+        return MKNBM_ERROR_FILE_WRITE;
+    }
+
+
+
+    /*
+     * Write image
+     */
+
+    if(fwrite(
+            Context->image.buffer,
+            1,
+            Context->image.size,
+            file)
+       != Context->image.size)
+    {
+
+        fclose(file);
+
+        return MKNBM_ERROR_FILE_WRITE;
+    }
+
+
+
+    fclose(file);
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm/relocations.c =====
+/*
+ * =============================================================
+ * Nebulon ELF Relocation Reader
+ *
+ * Reads ELF relocation records and converts them into the
+ * Nebulon relocation table.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+/*
+ * Append one relocation
+ */
+static MKNBM_ERROR
+nbm_add_relocation(
+    MKNBM_ELF *image,
+    uint64_t offset,
+    uint32_t type
+)
+{
+    NBM_RELOCATION *table;
+
+
+    table =
+        NBM_REALLOC(
+            image->relocations,
+            sizeof(NBM_RELOCATION) *
+            (image->relocation_count + 1)
+        );
+
+
+    if(table == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    image->relocations =
+        table;
+
+
+
+    table =
+        &image->relocations[
+            image->relocation_count
+        ];
+
+
+
+    memset(
+        table,
+        0,
+        sizeof(NBM_RELOCATION)
+    );
+
+
+
+    table->offset =
+        offset;
+
+
+    table->type =
+        type;
+
+
+
+    image->relocation_count++;
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Convert ELF relocation type
+ * into NBM relocation type.
+ */
+static uint32_t
+convert_relocation_type(
+    uint32_t type
+)
+{
+    switch(type)
+    {
+
+        case R_X86_64_64:
+
+            return NBM_RELOC_ABSOLUTE64;
+
+
+
+        case R_X86_64_PC32:
+
+            return NBM_RELOC_RELATIVE32;
+
+
+
+        case R_X86_64_RELATIVE:
+
+            return NBM_RELOC_RELATIVE64;
+
+
+
+        default:
+
+            return NBM_RELOC_NONE;
+    }
+}
+
+
+
+/*
+ * Read one relocation section
+ */
+static MKNBM_ERROR
+read_relocation_section(
+    MKNBM_ELF *image,
+    Elf64_Shdr *section
+)
+{
+    uint32_t count;
+
+
+    count =
+        section->sh_size /
+        sizeof(Elf64_Rela);
+
+
+
+    Elf64_Rela *entries =
+        (Elf64_Rela *)
+        NBM_MALLOC(
+            section->sh_size
+        );
+
+
+
+    if(entries == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    memcpy(
+        entries,
+
+        (uint8_t *)image->buffer +
+        section->sh_offset,
+
+        section->sh_size
+    );
+
+
+
+    for(uint32_t i = 0;
+        i < count;
+        i++)
+    {
+
+        Elf64_Rela *rela =
+            &entries[i];
+
+
+
+        uint32_t type =
+            ELF64_R_TYPE(
+                rela->r_info
+            );
+
+
+
+        uint32_t symbol =
+            ELF64_R_SYM(
+                rela->r_info
+            );
+
+
+
+        uint32_t nbm_type =
+            convert_relocation_type(
+                type
+            );
+
+
+
+        /*
+         * Ignore unsupported relocations
+         */
+        if(nbm_type ==
+           NBM_RELOC_NONE)
+        {
+            continue;
+        }
+
+
+
+        MKNBM_ERROR result =
+            nbm_add_relocation(
+                image,
+                rela->r_offset,
+                nbm_type
+            );
+
+
+
+        if(result != MKNBM_SUCCESS)
+        {
+            NBM_FREE(entries);
+
+            return result;
+        }
+    }
+
+
+
+    NBM_FREE(entries);
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Read all relocation sections
+ */
+MKNBM_ERROR
+elf_read_relocations(
+    MKNBM_ELF *image
+)
+{
+
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    image->relocations = NULL;
+
+    image->relocation_count = 0;
+
+
+
+    for(uint32_t i = 0;
+        i < image->section_count;
+        i++)
+    {
+
+        Elf64_Shdr *section =
+            &image->sections[i];
+
+
+
+        if(section->sh_type != SHT_RELA)
+        {
+            continue;
+        }
+
+
+
+        MKNBM_ERROR result =
+            read_relocation_section(
+                image,
+                section
+            );
+
+
+
+        if(result != MKNBM_SUCCESS)
+        {
+            return result;
+        }
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm/cli.c =====
+/*
+ * =============================================================
+ * Nebulon Module Builder
+ *
+ * File:
+ * cli.c
+ *
+ * Purpose:
+ * Main command line interface for mknbm.
+ *
+ * Converts:
+ *
+ * ELF
+ *  |
+ *  v
+ * NBM
+ *
+ * =============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+/*
+ * Print usage
+ */
+static void
+print_usage(
+void
+)
+{
+    printf("\n");
+    printf("Nebulon Module Builder\n");
+    printf("======================\n\n");
+
+    printf("Usage:\n\n");
+
+    printf("mknbm <input.elf> <output.nbm>\n");
+
+    printf("\n");
+}
+
+
+
+/*
+ * Main entry
+ */
+int
+main(
+    int argc,
+    char **argv
+)
+{
+    MKNBM_CONTEXT Context;
+
+
+    MKNBM_ERROR result;
+
+	nbm_memory_initialize();
+
+
+    if(argc != 3)
+    {
+        print_usage();
+
+        return 1;
+    }
+	printf("CLI CONTEXT SIZE = %zu\n", sizeof(MKNBM_CONTEXT));
+
+
+    memset(
+        &Context,
+        0,
+        sizeof(Context)
+    );
+
+
+
+    /*
+     * Initialize
+     */
+    result =
+        mknbm_initialize(
+            &Context
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        printf(
+            "Initialization failed.\n"
+        );
+
+        return 1;
+    }
+
+
+
+    /*
+     * Store paths
+     */
+    strncpy(
+        Context.input_file,
+        argv[1],
+        MKNBM_MAX_PATH_LENGTH - 1
+    );
+
+
+    strncpy(
+        Context.output_file,
+        argv[2],
+        MKNBM_MAX_PATH_LENGTH - 1
+    );
+
+
+
+    /*
+     * Load ELF
+     */
+    result =
+        mknbm_load_elf(
+            &Context
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        printf(
+            "ELF loading failed.\n"
+        );
+
+        goto fail;
+    }
+
+
+
+    /*
+     * Build NBM image
+     */
+    result =
+        mknbm_build_image(
+            &Context
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        printf(
+            "Image build failed.\n"
+        );
+
+        goto fail;
+    }
+
+
+
+    /*
+     * Write output
+     */
+    result =
+        mknbm_write_output(
+            &Context
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        printf(
+            "Output write failed.\n"
+        );
+
+        goto fail;
+    }
+
+
+
+    printf(
+        "Created %s\n",
+        Context.output_file
+    );
+
+
+
+    mknbm_destroy(
+        &Context
+    );
+    
+    nbm_memory_shutdown();
+    
+    return 0;
+
+
+
+fail:
+
+    mknbm_destroy(
+        &Context
+    );
+    
+    nbm_memory_shutdown();
+    
+    return 0;
+}
+
+===== FILE: tools/mknbm/strings.c =====
+/*
+ * =============================================================
+ * Nebulon ELF String Reader
+ *
+ * Reads:
+ *
+ * .strtab
+ * .dynstr
+ *
+ * Provides names for ELF symbols.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+/*
+ * Load one string table
+ */
+static MKNBM_ERROR
+elf_load_string_table(
+    MKNBM_ELF *image,
+    Elf64_Shdr *section,
+    char **table,
+    uint32_t *size
+)
+{
+
+    if(image == NULL ||
+       section == NULL ||
+       table == NULL ||
+       size == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    *size =
+        (uint32_t)section->sh_size;
+
+
+
+    *table =
+        NBM_MALLOC(*size);
+
+
+
+    if(*table == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    memcpy(
+        *table,
+
+        (uint8_t *)image->buffer +
+        section->sh_offset,
+
+        *size
+    );
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Read ELF string tables
+ */
+MKNBM_ERROR
+elf_read_strings(
+    MKNBM_ELF *image
+)
+{
+    if(image == NULL)
+        return MKNBM_ERROR_INVALID_PARAMETER;
+
+
+    image->string_table = NULL;
+    image->string_table_size = 0;
+
+    image->dynamic_string_table = NULL;
+    image->dynamic_string_table_size = 0;
+
+
+    for(uint32_t i = 0;
+        i < image->section_count;
+        i++)
+    {
+        Elf64_Shdr *section =
+            &image->sections[i];
+
+
+        if(section->sh_type != SHT_STRTAB)
+            continue;
+
+
+        if(i == image->header.e_shstrndx)
+            continue;
+
+
+
+        if(image->string_table == NULL)
+        {
+            MKNBM_ERROR result =
+                elf_load_string_table(
+                    image,
+                    section,
+                    &image->string_table,
+                    &image->string_table_size
+                );
+
+
+            if(result != MKNBM_SUCCESS)
+                return result;
+
+
+            continue;
+        }
+
+
+
+        if(image->dynamic_string_table == NULL)
+        {
+            MKNBM_ERROR result =
+                elf_load_string_table(
+                    image,
+                    section,
+                    &image->dynamic_string_table,
+                    &image->dynamic_string_table_size
+                );
+
+
+            if(result != MKNBM_SUCCESS)
+                return result;
+
+
+            break;
+        }
+    }
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Lookup a symbol name
+ */
+const char *
+elf_symbol_name(
+    MKNBM_ELF *image,
+    Elf64_Sym *symbol,
+    int dynamic
+)
+{
+    if(image == NULL ||
+       symbol == NULL)
+    {
+        return NULL;
+    }
+
+
+    if(dynamic)
+    {
+        if(image->dynamic_string_table == NULL)
+        {
+            return NULL;
+        }
+
+        if(symbol->st_name >=
+           image->dynamic_string_table_size)
+        {
+            return NULL;
+        }
+
+        return image->dynamic_string_table +
+               symbol->st_name;
+    }
+
+
+    if(image->string_table == NULL)
+    {
+        return NULL;
+    }
+
+
+    if(symbol->st_name >=
+       image->string_table_size)
+    {
+        return NULL;
+    }
+
+
+    return image->string_table +
+           symbol->st_name;
+}
+
+===== FILE: tools/mknbm_backup/imports.c =====
+/*
+ * ============================================================
+ * Nebulon Import Table Builder
+ *
+ * Reads undefined ELF symbols and converts them into the
+ * Nebulon Import Table.
+ *
+ * Phase 2.2
+ * ============================================================
+ */
+
+#include "internal.h"
+
+
+
+/*
+ * Add one import.
+ */
+static MKNBM_ERROR
+nbm_add_import(
+    MKNBM_ELF *image,
+    const char *name
+)
+{
+
+    NBM_IMPORT *imports;
+
+
+
+    imports =
+        realloc(
+            image->imports,
+            sizeof(NBM_IMPORT) *
+            (image->import_count + 1)
+        );
+
+
+
+    if(imports == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    image->imports =
+        imports;
+
+
+
+    imports =
+        &image->imports[
+            image->import_count
+        ];
+
+
+
+    memset(
+        imports,
+        0,
+        sizeof(NBM_IMPORT)
+    );
+
+
+
+    strncpy(
+        imports->symbol,
+        name,
+        sizeof(imports->symbol) - 1
+    );
+
+
+
+    image->import_count++;
+
+
+
+    return MKNBM_SUCCESS;
+
+}
+
+
+
+
+
+/*
+ * Build import table.
+ */
+MKNBM_ERROR
+elf_build_imports(
+    MKNBM_ELF *image
+)
+{
+
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    image->imports = NULL;
+    image->import_count = 0;
+
+
+
+    for(uint32_t i = 0;
+        i < image->symbol_count;
+        i++)
+    {
+
+        Elf64_Sym *symbol =
+            &image->symbols[i];
+
+
+
+        /*
+         * Skip symbols that are
+         * defined locally.
+         */
+        if(symbol->st_shndx != SHN_UNDEF)
+        {
+            continue;
+        }
+
+
+
+        const char *name =
+            elf_symbol_name(
+                image,
+                symbol,
+                0
+            );
+
+
+
+        if(name == NULL)
+        {
+            continue;
+        }
+
+
+
+        if(name[0] == '\0')
+        {
+            continue;
+        }
+
+
+
+        MKNBM_ERROR result =
+            nbm_add_import(
+                image,
+                name
+            );
+
+
+
+        if(result !=
+           NBM_SUCCESS)
+        {
+            return result;
+        }
+
+    }
+
+
+
+    return MKNBM_SUCCESS;
+
+}
+
+===== FILE: tools/mknbm_backup/internal.h =====
+#ifndef NEBULON_MKNBM_INTERNAL_H
+#define NEBULON_MKNBM_INTERNAL_H
+
+/*
+ * ============================================================
+ * Nebulon Module Builder
+ *
+ * File:
+ * internal.h
+ *
+ * Purpose:
+ * Internal definitions used by mknbm.
+ *
+ * This header is NOT part of the public API.
+ * ============================================================
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#include <elf.h>
+
+#include "../../include/nbm.h"
+
+
+
+/*
+ * ------------------------------------------------------------
+ * Maximum path length
+ * ------------------------------------------------------------
+ */
+
+#define MKNBM_MAX_PATH_LENGTH    512
+
+
+
+/*
+ * ------------------------------------------------------------
+ * Error codes
+ * ------------------------------------------------------------
+ */
+
+typedef enum
+{
+
+    MKNBM_SUCCESS = 0,
+
+    MKNBM_ERROR_INVALID_PARAMETER,
+
+    MKNBM_ERROR_OUT_OF_MEMORY,
+
+    MKNBM_ERROR_FILE_OPEN,
+
+    MKNBM_ERROR_FILE_READ,
+
+    MKNBM_ERROR_FILE_WRITE,
+
+    MKNBM_ERROR_INVALID_ELF,
+
+    MKNBM_ERROR_INVALID_NBM,
+
+    MKNBM_ERROR_UNSUPPORTED,
+
+    MKNBM_ERROR_INTERNAL
+
+} MKNBM_ERROR;
+
+
+
+/*
+ * ------------------------------------------------------------
+ * ELF image
+ * ------------------------------------------------------------
+ */
+
+typedef struct
+{
+
+    /*
+     * Complete ELF file
+     */
+    void *buffer;
+
+    size_t size;
+
+
+
+    /*
+     * ELF header
+     */
+    Elf64_Ehdr header;
+
+
+
+    /*
+     * Section table
+     */
+    Elf64_Shdr *sections;
+
+    uint32_t section_count;
+
+
+
+    /*
+     * Symbols
+     */
+    Elf64_Sym *symbols;
+
+    uint32_t symbol_count;
+
+
+
+    /*
+     * Dynamic symbols
+     */
+    Elf64_Sym *dynamic_symbols;
+
+    uint32_t dynamic_symbol_count;
+
+
+
+    /*
+     * String tables
+     */
+    char *string_table;
+
+    uint32_t string_table_size;
+
+
+    char *dynamic_string_table;
+
+    uint32_t dynamic_string_table_size;
+
+
+
+    /*
+     * Relocations
+     */
+    NBM_RELOCATION *relocations;
+
+    uint32_t relocation_count;
+
+
+
+    /*
+     * Imports
+     */
+    NBM_IMPORT *imports;
+
+    uint32_t import_count;
+
+
+
+    /*
+     * Exports
+     */
+    NBM_EXPORT *exports;
+
+    uint32_t export_count;
+
+
+} MKNBM_ELF;
+
+
+
+/*
+ * ------------------------------------------------------------
+ * Output image
+ * ------------------------------------------------------------
+ */
+
+typedef struct
+{
+    uint8_t *buffer;
+
+    uint64_t size;
+
+    uint64_t relocation_offset;
+
+    uint64_t import_offset;
+
+    uint64_t export_offset;
+
+} NBM_IMAGE;
+
+const char *
+elf_symbol_name(
+    MKNBM_ELF *image,
+    Elf64_Sym *symbol,
+    int demangle
+);
+
+
+/*
+ * ------------------------------------------------------------
+ * Builder context
+ * ------------------------------------------------------------
+ */
+
+typedef struct
+{
+
+    /*
+     * Input ELF
+     */
+    char input_file[MKNBM_MAX_PATH_LENGTH];
+
+
+
+    /*
+     * Output NBM
+     */
+    char output_file[MKNBM_MAX_PATH_LENGTH];
+
+
+
+    /*
+     * ELF image
+     */
+    MKNBM_ELF elf;
+
+
+
+    /*
+     * Generated image
+     */
+    NBM_IMAGE image;
+
+} MKNBM_CONTEXT;
+
+
+
+/*
+ * ============================================================
+ * Lifecycle
+ * ============================================================
+ */
+
+MKNBM_ERROR
+mknbm_initialize(
+    MKNBM_CONTEXT *Context
+);
+
+void
+mknbm_destroy(
+    MKNBM_CONTEXT *Context
+);
+
+
+
+/*
+ * ============================================================
+ * CLI
+ * ============================================================
+ */
+
+MKNBM_ERROR
+mknbm_parse_arguments(
+    MKNBM_CONTEXT *Context,
+    int argc,
+    char **argv
+);
+
+
+
+/*
+ * ============================================================
+ * ELF
+ * ============================================================
+ */
+
+MKNBM_ERROR
+mknbm_load_elf(
+    MKNBM_CONTEXT *Context
+);
+
+
+
+/*
+ * ============================================================
+ * Build
+ * ============================================================
+ */
+
+MKNBM_ERROR
+mknbm_build_image(
+    MKNBM_CONTEXT *Context
+);
+
+
+
+/*
+ * ============================================================
+ * Output
+ * ============================================================
+ */
+
+MKNBM_ERROR
+mknbm_write_output(
+    MKNBM_CONTEXT *Context
+);
+
+/*
+============================================================
+ELF
+============================================================
+*/
+
+MKNBM_ERROR
+elf_load(
+    const char *path,
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_read_sections(
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_read_symbols(
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_read_strings(
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_read_relocations(
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_build_imports(
+    MKNBM_ELF *image
+);
+
+
+MKNBM_ERROR
+elf_build_exports(
+    MKNBM_ELF *image
+);
+
+
+const char *
+elf_symbol_name(
+    MKNBM_ELF *image,
+    Elf64_Sym *symbol,
+    int dynamic
+);
+
+MKNBM_ERROR
+mknbm_layout_image(
+    MKNBM_CONTEXT *Context
+);
+
+
+MKNBM_ERROR
+mknbm_write_output(
+    MKNBM_CONTEXT *Context
+);
+#endif
+
+
+===== FILE: tools/mknbm_backup/mknbm.c =====
+/*
+============================================================
+Nebulon Module Builder
+File:
+mknbm.c
+
+Compatibility layer for CLI
+============================================================
+*/
+
+#include "internal.h"
+
+
+
+MKNBM_ERROR
+mknbm_initialize(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    memset(
+        Context,
+        0,
+        sizeof(MKNBM_CONTEXT)
+    );
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+void
+mknbm_destroy(
+MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+        return;
+
+
+    printf("FREE image %p\n",
+        Context->image.buffer);
+
+    if(Context->image.buffer)
+        free(Context->image.buffer);
+
+
+
+    printf("FREE elf buffer %p\n",
+        Context->elf.buffer);
+
+    if(Context->elf.buffer)
+        free(Context->elf.buffer);
+
+
+
+    printf("FREE sections %p\n",
+        Context->elf.sections);
+
+    if(Context->elf.sections)
+        free(Context->elf.sections);
+
+
+
+    printf("FREE symbols %p\n",
+        Context->elf.symbols);
+
+    if(Context->elf.symbols)
+        free(Context->elf.symbols);
+
+
+
+    printf("FREE strtab %p\n",
+        Context->elf.string_table);
+
+    if(Context->elf.string_table)
+        free(Context->elf.string_table);
+
+
+
+    printf("FREE dynstr %p\n",
+        Context->elf.dynamic_string_table);
+
+    if(Context->elf.dynamic_string_table)
+        free(Context->elf.dynamic_string_table);
+
+
+
+    printf("FREE reloc %p\n",
+        Context->elf.relocations);
+
+    if(Context->elf.relocations)
+        free(Context->elf.relocations);
+
+
+
+    printf("FREE imports %p\n",
+        Context->elf.imports);
+
+    if(Context->elf.imports)
+        free(Context->elf.imports);
+
+
+
+    printf("FREE exports %p\n",
+        Context->elf.exports);
+
+    if(Context->elf.exports)
+        free(Context->elf.exports);
+}
+
+
+MKNBM_ERROR
+mknbm_load_elf(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    return elf_load(
+        Context->input_file,
+        &Context->elf
+    );
+}
+
+
+
+/*
+=============================================================
+Nebulon Module Builder
+
+Function:
+mknbm_build_image()
+
+Purpose:
+Complete ELF -> NBM conversion pipeline.
+
+=============================================================
+*/
+MKNBM_ERROR
+mknbm_build_image(
+MKNBM_CONTEXT *Context
+)
+{
+    MKNBM_ERROR result;
+
+
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    /*
+     * Read ELF information
+     */
+
+    result =
+    elf_read_sections(
+        &Context->elf
+    );
+
+    if(result != MKNBM_SUCCESS)
+        return result;
+
+
+
+    result =
+    elf_read_strings(
+        &Context->elf
+    );
+
+    if(result != MKNBM_SUCCESS)
+        return result;
+
+
+
+    result =
+    elf_read_symbols(
+        &Context->elf
+    );
+
+    if(result != MKNBM_SUCCESS)
+        return result;
+
+
+
+    /*
+     * Allocate image buffer
+     *
+     * First pass:
+     * reserve enough space
+     */
+
+    Context->image.size = 4096 * 16;
+
+
+    Context->image.buffer =
+    calloc(
+        1,
+        Context->image.size
+    );
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    /*
+     * Create NBM header
+     */
+
+    NBM_HEADER *Header =
+    (NBM_HEADER *)
+    Context->image.buffer;
+
+
+    Header->magic =
+        NBM_MAGIC;
+
+
+
+    /*
+     * Calculate layout
+     */
+
+    result =
+    mknbm_layout_image(
+        Context
+    );
+
+
+    if(result != MKNBM_SUCCESS)
+        return result;
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm_backup/symbols.c =====
+/*
+ * =============================================================
+ * Nebulon ELF Symbol Reader
+ *
+ * Reads:
+ *
+ *   .symtab
+ *   .dynsym
+ *
+ * Used by:
+ *
+ *   Relocations
+ *   Imports
+ *   Exports
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+/*
+ * Load one symbol table
+ */
+static MKNBM_ERROR
+elf_load_symbol_table(
+    FILE *file,
+    Elf64_Shdr *section,
+    Elf64_Sym **symbols,
+    uint32_t *count
+)
+{
+    if(file == NULL ||
+       section == NULL ||
+       symbols == NULL ||
+       count == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    *count =
+        (uint32_t)
+        (
+            section->sh_size /
+            sizeof(Elf64_Sym)
+        );
+
+
+    *symbols =
+        NBM_MALLOC(
+            section->sh_size
+        );
+
+
+    if(*symbols == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+    fseek(
+        file,
+        section->sh_offset,
+        SEEK_SET
+    );
+
+
+    if(fread(
+            *symbols,
+            sizeof(Elf64_Sym),
+            *count,
+            file)
+        != *count)
+    {
+        free(*symbols);
+
+        *symbols = NULL;
+        *count = 0;
+
+        return MKNBM_ERROR_FILE_READ;
+    }
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Load ELF string table
+ */
+static MKNBM_ERROR
+elf_load_string_table(
+    FILE *file,
+    MKNBM_ELF *image,
+    Elf64_Shdr *section
+)
+{
+    if(file == NULL ||
+       image == NULL ||
+       section == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    image->string_table =
+        NBM_MALLOC(
+            section->sh_size
+        );
+
+
+    if(image->string_table == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+    fseek(
+        file,
+        section->sh_offset,
+        SEEK_SET
+    );
+
+
+    if(fread(
+            image->string_table,
+            1,
+            section->sh_size,
+            file)
+        != section->sh_size)
+    {
+        free(image->string_table);
+
+        image->string_table = NULL;
+
+        return MKNBM_ERROR_FILE_READ;
+    }
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Read all ELF symbol tables
+ */
+MKNBM_ERROR
+elf_read_symbols(
+    MKNBM_ELF *image
+)
+{
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    FILE *file =
+        fopen(
+            "test.elf",
+            "rb"
+        );
+
+
+    /*
+     * Later:
+     * this will be replaced by
+     * reading directly from image->buffer
+     *
+     * For now compatible with
+     * existing loader.
+     */
+
+    if(file == NULL)
+    {
+        return MKNBM_ERROR_FILE_OPEN;
+    }
+
+
+
+    image->symbol_count = 0;
+
+    image->symbols = NULL;
+
+    image->string_table = NULL;
+
+
+
+    for(uint32_t i = 0;
+        i < image->section_count;
+        i++)
+    {
+        Elf64_Shdr *section =
+            &image->sections[i];
+
+
+        switch(section->sh_type)
+        {
+
+
+            /*
+             * Static symbols
+             */
+            case SHT_SYMTAB:
+
+                if(elf_load_symbol_table(
+                        file,
+                        section,
+                        &image->symbols,
+                        &image->symbol_count)
+                    != MKNBM_SUCCESS)
+                {
+                    fclose(file);
+
+                    return MKNBM_ERROR_INVALID_ELF;
+                }
+
+                break;
+
+
+
+            /*
+             * Dynamic symbols
+             *
+             * For NBM:
+             * treat same as normal symbols
+             */
+            case SHT_DYNSYM:
+
+                if(image->symbols == NULL)
+                {
+                    if(elf_load_symbol_table(
+                            file,
+                            section,
+                            &image->symbols,
+                            &image->symbol_count)
+                        != MKNBM_SUCCESS)
+                    {
+                        fclose(file);
+
+                        return MKNBM_ERROR_INVALID_ELF;
+                    }
+                }
+
+                break;
+
+
+
+            /*
+             * String table
+             */
+            case SHT_STRTAB:
+
+                /*
+                 * Ignore section name table
+                 */
+                if(section->sh_offset ==
+                   image->header.e_shstrndx)
+                {
+                    break;
+                }
+
+
+                if(image->string_table == NULL)
+                {
+                    if(elf_load_string_table(
+                            file,
+                            image,
+                            section)
+                        != MKNBM_SUCCESS)
+                    {
+                        fclose(file);
+
+                        return MKNBM_ERROR_INVALID_ELF;
+                    }
+                }
+
+                break;
+
+        }
+    }
+
+
+    fclose(file);
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * =============================================================
+ * Nebulon ELF Symbol Utilities
+ * =============================================================
+ */
+
+
+===== FILE: tools/mknbm_backup/sections.c =====
+/*
+ * =============================================================
+ * Nebulon ELF Section Reader
+ *
+ * Reads ELF sections required to build an NBM image.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+
+
+
+/*
+ * Get section name
+ */
+static const char *
+elf_section_name(
+    MKNBM_ELF *image,
+    uint32_t index
+)
+{
+    if(image == NULL)
+        return NULL;
+
+
+    if(index >= image->section_count)
+        return NULL;
+
+
+    Elf64_Shdr *string_section =
+        &image->sections[
+            image->header.e_shstrndx
+        ];
+
+
+    if(image->buffer == NULL)
+        return NULL;
+
+
+    return
+        (char *)image->buffer +
+        string_section->sh_offset +
+        image->sections[index].sh_name;
+}
+
+
+
+/*
+ * Read ELF sections
+ */
+MKNBM_ERROR
+elf_read_sections(
+    MKNBM_ELF *image
+)
+{
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(image->buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_ELF;
+    }
+
+
+
+    /*
+     * Validate section table
+     */
+    if(image->sections == NULL)
+    {
+        return MKNBM_ERROR_INVALID_ELF;
+    }
+
+
+
+    for(uint32_t i = 0;
+        i < image->section_count;
+        i++)
+    {
+
+        Elf64_Shdr *section =
+            &image->sections[i];
+
+
+        const char *name =
+            elf_section_name(
+                image,
+                i
+            );
+
+
+        if(name == NULL)
+        {
+            continue;
+        }
+
+
+
+        /*
+         * Ignore empty sections
+         */
+        if(section->sh_size == 0)
+        {
+            continue;
+        }
+
+
+
+        /*
+         * Verify bounds
+         */
+        if(section->sh_offset +
+           section->sh_size >
+           image->size)
+        {
+            return MKNBM_ERROR_INVALID_ELF;
+        }
+
+
+
+        /*
+         * Future:
+         *
+         * NBM layout builder will use
+         * these section headers directly.
+         *
+         * We do not copy .text/.data here.
+         */
+
+
+
+        if(strcmp(name, ".text") == 0)
+        {
+            /*
+             * Code section
+             */
+            section->sh_flags |= SHF_ALLOC;
+        }
+
+
+
+        else if(strcmp(name, ".data") == 0)
+        {
+            /*
+             * Writable data
+             */
+            section->sh_flags |= SHF_ALLOC;
+        }
+
+
+
+        else if(strcmp(name, ".rodata") == 0)
+        {
+            /*
+             * Read-only data
+             */
+            section->sh_flags |= SHF_ALLOC;
+        }
+
+
+
+        else if(strcmp(name, ".bss") == 0)
+        {
+            /*
+             * NOBITS section.
+             *
+             * Size is stored in
+             * section header.
+             */
+        }
+
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm_backup/memory.h =====
+#ifndef MKNBM_MEMORY_H
+#define MKNBM_MEMORY_H
+
+#include <stddef.h>
+
+
+void *nbm_malloc(
+    size_t size,
+    const char *file,
+    int line
+);
+
+
+void nbm_free(
+    void *ptr
+);
+
+
+void nbm_memory_report(void);
+
+
+#define NBM_MALLOC(x) \
+    nbm_malloc(x,__FILE__,__LINE__)
+
+
+#define NBM_FREE(x) \
+    nbm_free(x)
+
+
+#endif
+
+===== FILE: tools/mknbm_backup/exports.c =====
+/*
+ * =============================================================
+ * Nebulon Export Table Builder
+ *
+ * Builds the NBM export table from symbols explicitly marked
+ * with the NBM_EXPORT attribute.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+
+
+
+/*
+ * Add one export
+ */
+static MKNBM_ERROR
+nbm_add_export(
+    MKNBM_ELF *image,
+    const char *name,
+    uint64_t address
+)
+{
+    if(image == NULL ||
+       name == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    NBM_EXPORT *exports =
+        realloc(
+            image->exports,
+            sizeof(NBM_EXPORT) *
+            (image->export_count + 1)
+        );
+
+
+    if(exports == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    image->exports =
+        exports;
+
+
+
+    exports =
+        &image->exports[
+            image->export_count
+        ];
+
+
+
+    memset(
+        exports,
+        0,
+        sizeof(NBM_EXPORT)
+    );
+
+
+
+    strncpy(
+        exports->symbol,
+        name,
+        sizeof(exports->symbol) - 1
+    );
+
+
+
+    exports->address =
+        address;
+
+
+
+    image->export_count++;
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Build export table
+ */
+MKNBM_ERROR
+elf_build_exports(
+    MKNBM_ELF *image
+)
+{
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    image->exports = NULL;
+
+    image->export_count = 0;
+
+
+
+    for(uint32_t i = 0;
+        i < image->symbol_count;
+        i++)
+    {
+
+        Elf64_Sym *symbol =
+            &image->symbols[i];
+
+
+
+        /*
+         * Undefined symbols
+         * cannot be exported.
+         */
+        if(symbol->st_shndx == SHN_UNDEF)
+        {
+            continue;
+        }
+
+
+
+        /*
+         * Export only functions.
+         */
+        if(ELF64_ST_TYPE(symbol->st_info)
+            != STT_FUNC)
+        {
+            continue;
+        }
+
+
+
+        const char *name =
+            elf_symbol_name(
+                image,
+                symbol,
+                0
+            );
+
+
+
+        if(name == NULL)
+        {
+            continue;
+        }
+
+
+
+        /*
+         * Temporary export marker.
+         *
+         * Later replaced by
+         * NBM_EXPORT attribute.
+         */
+        if(strncmp(
+                name,
+                "__nbm_export_",
+                13)
+            != 0)
+        {
+            continue;
+        }
+
+
+
+        MKNBM_ERROR result =
+            nbm_add_export(
+                image,
+                name + 13,
+                symbol->st_value
+            );
+
+
+
+        if(result != MKNBM_SUCCESS)
+        {
+            return result;
+        }
+
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm_backup/validate.c =====
+/*
+ * =============================================================
+ * Nebulon Module Builder
+ *
+ * File:
+ * validate.c
+ *
+ * Purpose:
+ * Validate a completed NBM image before serialization.
+ *
+ * =============================================================
+ */
+
+#include "internal.h"
+
+
+
+/*
+ * Validate NBM header
+ */
+static MKNBM_ERROR
+validate_header(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+    if(Context->image.size <
+       sizeof(NBM_HEADER))
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    NBM_HEADER *header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    if(header->magic != NBM_MAGIC)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    if(header->version_major !=
+       NBM_VERSION_MAJOR)
+    {
+        return MKNBM_ERROR_UNSUPPORTED;
+    }
+
+
+
+    if(header->image_size >
+       Context->image.size)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Validate sections
+ */
+static MKNBM_ERROR
+validate_sections(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context->elf.sections == NULL)
+    {
+        return MKNBM_SUCCESS;
+    }
+
+
+
+    for(uint32_t i = 0;
+        i < Context->elf.section_count;
+        i++)
+    {
+        Elf64_Shdr *section =
+            &Context->elf.sections[i];
+
+
+        if(section->sh_offset +
+           section->sh_size >
+           Context->elf.size)
+        {
+            return MKNBM_ERROR_INVALID_ELF;
+        }
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Validate relocations
+ */
+static MKNBM_ERROR
+validate_relocations(
+    MKNBM_CONTEXT *Context
+)
+{
+    NBM_HEADER *header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    if(header->relocation_count == 0)
+    {
+        return MKNBM_SUCCESS;
+    }
+
+
+
+    if(header->relocation_table_offset >=
+       header->image_size)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Validate imports
+ */
+static MKNBM_ERROR
+validate_imports(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context->elf.imports == NULL)
+    {
+        return MKNBM_SUCCESS;
+    }
+
+
+
+    for(uint32_t i = 0;
+        i < Context->elf.import_count;
+        i++)
+    {
+        NBM_IMPORT *Import =
+            &Context->elf.imports[i];
+
+
+        if(Import->symbol[0] == '\0')
+        {
+            return MKNBM_ERROR_INVALID_NBM;
+        }
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Validate exports
+ */
+static MKNBM_ERROR
+validate_exports(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context->elf.exports == NULL)
+    {
+        return MKNBM_SUCCESS;
+    }
+
+
+
+    for(uint32_t i = 0;
+        i < Context->elf.export_count;
+        i++)
+    {
+        NBM_EXPORT *Export =
+            &Context->elf.exports[i];
+
+
+        if(Export->symbol[0] == '\0')
+        {
+            return MKNBM_ERROR_INVALID_NBM;
+        }
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Validate entry point
+ */
+static MKNBM_ERROR
+validate_entry(
+    MKNBM_CONTEXT *Context
+)
+{
+    NBM_HEADER *header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    if(header->entry_point >=
+       header->image_size)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * =============================================================
+ * Validate complete NBM image
+ * =============================================================
+ */
+MKNBM_ERROR
+mknbm_validate_image(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    MKNBM_ERROR Result;
+
+
+
+    Result =
+        validate_header(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    Result =
+        validate_sections(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    Result =
+        validate_relocations(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    Result =
+        validate_imports(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    Result =
+        validate_exports(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    Result =
+        validate_entry(Context);
+
+    if(Result != MKNBM_SUCCESS)
+        return Result;
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm_backup/builder.c =====
+/*
+ * =============================================================
+ * Nebulon Module Builder
+ *
+ * File:
+ * builder.c
+ *
+ * Purpose:
+ * Build a valid .nbm image.
+ *
+ * Specification:
+ * NBM v1.0
+ * =============================================================
+ */
+
+#include "internal.h"
+
+
+
+
+
+/*
+ * Set preferred image base
+ */
+MKNBM_ERROR
+mknbm_set_image_base(
+    MKNBM_CONTEXT *Context,
+    uint64_t Base
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+    NBM_HEADER *Header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    Header->preferred_base =
+        Base;
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Set entry point
+ */
+MKNBM_ERROR
+mknbm_set_entry(
+    MKNBM_CONTEXT *Context,
+    uint64_t Offset
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+    NBM_HEADER *Header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    Header->entry_point =
+        Offset;
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Finalize NBM header
+ */
+MKNBM_ERROR
+mknbm_finalize(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    NBM_HEADER *Header =
+        (NBM_HEADER *)
+        Context->image.buffer;
+
+
+
+    Header->image_size =
+        Context->image.size;
+
+
+
+    Header->section_count =
+        Context->elf.section_count;
+
+
+
+    Header->relocation_count =
+        Context->elf.relocation_count;
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Copy final image to output buffer
+ */
+MKNBM_ERROR
+mknbm_write_image(
+    MKNBM_CONTEXT *Context,
+    void *Buffer,
+    size_t BufferSize
+)
+{
+    if(Context == NULL ||
+       Buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+
+    if(BufferSize <
+       Context->image.size)
+    {
+        return MKNBM_ERROR_INTERNAL;
+    }
+
+
+
+    memcpy(
+        Buffer,
+        Context->image.buffer,
+        Context->image.size
+    );
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm_backup/memory.c =====
+
+#include "memory.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+
+typedef struct MEMORY_NODE
+{
+    void *ptr;
+
+    size_t size;
+
+    const char *file;
+
+    int line;
+
+    struct MEMORY_NODE *next;
+
+} MEMORY_NODE;
+
+
+
+static MEMORY_NODE *head = NULL;
+
+
+
+void *
+nbm_malloc(
+    size_t size,
+    const char *file,
+    int line
+)
+{
+    void *ptr = malloc(size);
+
+
+    if(ptr == NULL)
+        return NULL;
+
+
+    MEMORY_NODE *node =
+        malloc(sizeof(MEMORY_NODE));
+
+
+    node->ptr = ptr;
+    node->size = size;
+    node->file = file;
+    node->line = line;
+
+
+    node->next = head;
+    head = node;
+
+
+    return ptr;
+}
+
+
+
+void
+nbm_free(
+    void *ptr
+)
+{
+    if(ptr == NULL)
+        return;
+
+
+    MEMORY_NODE **current =
+        &head;
+
+
+    while(*current)
+    {
+        if((*current)->ptr == ptr)
+        {
+            MEMORY_NODE *dead =
+                *current;
+
+
+            *current =
+                dead->next;
+
+
+            free(dead);
+
+            free(ptr);
+
+            return;
+        }
+
+
+        current =
+            &(*current)->next;
+    }
+
+
+    printf(
+        "WARNING: freeing unknown pointer %p\n",
+        ptr
+    );
+}
+
+
+
+void
+nbm_memory_report(void)
+{
+    MEMORY_NODE *node = head;
+
+
+    if(node == NULL)
+    {
+        printf(
+            "NO MEMORY LEAKS\n"
+        );
+
+        return;
+    }
+
+
+    printf(
+        "\nMEMORY LEAKS:\n"
+    );
+
+
+    while(node)
+    {
+        printf(
+            "%zu bytes at %s:%d\n",
+            node->size,
+            node->file,
+            node->line
+        );
+
+
+        node=node->next;
+    }
+}
+
+===== FILE: tools/mknbm_backup/layout.c =====
+/*
+=============================================================
+Nebulon Module Builder
+
+File:
+layout.c
+
+Purpose:
+Calculate final NBM image layout.
+
+Does not write image data.
+Only computes offsets and final size.
+
+=============================================================
+*/
+
+#include "internal.h"
+
+
+/*
+---------------------------------------
+Align value upwards
+---------------------------------------
+*/
+static uint64_t
+align_up(
+    uint64_t value,
+    uint64_t alignment
+)
+{
+    return
+        (value + alignment - 1)
+        &
+        ~(alignment - 1);
+}
+
+
+/*
+---------------------------------------
+Layout ELF sections
+---------------------------------------
+*/
+static void
+layout_sections(
+    MKNBM_CONTEXT *Context,
+    uint64_t *offset
+)
+{
+    for(uint32_t i = 0;
+        i < Context->elf.section_count;
+        i++)
+    {
+        Elf64_Shdr *section =
+            &Context->elf.sections[i];
+
+
+        if(section->sh_size == 0)
+            continue;
+
+
+        *offset =
+            align_up(
+                *offset,
+                16
+            );
+
+
+        *offset +=
+            section->sh_size;
+    }
+}
+
+
+/*
+---------------------------------------
+Layout relocations
+---------------------------------------
+*/
+static void
+layout_relocations(
+    MKNBM_CONTEXT *Context,
+    uint64_t *offset
+)
+{
+    if(Context->elf.relocation_count == 0)
+        return;
+
+
+    *offset =
+        align_up(
+            *offset,
+            16
+        );
+
+
+    Context->image.relocation_offset =
+        *offset;
+
+
+    *offset +=
+        Context->elf.relocation_count *
+        sizeof(NBM_RELOCATION);
+}
+
+
+/*
+---------------------------------------
+Layout imports
+---------------------------------------
+*/
+static void
+layout_imports(
+    MKNBM_CONTEXT *Context,
+    uint64_t *offset
+)
+{
+    if(Context->elf.import_count == 0)
+        return;
+
+
+    *offset =
+        align_up(
+            *offset,
+            16
+        );
+
+
+    Context->image.import_offset =
+        *offset;
+
+
+    *offset +=
+        Context->elf.import_count *
+        sizeof(NBM_IMPORT);
+}
+
+
+/*
+---------------------------------------
+Layout exports
+---------------------------------------
+*/
+static void
+layout_exports(
+    MKNBM_CONTEXT *Context,
+    uint64_t *offset
+)
+{
+    if(Context->elf.export_count == 0)
+        return;
+
+
+    *offset =
+        align_up(
+            *offset,
+            16
+        );
+
+
+    Context->image.export_offset =
+        *offset;
+
+
+    *offset +=
+        Context->elf.export_count *
+        sizeof(NBM_EXPORT);
+}
+
+
+/*
+---------------------------------------
+Layout strings
+---------------------------------------
+*/
+static void
+layout_strings(
+    MKNBM_CONTEXT *Context,
+    uint64_t *offset
+)
+{
+    (void)Context;
+    (void)offset;
+}
+
+
+/*
+---------------------------------------
+Calculate complete image
+---------------------------------------
+*/
+MKNBM_ERROR
+mknbm_layout_image(
+    MKNBM_CONTEXT *Context
+)
+{
+    uint64_t offset;
+
+
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+    offset =
+        sizeof(NBM_HEADER);
+
+
+    offset =
+        align_up(
+            offset,
+            4096
+        );
+
+
+    layout_sections(
+        Context,
+        &offset
+    );
+
+
+    layout_relocations(
+        Context,
+        &offset
+    );
+
+
+    layout_imports(
+        Context,
+        &offset
+    );
+
+
+    layout_exports(
+        Context,
+        &offset
+    );
+
+
+    layout_strings(
+        Context,
+        &offset
+    );
+
+
+    Context->image.size =
+        align_up(
+            offset,
+            4096
+        );
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm_backup/elf.c =====
+/*
+ * =============================================================
+ * Nebulon ELF Reader
+ *
+ * Reads ELF64 executable and extracts everything required
+ * to build an NBM image.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+
+MKNBM_ERROR
+elf_load(
+    const char *path,
+    MKNBM_ELF *image
+)
+{
+    FILE *file;
+
+
+    if(path == NULL ||
+       image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    file =
+        fopen(
+            path,
+            "rb"
+        );
+
+
+    if(file == NULL)
+    {
+        return MKNBM_ERROR_FILE_OPEN;
+    }
+
+
+
+    memset(
+        image,
+        0,
+        sizeof(MKNBM_ELF)
+    );
+
+
+
+    /*
+     * Get file size
+     */
+    fseek(
+        file,
+        0,
+        SEEK_END
+    );
+
+
+    image->size =
+        ftell(file);
+
+
+
+    fseek(
+        file,
+        0,
+        SEEK_SET
+    );
+
+
+
+    /*
+     * Load complete ELF
+     */
+    image->buffer =
+        NBM_MALLOC(
+            image->size
+        );
+
+
+    if(image->buffer == NULL)
+    {
+        fclose(file);
+
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    if(fread(
+            image->buffer,
+            1,
+            image->size,
+            file)
+       != image->size)
+    {
+        free(image->buffer);
+
+        image->buffer = NULL;
+
+        fclose(file);
+
+        return MKNBM_ERROR_FILE_READ;
+    }
+
+
+
+    fclose(file);
+
+
+
+    /*
+     * Validate ELF header
+     */
+    if(image->size <
+       sizeof(Elf64_Ehdr))
+    {
+        return MKNBM_ERROR_INVALID_ELF;
+    }
+
+
+
+    image->header =
+        *(Elf64_Ehdr *)
+        image->buffer;
+
+
+
+    if(memcmp(
+            image->header.e_ident,
+            ELFMAG,
+            SELFMAG)
+       != 0)
+    {
+        return MKNBM_ERROR_INVALID_ELF;
+    }
+
+
+
+    if(image->header.e_ident[EI_CLASS]
+       != ELFCLASS64)
+    {
+        return MKNBM_ERROR_UNSUPPORTED;
+    }
+
+
+
+    /*
+     * Load section table
+     */
+    image->section_count =
+        image->header.e_shnum;
+
+
+
+    if(image->section_count != 0)
+    {
+        image->sections =
+            NBM_MALLOC(
+                sizeof(Elf64_Shdr) *
+                image->section_count
+            );
+
+
+        if(image->sections == NULL)
+        {
+            return MKNBM_ERROR_OUT_OF_MEMORY;
+        }
+
+
+
+        memcpy(
+            image->sections,
+            (uint8_t *)image->buffer +
+            image->header.e_shoff,
+            sizeof(Elf64_Shdr) *
+            image->section_count
+        );
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm_backup/writer.c =====
+/*
+=============================================================
+Nebulon Module Builder
+
+File:
+writer.c
+
+Purpose:
+Serialize the completed NBM image and write it
+to the output .nbm file.
+
+=============================================================
+*/
+
+#include "internal.h"
+
+
+
+/*
+---------------------------------------
+Write header
+---------------------------------------
+*/
+static void
+write_header(
+    MKNBM_CONTEXT *Context,
+    uint8_t *image
+)
+{
+    memcpy(
+        image,
+        Context->image.buffer,
+        sizeof(NBM_HEADER)
+    );
+}
+
+
+
+/*
+---------------------------------------
+Write ELF sections
+---------------------------------------
+*/
+static void
+write_sections(
+    MKNBM_CONTEXT *Context
+)
+{
+    uint64_t offset;
+
+
+    offset =
+        sizeof(NBM_HEADER);
+
+
+    offset =
+        (offset + 4095) &
+        ~4095ULL;
+
+
+    for(uint32_t i = 0;
+        i < Context->elf.section_count;
+        i++)
+    {
+        Elf64_Shdr *section =
+            &Context->elf.sections[i];
+
+
+        if(section->sh_size == 0)
+            continue;
+
+
+        offset =
+            (offset + 15) &
+            ~15ULL;
+
+
+        memcpy(
+            Context->image.buffer + offset,
+            (uint8_t *)Context->elf.buffer +
+            section->sh_offset,
+            section->sh_size
+        );
+
+
+        offset +=
+            section->sh_size;
+    }
+}
+
+
+
+/*
+---------------------------------------
+Write relocations
+---------------------------------------
+*/
+static void
+write_relocations(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context->elf.relocation_count == 0)
+        return;
+
+
+    memcpy(
+        Context->image.buffer +
+        Context->image.relocation_offset,
+
+        Context->elf.relocations,
+
+        Context->elf.relocation_count *
+        sizeof(NBM_RELOCATION)
+    );
+}
+
+
+
+/*
+---------------------------------------
+Write imports
+---------------------------------------
+*/
+static void
+write_imports(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context->elf.import_count == 0)
+        return;
+
+
+    memcpy(
+        Context->image.buffer +
+        Context->image.import_offset,
+
+        Context->elf.imports,
+
+        Context->elf.import_count *
+        sizeof(NBM_IMPORT)
+    );
+}
+
+
+
+/*
+---------------------------------------
+Write exports
+---------------------------------------
+*/
+static void
+write_exports(
+    MKNBM_CONTEXT *Context
+)
+{
+    if(Context->elf.export_count == 0)
+        return;
+
+
+    memcpy(
+        Context->image.buffer +
+        Context->image.export_offset,
+
+        Context->elf.exports,
+
+        Context->elf.export_count *
+        sizeof(NBM_EXPORT)
+    );
+}
+
+
+
+/*
+---------------------------------------
+Write complete NBM file
+---------------------------------------
+*/
+MKNBM_ERROR
+mknbm_write_output(
+    MKNBM_CONTEXT *Context
+)
+{
+    FILE *file;
+
+    if(Context == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+    if(Context->image.buffer == NULL)
+    {
+        return MKNBM_ERROR_INVALID_NBM;
+    }
+
+
+    uint8_t *image =
+        calloc(
+            1,
+            Context->image.size
+        );
+
+
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+    uint64_t offset =
+        sizeof(NBM_HEADER);
+
+
+    write_header(
+        Context,
+        image
+    );
+
+
+    write_sections(
+        Context
+    );
+
+
+    write_relocations(
+        Context
+    );
+
+
+    write_imports(
+        Context
+    );
+
+
+    write_exports(
+        Context
+    );
+
+
+    file =
+        fopen(
+            Context->output_file,
+            "wb"
+        );
+
+
+    if(file == NULL)
+    {
+        free(image);
+        return MKNBM_ERROR_FILE_WRITE;
+    }
+
+
+    fwrite(
+        image,
+        1,
+        Context->image.size,
+        file
+    );
+
+
+    fclose(file);
+
+    free(image);
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm_backup/relocations.c =====
+/*
+ * =============================================================
+ * Nebulon ELF Relocation Reader
+ *
+ * Reads ELF relocation records and converts them into the
+ * Nebulon relocation table.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+/*
+ * Append one relocation
+ */
+static MKNBM_ERROR
+nbm_add_relocation(
+    MKNBM_ELF *image,
+    uint64_t offset,
+    uint32_t type
+)
+{
+    NBM_RELOCATION *table;
+
+
+    table =
+        realloc(
+            image->relocations,
+            sizeof(NBM_RELOCATION) *
+            (image->relocation_count + 1)
+        );
+
+
+    if(table == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    image->relocations =
+        table;
+
+
+
+    table =
+        &image->relocations[
+            image->relocation_count
+        ];
+
+
+
+    memset(
+        table,
+        0,
+        sizeof(NBM_RELOCATION)
+    );
+
+
+
+    table->offset =
+        offset;
+
+
+    table->type =
+        type;
+
+
+
+    image->relocation_count++;
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Convert ELF relocation type
+ * into NBM relocation type.
+ */
+static uint32_t
+convert_relocation_type(
+    uint32_t type
+)
+{
+    switch(type)
+    {
+
+        case R_X86_64_64:
+
+            return NBM_RELOC_ABSOLUTE64;
+
+
+
+        case R_X86_64_PC32:
+
+            return NBM_RELOC_RELATIVE32;
+
+
+
+        case R_X86_64_RELATIVE:
+
+            return NBM_RELOC_RELATIVE64;
+
+
+
+        default:
+
+            return NBM_RELOC_NONE;
+    }
+}
+
+
+
+/*
+ * Read one relocation section
+ */
+static MKNBM_ERROR
+read_relocation_section(
+    MKNBM_ELF *image,
+    Elf64_Shdr *section
+)
+{
+    uint32_t count;
+
+
+    count =
+        section->sh_size /
+        sizeof(Elf64_Rela);
+
+
+
+    Elf64_Rela *entries =
+        (Elf64_Rela *)
+        NBM_MALLOC(
+            section->sh_size
+        );
+
+
+
+    if(entries == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    memcpy(
+        entries,
+
+        (uint8_t *)image->buffer +
+        section->sh_offset,
+
+        section->sh_size
+    );
+
+
+
+    for(uint32_t i = 0;
+        i < count;
+        i++)
+    {
+
+        Elf64_Rela *rela =
+            &entries[i];
+
+
+
+        uint32_t type =
+            ELF64_R_TYPE(
+                rela->r_info
+            );
+
+
+
+        uint32_t symbol =
+            ELF64_R_SYM(
+                rela->r_info
+            );
+
+
+
+        uint32_t nbm_type =
+            convert_relocation_type(
+                type
+            );
+
+
+
+        /*
+         * Ignore unsupported relocations
+         */
+        if(nbm_type ==
+           NBM_RELOC_NONE)
+        {
+            continue;
+        }
+
+
+
+        MKNBM_ERROR result =
+            nbm_add_relocation(
+                image,
+                rela->r_offset,
+                nbm_type
+            );
+
+
+
+        if(result != MKNBM_SUCCESS)
+        {
+            free(entries);
+
+            return result;
+        }
+    }
+
+
+
+    free(entries);
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Read all relocation sections
+ */
+MKNBM_ERROR
+elf_read_relocations(
+    MKNBM_ELF *image
+)
+{
+
+    if(image == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    image->relocations = NULL;
+
+    image->relocation_count = 0;
+
+
+
+    for(uint32_t i = 0;
+        i < image->section_count;
+        i++)
+    {
+
+        Elf64_Shdr *section =
+            &image->sections[i];
+
+
+
+        if(section->sh_type != SHT_RELA)
+        {
+            continue;
+        }
+
+
+
+        MKNBM_ERROR result =
+            read_relocation_section(
+                image,
+                section
+            );
+
+
+
+        if(result != MKNBM_SUCCESS)
+        {
+            return result;
+        }
+    }
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+===== FILE: tools/mknbm_backup/cli.c =====
+/*
+ * =============================================================
+ * Nebulon Module Builder
+ *
+ * File:
+ * cli.c
+ *
+ * Purpose:
+ * Main command line interface for mknbm.
+ *
+ * Converts:
+ *
+ * ELF
+ *  |
+ *  v
+ * NBM
+ *
+ * =============================================================
+ */
+
+#include "internal.h"
+
+
+
+/*
+ * Print usage
+ */
+static void
+print_usage(
+void
+)
+{
+    printf("\n");
+    printf("Nebulon Module Builder\n");
+    printf("======================\n\n");
+
+    printf("Usage:\n\n");
+
+    printf("mknbm <input.elf> <output.nbm>\n");
+
+    printf("\n");
+}
+
+
+
+/*
+ * Main entry
+ */
+int
+main(
+    int argc,
+    char **argv
+)
+{
+    MKNBM_CONTEXT Context;
+
+
+    MKNBM_ERROR result;
+
+
+
+    if(argc != 3)
+    {
+        print_usage();
+
+        return 1;
+    }
+	printf("CLI CONTEXT SIZE = %zu\n", sizeof(MKNBM_CONTEXT));
+
+
+    memset(
+        &Context,
+        0,
+        sizeof(Context)
+    );
+
+
+
+    /*
+     * Initialize
+     */
+    result =
+        mknbm_initialize(
+            &Context
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        printf(
+            "Initialization failed.\n"
+        );
+
+        return 1;
+    }
+
+
+
+    /*
+     * Store paths
+     */
+    strncpy(
+        Context.input_file,
+        argv[1],
+        MKNBM_MAX_PATH_LENGTH - 1
+    );
+
+
+    strncpy(
+        Context.output_file,
+        argv[2],
+        MKNBM_MAX_PATH_LENGTH - 1
+    );
+
+
+
+    /*
+     * Load ELF
+     */
+    result =
+        mknbm_load_elf(
+            &Context
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        printf(
+            "ELF loading failed.\n"
+        );
+
+        goto fail;
+    }
+
+
+
+    /*
+     * Build NBM image
+     */
+    result =
+        mknbm_build_image(
+            &Context
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        printf(
+            "Image build failed.\n"
+        );
+
+        goto fail;
+    }
+
+
+
+    /*
+     * Write output
+     */
+    result =
+        mknbm_write_output(
+            &Context
+        );
+
+
+    if(result != MKNBM_SUCCESS)
+    {
+        printf(
+            "Output write failed.\n"
+        );
+
+        goto fail;
+    }
+
+
+
+    printf(
+        "Created %s\n",
+        Context.output_file
+    );
+
+
+
+    mknbm_destroy(
+        &Context
+    );
+
+
+    return 0;
+
+
+
+fail:
+
+    mknbm_destroy(
+        &Context
+    );
+
+
+    return 1;
+}
+
+===== FILE: tools/mknbm_backup/strings.c =====
+/*
+ * =============================================================
+ * Nebulon ELF String Reader
+ *
+ * Reads:
+ *
+ * .strtab
+ * .dynstr
+ *
+ * Provides names for ELF symbols.
+ *
+ * Phase 2.2
+ * =============================================================
+ */
+
+#include "internal.h"
+#include "memory.h"
+
+
+/*
+ * Load one string table
+ */
+static MKNBM_ERROR
+elf_load_string_table(
+    MKNBM_ELF *image,
+    Elf64_Shdr *section,
+    char **table,
+    uint32_t *size
+)
+{
+
+    if(image == NULL ||
+       section == NULL ||
+       table == NULL ||
+       size == NULL)
+    {
+        return MKNBM_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    *size =
+        (uint32_t)section->sh_size;
+
+
+
+    *table =
+        NBM_MALLOC(*size);
+
+
+
+    if(*table == NULL)
+    {
+        return MKNBM_ERROR_OUT_OF_MEMORY;
+    }
+
+
+
+    memcpy(
+        *table,
+
+        (uint8_t *)image->buffer +
+        section->sh_offset,
+
+        *size
+    );
+
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Read ELF string tables
+ */
+MKNBM_ERROR
+elf_read_strings(
+    MKNBM_ELF *image
+)
+{
+    if(image == NULL)
+        return MKNBM_ERROR_INVALID_PARAMETER;
+
+
+    image->string_table = NULL;
+    image->string_table_size = 0;
+
+    image->dynamic_string_table = NULL;
+    image->dynamic_string_table_size = 0;
+
+
+    for(uint32_t i = 0;
+        i < image->section_count;
+        i++)
+    {
+        Elf64_Shdr *section =
+            &image->sections[i];
+
+
+        if(section->sh_type != SHT_STRTAB)
+            continue;
+
+
+        if(i == image->header.e_shstrndx)
+            continue;
+
+
+
+        if(image->string_table == NULL)
+        {
+            MKNBM_ERROR result =
+                elf_load_string_table(
+                    image,
+                    section,
+                    &image->string_table,
+                    &image->string_table_size
+                );
+
+
+            if(result != MKNBM_SUCCESS)
+                return result;
+
+
+            continue;
+        }
+
+
+
+        if(image->dynamic_string_table == NULL)
+        {
+            MKNBM_ERROR result =
+                elf_load_string_table(
+                    image,
+                    section,
+                    &image->dynamic_string_table,
+                    &image->dynamic_string_table_size
+                );
+
+
+            if(result != MKNBM_SUCCESS)
+                return result;
+
+
+            break;
+        }
+    }
+
+
+    return MKNBM_SUCCESS;
+}
+
+
+
+/*
+ * Lookup a symbol name
+ */
+const char *
+elf_symbol_name(
+    MKNBM_ELF *image,
+    Elf64_Sym *symbol,
+    int dynamic
+)
+{
+    if(image == NULL ||
+       symbol == NULL)
+    {
+        return NULL;
+    }
+
+
+    if(dynamic)
+    {
+        if(image->dynamic_string_table == NULL)
+        {
+            return NULL;
+        }
+
+        if(symbol->st_name >=
+           image->dynamic_string_table_size)
+        {
+            return NULL;
+        }
+
+        return image->dynamic_string_table +
+               symbol->st_name;
+    }
+
+
+    if(image->string_table == NULL)
+    {
+        return NULL;
+    }
+
+
+    if(symbol->st_name >=
+       image->string_table_size)
+    {
+        return NULL;
+    }
+
+
+    return image->string_table +
+           symbol->st_name;
+}

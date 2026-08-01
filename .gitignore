@@ -1,2 +1,4 @@
 vm/
 *.img
+kernel/build/
+kernel/nbkrnl.nkrn
