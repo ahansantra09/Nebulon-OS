@@ -100,6 +100,9 @@ validate_sections(
             &Context->elf.sections[i];
 
 
+        if(section->sh_type == SHT_NOBITS)
+            continue;
+
         if(section->sh_offset +
            section->sh_size >
            Context->elf.size)

@@ -20,6 +20,7 @@ static MKNBM_ERROR
 nbm_add_relocation(
     MKNBM_ELF *image,
     uint64_t offset,
+    uint64_t addend,
     uint32_t type
 )
 {
@@ -64,6 +65,8 @@ nbm_add_relocation(
     table->offset =
         offset;
 
+    table->addend =
+        addend;
 
     table->type =
         type;
@@ -200,6 +203,7 @@ read_relocation_section(
             nbm_add_relocation(
                 image,
                 rela->r_offset,
+                (uint64_t)rela->r_addend,
                 nbm_type
             );
 

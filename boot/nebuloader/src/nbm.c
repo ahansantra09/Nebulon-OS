@@ -1,16 +1,35 @@
 /*
  * Nebulon Boot Module Loader
- *
- * Debug Version
  */
 
 #include <efi.h>
 #include <efilib.h>
 
 #include "nbm.h"
+#include "neb_verify.h"
 
 
 #define NBM_PATH_PREFIX L"\\EFI\\NEBULON\\"
+
+#define SERIAL_PORT 0x3F8
+static uint8_t nbm_inb(uint16_t p) { uint8_t v; asm volatile("inb %1,%0":"=a"(v):"Nd"(p)); return v; }
+static void nbm_outb(uint8_t v, uint16_t p) { asm volatile("outb %0,%1"::"a"(v),"Nd"(p)); }
+static void nbm_sinit(void) { nbm_outb(0,SERIAL_PORT+1); nbm_outb(0x80,SERIAL_PORT+3); nbm_outb(0x03,SERIAL_PORT+0); nbm_outb(0,SERIAL_PORT+1); nbm_outb(0x03,SERIAL_PORT+3); nbm_outb(0xC7,SERIAL_PORT+2); nbm_outb(0x0B,SERIAL_PORT+4); }
+static void nbm_sputc(char c) { while(!(nbm_inb(SERIAL_PORT+5)&0x20)); nbm_outb((uint8_t)c,SERIAL_PORT); }
+static void nbm_sputs(const char *s) { while(*s) nbm_sputc(*s++); }
+static void nbm_shex(uint32_t v) {
+    const char h[] = "0123456789ABCDEF";
+    int i;
+    nbm_sputs("0x");
+    for(i = 28; i >= 0; i -= 4) nbm_sputc(h[(v >> i) & 0xF]);
+}
+static void nbm_sdec(int v) {
+    char buf[12]; int i = 0;
+    if(v < 0) { nbm_sputc('-'); v = -v; }
+    if(v == 0) { nbm_sputc('0'); return; }
+    while(v > 0) { buf[i++] = '0' + (v % 10); v /= 10; }
+    while(i > 0) nbm_sputc(buf[--i]);
+}
 
 
 static
@@ -21,9 +40,7 @@ nbm_open_file(
     EFI_FILE_PROTOCOL **File
 )
 {
-    Print(L"[NBM] Opening file...\n");
-
-    EFI_STATUS Status =
+    return
         uefi_call_wrapper(
             Root->Open,
             5,
@@ -33,10 +50,6 @@ nbm_open_file(
             EFI_FILE_MODE_READ,
             0
         );
-
-    Print(L"[NBM] Open result: %r\n", Status);
-
-    return Status;
 }
 
 
@@ -57,10 +70,6 @@ nbm_get_file_size(
 
     EFI_FILE_INFO *Info = NULL;
 
-
-    Print(L"[NBM] Getting file size...\n");
-
-
     Status =
         uefi_call_wrapper(
             File->GetInfo,
@@ -71,26 +80,20 @@ nbm_get_file_size(
             NULL
         );
 
-
     if(Status != EFI_BUFFER_TOO_SMALL)
     {
-        Print(L"[NBM] GetInfo failed: %r\n", Status);
         return Status;
     }
-
 
     Info =
         AllocatePool(
             InfoSize
         );
 
-
     if(Info == NULL)
     {
         return EFI_OUT_OF_RESOURCES;
     }
-
-
 
     Status =
         uefi_call_wrapper(
@@ -102,30 +105,19 @@ nbm_get_file_size(
             Info
         );
 
-
     if(EFI_ERROR(Status))
     {
         FreePool(Info);
         return Status;
     }
 
-
     *Size =
         (UINTN)Info->FileSize;
 
-
-    Print(
-        L"[NBM] File size: %lu\n",
-        *Size
-    );
-
-
     FreePool(Info);
-
 
     return EFI_SUCCESS;
 }
-
 
 
 
@@ -139,9 +131,16 @@ nbm_read_file(
 {
     EFI_STATUS Status;
 
+    Status =
+        nbm_get_file_size(
+            File,
+            Size
+        );
 
-    Print(L"[NBM] Reading file...\n");
-
+    if(EFI_ERROR(Status))
+    {
+        return Status;
+    }
 
     Status =
         nbm_get_file_size(
@@ -149,25 +148,20 @@ nbm_read_file(
             Size
         );
 
-
     if(EFI_ERROR(Status))
     {
         return Status;
     }
-
 
     *Buffer =
         AllocatePool(
             *Size
         );
 
-
     if(*Buffer == NULL)
     {
         return EFI_OUT_OF_RESOURCES;
     }
-
-
 
     Status =
         uefi_call_wrapper(
@@ -178,18 +172,8 @@ nbm_read_file(
             *Buffer
         );
 
-
-    Print(
-        L"[NBM] Read result: %r bytes=%lu\n",
-        Status,
-        *Size
-    );
-
-
-
     return Status;
 }
-
 
 
 
@@ -201,78 +185,61 @@ NbmLoadModule(
 )
 {
     EFI_STATUS Status;
-	NBM_ERROR_CODE Result;
+    NBM_ERROR_CODE Result;
 
     EFI_FILE_PROTOCOL *File = NULL;
 
-
     CHAR16 FullPath[512];
 
-
     UINTN Length = 0;
-
 
     VOID *ImageBuffer = NULL;
 
     UINTN ImageSize = 0;
-
 
     EFI_PHYSICAL_ADDRESS ImageAddress = 0;
 
     UINTN Pages;
 
 
-
-    Print(L"\n===== NBM LOAD START =====\n");
-
-
-
     if(Root == NULL ||
        RelativePath == NULL ||
        Handle == NULL)
     {
-        Print(L"[NBM] Invalid parameter\n");
         return EFI_INVALID_PARAMETER;
     }
 
-
-
-    Print(L"[NBM] Building path\n");
-
+    nbm_sputs("[NBM] Loading: ");
+    {
+        const char *p = RelativePath;
+        while(*p) nbm_sputc(*p++);
+    }
+    nbm_sputc('\n');
 
     StrCpy(
         FullPath,
         NBM_PATH_PREFIX
     );
 
-
     Length =
         StrLen(
             FullPath
         );
 
-
     while(*RelativePath)
     {
         CHAR8 c = *RelativePath++;
-    
+
         if(c == '/')
         {
             c = '\\';
         }
-    
+
         FullPath[Length++] =
             (CHAR16)c;
-    
+
         FullPath[Length] = L'\0';
     }
-
-
-    Print(
-        L"[NBM] Path: %s\n",
-        FullPath
-    );
-
 
 
     Status =
@@ -282,16 +249,12 @@ NbmLoadModule(
             &File
         );
 
-
     if(EFI_ERROR(Status))
     {
+        nbm_sputs("[NBM] File open FAILED\n");
         return Status;
     }
-
-
-    Print(L"[NBM] File opened\n");
-
-
+    nbm_sputs("[NBM] File opened, reading...\n");
 
     Status =
         nbm_read_file(
@@ -300,41 +263,41 @@ NbmLoadModule(
             &ImageSize
         );
 
-
     uefi_call_wrapper(
         File->Close,
         1,
         File
     );
 
-
     if(EFI_ERROR(Status))
     {
-        Print(L"[NBM] Read failed\n");
+        nbm_sputs("[NBM] File read FAILED\n");
         return Status;
+    }
+    nbm_sputs("[NBM] File read OK\n");
+
+
+    /* Verify NBM signature before loading into executable pages */
+    {
+        nbm_sputs("[NBM] Verifying signature...\n");
+        NEB_VERIFY_RESULT vrc = neb_verify_nbm(
+            (const uint8_t *)ImageBuffer, ImageSize
+        );
+        if(vrc != NEB_VERIFY_OK)
+        {
+            nbm_sputs("[NBM] Signature FAILED\n");
+            FreePool(ImageBuffer);
+            return EFI_SECURITY_VIOLATION;
+        }
+        nbm_sputs("[NBM] Signature OK\n");
     }
 
 
-    Print(
-        L"[NBM] Buffer=%lx Size=%lu\n",
-        ImageBuffer,
-        ImageSize
-    );
-
-
-
+    nbm_sputs("[NBM] Allocating pages...\n");
     Pages =
         EFI_SIZE_TO_PAGES(
             ImageSize
         );
-
-
-    Print(
-        L"[NBM] Allocating %lu pages\n",
-        Pages
-    );
-
-
 
     Status =
         uefi_call_wrapper(
@@ -346,15 +309,6 @@ NbmLoadModule(
             &ImageAddress
         );
 
-
-    Print(
-        L"[NBM] Allocate result: %r Address=%lx\n",
-        Status,
-        ImageAddress
-    );
-
-
-
     if(EFI_ERROR(Status))
     {
         FreePool(ImageBuffer);
@@ -362,70 +316,14 @@ NbmLoadModule(
     }
 
 
-
-    Print(L"[NBM] Copying image\n");
-
-
-    Print(L"\n[NBM] Source Buffer (first 32 bytes)\n");
-    
-    UINT8 *Src = (UINT8 *)ImageBuffer;
-    
-    for (UINTN i = 0; i < 32; i++)
-    {
-        Print(L"%02X ", Src[i]);
-    
-        if ((i + 1) % 16 == 0)
-        {
-            Print(L"\n");
-        }
-    }
-    
-    Print(L"\n");
-    
-    
-    Print(L"[NBM] Copying image...\n");
-    
-    for (UINTN i = 0; i < ImageSize; i++)
+    for(UINTN i = 0; i < ImageSize; i++)
     {
         ((UINT8 *)ImageAddress)[i] = ((UINT8 *)ImageBuffer)[i];
     }
-    
-    Print(L"[NBM] Copy complete\n");
-    
-    
-    Print(L"\n[NBM] Destination Buffer (first 32 bytes)\n");
-    
-    UINT8 *Dst = (UINT8 *)ImageAddress;
-    
-    for (UINTN i = 0; i < 32; i++)
-    {
-        Print(L"%02X ", Dst[i]);
-    
-        if ((i + 1) % 16 == 0)
-        {
-            Print(L"\n");
-        }
-    }
-    
-    Print(L"\n");
 
-	NBM_HEADER *Header =
-	    (NBM_HEADER *)ImageAddress;
-	
-	Print(
-	    L"Magic = 0x%08X\n",
-	    Header->magic
-	);
-	Print(L"[NBM] Image base: %lx\n", ImageAddress);
-	Print(L"[NBM] Offset: %lx\n", Header->entry_point);
-	Print(L"[NBM] Entry addr: %lx\n", ImageAddress + Header->entry_point);
-	
     FreePool(
         ImageBuffer
     );
-
-
-    Print(L"[NBM] Calling nbm_open\n");
 
 
     Result =
@@ -435,28 +333,18 @@ NbmLoadModule(
             ImageSize
         );
 
-
-    Print(
-        L"[NBM] nbm_open returned: %d\n",
-        Result
-    );
-
-
-
     if(Result != NBM_SUCCESS)
     {
-    	uefi_call_wrapper(
-    	        BS->FreePages,
-    	        2,
-    	        ImageAddress,
-    	        Pages
-    	    );
+        nbm_sputs("[NBM] nbm_open FAILED\n");
+        uefi_call_wrapper(
+                BS->FreePages,
+                2,
+                ImageAddress,
+                Pages
+            );
         return EFI_LOAD_ERROR;
     }
-
-
-
-    Print(L"[NBM] Calling nbm_load\n");
+    nbm_sputs("[NBM] nbm_open OK\n");
 
 
     Result =
@@ -464,39 +352,30 @@ NbmLoadModule(
             Handle
         );
 
+    if(Result != NBM_SUCCESS)
+    {
+        nbm_sputs("[NBM] nbm_load FAILED err=");
+        nbm_shex((uint32_t)Result);
+        nbm_sputs("\n");
+        nbm_close(Handle);
+        uefi_call_wrapper(
+                BS->FreePages,
+                2,
+                ImageAddress,
+                Pages
+            );
 
-    Print(
-        L"[NBM] nbm_load returned: %d\n",
-        Result
-    );
-	
-	if(Result != NBM_SUCCESS)
-	    {
-	    	Print(L"[NBM] LOAD FAILED\n");
-	    	nbm_close(Handle);
-	    	uefi_call_wrapper(
-	    	        BS->FreePages,
-    	        2,
-    	        ImageAddress,
-    	        Pages
-	    	    );
-	    	
-	        return EFI_LOAD_ERROR;
-	    }
+        return EFI_LOAD_ERROR;
+    }
 
 
-
+    nbm_sputs("[NBM] nbm_load OK, executing...\n");
 
     Handle->flags = Pages;
 
 
-
-    Print(L"===== NBM LOAD COMPLETE =====\n");
-
-
     return EFI_SUCCESS;
 }
-
 
 
 
@@ -509,24 +388,11 @@ NbmExecuteModule(
 {
     NBM_ERROR_CODE Result;
 
-
-    Print(L"\n===== NBM EXECUTE START =====\n");
-
     if(Handle == NULL ||
        Context == NULL)
     {
         return EFI_INVALID_PARAMETER;
     }
-
-
-
-    Print(L"[NBM] Calling nbm_execute\n");
-
-	Print(L"Context       %p\r\n", Context);
-	Print(L"SystemTable   %p\r\n", Context->SystemTable);
-	Print(L"ConOut        %p\r\n", Context->SystemTable->ConOut);
-	Print(L"OutputString  %p\r\n",
-	      Context->SystemTable->ConOut->OutputString);
 
     Result =
         nbm_execute(
@@ -534,23 +400,10 @@ NbmExecuteModule(
             Context
         );
 
-
-
-    Print(
-        L"[NBM] nbm_execute result: %d\n",
-        Result
-    );
-
-
-
     if(Result != NBM_SUCCESS)
     {
         return EFI_LOAD_ERROR;
     }
-
-
-
-    Print(L"===== NBM EXECUTE DONE =====\n");
 
 
     return EFI_SUCCESS;
@@ -567,9 +420,6 @@ NbmUnloadModule(
     EFI_PHYSICAL_ADDRESS Address;
 
     UINTN Pages;
-
-
-    Print(L"[NBM] Unload\n");
 
 
     if(Handle == NULL)

@@ -387,4 +387,9 @@ MKNBM_ERROR
 mknbm_write_output(
     MKNBM_CONTEXT *Context
 );
+
+MKNBM_ERROR
+mknbm_validate_image(
+    MKNBM_CONTEXT *Context
+);
 #endif

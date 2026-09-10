@@ -19,6 +19,43 @@
 
 #include <efi.h>
 #include <efilib.h>
+#include <stdint.h>
+
+
+/*
+ * ------------------------------------------------------------
+ * NVTX Logging Callbacks
+ * ------------------------------------------------------------
+ *
+ * Function pointer types for NVTX logging.
+ * The nebuloader populates these in the context
+ * before calling nbm_main(). NBM modules use
+ * them to write structured boot events.
+ *
+ * All pointers are NULL if NVTX is unavailable.
+ */
+
+typedef void (*NVTX_LOG_FN)(
+    const char *event_code,
+    int severity,
+    const char *component,
+    const char *source,
+    const char *task,
+    const char *message
+);
+
+typedef void (*NVTX_LOGFAIL_FN)(
+    const char *event_code,
+    int severity,
+    const char *component,
+    const char *source,
+    const char *task,
+    const char *message,
+    uint32_t error_code
+);
+
+typedef void (*NVTX_SHUTDOWN_FN)(void);
+
 
 /*
  * ------------------------------------------------------------
@@ -47,6 +84,45 @@ typedef struct
      * Original EFI System Table.
      */
     EFI_SYSTEM_TABLE *SystemTable;
+
+
+
+    /*
+     * NBT entry GUID (16 bytes).
+     *
+     * Unique identifier of the boot entry
+     * selected by the bootloader. The NBM
+     * module should validate this against
+     * the partition it is booting from.
+     */
+    uint8_t entry_id[16];
+
+
+    /*
+     * NCFG file path (wide string).
+     *
+     * Full EFI path to the NCFG file for this
+     * entry, e.g. L"\\EFI\\NEBULON\\Configuration\\{GUID}.ncfg".
+     * Set by the bootloader. The NBM module
+     * can use this to modify NCFG fields
+     * (e.g. reset fail count).
+     *
+     * Empty string if no NCFG was loaded.
+     */
+    CHAR16 ncfg_path[128];
+
+
+    /*
+     * NVTX logging callbacks.
+     *
+     * Set by the nebuloader before calling
+     * nbm_main(). NULL if NVTX is unavailable.
+     *
+     * Modules must check for NULL before calling.
+     */
+    NVTX_LOG_FN      NvtxLog;
+    NVTX_LOGFAIL_FN  NvtxLogFail;
+    NVTX_SHUTDOWN_FN NvtxShutdown;
 
 } NBM_CONTEXT;
 

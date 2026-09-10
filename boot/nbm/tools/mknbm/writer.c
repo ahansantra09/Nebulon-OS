@@ -17,17 +17,9 @@ Serialize completed NBM image.
 
 /*
 =============================================================
-Write header
+Write section table
 =============================================================
 */
-
-static void
-write_header(
-    MKNBM_CONTEXT *Context
-)
-{
-    (void)Context;
-}
 
 static void
 write_section_table(
@@ -228,10 +220,6 @@ mknbm_write_output(
         return Result;
     }
 
-    write_header(
-        Context
-    );
-
     write_section_table(
         Context
     );
@@ -255,7 +243,18 @@ mknbm_write_output(
         Context
     );
 
+    /*
+     * Validate image before serialization
+     */
+    MKNBM_ERROR ValResult =
+        mknbm_validate_image(
+            Context
+        );
 
+    if(ValResult != MKNBM_SUCCESS)
+    {
+        return ValResult;
+    }
 
     /*
      * Open output

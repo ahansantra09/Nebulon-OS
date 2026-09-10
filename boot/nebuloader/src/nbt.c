@@ -1,10 +1,11 @@
 #include "nbt.h"
 
+#include <efi.h>
+#include <efilib.h>
 EFI_STATUS
 NbtOpenFromFile(
     EFI_FILE_PROTOCOL *File,
-    NBT_HANDLE *Handle,
-    VOID **Buffer
+    NBT_HANDLE *Handle
 )
 {
     EFI_STATUS Status;
@@ -16,11 +17,6 @@ NbtOpenFromFile(
     UINTN InfoSize = 0;
 
     UINTN Size;
-
-
-
-    Print(L"[NBT] Loading Boot Table\n");
-
 
 
     /*
@@ -40,7 +36,6 @@ NbtOpenFromFile(
 
     if(Status != EFI_BUFFER_TOO_SMALL)
     {
-        Print(L"GetInfo(1): %r\n", Status);
         return Status;
     }
 
@@ -78,8 +73,6 @@ NbtOpenFromFile(
 
     if(EFI_ERROR(Status))
     {
-        Print(L"GetInfo(2): %r\n", Status);
-
         FreePool(Info);
 
         return Status;
@@ -87,21 +80,18 @@ NbtOpenFromFile(
 
 
 
-    Print(L"File Size : %lu\n",
-        Info->FileSize);
-
-
-
     /*
-     * Allocate buffer
+     * Allocate buffer for raw file data
      */
 
-    *Buffer =
+    VOID *RawBuffer = NULL;
+
+    RawBuffer =
         AllocatePool(
             Info->FileSize
         );
 
-    if(*Buffer == NULL)
+    if(RawBuffer == NULL)
     {
         FreePool(Info);
 
@@ -116,7 +106,7 @@ NbtOpenFromFile(
 
 
     /*
-     * Read file
+     * Read file into raw buffer
      */
 
     Status =
@@ -125,44 +115,41 @@ NbtOpenFromFile(
             3,
             File,
             &Size,
-            *Buffer
+            RawBuffer
         );
 
     FreePool(Info);
 
     if(EFI_ERROR(Status))
     {
-        FreePool(*Buffer);
+        FreePool(RawBuffer);
 
         return Status;
     }
 
 
 
-    Print(L"Read %lu bytes\n", Size);
-
-
-
     /*
-     * Open NBT
+     * Parse raw NBT data
      */
 
-   Print(L"Before nbt_open\n");
-    
     NBT_ERROR_CODE Result =
         nbt_open(
             Handle,
-            *Buffer,
+            RawBuffer,
             Size
         );
-    
-    Print(L"After nbt_open\n");
-    Print(L"Result = %d\n", Result);
+
+    if(Result != NBT_SUCCESS)
+    {
+        FreePool(RawBuffer);
+        return EFI_LOAD_ERROR;
+    }
 
 
 
     /*
-     * Parse NBT
+     * Parse NBT structure
      */
 
     if(
@@ -170,9 +157,7 @@ NbtOpenFromFile(
             Handle
         ) != NBT_SUCCESS)
     {
-        Print(L"nbt_parse() failed\n");
-
-        FreePool(*Buffer);
+        FreePool(RawBuffer);
 
         return EFI_LOAD_ERROR;
     }
@@ -188,22 +173,108 @@ NbtOpenFromFile(
             Handle
         ) != NBT_SUCCESS)
     {
-        Print(L"nbt_validate() failed\n");
-
-        FreePool(*Buffer);
+        FreePool(RawBuffer);
 
         return EFI_LOAD_ERROR;
     }
 
 
 
-    Print(L"NBT OK\n");
-    Print(L"Entries : %u\n",
-        Handle->table->header.entry_count);
+    /*
+     * ================================================
+     * Copy NBT table into dedicated buffer
+     * ================================================
+     *
+     * Copy the raw file data into a new allocated
+     * buffer using manual byte-by-byte copy.
+     * This allows closing the file handle while
+     * keeping the table data valid.
+     */
+
+    uint32_t EntryCount =
+        Handle->table->header.entry_count;
+
+    uint32_t StringTableSize =
+        Handle->table->header.string_table_size;
+
+    uint64_t StringTableOffset =
+        Handle->table->header.string_table_offset;
+
+    UINTN TableSize = Handle->size;
+
+
+
+    /*
+     * Allocate dedicated table buffer
+     */
+
+    VOID *TableBuffer =
+        AllocatePool(
+            TableSize
+        );
+
+    if(TableBuffer == NULL)
+    {
+        FreePool(RawBuffer);
+        return EFI_OUT_OF_RESOURCES;
+    }
+
+
+
+    /*
+     * Manual byte-by-byte copy
+     * (CopyMem unreliable in OVMF)
+     */
+
+    uint8_t *dst = (uint8_t *)TableBuffer;
+    uint8_t *src = (uint8_t *)RawBuffer;
+
+    for(UINTN i = 0; i < TableSize; i++)
+    {
+        dst[i] = src[i];
+    }
+
+
+
+    /*
+     * Verify copy succeeded
+     */
+
+    uint32_t VerifyCount =
+        ((NBT_TABLE *)TableBuffer)->header.entry_count;
+
+    if(VerifyCount != EntryCount)
+    {
+        FreePool(TableBuffer);
+        FreePool(RawBuffer);
+        return EFI_LOAD_ERROR;
+    }
+
+
+
+    /*
+     * Free original raw buffer
+     */
+
+    FreePool(RawBuffer);
+
+
+
+    /*
+     * Update handle to point to copied data
+     */
+
+    Handle->table =
+        (NBT_TABLE *)TableBuffer;
+
+    Handle->strings.data =
+        (char *)((uint8_t *)TableBuffer +
+         (UINTN)StringTableOffset);
+
+    Handle->strings.size = StringTableSize;
+    Handle->strings.capacity = StringTableSize;
 
 
 
     return EFI_SUCCESS;
 }
-
-

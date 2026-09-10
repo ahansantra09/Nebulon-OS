@@ -16,25 +16,24 @@
  * Phase 1.58 Boot Architecture
  *
  * Internal Format Version:
- * 1.0
+ * 2.0
  */
-
 
 
 /*
  * NBT Magic
  *
  * ASCII:
- * "NBT\0"
+ * "NBTT"
  */
-#define NBT_MAGIC 0x0042544E
+#define NBT_MAGIC 0x5454424E
 
 
 
 /*
  * NBT Format Version
  */
-#define NBT_VERSION_MAJOR 1
+#define NBT_VERSION_MAJOR 2
 #define NBT_VERSION_MINOR 0
 
 
@@ -48,9 +47,25 @@
 
 /*
  * Fixed string sizes
+ * (kept for compatibility)
  */
 #define NBT_NAME_LENGTH 64
 #define NBT_PATH_LENGTH 256
+
+
+
+/*
+ * String table limits
+ */
+#define NBT_MAX_STRING_SIZE 4096
+
+
+
+/*
+ * Section sizes
+ */
+#define NBT_METADATA_SIZE 256
+#define NBT_SECURITY_SIZE 512
 
 
 
@@ -73,6 +88,8 @@ typedef struct
  *
  * Located at offset 0
  * of every .nbt file.
+ *
+ * Total size: 96 bytes
  */
 typedef struct
 {
@@ -91,12 +108,10 @@ typedef struct
     uint16_t version_minor;
 
 
-
     /*
      * Header size
      */
     uint32_t header_size;
-
 
 
     /*
@@ -105,22 +120,105 @@ typedef struct
     uint32_t entry_count;
 
 
-
     /*
      * Total serialized size
      */
     uint64_t table_size;
 
 
+    /*
+     * File-level flags
+     */
+    uint64_t flags;
+
+
+    /*
+     * File unique identifier
+     */
+    uint8_t file_uuid[16];
+
+
+    /*
+     * Offset to string table
+     * from start of file
+     */
+    uint64_t string_table_offset;
+
+
+    /*
+     * Size of string table in bytes
+     */
+    uint32_t string_table_size;
+
 
     /*
      * Reserved for future extensions
      */
-    uint8_t reserved[32];
+    uint8_t reserved[8];
 
 
 } NBT_HEADER;
 
+
+
+/*
+ * File-level header flags
+ */
+#define NBT_FLAG_SIGNED     (1ULL << 0)
+#define NBT_FLAG_ENCRYPTED  (1ULL << 1)
+#define NBT_FLAG_RECOVERY   (1ULL << 2)
+#define NBT_FLAG_ENTERPRISE (1ULL << 3)
+
+
+
+/*
+ * NBT Metadata Block
+ *
+ * Fixed size: 256 bytes
+ * Stored after header.
+ */
+typedef struct
+{
+
+    /*
+     * Creation timestamp
+     */
+    uint64_t creation_time;
+
+
+    /*
+     * Last modification timestamp
+     */
+    uint64_t modification_time;
+
+
+    /*
+     * Creator identifier
+     */
+    uint32_t creator_id;
+
+
+    /*
+     * Minimum required NBM version
+     */
+    uint16_t nbm_version_major;
+
+    uint16_t nbm_version_minor;
+
+
+    /*
+     * Required feature flags
+     */
+    uint64_t required_features;
+
+
+    /*
+     * Reserved for future extensions
+     */
+    uint8_t reserved[224];
+
+
+} NBT_METADATA;
 
 
 
@@ -134,18 +232,19 @@ typedef enum
 
     NBT_ENTRY_DEFAULT  = 0x02,
 
-    NBT_ENTRY_RECOVERY = 0x04,
-
-    NBT_ENTRY_DEBUG    = 0x08
+    NBT_ENTRY_RECOVERY = 0x04
 
 
 } NBT_ENTRY_FLAGS;
 
 
 
-
 /*
  * Boot Entry
+ *
+ * Strings are stored in the
+ * string table and referenced
+ * by offset + length.
  */
 typedef struct
 {
@@ -156,36 +255,112 @@ typedef struct
     NBT_GUID id;
 
 
-
     /*
      * Entry state flags
      */
     uint32_t flags;
 
 
+    /*
+     * Boot priority
+     *
+     * -1 = recovery / not active
+     *  0 = normal
+     *  1 = default boot target
+     */
+    int32_t priority;
+
 
     /*
-     * Display name
+     * Display name reference
+     * in string table
      */
-    char name[NBT_NAME_LENGTH];
+    uint32_t name_offset;
 
+    uint32_t name_length;
 
 
     /*
-     * Kernel path
+     * NBM path reference
+     * in string table
      */
-    char nbm_path[NBT_PATH_LENGTH];
+    uint32_t path_offset;
 
+    uint32_t path_length;
 
 
     /*
      * Reserved extension area
      */
-    uint8_t reserved[320];
+    uint8_t reserved[312];
 
 
 } NBT_ENTRY;
 
+
+
+/*
+ * NBT Security Block
+ *
+ * Fixed size: 512 bytes
+ * Stored at end of file.
+ */
+typedef struct
+{
+
+    /*
+     * CRC32 checksum over
+     * header + metadata + entries + string table
+     */
+    uint32_t checksum;
+
+
+    /*
+     * Digital signature
+     * (NXCRYPT)
+     */
+    uint8_t signature[256];
+
+
+    /*
+     * Reserved for future extensions
+     */
+    uint8_t reserved[252];
+
+
+} NBT_SECURITY;
+
+
+
+/*
+ * String Table
+ *
+ * Variable size.
+ * Stores all strings used
+ * by boot entries.
+ */
+typedef struct
+{
+
+    /*
+     * String data buffer
+     */
+    char *data;
+
+
+    /*
+     * Current used size
+     */
+    uint32_t size;
+
+
+    /*
+     * Allocated capacity
+     */
+    uint32_t capacity;
+
+
+} STRING_TABLE;
 
 
 
@@ -195,13 +370,16 @@ typedef struct
  * This is NOT the exact
  * serialized file layout.
  *
- * Writer only serializes
- * header + used entries.
+ * Writer serializes:
+ * header + metadata + entries + string table + security
  */
 typedef struct
 {
 
     NBT_HEADER header;
+
+
+    NBT_METADATA metadata;
 
 
     NBT_ENTRY entries[NBT_MAX_ENTRIES];

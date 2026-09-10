@@ -1,0 +1,659 @@
+/*
+ * nvtx_wrapper.c - NVTX UEFI Wrapper for Nebuloader
+ *
+ * Provides timestamp provider, UUID generator, UEFI file I/O callbacks,
+ * and convenience logging functions. All NVTX plumbing lives here;
+ * boot.c calls only NvtxInit / NvtxLog / NvtxLogFail / NvtxShutdown.
+ */
+
+#include <efi.h>
+#include <efilib.h>
+#include <string.h>
+#include <stdarg.h>
+
+#include "nvtx_wrapper.h"
+
+
+/* ================================================================
+ *  libc allocator shims for UEFI (nvtx library uses calloc/malloc/free)
+ *
+ *  Since gnu-efi's ReallocatePool requires the old size (which we
+ *  don't track), we use a size-header approach: each allocation
+ *  is preceded by a size_t that stores the allocation size.
+ * ================================================================ */
+
+#define ALLOC_HEADER_SIZE (sizeof(size_t))
+
+static void *alloc_with_header(size_t total)
+{
+    void *raw = AllocatePool(total + ALLOC_HEADER_SIZE);
+    if (!raw)
+        return NULL;
+    *(size_t *)raw = total;
+    return (char *)raw + ALLOC_HEADER_SIZE;
+}
+
+static size_t get_alloc_size(void *ptr)
+{
+    if (!ptr)
+        return 0;
+    return *((size_t *)((char *)ptr - ALLOC_HEADER_SIZE));
+}
+
+void *calloc(size_t nmemb, size_t size)
+{
+    size_t total = nmemb * size;
+    void *p = alloc_with_header(total);
+    if (p)
+        memset(p, 0, total);
+    return p;
+}
+
+void *malloc(size_t size)
+{
+    return alloc_with_header(size);
+}
+
+void *realloc(void *ptr, size_t size)
+{
+    if (!ptr)
+        return alloc_with_header(size);
+    size_t old_size = get_alloc_size(ptr);
+    void *newp = alloc_with_header(size);
+    if (newp) {
+        size_t copy_size = (old_size < size) ? old_size : size;
+        memcpy(newp, ptr, copy_size);
+        /* zero the remainder if growing */
+        if (size > old_size)
+            memset((char *)newp + old_size, 0, size - old_size);
+        FreePool((char *)ptr - ALLOC_HEADER_SIZE);
+    }
+    return newp;
+}
+
+void free(void *ptr)
+{
+    if (ptr)
+        FreePool((char *)ptr - ALLOC_HEADER_SIZE);
+}
+
+
+/* ================================================================
+ *  libc string/math shims for UEFI (nvtx library links libc symbols)
+ * ================================================================ */
+
+size_t strlen(const char *s)
+{
+    size_t n = 0;
+    while(s && s[n]) n++;
+    return n;
+}
+
+int strcmp(const char *a, const char *b)
+{
+    while(*a && *a == *b) { a++; b++; }
+    return (unsigned char)*a - (unsigned char)*b;
+}
+
+char *strncpy(char *dst, const char *src, size_t n)
+{
+    size_t i;
+    for(i = 0; i < n && src[i]; i++)
+        dst[i] = src[i];
+    for(; i < n; i++)
+        dst[i] = '\0';
+    return dst;
+}
+
+void __stack_chk_fail(void)
+{
+    for(;;);
+}
+
+int snprintf(char *buf, size_t n, const char *fmt, ...)
+{
+    if(n == 0) return 0;
+
+    va_list ap;
+    va_start(ap, fmt);
+
+    size_t pos = 0;
+    const char *f = fmt;
+
+    while(*f && pos < n - 1)
+    {
+        if(*f != '%')
+        {
+            buf[pos++] = *f++;
+            continue;
+        }
+
+        f++;
+        /* skip flags/width */
+        while(*f == '-' || *f == '+' || *f == ' ' || *f == '#' || *f == '0')
+            f++;
+        while(*f >= '0' && *f <= '9') f++;
+
+        /* handle %l, %z size modifiers */
+        int is_long = 0;
+        if(*f == 'l') { is_long = 1; f++; if(*f == 'l') { is_long = 2; f++; } }
+        if(*f == 'z') { f++; }
+
+        char spec = *f++;
+
+        if(spec == 'x' || spec == 'X')
+        {
+            unsigned long val;
+            if(is_long >= 2)
+                val = va_arg(ap, unsigned long long);
+            else
+                val = va_arg(ap, unsigned int);
+
+            /* count needed width */
+            int width = 0;
+            unsigned long tmp = val;
+            do { width++; tmp >>= 4; } while(tmp);
+            if(width == 0) width = 1;
+
+            /* check for %02x style padding */
+            const char *pf = f - 1;
+            int pad = 0;
+            {
+                const char *p = fmt + 1;
+                int w = 0;
+                while(*p >= '0' && *p <= '9') { w = w * 10 + (*p - '0'); p++; }
+                if(*p == 'l' || *p == 'z') p++;
+                if(*p == 'l') p++;
+                if(p == pf && w > pad) pad = w;
+            }
+
+            char tmpbuf[16];
+            const char *hex = (spec == 'x') ? "0123456789abcdef" : "0123456789ABCDEF";
+            for(int i = width - 1; i >= 0; i--)
+                tmpbuf[i] = hex[(val >> (i * 4)) & 0xF];
+
+            for(int i = 0; i < pad - width && pos < n - 1; i++)
+                buf[pos++] = '0';
+            for(int i = 0; i < width && pos < n - 1; i++)
+                buf[pos++] = tmpbuf[i];
+        }
+        else if(spec == 'd' || spec == 'i')
+        {
+            long val = va_arg(ap, int);
+            if(is_long) val = va_arg(ap, long);
+            char tmpbuf[20];
+            int neg = 0;
+            unsigned long uval;
+            if(val < 0) { neg = 1; uval = -val; } else { uval = val; }
+            int i = 0;
+            do { tmpbuf[i++] = '0' + (uval % 10); uval /= 10; } while(uval);
+            if(neg) tmpbuf[i++] = '-';
+            for(int j = i - 1; j >= 0 && pos < n - 1; j--)
+                buf[pos++] = tmpbuf[j];
+        }
+        else if(spec == 's')
+        {
+            const char *s = va_arg(ap, const char *);
+            if(!s) s = "(null)";
+            while(*s && pos < n - 1)
+                buf[pos++] = *s++;
+        }
+        else if(spec == 'u')
+        {
+            unsigned long val = va_arg(ap, unsigned int);
+            char tmpbuf[20];
+            int i = 0;
+            do { tmpbuf[i++] = '0' + (val % 10); val /= 10; } while(val);
+            for(int j = i - 1; j >= 0 && pos < n - 1; j--)
+                buf[pos++] = tmpbuf[j];
+        }
+        else if(spec == 'c')
+        {
+            buf[pos++] = (char)va_arg(ap, int);
+        }
+        else
+        {
+            buf[pos++] = '%';
+            buf[pos++] = spec;
+        }
+    }
+
+    buf[pos] = '\0';
+    va_end(ap);
+    return (int)pos;
+}
+
+int __isoc99_sscanf(const char *str, const char *fmt, ...)
+{
+    if (!str || !fmt)
+        return 0;
+
+    va_list ap;
+    va_start(ap, fmt);
+
+    int matched = 0;
+    const char *s = str;
+    const char *f = fmt;
+
+    while (*f) {
+        if (*f != '%') {
+            if (*s != *f)
+                break;
+            s++;
+            f++;
+            continue;
+        }
+
+        f++;
+        /* skip width modifier */
+        int width = 0;
+        while (*f >= '0' && *f <= '9') {
+            width = width * 10 + (*f - '0');
+            f++;
+        }
+
+        if (*f == 'x' || *f == 'X') {
+            /* %Nx — read up to N hex digits into unsigned int* */
+            f++;
+            unsigned int *dest = va_arg(ap, unsigned int *);
+            unsigned int val = 0;
+            int count = 0;
+            while (*s && (width == 0 || count < width)) {
+                char c = *s;
+                unsigned int digit;
+                if (c >= '0' && c <= '9')
+                    digit = (unsigned int)(c - '0');
+                else if (c >= 'a' && c <= 'f')
+                    digit = (unsigned int)(c - 'a' + 10);
+                else if (c >= 'A' && c <= 'F')
+                    digit = (unsigned int)(c - 'A' + 10);
+                else
+                    break;
+                val = (val << 4) | digit;
+                s++;
+                count++;
+            }
+            if (count > 0) {
+                *dest = val;
+                matched++;
+            } else {
+                break;
+            }
+        } else if (*f == 'd' || *f == 'i') {
+            f++;
+            int *dest = va_arg(ap, int *);
+            int val = 0;
+            int neg = 0;
+            int count = 0;
+            if (*s == '-') { neg = 1; s++; }
+            else if (*s == '+') { s++; }
+            while (*s >= '0' && *s <= '9') {
+                val = val * 10 + (*s - '0');
+                s++;
+                count++;
+            }
+            if (count > 0) {
+                *dest = neg ? -val : val;
+                matched++;
+            } else {
+                break;
+            }
+        } else if (*f == 's') {
+            f++;
+            char *dest = va_arg(ap, char *);
+            while (*s && *s != ' ' && *s != '\t' && *s != '\n') {
+                *dest++ = *s++;
+            }
+            *dest = '\0';
+            matched++;
+        } else {
+            break;
+        }
+    }
+
+    va_end(ap);
+    return matched;
+}
+
+
+/* ================================================================
+ *  Global NVTX boot logger + filesystem root
+ * ================================================================ */
+
+static NVTX_LOGGER *g_nvtx_boot = NULL;
+static EFI_FILE_PROTOCOL *g_nvtx_root = NULL;
+
+
+/* ================================================================
+ *  Timestamp Provider
+ * ================================================================ */
+
+static int g_time_available = 1;
+
+static uint64_t
+boot_get_time_us(void *ctx)
+{
+    (void)ctx;
+    if(!g_time_available)
+        return 0;
+
+    EFI_TIME Time;
+    EFI_STATUS Status = uefi_call_wrapper(gRT->GetTime, 2, &Time, NULL);
+    if(EFI_ERROR(Status))
+    {
+        g_time_available = 0;
+        return 0;
+    }
+
+    uint64_t us = 0;
+    uint64_t days = 0;
+    int y, m;
+
+    for(y = 1970; y < Time.Year; y++)
+    {
+        int leap = (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0));
+        days += leap ? 366 : 365;
+    }
+
+    static const int mdays[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+    for(m = 1; m < Time.Month; m++)
+    {
+        int d = mdays[m - 1];
+        if(m == 2 && (Time.Year % 4 == 0 && (Time.Year % 100 != 0 || Time.Year % 400 == 0)))
+            d = 29;
+        days += d;
+    }
+    days += Time.Day - 1;
+    us = days * 86400ULL * 1000000ULL;
+    us += Time.Hour * 3600ULL * 1000000ULL;
+    us += Time.Minute * 60ULL * 1000000ULL;
+    us += Time.Second * 1000000ULL;
+    us += Time.Nanosecond / 1000;
+    return us;
+}
+
+
+/* ================================================================
+ *  UUID Provider
+ * ================================================================ */
+
+static void
+boot_uuid_generate(uint8_t out[16], void *ctx)
+{
+    (void)ctx;
+    uint64_t t = boot_get_time_us(NULL);
+    for(int i = 0; i < 16; i++)
+        out[i] = (uint8_t)((t >> (i * 3)) ^ (i * 0x37) ^ 0xA5);
+}
+
+
+/* ================================================================
+ *  UEFI File Operations (wraps EFI_FILE_PROTOCOL)
+ * ================================================================ */
+
+typedef struct {
+    EFI_FILE_PROTOCOL *handle;
+    EFI_FILE_PROTOCOL *root;
+    CHAR16             path[128];
+} uefi_file_ctx;
+
+static int uefi_file_open(const char *path_ascii, void **handle)
+{
+    if(!path_ascii || !handle || !g_nvtx_root)
+        return -1;
+
+    /* Convert ASCII path to CHAR16 */
+    CHAR16 path_wide[128];
+    int i;
+    for(i = 0; i < 127 && path_ascii[i]; i++)
+        path_wide[i] = (CHAR16)path_ascii[i];
+    path_wide[i] = L'\0';
+
+    /* Allocate file context */
+    uefi_file_ctx *ctx = (uefi_file_ctx *)AllocatePool(sizeof(uefi_file_ctx));
+    if(!ctx)
+        return -1;
+
+    ctx->root = g_nvtx_root;
+    ctx->handle = NULL;
+
+    /* Open file for read+write, create if missing */
+    EFI_STATUS st = uefi_call_wrapper(
+        g_nvtx_root->Open, 5,
+        g_nvtx_root,
+        &ctx->handle,
+        path_wide,
+        EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
+        0
+    );
+
+    if(EFI_ERROR(st) || ctx->handle == NULL)
+    {
+        FreePool(ctx);
+        return -1;
+    }
+
+    *handle = (void *)ctx;
+    return 0;
+}
+
+static int uefi_file_read(void *handle, uint32_t offset, void *buf, uint32_t size)
+{
+    uefi_file_ctx *ctx = (uefi_file_ctx *)handle;
+    if(!ctx || !ctx->handle)
+        return -1;
+    uefi_call_wrapper(ctx->handle->SetPosition, 2, ctx->handle, (UINTN)offset);
+    UINTN read_size = size;
+    EFI_STATUS st = uefi_call_wrapper(ctx->handle->Read, 3, ctx->handle, &read_size, buf);
+    return EFI_ERROR(st) ? -1 : 0;
+}
+
+static int uefi_file_write(void *handle, uint32_t offset, const void *buf, uint32_t size)
+{
+    uefi_file_ctx *ctx = (uefi_file_ctx *)handle;
+    if(!ctx || !ctx->handle)
+        return -1;
+    uefi_call_wrapper(ctx->handle->SetPosition, 2, ctx->handle, (UINTN)offset);
+    UINTN write_size = size;
+    EFI_STATUS st = uefi_call_wrapper(ctx->handle->Write, 3, ctx->handle, &write_size, buf);
+    return EFI_ERROR(st) ? -1 : 0;
+}
+
+static int uefi_file_sync(void *handle)
+{
+    uefi_file_ctx *ctx = (uefi_file_ctx *)handle;
+    if(!ctx || !ctx->handle)
+        return -1;
+    EFI_STATUS st = uefi_call_wrapper(ctx->handle->Flush, 1, ctx->handle);
+    return EFI_ERROR(st) ? -1 : 0;
+}
+
+static int uefi_file_close(void *handle)
+{
+    uefi_file_ctx *ctx = (uefi_file_ctx *)handle;
+    if(!ctx)
+        return -1;
+    if(ctx->handle)
+        uefi_call_wrapper(ctx->handle->Close, 1, ctx->handle);
+    return 0;
+}
+
+static int uefi_file_get_size(void *handle, uint32_t *out_size)
+{
+    uefi_file_ctx *ctx = (uefi_file_ctx *)handle;
+    if(!ctx || !ctx->handle || !out_size)
+        return -1;
+    EFI_GUID FileInfoGuid = EFI_FILE_INFO_ID;
+    UINTN InfoSize = 0;
+    uefi_call_wrapper(ctx->handle->GetInfo, 4, ctx->handle, &FileInfoGuid, &InfoSize, NULL);
+    if(InfoSize == 0)
+        return -1;
+    EFI_FILE_INFO *info = (EFI_FILE_INFO *)AllocatePool(InfoSize);
+    if(!info)
+        return -1;
+    EFI_STATUS st = uefi_call_wrapper(ctx->handle->GetInfo, 4,
+        ctx->handle, &FileInfoGuid, &InfoSize, info);
+    if(EFI_ERROR(st)) { FreePool(info); return -1; }
+    *out_size = (uint32_t)info->FileSize;
+    FreePool(info);
+    return 0;
+}
+
+static int uefi_file_truncate(void *handle, uint32_t new_size)
+{
+    uefi_file_ctx *ctx = (uefi_file_ctx *)handle;
+    if(!ctx || !ctx->handle)
+        return -1;
+    EFI_GUID FileInfoGuid = EFI_FILE_INFO_ID;
+    UINTN InfoSize = 0;
+    uefi_call_wrapper(ctx->handle->GetInfo, 4, ctx->handle, &FileInfoGuid, &InfoSize, NULL);
+    if(InfoSize == 0)
+        return -1;
+    EFI_FILE_INFO *info = (EFI_FILE_INFO *)AllocatePool(InfoSize);
+    if(!info)
+        return -1;
+    EFI_STATUS st = uefi_call_wrapper(ctx->handle->GetInfo, 4,
+        ctx->handle, &FileInfoGuid, &InfoSize, info);
+    if(EFI_ERROR(st)) { FreePool(info); return -1; }
+    info->FileSize = (UINT64)new_size;
+    st = uefi_call_wrapper(ctx->handle->SetInfo, 4,
+        ctx->handle, &FileInfoGuid, InfoSize, info);
+    FreePool(info);
+    return EFI_ERROR(st) ? -1 : 0;
+}
+
+
+/* ================================================================
+ *  NvtxInit — open or create Boot.nvtx
+ *  NOTE: nvtx_init() stores a POINTER to ops/ts/uuid, not a copy.
+ *        These must be static (or heap-allocated) to survive past
+ *        NvtxInit's return.
+ * ================================================================ */
+
+static nvtx_file_ops uefi_ops = {
+    .open     = uefi_file_open,
+    .read     = uefi_file_read,
+    .write    = uefi_file_write,
+    .truncate = uefi_file_truncate,
+    .sync     = uefi_file_sync,
+    .close    = uefi_file_close,
+    .get_size = uefi_file_get_size,
+};
+
+static nvtx_timestamp_provider uefi_ts = {
+    .get_utc_us = boot_get_time_us,
+    .context    = NULL,
+};
+
+static nvtx_uuid_provider uefi_uuid = {
+    .generate = boot_uuid_generate,
+    .context  = NULL,
+};
+
+EFI_STATUS
+NvtxInit(
+    EFI_FILE_PROTOCOL *Root
+)
+{
+    g_nvtx_root = Root;
+    EFI_STATUS Status;
+
+    Status = nvtx_init(&g_nvtx_boot, &uefi_ops, uefi_ts, uefi_uuid);
+    if(Status != NVTX_STATUS_SUCCESS)
+        return EFI_OUT_OF_RESOURCES;
+
+    Status = nvtx_open(g_nvtx_boot, "\\EFI\\NEBULON\\log\\Boot.nvtx");
+    if(Status != NVTX_STATUS_SUCCESS)
+    {
+        nvtx_builder_config cfg = {
+            .output_path       = "\\EFI\\NEBULON\\log\\Boot.nvtx",
+            .file_ops          = &uefi_ops,
+            .timestamp         = uefi_ts,
+            .uuid              = uefi_uuid,
+            .machine_uuid_str  = NULL,
+            .registry_version  = 0,
+        };
+        Status = nvtx_create_file(g_nvtx_boot, &cfg);
+        if(Status != NVTX_STATUS_SUCCESS)
+            return EFI_OUT_OF_RESOURCES;
+    }
+
+    return EFI_SUCCESS;
+}
+
+
+/* ================================================================
+ *  Rotation: keep single file, drop oldest records at 100 MB
+ * ================================================================ */
+
+static void
+nvtx_check_rotate(void)
+{
+    if(!g_nvtx_boot)
+        return;
+
+    nvtx_rotation_policy policy = {
+        .max_file_size = NVTX_MAX_FILE_SIZE,
+        .max_records   = 0,
+    };
+    nvtx_rotate(g_nvtx_boot, &policy);
+}
+
+
+/* ================================================================
+ *  NvtxLog / NvtxLogFail — convenience wrappers
+ * ================================================================ */
+
+void
+NvtxLog(
+    const char *ev_code,
+    enum nvtx_severity sev,
+    const char *comp,
+    const char *src,
+    const char *task,
+    const char *msg
+)
+{
+    if(g_nvtx_boot)
+    {
+        nvtx_write_event(g_nvtx_boot, ev_code, sev, 0, 0,
+            comp, src, task, 0, 0, NULL, msg);
+        nvtx_check_rotate();
+    }
+}
+
+
+void
+NvtxLogFail(
+    const char *ev_code,
+    enum nvtx_severity sev,
+    const char *comp,
+    const char *src,
+    const char *task,
+    const char *msg,
+    uint32_t err
+)
+{
+    if(g_nvtx_boot)
+    {
+        nvtx_write_event(g_nvtx_boot, ev_code, sev, 1, err,
+            comp, src, task, 0, 0, NULL, msg);
+        nvtx_check_rotate();
+    }
+}
+
+
+/* ================================================================
+ *  NvtxShutdown — flush and destroy
+ * ================================================================ */
+
+void
+NvtxShutdown(void)
+{
+    if(g_nvtx_boot)
+    {
+        nvtx_finalize(g_nvtx_boot);
+        nvtx_destroy(g_nvtx_boot);
+        g_nvtx_boot = NULL;
+    }
+}

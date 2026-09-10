@@ -8,6 +8,7 @@
 
 #include "nbt_types.h"
 #include "nbt_error.h"
+#include "string_table.h"
 
 
 
@@ -53,6 +54,13 @@ typedef struct
      * Read-only state
      */
     uint8_t readonly;
+
+
+
+    /*
+     * String table
+     */
+    STRING_TABLE strings;
 
 
 

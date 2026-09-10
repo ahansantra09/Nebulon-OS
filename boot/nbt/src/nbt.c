@@ -8,7 +8,7 @@
  * Core Management
  *
  * Version:
- * 1.0
+ * 2.0
  */
 
 
@@ -39,12 +39,76 @@ nbt_create(
 
 
 
+    handle->strings.data = NULL;
+
+    handle->strings.size = 0;
+
+    handle->strings.capacity = 0;
+
+
+
     return NBT_SUCCESS;
 }
 
 
 
 
+
+/*
+ * Open existing NBT table
+ * for read/write access.
+ */
+NBT_ERROR_CODE
+nbt_open_rw(
+    NBT_HANDLE *handle,
+    void *buffer,
+    size_t size
+)
+{
+
+    if(handle == NULL ||
+       buffer == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    if(size < sizeof(NBT_TABLE))
+    {
+        return NBT_ERROR_BUFFER_TOO_SMALL;
+    }
+
+
+
+    handle->table =
+        (NBT_TABLE *)buffer;
+
+
+
+    handle->size =
+        size;
+
+
+
+    /*
+     * Writable instance
+     */
+    handle->readonly = 0;
+
+
+
+    handle->strings.data = NULL;
+
+    handle->strings.size = 0;
+
+    handle->strings.capacity = 0;
+
+
+
+    return NBT_SUCCESS;
+
+}
 
 /*
  * Open existing NBT table
@@ -64,7 +128,7 @@ nbt_open(
 
 
 
-    if(size < sizeof(NBT_HEADER))
+    if(size < sizeof(NBT_TABLE))
     {
         return NBT_ERROR_BUFFER_TOO_SMALL;
     }
@@ -82,6 +146,14 @@ nbt_open(
 
 
     handle->readonly = 1;
+
+
+
+    handle->strings.data = NULL;
+
+    handle->strings.size = 0;
+
+    handle->strings.capacity = 0;
 
 
 
@@ -398,53 +470,11 @@ nbt_close(
 
     handle->readonly = 0;
 
-}
-
-/*
- * Open existing NBT table
- * for read/write access.
- */
-NBT_ERROR_CODE
-nbt_open_rw(
-    NBT_HANDLE *handle,
-    void *buffer,
-    size_t size
-)
-{
-
-    if(handle == NULL ||
-       buffer == NULL)
-    {
-        return NBT_ERROR_INVALID_PARAMETER;
-    }
 
 
-
-    if(size < sizeof(NBT_HEADER))
-    {
-        return NBT_ERROR_BUFFER_TOO_SMALL;
-    }
-
-
-
-    handle->table =
-        (NBT_TABLE *)buffer;
-
-
-
-    handle->size =
-        size;
-
-
-
-    /*
-     * Writable instance
-     */
-    handle->readonly = 0;
-
-
-
-    return NBT_SUCCESS;
+    string_table_free(
+        &handle->strings
+    );
 
 }
 

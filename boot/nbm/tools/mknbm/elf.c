@@ -13,22 +13,6 @@
 #include "memory.h"
 
 
-
-/*
- * =============================================================
- * Nebulon ELF Reader
- *
- * Reads ELF64 executable and extracts everything required
- * to build an NBM image.
- *
- * Phase 2.2
- * =============================================================
- */
-
-#include "internal.h"
-#include "memory.h"
-
-
 MKNBM_ERROR
 elf_load(
     const char *path,
@@ -86,8 +70,13 @@ elf_load(
     );
 
 
-    image->size =
-        ftell(file);
+    long file_size = ftell(file);
+    if(file_size < 0)
+    {
+        fclose(file);
+        return MKNBM_ERROR_FILE_READ;
+    }
+    image->size = (size_t)file_size;
 
 
 
@@ -190,6 +179,15 @@ elf_load(
 
     if(image->section_count != 0)
     {
+        uint64_t sh_end =
+            (uint64_t)image->header.e_shoff +
+            (uint64_t)image->section_count *
+            sizeof(Elf64_Shdr);
+
+        if(sh_end > image->size)
+        {
+            goto fail;
+        }
 
         image->sections =
             NBM_MALLOC(

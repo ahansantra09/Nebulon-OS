@@ -41,6 +41,11 @@ nbm_validate(
         return NBM_ERROR_UNSUPPORTED_VERSION;
     }
 
+    if(Header->version_minor > NBM_VERSION_MINOR)
+    {
+        return NBM_ERROR_UNSUPPORTED_VERSION;
+    }
+
     /*
      * Architecture
      */
@@ -173,6 +178,22 @@ nbm_validate(
         {
             return NBM_ERROR_INVALID_SECTION;
         }
+
+        /* Validate section type */
+        if(Section->type > NBM_SECTION_SIGNATURE)
+        {
+            return NBM_ERROR_INVALID_SECTION;
+        }
+
+        /* Validate section alignment is power of 2 and non-zero */
+        if(Section->alignment == 0 ||
+           (Section->alignment & (Section->alignment - 1)) != 0)
+        {
+            return NBM_ERROR_INVALID_SECTION;
+        }
+
+        /* Ensure section name is null-terminated */
+        Section->name[sizeof(Section->name) - 1] = '\0';
     }
 
     return NBM_SUCCESS;

@@ -9,12 +9,13 @@
  * This NBM module is responsible for the final stage
  * of the boot process:
  *
- *   1. Open the filesystem
- *   2. Load the kernel (.nkrn) from disk
- *   3. Collect UEFI firmware info (memory map, framebuffer, RSDP)
- *   4. Call ExitBootServices
- *   5. Set up the NKRN_BOOT_CONTEXT
- *   6. Jump to the kernel entry point
+ *   1. Find the NXFS partition (partition 2) via Block I/O
+ *   2. Parse the NXFS volume (NVL header, MFT)
+ *   3. Load the kernel (.nkrn) from /Nebulon/System32/nbkrnl.nkrn
+ *   4. Collect UEFI firmware info (memory map, framebuffer, RSDP)
+ *   5. Call ExitBootServices
+ *   6. Set up the NKRN_BOOT_CONTEXT
+ *   7. Jump to the kernel entry point
  *
  * All UEFI calls are routed through nebuloader_call_efi()
  * which handles the SysV -> MS x64 ABI conversion.
@@ -24,6 +25,39 @@
 
 #include "nbm_context.h"
 #include <efi.h>
+
+/*
+ * NVTX severity levels (matches nvtx_format.h).
+ * Defined here to avoid pulling the full NVTX
+ * header into standalone NBM modules.
+ */
+#define NVTX_SEVERITY_INFO     0
+#define NVTX_SEVERITY_WARN     1
+#define NVTX_SEVERITY_CRITICAL 2
+
+
+/*
+ * NVTX logging through context function pointers.
+ * NULL-safe wrappers. The context is set once at
+ * nbm_main entry and used throughout.
+ */
+
+static NBM_CONTEXT *g_nbm_ctx = NULL;
+
+#define NB_LOG(ev, sev, comp, src, task, msg) \
+    do { if(g_nbm_ctx && g_nbm_ctx->NvtxLog) \
+        g_nbm_ctx->NvtxLog(ev, sev, comp, src, task, msg); \
+    } while(0)
+
+#define NB_LOGFAIL(ev, sev, comp, src, task, msg, err) \
+    do { if(g_nbm_ctx && g_nbm_ctx->NvtxLogFail) \
+        g_nbm_ctx->NvtxLogFail(ev, sev, comp, src, task, msg, err); \
+    } while(0)
+
+#define NB_SHUTDOWN() \
+    do { if(g_nbm_ctx && g_nbm_ctx->NvtxShutdown) \
+        g_nbm_ctx->NvtxShutdown(); \
+    } while(0)
 
 
 /*
@@ -48,7 +82,11 @@ typedef struct
     uint64_t  initrd_address;
     uint64_t  initrd_size;
     uint32_t  boot_drive;
-    uint8_t   reserved[256];
+    uint64_t  nxfs_nbdrv_address;
+    uint64_t  nxfs_nbdrv_size;
+    uint64_t  driver_list_address;
+    uint64_t  driver_list_count;
+    uint8_t   reserved[224];
 } NKRN_BOOT_CONTEXT;
 
 #pragma pack()
@@ -88,6 +126,41 @@ typedef struct
     uint8_t  reserved[64];
 } NKRN_HEADER;
 
+
+/*
+ * NKRN section descriptor (matches kernel/nkrn/include/nkrn_types.h)
+ */
+typedef struct
+{
+    char     name[64];
+    uint32_t type;
+    uint32_t flags;
+    uint64_t file_offset;
+    uint64_t virtual_address;
+    uint64_t file_size;
+    uint64_t memory_size;
+    uint64_t alignment;
+} NKRN_SECTION;
+
+/*
+ * NKRN relocation entry
+ */
+typedef struct
+{
+    uint64_t offset;
+    uint64_t addend;
+    uint32_t type;
+    uint32_t section;
+} NKRN_RELOCATION;
+
+/*
+ * NKRN relocation types
+ */
+#define NKRN_RELOC_ABSOLUTE64   1
+#define NKRN_RELOC_RELATIVE64   2
+#define NKRN_RELOC_RELATIVE32   3
+#define NKRN_RELOC_POINTER      4
+
 #pragma pack()
 
 
@@ -95,7 +168,15 @@ typedef struct
  * Minimal ELF64 types for kernel loading.
  */
 
-#define PT_LOAD 1
+#define PT_LOAD     1
+#define PT_DYNAMIC  2
+
+#define DT_NULL     0
+#define DT_RELA     7
+#define DT_RELASZ   8
+#define DT_RELAENT  9
+
+#define R_X86_64_RELATIVE  8
 
 #pragma pack(1)
 
@@ -127,11 +208,181 @@ typedef struct {
     uint64_t p_align;
 } Elf64_Phdr;
 
+typedef struct {
+    int64_t  d_tag;
+    union {
+        uint64_t d_val;
+        uint64_t d_ptr;
+    } d_un;
+} Elf64_Dyn;
+
 #pragma pack()
 
 
 /*
+ * ============================================================
+ * NXFS On-Disk Structures (packed, read-only subset)
+ * ============================================================
+ */
+
+#pragma pack(1)
+
+/* NVL magic */
+#define NVL_MAGIC   0x4E564C56  /* "NVLV" */
+
+/* NVL header at sector 0 of the partition (matches host compiler layout) */
+typedef struct {
+    uint32_t        magic;
+    uint16_t        version_major;
+    uint16_t        version_minor;
+    uint32_t        flags;
+    uint8_t         volume_uuid[16];
+    char            volume_label[64];
+    uint32_t        _pad0;              /* compiler padding before uint64_t */
+    uint64_t        total_sectors;
+    uint32_t        sector_size;
+    uint32_t        cluster_size;
+    uint64_t        mft_start;
+    uint64_t        mft_mirror_start;
+    uint64_t        journal_start;
+    uint64_t        journal_size;
+    uint64_t        bitmap_start;
+    uint64_t        bitmap_size;
+    uint64_t        nmt_start;
+    uint64_t        nmt_size;
+    uint64_t        nacl_start;
+    uint64_t        nacl_size;
+    uint64_t        nqt_start;
+    uint64_t        nqt_size;
+    uint64_t        nix_start;
+    uint64_t        nix_size;
+    uint64_t        data_start;
+    uint64_t        data_size;
+    uint32_t        checksum;
+    uint8_t         reserved[384];
+} nxfs_nvl_header_t;
+
+/* MFT record header */
+#define NXFS_MFT_RECORD_SIZE  1024
+#define MFT_FLAG_IN_USE       0x01
+#define MFT_FLAG_DIRECTORY    0x02
+
+typedef struct {
+    uint32_t        magic;          /* "FILE" = 0x45494C46 */
+    uint16_t        update_seq_offset;
+    uint16_t        update_seq_size;
+    uint64_t        log_seq;
+    uint16_t        sequence;
+    uint16_t        hard_link_count;
+    uint16_t        attrs_offset;
+    uint16_t        flags;
+    uint32_t        bytes_used;
+    uint32_t        bytes_allocated;
+    uint64_t        base_mft_record;
+    uint16_t        next_attr_id;
+    uint16_t        reserved;
+    uint32_t        mft_record_num;
+    uint32_t        checksum;
+} nxfs_mft_record_t;
+
+/* Attribute types */
+#define ATTR_END             0xFFFFFFFF
+#define ATTR_FILE_NAME       0x00000030
+#define ATTR_DATA            0x00000080
+#define ATTR_INDEX_ROOT      0x00000090
+#define ATTR_INDEX_ALLOC     0x000000A0
+
+/* Attribute header */
+typedef struct {
+    uint32_t        type;
+    uint32_t        length;
+    uint8_t         non_resident;
+    uint8_t         name_length;
+    uint16_t        name_offset;
+    uint16_t        flags;
+    uint16_t        attribute_id;
+} nxfs_attr_header_t;
+
+/* Filename attribute (after attr header) */
+typedef struct {
+    uint64_t        parent_directory;
+    uint64_t        creation_time;
+    uint64_t        modification_time;
+    uint64_t        mft_change_time;
+    uint64_t        access_time;
+    uint64_t        file_size;
+    uint64_t        allocated_size;
+    uint32_t        file_attributes;
+    uint32_t        ea_length;
+    uint32_t        filename_length;   /* in bytes (wchar_t) */
+    uint8_t         namespace;
+    uint8_t         _pad1;             /* alignment to wchar_t */
+    uint16_t        _pad2;
+    wchar_t         filename[1];       /* variable */
+} nxfs_attr_filename_t;
+
+/* Non-resident attribute header extension */
+typedef struct {
+    uint64_t        lowest_vcn;
+    uint64_t        highest_vcn;
+    uint16_t        data_runs_offset;
+    uint16_t        compression_unit;
+    uint32_t        reserved;
+    uint64_t        allocated_size;
+    uint64_t        data_size;
+    uint64_t        initialized_size;
+} nxfs_attr_nonres_t;
+
+/* Index root header (inside ATTR_INDEX_ROOT) */
+typedef struct {
+    uint32_t        index_type;     /* 0=small, 1=large */
+    uint32_t        collation_rule;
+    uint32_t        index_block_size;
+    uint8_t         clusters_per_index_block;
+    uint8_t         reserved[3];
+} nxfs_index_root_t;
+
+/* Index entry header */
+typedef struct {
+    uint64_t        file_ref;
+    uint16_t        sequence;
+    uint16_t        entry_length;
+    uint16_t        filename_length;
+    uint16_t        reserved;
+} nxfs_index_entry_t;
+
+/* Index block header (for INDEX_ALLOC overflow blocks) */
+#define INDEX_BLOCK_MAGIC 0x44584E49  /* "INDX" */
+
+typedef struct {
+    uint32_t        magic;
+    uint16_t        update_seq_offset;
+    uint16_t        update_seq_size;
+    uint64_t        log_seq;
+    uint64_t        index_block_vcn;
+    uint32_t        index_entry_offset;
+    uint32_t        index_entry_length;
+    uint32_t        allocated_size;
+    uint32_t        flags;
+} nxfs_index_block_t;
+
+/* Data run */
+typedef struct {
+    int64_t         offset;
+    uint64_t        length;
+} nxfs_data_run_t;
+
+#define NXFS_MAX_EXTENTS 128
+#define NXFS_MAX_NAME    256
+#define NXFS_ROOT_DIR    5
+
+#pragma pack()
+
+
+/*
+ * ============================================================
  * External ABI wrapper
+ * ============================================================
  */
 
 extern __attribute__((visibility("hidden")))
@@ -144,8 +395,7 @@ nebuloader_call_efi(
 
 
 /*
- * EFI GUIDs – defined here because we don't link gnu-efi lib.
- * The headers declare them extern, we provide the storage.
+ * EFI GUIDs
  */
 
 static EFI_GUID LoadedImgGuid =
@@ -163,7 +413,7 @@ static EFI_GUID SimpleFsGuid =
 static EFI_GUID GraphicsOutputGuid =
 {
     0x9042A9DE, 0x23DC, 0x4A38,
-    { 0x96, 0xFB, 0x7A, 0xDE, 0xD0, 0xC1, 0x41, 0x11 }
+    { 0x96, 0xFB, 0x7A, 0xDE, 0xD0, 0x80, 0x51, 0x6A }
 };
 
 static EFI_GUID Acpi20Guid =
@@ -178,30 +428,119 @@ static EFI_GUID Acpi10Guid =
     { 0x9A, 0x16, 0x00, 0x90, 0x27, 0x3F, 0xC1, 0x4D }
 };
 
-
-/*
- * Kernel path on EFI partition
- */
-
-static CHAR16 KERNEL_PATH[] =
+static EFI_GUID BlockIoProtocolGuid =
 {
-    '\\','E','F','I','\\','N','E','B','U','L','O','N',
-    '\\','n','b','k','r','n','l','.','n','k','r','n', 0
+    0x964E5B21, 0x6459, 0x11D2,
+    { 0x8E, 0x39, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B }
+};
+
+static EFI_GUID DevicePathProtocolGuid =
+{
+    0x09576E91, 0x6D3F, 0x11D2,
+    { 0x8E, 0x39, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B }
 };
 
 
 /*
- * Memory map buffer
+ * ============================================================
+ * NCFG Binary Types (replicated to avoid cross-module deps)
+ * ============================================================
  */
 
-#define MAX_MEMORY_MAP_SIZE  (1024 * 64)
+#pragma pack(push, 1)
 
-static UINT8 memory_map_buffer[MAX_MEMORY_MAP_SIZE];
+typedef struct {
+    uint32_t magic;
+    uint16_t version_major;
+    uint16_t version_minor;
+    uint32_t file_size;
+    uint32_t section_count;
+    uint32_t key_count;
+    uint32_t section_offset;
+    uint32_t key_offset;
+    uint32_t string_offset;
+    uint32_t string_size;
+    uint32_t security_offset;
+    uint32_t flags;
+    uint8_t  reserved[8];
+} NBM_NCFG_HEADER;
+
+typedef struct {
+    uint32_t name_offset;
+    uint16_t name_length;
+    uint16_t key_count;
+    uint32_t key_start_index;
+    uint8_t  reserved[4];
+} NBM_NCFG_SECTION;
+
+typedef struct {
+    uint32_t key_offset;
+    uint16_t key_length;
+    uint16_t value_type;
+    uint32_t value_offset;
+    uint16_t value_length;
+    uint8_t  reserved[2];
+} NBM_NCFG_KEY;
+
+typedef struct {
+    uint32_t checksum;
+    uint32_t signature_algorithm;
+    uint8_t  signature[228];
+    uint8_t  reserved[24];
+} NBM_NCFG_SECURITY;
+
+#pragma pack(pop)
 
 
 /*
- * Direct serial debug output (bypasses UEFI entirely)
+ * ============================================================
+ * CRC32 for NCFG integrity
+ * ============================================================
  */
+
+static uint32_t nbm_crc32(const void *data, uint32_t size)
+{
+    uint32_t crc = 0xFFFFFFFF;
+    const uint8_t *p = (const uint8_t *)data;
+
+    for(uint32_t i = 0; i < size; i++)
+    {
+        uint32_t byte = p[i];
+        crc = crc ^ byte;
+        for(int j = 0; j < 8; j++)
+        {
+            uint32_t mask = -(crc & 1);
+            crc = (crc >> 1) ^ (0xEDB88320 & mask);
+        }
+    }
+
+    return crc ^ 0xFFFFFFFF;
+}
+
+
+/*
+ * ============================================================
+ * Minimal string helpers for NCFG
+ * ============================================================
+ */
+
+static int nbm_memcmp(const void *a, const void *b, uint32_t n)
+{
+    const uint8_t *pa = (const uint8_t *)a;
+    const uint8_t *pb = (const uint8_t *)b;
+    for(uint32_t i = 0; i < n; i++)
+    {
+        if(pa[i] != pb[i])
+            return (int)pa[i] - (int)pb[i];
+    }
+    return 0;
+}
+
+
+/*
+ * Serial debug output - wrapped in NEBULON_DEBUG
+ */
+#ifdef NEBULON_DEBUG
 
 static inline void outb(unsigned short port, unsigned char val)
 {
@@ -217,53 +556,1202 @@ static inline unsigned char inb(unsigned short port)
 
 static void serial_putc(char c)
 {
-    while ((inb(0x3FD) & 0x20) == 0) {}
-    outb(0x3F8, c);
+    int timeout = 100000;
+    while ((inb(0x3FD) & 0x20) == 0 && --timeout) {}
+    if(timeout > 0) outb(0x3F8, c);
 }
 
-static void serial_puts(const char *s)
+static void DBG_PUTS(const char *s)
 {
     while (*s) serial_putc(*s++);
 }
 
-static void serial_puthex64(uint64_t val)
+static void DBG_PHEX64(uint64_t val)
 {
     const char hex[] = "0123456789ABCDEF";
     int i;
-    serial_puts("0x");
+    DBG_PUTS("0x");
     for (i = 60; i >= 0; i -= 4)
         serial_putc(hex[(val >> i) & 0xF]);
 }
 
+#define DBG_PUTS(s)      DBG_PUTS(s)
+#define DBG_PHEX64(v)    DBG_PHEX64(v)
+
+#else
+
+#define DBG_PUTS(s)      ((void)0)
+#define DBG_PHEX64(v)    ((void)0)
+
+#endif /* NEBULON_DEBUG */
+
+
 /*
- * Helper: print to console
+ * ============================================================
+ * NCFG Fail Count Reset (in-place modification)
+ *
+ * Modifies the NCFG binary buffer to set Boot.fail = "0"
+ * and recomputes CRC32.
+ *
+ * Returns 0 on success, -1 on error.
+ * ============================================================
  */
 
-static void __attribute__((noinline))
-efi_print(
-    EFI_SYSTEM_TABLE *SystemTable,
-    CHAR16 *String
-)
+static int nbm_ncfg_reset_fail_count(void *buf, uint32_t size)
 {
-    nebuloader_call_efi(
-        (void *)SystemTable->ConOut->OutputString,
-        2,
-        SystemTable->ConOut,
-        String
-    );
+    if(buf == NULL || size < 64)
+    {
+        return -1;
+    }
+
+    NBM_NCFG_HEADER *hdr = (NBM_NCFG_HEADER *)buf;
+
+    /* Validate magic: 0x4647434E "NCFG" */
+    if(hdr->magic != 0x4647434E)
+    {
+        return -1;
+    }
+
+    /* Bounds check */
+    if(hdr->section_offset + hdr->section_count * sizeof(NBM_NCFG_SECTION) > size)
+    {
+        return -1;
+    }
+    if(hdr->key_offset + hdr->key_count * sizeof(NBM_NCFG_KEY) > size)
+    {
+        return -1;
+    }
+    if(hdr->string_offset + hdr->string_size > size)
+    {
+        return -1;
+    }
+    if(hdr->security_offset + 256 > size)
+    {
+        return -1;
+    }
+
+    NBM_NCFG_SECTION *sections =
+        (NBM_NCFG_SECTION *)((uint8_t *)buf + hdr->section_offset);
+    NBM_NCFG_KEY *keys =
+        (NBM_NCFG_KEY *)((uint8_t *)buf + hdr->key_offset);
+    char *strings =
+        (char *)((uint8_t *)buf + hdr->string_offset);
+
+    /* Find the "Boot" section */
+    int boot_found = 0;
+    for(uint32_t s = 0; s < hdr->section_count; s++)
+    {
+        NBM_NCFG_SECTION *sec = &sections[s];
+        if(sec->name_length == 4 &&
+           nbm_memcmp(strings + sec->name_offset, "Boot", 4) == 0)
+        {
+            boot_found = 1;
+            /* Found Boot section - scan its keys for "fail" */
+            for(uint32_t k = 0; k < sec->key_count; k++)
+            {
+                NBM_NCFG_KEY *key = &keys[sec->key_start_index + k];
+                if(key->key_length == 4 &&
+                   nbm_memcmp(strings + key->key_offset, "fail", 4) == 0)
+                {
+                    /* Found fail key - set its value to "0" */
+                    if(key->value_offset < hdr->string_size)
+                    {
+                        strings[key->value_offset] = '0';
+                        /* If value is longer than 1 char, null the rest */
+                        for(uint16_t i = 1; i < key->value_length; i++)
+                        {
+                            if(key->value_offset + i < hdr->string_size)
+                                strings[key->value_offset + i] = '\0';
+                        }
+                        key->value_length = 1;
+                    }
+                    boot_found = 1;
+                    break;
+                }
+            }
+            break;
+        }
+    }
+
+    if(!boot_found)
+        return -1;
+
+    /* Recompute CRC32 over everything before security block */
+    uint32_t crc = nbm_crc32(buf, hdr->security_offset);
+
+    /* Write new CRC32 */
+    NBM_NCFG_SECURITY *sec_block =
+        (NBM_NCFG_SECURITY *)((uint8_t *)buf + hdr->security_offset);
+    sec_block->checksum = crc;
+
+    return 0;
 }
 
 
 /*
- * Helper: check UEFI error
+ * Kernel path on NXFS partition (N:/Nebulon/System32/nbkrnl.nkrn)
+ */
+
+static char KERNEL_PATH_NXFS[] =
+{
+    '/','N','e','b','u','l','o','n',
+    '/','S','y','s','t','e','m','3','2',
+    '/','n','b','k','r','n','l','.','n','k','r','n', 0
+};
+
+
+/*
+ * NXFS driver path on NXFS partition (N:/Nebulon/System32/drivers/nxfs.nbdrv)
+ */
+
+static char NXFS_DRV_PATH_NXFS[] =
+{
+    '/','N','e','b','u','l','o','n',
+    '/','S','y','s','t','e','m','3','2',
+    '/','d','r','i','v','e','r','s',
+    '/','n','x','f','s','.','n','b','d','r','v', 0
+};
+
+
+/*
+ * Driver list entry for passing to the kernel via boot context.
+ */
+#define MAX_DRIVER_LIST_ENTRIES 32
+
+#pragma pack(1)
+typedef struct {
+    uint64_t address;
+    uint64_t size;
+    char     name[56];
+} NKRN_DRIVER_ENTRY;
+#pragma pack()
+
+
+/*
+ * Memory map buffer
+ */
+
+#define MAX_MEMORY_MAP_SIZE  (1024 * 64)
+
+static UINT8 memory_map_buffer[MAX_MEMORY_MAP_SIZE];
+
+
+/*
+ * UEFI helpers
  */
 
 static int __attribute__((noinline))
-efi_error(
-    EFI_STATUS Status
-)
+efi_error(EFI_STATUS Status)
 {
     return (Status & 0x8000000000000000) != 0;
+}
+
+static void *efi_alloc_pool(EFI_BOOT_SERVICES *BS, UINTN size)
+{
+    void *buf = NULL;
+    EFI_STATUS st = (EFI_STATUS)nebuloader_call_efi(
+        (void *)BS->AllocatePool,
+        3,
+        EfiBootServicesData,
+        size,
+        &buf
+    );
+    if (efi_error(st))
+        return NULL;
+    return buf;
+}
+
+static void efi_free_pool(EFI_BOOT_SERVICES *BS, void *buf)
+{
+    if (buf)
+        nebuloader_call_efi((void *)BS->FreePool, 1, buf);
+}
+
+/*
+ * Allocate pages of EfiLoaderData that persist after ExitBootServices.
+ * Used for driver list + driver buffers that must survive into the kernel.
+ */
+static void *efi_alloc_loader_data(EFI_BOOT_SERVICES *BS, UINTN size)
+{
+    UINTN num_pages = (size + 0xFFF) / 0x1000;
+    void *buf = NULL;
+    DBG_PUTS("[NBM]   ALLOC_LOADER: pages=");
+    DBG_PHEX64(num_pages);
+    DBG_PUTS(" size=");
+    DBG_PHEX64(size);
+    DBG_PUTS("\r\n");
+    EFI_STATUS st = (EFI_STATUS)nebuloader_call_efi(
+        (void *)BS->AllocatePages,
+        4,
+        (UINTN)AllocateAnyPages,
+        (UINTN)EfiLoaderData,
+        num_pages,
+        &buf
+    );
+    DBG_PUTS("[NBM]   ALLOC_LOADER: st=");
+    DBG_PHEX64((uint64_t)st);
+    DBG_PUTS(" buf=");
+    DBG_PHEX64((uint64_t)(uintptr_t)buf);
+    DBG_PUTS("\r\n");
+    if (efi_error(st))
+        return NULL;
+    return buf;
+}
+
+static void efi_free_loader_data(EFI_BOOT_SERVICES *BS, void *buf, UINTN size)
+{
+    if (buf) {
+        UINTN num_pages = (size + 0xFFF) / 0x1000;
+        nebuloader_call_efi((void *)BS->FreePages, 2, buf, num_pages);
+    }
+}
+
+
+/*
+ * ============================================================
+ * NXFS Boot Reader
+ *
+ * Minimal read-only NXFS parser for boot-time kernel loading.
+ * Reads directly from Block I/O, no full mount required.
+ * ============================================================
+ */
+
+typedef struct {
+    EFI_BOOT_SERVICES       *BS;
+    EFI_BLOCK_IO_PROTOCOL   *block_io;
+    nxfs_nvl_header_t        header;
+    uint64_t                 partition_lba;  /* start LBA of NXFS partition on disk */
+} nxfs_boot_vol_t;
+
+
+/*
+ * Read raw sectors from the NXFS partition.
+ */
+static EFI_STATUS nxfs_boot_read_sectors(
+    nxfs_boot_vol_t *vol,
+    uint64_t lba_offset,
+    uint32_t count,
+    void *buf
+)
+{
+    /* Add partition base LBA for whole-disk I/O */
+    uint64_t abs_lba = vol->partition_lba + lba_offset;
+    EFI_STATUS st = (EFI_STATUS)nebuloader_call_efi(
+        (void *)vol->block_io->ReadBlocks,
+        5,
+        vol->block_io,
+        vol->block_io->Media->MediaId,
+        (EFI_LBA)abs_lba,
+        (UINTN)(count * vol->header.sector_size),
+        buf
+    );
+    return st;
+}
+
+
+/*
+ * Read a cluster from the NXFS partition.
+ * cluster_number is relative to the partition start.
+ */
+static EFI_STATUS nxfs_boot_read_cluster(
+    nxfs_boot_vol_t *vol,
+    uint64_t cluster,
+    void *buf
+)
+{
+    uint32_t spc = vol->header.cluster_size / vol->header.sector_size;
+    uint64_t lba = cluster * spc;
+    return nxfs_boot_read_sectors(vol, lba, spc, buf);
+}
+
+
+/*
+ * Read an MFT record by inode number.
+ * Returns 0 on success, negative on error.
+ */
+static int nxfs_boot_read_mft_record(
+    nxfs_boot_vol_t *vol,
+    uint32_t inode,
+    nxfs_mft_record_t *record
+)
+{
+    uint64_t byte_offset = (uint64_t)inode * NXFS_MFT_RECORD_SIZE;
+    uint64_t cluster = vol->header.mft_start + (byte_offset / vol->header.cluster_size);
+    uint32_t offset_in_cluster = (uint32_t)(byte_offset % vol->header.cluster_size);
+
+    void *cluster_buf = efi_alloc_pool(vol->BS, vol->header.cluster_size);
+    if (!cluster_buf)
+        return -1;
+
+    EFI_STATUS st = nxfs_boot_read_cluster(vol, cluster, cluster_buf);
+    if (efi_error(st)) {
+        DBG_PUTS("[NBM]   MFT read_cluster fail: cluster=");
+        DBG_PHEX64(cluster);
+        DBG_PUTS(" err=");
+        DBG_PHEX64((uint64_t)st);
+        DBG_PUTS("\r\n");
+        efi_free_pool(vol->BS, cluster_buf);
+        return -1;
+    }
+
+    /* Copy the 1024-byte MFT record from the cluster */
+    uint8_t *src = (uint8_t *)cluster_buf + offset_in_cluster;
+    uint8_t *dst = (uint8_t *)record;
+
+    /* Read up to 1024 bytes, but don't read past cluster boundary */
+    uint32_t avail = vol->header.cluster_size - offset_in_cluster;
+    uint32_t to_copy = NXFS_MFT_RECORD_SIZE;
+    if (to_copy > avail)
+        to_copy = avail;
+
+    for (uint32_t i = 0; i < to_copy; i++)
+        dst[i] = src[i];
+    /* Zero-fill remainder */
+    for (uint32_t i = to_copy; i < NXFS_MFT_RECORD_SIZE; i++)
+        dst[i] = 0;
+
+    efi_free_pool(vol->BS, cluster_buf);
+
+    /* Verify magic */
+    if (record->magic != 0x45494C46)  /* "FILE" */ {
+        DBG_PUTS("[NBM]   MFT magic fail: inode=");
+        DBG_PHEX64((uint64_t)inode);
+        DBG_PUTS(" expected=45494C46 got=");
+        DBG_PHEX64((uint64_t)record->magic);
+        DBG_PUTS(" cluster=");
+        DBG_PHEX64(cluster);
+        DBG_PUTS(" off=");
+        DBG_PHEX64((uint64_t)offset_in_cluster);
+        DBG_PUTS(" mft_start=");
+        DBG_PHEX64(vol->header.mft_start);
+        DBG_PUTS(" cs=");
+        DBG_PHEX64(vol->header.cluster_size);
+        DBG_PUTS("\r\n");
+        return -1;
+    }
+
+    return 0;
+}
+
+
+/*
+ * Find an attribute in an MFT record by type.
+ * Returns pointer to attribute header, or NULL.
+ */
+static nxfs_attr_header_t *nxfs_boot_find_attr(
+    nxfs_mft_record_t *record,
+    uint32_t attr_type
+)
+{
+    if (record->attrs_offset == 0 || record->bytes_used == 0)
+        return NULL;
+
+    uint16_t offset = record->attrs_offset;
+    uint16_t max_offset = record->bytes_used;
+
+    while (offset < max_offset) {
+        nxfs_attr_header_t *attr = (nxfs_attr_header_t *)((uint8_t *)record + offset);
+
+        if (attr->length < sizeof(nxfs_attr_header_t) || attr->length > (max_offset - offset))
+            break;
+
+        if (attr->type == attr_type)
+            return attr;
+        if (attr->type == ATTR_END || attr->length == 0)
+            break;
+        offset += attr->length;
+    }
+
+    return NULL;
+}
+
+
+/*
+ * Parse data runs from a non-resident attribute.
+ * Returns number of runs parsed, or 0 on error.
+ */
+static uint32_t nxfs_boot_parse_data_runs(
+    const uint8_t *run_data,
+    uint32_t run_size,
+    nxfs_data_run_t *runs,
+    uint32_t max_runs
+)
+{
+    uint32_t run_count = 0;
+    uint32_t pos = 0;
+
+    while (pos < run_size && run_data[pos] != 0 && run_count < max_runs) {
+        uint8_t header = run_data[pos++];
+        uint8_t len_bytes = header & 0x0F;
+        uint8_t off_bytes = (header >> 4) & 0x0F;
+
+        if (pos + len_bytes + off_bytes > run_size)
+            break;
+
+        /* Parse length */
+        uint64_t len = 0;
+        for (uint8_t i = 0; i < len_bytes; i++)
+            len |= (uint64_t)run_data[pos + i] << (i * 8);
+        pos += len_bytes;
+
+        /* Parse offset (sign-extended) */
+        int64_t off = 0;
+        if (off_bytes > 0) {
+            uint64_t raw = 0;
+            for (uint8_t i = 0; i < off_bytes; i++)
+                raw |= (uint64_t)run_data[pos + i] << (i * 8);
+            /* Sign-extend */
+            if (raw & ((uint64_t)1 << (off_bytes * 8 - 1)))
+                raw |= ~(((uint64_t)1 << (off_bytes * 8)) - 1);
+            off = (int64_t)raw;
+        }
+        pos += off_bytes;
+
+        /* Apply previous offset (runs are relative) */
+        if (run_count > 0)
+            off += runs[run_count - 1].offset;
+
+        runs[run_count].length = len;
+        runs[run_count].offset = off;
+        run_count++;
+    }
+
+    return run_count;
+}
+
+
+/*
+ * Case-insensitive wide char comparison.
+ * Returns 0 if equal.
+ */
+static int nxfs_boot_wide_cmp(const wchar_t *a, uint32_t a_len,
+                               const wchar_t *b, uint32_t b_len)
+{
+    if (a_len != b_len)
+        return (a_len < b_len) ? -1 : 1;
+
+    for (uint32_t i = 0; i < a_len; i++) {
+        wchar_t ca = a[i];
+        wchar_t cb = b[i];
+        if (ca >= 'a' && ca <= 'z') ca -= 32;
+        if (cb >= 'a' && cb <= 'z') cb -= 32;
+        if (ca < cb) return -1;
+        if (ca > cb) return 1;
+    }
+    return 0;
+}
+
+
+/*
+ * Compare UEFI 2-byte wchar_t name against on-disk 4-byte Linux wchar_t name.
+ * On-disk filenames are stored as uint32_t (Linux sizeof(wchar_t)=4).
+ * Returns 0 if equal.
+ */
+static int nxfs_boot_wide_cmp_disk32(const uint32_t *disk_name, uint32_t disk_char_count,
+                                      const wchar_t *uefi_name, uint32_t uefi_len)
+{
+    if (disk_char_count != uefi_len)
+        return (disk_char_count < uefi_len) ? -1 : 1;
+
+    for (uint32_t i = 0; i < uefi_len; i++) {
+        uint32_t cd = disk_name[i];
+        wchar_t  cu = uefi_name[i];
+        if (cd > 0xFFFF) return 1;
+        wchar_t dc = (wchar_t)cd;
+        if (dc >= 'a' && dc <= 'z') dc -= 32;
+        if (cu >= 'a' && cu <= 'z') cu -= 32;
+        if (dc < cu) return -1;
+        if (dc > cu) return 1;
+    }
+    return 0;
+}
+
+
+/*
+ * Convert a single path component to wide chars.
+ * Returns length in wchar_t units.
+ */
+static uint32_t nxfs_boot_name_to_wide(const char *name, wchar_t *wname, uint32_t max)
+{
+    uint32_t len = 0;
+    while (name[len] && len < max - 1) {
+        wname[len] = (wchar_t)(unsigned char)name[len];
+        len++;
+    }
+    wname[len] = 0;
+    return len;
+}
+
+
+/*
+ * Look up a single name in a directory's INDEX_ROOT (and INDEX_ALLOC if large).
+ * Returns the file_ref (inode) on success, 0 on failure.
+ */
+static uint64_t nxfs_boot_lookup_in_dir(
+    nxfs_boot_vol_t *vol,
+    uint32_t dir_inode,
+    const char *name
+)
+{
+    nxfs_mft_record_t *rec = (nxfs_mft_record_t *)efi_alloc_pool(vol->BS, NXFS_MFT_RECORD_SIZE);
+    if (!rec)
+        return 0;
+
+    if (nxfs_boot_read_mft_record(vol, dir_inode, rec) != 0) {
+        efi_free_pool(vol->BS, rec);
+        return 0;
+    }
+
+    /* Verify it's a directory */
+    if (!(rec->flags & MFT_FLAG_DIRECTORY)) {
+        efi_free_pool(vol->BS, rec);
+        return 0;
+    }
+
+    nxfs_attr_header_t *ia = nxfs_boot_find_attr(rec, ATTR_INDEX_ROOT);
+    if (!ia) {
+        efi_free_pool(vol->BS, rec);
+        return 0;
+    }
+
+    nxfs_index_root_t *rh = (nxfs_index_root_t *)((uint8_t *)ia + sizeof(nxfs_attr_header_t));
+    uint8_t *entries_start = (uint8_t *)rh + sizeof(nxfs_index_root_t);
+    uint32_t entries_size = ia->length - sizeof(nxfs_attr_header_t) - sizeof(nxfs_index_root_t);
+
+    /* Convert search name to wide */
+    wchar_t wk[NXFS_MAX_NAME];
+    uint32_t wk_len = nxfs_boot_name_to_wide(name, wk, NXFS_MAX_NAME);
+
+    uint64_t result = 0;
+
+    /* Check if there's an INDEX_ALLOC attribute (large index) */
+    nxfs_attr_header_t *aa = nxfs_boot_find_attr(rec, ATTR_INDEX_ALLOC);
+
+    /* Small index or root-only search: linear scan of root entries */
+    if (!aa || rh->index_type == 0) {
+        uint32_t pos = 0;
+        while (pos + sizeof(nxfs_index_entry_t) <= entries_size) {
+            nxfs_index_entry_t *ie = (nxfs_index_entry_t *)(entries_start + pos);
+            if (ie->entry_length == 0)
+                break;
+
+            if (ie->filename_length > 0) {
+                const uint32_t *ek = (const uint32_t *)((uint8_t *)ie + sizeof(nxfs_index_entry_t));
+                uint32_t ekl = ie->filename_length / 4;
+
+                if (nxfs_boot_wide_cmp_disk32(ek, ekl, wk, wk_len) == 0) {
+                    result = ie->file_ref;
+                    break;
+                }
+            }
+            pos += ie->entry_length;
+            if (pos > entries_size) break;
+        }
+    } else {
+        /* Large index: parse INDEX_ALLOC data runs */
+        nxfs_attr_nonres_t *nr = (nxfs_attr_nonres_t *)((uint8_t *)aa + sizeof(nxfs_attr_header_t));
+
+        const uint8_t *run_data = (const uint8_t *)nr + nr->data_runs_offset;
+        uint32_t run_size = aa->length - sizeof(nxfs_attr_header_t) - nr->data_runs_offset;
+
+        nxfs_data_run_t *runs = (nxfs_data_run_t *)efi_alloc_pool(vol->BS, NXFS_MAX_EXTENTS * sizeof(nxfs_data_run_t));
+        if (!runs) {
+            efi_free_pool(vol->BS, rec);
+            return 0;
+        }
+        uint32_t run_count = nxfs_boot_parse_data_runs(run_data, run_size, runs, NXFS_MAX_EXTENTS);
+
+        void *idx_buf = efi_alloc_pool(vol->BS, vol->header.cluster_size);
+        if (!idx_buf) {
+            efi_free_pool(vol->BS, rec);
+            return 0;
+        }
+
+        for (uint32_t r = 0; r < run_count; r++) {
+            for (uint64_t c = 0; c < runs[r].length; c++) {
+                uint64_t cl = (uint64_t)(runs[r].offset + (int64_t)c);
+
+                EFI_STATUS st = nxfs_boot_read_cluster(vol, cl, idx_buf);
+                if (efi_error(st))
+                    continue;
+
+                nxfs_index_block_t *bh = (nxfs_index_block_t *)idx_buf;
+
+                if (bh->magic != INDEX_BLOCK_MAGIC)
+                    continue;
+
+                uint8_t *ientries = (uint8_t *)idx_buf + bh->index_entry_offset;
+                uint32_t esize = bh->index_entry_length;
+
+                uint32_t pos = 0;
+                while (pos + sizeof(nxfs_index_entry_t) <= esize) {
+                    nxfs_index_entry_t *ie = (nxfs_index_entry_t *)(ientries + pos);
+                    if (ie->entry_length == 0)
+                        break;
+
+                    if (ie->filename_length > 0) {
+                        const uint32_t *ek = (const uint32_t *)((uint8_t *)ie + sizeof(nxfs_index_entry_t));
+                        uint32_t ekl = ie->filename_length / 4;
+
+                        if (nxfs_boot_wide_cmp_disk32(ek, ekl, wk, wk_len) == 0) {
+                            result = ie->file_ref;
+                            break;
+                        }
+                    }
+                    pos += ie->entry_length;
+                }
+
+                if (result != 0)
+                    break;
+            }
+            if (result != 0)
+                break;
+        }
+
+        efi_free_pool(vol->BS, idx_buf);
+        efi_free_pool(vol->BS, runs);
+    }
+
+    efi_free_pool(vol->BS, rec);
+    return result;
+}
+
+
+/*
+ * Resolve a full NXFS path (e.g. "/Nebulon/System32/nbkrnl.nkrn")
+ * to an inode number. Returns 0 on failure.
+ */
+static uint64_t nxfs_boot_resolve_path(
+    nxfs_boot_vol_t *vol,
+    const char *path
+)
+{
+    const char *p = path;
+    if (*p == '/') p++;
+
+    uint64_t current = NXFS_ROOT_DIR;
+
+    while (*p) {
+        const char *start = p;
+        while (*p && *p != '/') p++;
+        uint32_t len = (uint32_t)(p - start);
+
+        if (*p == '/') p++;
+
+        if (len == 0 || len >= NXFS_MAX_NAME)
+            continue;
+
+        char component[NXFS_MAX_NAME];
+        for (uint32_t i = 0; i < len; i++)
+            component[i] = start[i];
+        component[len] = '\0';
+
+        current = nxfs_boot_lookup_in_dir(vol, (uint32_t)current, component);
+        if (current == 0) {
+            return 0;
+        }
+    }
+
+    return current;
+}
+
+
+/*
+ * Read a file's data content from NXFS.
+ * Allocates a buffer and returns file size.
+ * Caller must free with FreePool.
+ */
+static EFI_STATUS nxfs_boot_read_file(
+    nxfs_boot_vol_t *vol,
+    uint64_t inode,
+    void **out_buf,
+    uint64_t *out_size
+)
+{
+    DBG_PUTS("[NBM]   read_file: inode=");
+    DBG_PHEX64(inode);
+    DBG_PUTS("\r\n");
+
+    nxfs_mft_record_t *rec = (nxfs_mft_record_t *)efi_alloc_pool(vol->BS, NXFS_MFT_RECORD_SIZE);
+    DBG_PUTS("[NBM]   read_file: after alloc_pool\r\n");
+    if (!rec) {
+        DBG_PUTS("[NBM]   read_file: alloc_pool FAILED\r\n");
+        return EFI_OUT_OF_RESOURCES;
+    }
+
+    DBG_PUTS("[NBM]   read_file: calling read_mft\r\n");
+    if (nxfs_boot_read_mft_record(vol, (uint32_t)inode, rec) != 0) {
+        DBG_PUTS("[NBM]   read_file: MFT read FAILED\r\n");
+        efi_free_pool(vol->BS, rec);
+        return EFI_DEVICE_ERROR;
+    }
+    DBG_PUTS("[NBM]   read_file: MFT read OK, magic=");
+    DBG_PHEX64((uint64_t)rec->magic);
+    DBG_PUTS(" attrs_off=");
+    DBG_PHEX64((uint64_t)rec->attrs_offset);
+    DBG_PUTS(" bytes_used=");
+    DBG_PHEX64((uint64_t)rec->bytes_used);
+    DBG_PUTS("\r\n");
+
+    /* Get file size from FILE_NAME attribute */
+    DBG_PUTS("[NBM]   read_file: finding FILE_NAME\r\n");
+    nxfs_attr_header_t *fn_attr = nxfs_boot_find_attr(rec, ATTR_FILE_NAME);
+    DBG_PUTS("[NBM]   read_file: FILE_NAME result=");
+    DBG_PHEX64((uint64_t)(uintptr_t)fn_attr);
+    DBG_PUTS("\r\n");
+    if (!fn_attr) {
+        DBG_PUTS("[NBM]   read_file: FILE_NAME attr not found for inode=");
+        DBG_PHEX64(inode);
+        DBG_PUTS("\r\n");
+        efi_free_pool(vol->BS, rec);
+        return EFI_NOT_FOUND;
+    }
+
+    nxfs_attr_filename_t *fn = (nxfs_attr_filename_t *)((uint8_t *)fn_attr + sizeof(nxfs_attr_header_t));
+    uint64_t file_size = fn->file_size;
+
+    DBG_PUTS("[NBM]   read_file: file_size=");
+    DBG_PHEX64(file_size);
+    DBG_PUTS("\r\n");
+
+    if (file_size == 0) {
+        *out_buf = NULL;
+        *out_size = 0;
+        efi_free_pool(vol->BS, rec);
+        return EFI_SUCCESS;
+    }
+
+    /* Find DATA attribute */
+    DBG_PUTS("[NBM]   read_file: finding DATA attr\r\n");
+    nxfs_attr_header_t *data_attr = nxfs_boot_find_attr(rec, ATTR_DATA);
+    DBG_PUTS("[NBM]   read_file: DATA result=");
+    DBG_PHEX64((uint64_t)(uintptr_t)data_attr);
+    if (!data_attr) {
+        DBG_PUTS(" NULL\r\n");
+        efi_free_pool(vol->BS, rec);
+        return EFI_NOT_FOUND;
+    }
+    DBG_PUTS(" non_res=");
+    DBG_PHEX64((uint64_t)data_attr->non_resident);
+    DBG_PUTS("\r\n");
+
+    void *file_buf = NULL;
+    EFI_STATUS st;
+
+    if (!data_attr->non_resident) {
+        /* Resident data: inline in the attribute */
+        uint8_t *src = (uint8_t *)data_attr + sizeof(nxfs_attr_header_t);
+        uint32_t data_len = data_attr->length - sizeof(nxfs_attr_header_t);
+        if (data_len > file_size)
+            data_len = (uint32_t)file_size;
+
+        file_buf = efi_alloc_pool(vol->BS, (UINTN)file_size);
+        if (!file_buf) {
+            efi_free_pool(vol->BS, rec);
+            return EFI_OUT_OF_RESOURCES;
+        }
+
+        for (uint64_t i = 0; i < file_size; i++)
+            ((uint8_t *)file_buf)[i] = (i < data_len) ? src[i] : 0;
+
+        *out_buf = file_buf;
+        *out_size = file_size;
+        efi_free_pool(vol->BS, rec);
+        return EFI_SUCCESS;
+    }
+
+    /* Non-resident: parse data runs */
+    nxfs_attr_nonres_t *nr = (nxfs_attr_nonres_t *)((uint8_t *)data_attr + sizeof(nxfs_attr_header_t));
+    DBG_PUTS("[NBM]   read_file: non-res, data_runs_off=");
+    DBG_PHEX64((uint64_t)nr->data_runs_offset);
+    DBG_PUTS(" attr_len=");
+    DBG_PHEX64((uint64_t)data_attr->length);
+    DBG_PUTS("\r\n");
+    const uint8_t *run_data = (const uint8_t *)nr + nr->data_runs_offset;
+    uint32_t run_size = data_attr->length - sizeof(nxfs_attr_header_t) - nr->data_runs_offset;
+
+    DBG_PUTS("[NBM]   read_file: run_size=");
+    DBG_PHEX64((uint64_t)run_size);
+    DBG_PUTS("\r\n");
+
+    nxfs_data_run_t *runs = (nxfs_data_run_t *)efi_alloc_pool(vol->BS, NXFS_MAX_EXTENTS * sizeof(nxfs_data_run_t));
+    if (!runs) {
+        DBG_PUTS("[NBM]   read_file: runs alloc FAILED\r\n");
+        efi_free_pool(vol->BS, rec);
+        return EFI_OUT_OF_RESOURCES;
+    }
+    uint32_t run_count = nxfs_boot_parse_data_runs(run_data, run_size, runs, NXFS_MAX_EXTENTS);
+
+    DBG_PUTS("[NBM]   read_file: run_count=");
+    DBG_PHEX64((uint64_t)run_count);
+    DBG_PUTS("\r\n");
+
+    /* Allocate file buffer */
+    file_buf = efi_alloc_pool(vol->BS, (UINTN)file_size);
+    DBG_PUTS("[NBM]   read_file: file_buf=");
+    DBG_PHEX64((uint64_t)(uintptr_t)file_buf);
+    if (!file_buf) {
+        DBG_PUTS(" NULL\r\n");
+        efi_free_pool(vol->BS, rec);
+        return EFI_OUT_OF_RESOURCES;
+    }
+    DBG_PUTS("\r\n");
+
+    /* Zero entire buffer */
+    for (uint64_t i = 0; i < file_size; i++)
+        ((uint8_t *)file_buf)[i] = 0;
+    DBG_PUTS("[NBM]   read_file: zeroed\r\n");
+
+    /* Allocate cluster read buffer */
+    void *cluster_buf = efi_alloc_pool(vol->BS, vol->header.cluster_size);
+    DBG_PUTS("[NBM]   read_file: cluster_buf=");
+    DBG_PHEX64((uint64_t)(uintptr_t)cluster_buf);
+    if (!cluster_buf) {
+        DBG_PUTS(" NULL\r\n");
+        efi_free_pool(vol->BS, file_buf);
+        efi_free_pool(vol->BS, rec);
+        return EFI_OUT_OF_RESOURCES;
+    }
+    DBG_PUTS("\r\n");
+
+    /* Read data through runs */
+    uint64_t file_offset = 0;
+    for (uint32_t r = 0; r < run_count; r++) {
+        DBG_PUTS("[NBM]   read_file: run[");
+        DBG_PHEX64((uint64_t)r);
+        DBG_PUTS("] offset=");
+        DBG_PHEX64((uint64_t)runs[r].offset);
+        DBG_PUTS(" len=");
+        DBG_PHEX64((uint64_t)runs[r].length);
+        DBG_PUTS("\r\n");
+        for (uint64_t c = 0; c < runs[r].length; c++) {
+            uint64_t cl = (uint64_t)(runs[r].offset + (int64_t)c);
+            st = nxfs_boot_read_cluster(vol, cl, cluster_buf);
+            if (efi_error(st)) {
+                efi_free_pool(vol->BS, cluster_buf);
+                efi_free_pool(vol->BS, file_buf);
+                efi_free_pool(vol->BS, runs);
+                efi_free_pool(vol->BS, rec);
+                return st;
+            }
+
+            uint64_t to_copy = vol->header.cluster_size;
+            if (file_offset + to_copy > file_size)
+                to_copy = file_size - file_offset;
+
+            for (uint64_t i = 0; i < to_copy; i++)
+                ((uint8_t *)file_buf)[file_offset + i] = ((uint8_t *)cluster_buf)[i];
+
+            file_offset += to_copy;
+            if (file_offset >= file_size)
+                break;
+        }
+        if (file_offset >= file_size)
+            break;
+    }
+
+    efi_free_pool(vol->BS, cluster_buf);
+    efi_free_pool(vol->BS, runs);
+    efi_free_pool(vol->BS, rec);
+
+    *out_buf = file_buf;
+    *out_size = file_size;
+    return EFI_SUCCESS;
+}
+
+
+/*
+ * ============================================================
+ * Find NXFS partition (partition 2) via Block I/O protocol.
+ *
+ * Enumerates all Block I/O handles and checks sector 0 for
+ * NVL magic to identify the NXFS partition.
+ * ============================================================
+ */
+
+/*
+ * GPT structures for partition discovery
+ */
+#pragma pack(1)
+
+typedef struct {
+    uint8_t  signature[8];
+    uint32_t revision;
+    uint32_t header_size;
+    uint32_t header_crc32;
+    uint32_t reserved;
+    uint64_t my_lba;
+    uint64_t alternate_lba;
+    uint64_t first_usable_lba;
+    uint64_t last_usable_lba;
+    uint8_t  disk_guid[16];
+    uint64_t partition_entry_lba;
+    uint32_t num_partition_entries;
+    uint32_t partition_entry_size;
+    uint32_t partition_array_crc32;
+} gpt_header_t;
+
+typedef struct {
+    uint8_t  type_guid[16];
+    uint8_t  unique_guid[16];
+    uint64_t starting_lba;
+    uint64_t ending_lba;
+    uint64_t attributes;
+    wchar_t  name[36];
+} gpt_entry_t;
+
+#pragma pack()
+
+/* NXFS GPT type GUID: we use Linux filesystem GUID 0FC63DAF-8483-4772-8E79-3D69D8477DE4 */
+static const uint8_t nxfs_type_guid[16] = {
+    0xAF, 0x3D, 0xC6, 0x0F, 0x83, 0x84, 0x72, 0x47,
+    0x8E, 0x79, 0x3D, 0x69, 0xD8, 0x47, 0x7D, 0xE4
+};
+
+
+static EFI_STATUS find_nxfs_partition(
+    EFI_BOOT_SERVICES *BS,
+    EFI_BLOCK_IO_PROTOCOL **out_block_io,
+    uint64_t *out_partition_start_lba,
+    const uint8_t *expected_id
+)
+{
+    EFI_STATUS st;
+    UINTN num_handles = 0;
+    EFI_HANDLE *handle_buffer = NULL;
+
+    /* Locate all Block I/O handles */
+    st = (EFI_STATUS)nebuloader_call_efi(
+        (void *)BS->LocateHandleBuffer,
+        5,
+        (void *)2,  /* EFI_LOCATE_BY_PROTOCOL = 2 */
+        &BlockIoProtocolGuid,
+        NULL,
+        &num_handles,
+        &handle_buffer
+    );
+
+    if (efi_error(st) || num_handles == 0) {
+        return EFI_NOT_FOUND;
+    }
+
+    /*
+     * Strategy: find the whole-disk Block I/O (LogicalPartition == FALSE),
+     * read GPT, find partition 2, then find its partition-level Block I/O.
+     *
+     * If no partition-level I/O found, use the whole-disk I/O with LBA offset.
+     */
+
+    EFI_BLOCK_IO_PROTOCOL *disk_block_io = NULL;
+    EFI_BLOCK_IO_PROTOCOL *part_block_io = NULL;
+    uint64_t partition_start_lba = 0;
+
+    for (UINTN i = 0; i < num_handles; i++) {
+        EFI_BLOCK_IO_PROTOCOL *block_io = NULL;
+
+        st = (EFI_STATUS)nebuloader_call_efi(
+            (void *)BS->HandleProtocol,
+            3,
+            handle_buffer[i],
+            &BlockIoProtocolGuid,
+            &block_io
+        );
+
+        if (efi_error(st) || block_io == NULL)
+            continue;
+
+        if (!block_io->Media->LogicalPartition && !disk_block_io &&
+            block_io->Media->LastBlock > 0) {
+            disk_block_io = block_io;
+        }
+    }
+
+    if (!disk_block_io) {
+        efi_free_pool(BS, handle_buffer);
+        return EFI_NOT_FOUND;
+    }
+
+    /* Read GPT header from LBA 1 */
+    void *gpt_hdr_buf = efi_alloc_pool(BS, 512);
+    if (!gpt_hdr_buf) {
+        efi_free_pool(BS, handle_buffer);
+        return EFI_OUT_OF_RESOURCES;
+    }
+
+    st = (EFI_STATUS)nebuloader_call_efi(
+        (void *)disk_block_io->ReadBlocks,
+        5,
+        disk_block_io,
+        disk_block_io->Media->MediaId,
+        (EFI_LBA)1,
+        (UINTN)512,
+        gpt_hdr_buf
+    );
+
+    if (efi_error(st)) {
+        efi_free_pool(BS, gpt_hdr_buf);
+        efi_free_pool(BS, handle_buffer);
+        return st;
+    }
+
+    gpt_header_t *gpt = (gpt_header_t *)gpt_hdr_buf;
+
+    /* Verify GPT signature "EFI PART" */
+    if (gpt->signature[0] != 'E' || gpt->signature[1] != 'F' ||
+        gpt->signature[2] != 'I' || gpt->signature[3] != ' ' ||
+        gpt->signature[4] != 'P' || gpt->signature[5] != 'A' ||
+        gpt->signature[6] != 'R' || gpt->signature[7] != 'T') {
+        efi_free_pool(BS, gpt_hdr_buf);
+        efi_free_pool(BS, handle_buffer);
+        return EFI_INVALID_PARAMETER;
+    }
+
+    /* Read GPT partition entries */
+    uint32_t entry_size = gpt->partition_entry_size;
+    uint32_t num_entries = gpt->num_partition_entries;
+    uint32_t table_size = entry_size * num_entries;
+
+    /* Limit to reasonable size */
+    if (table_size > 128 * 1024)
+        table_size = 128 * 1024;
+
+    void *gpt_table_buf = efi_alloc_pool(BS, table_size);
+    if (!gpt_table_buf) {
+        efi_free_pool(BS, gpt_hdr_buf);
+        efi_free_pool(BS, handle_buffer);
+        return EFI_OUT_OF_RESOURCES;
+    }
+
+    uint32_t sectors_for_table = (table_size + 511) / 512;
+    st = (EFI_STATUS)nebuloader_call_efi(
+        (void *)disk_block_io->ReadBlocks,
+        5,
+        disk_block_io,
+        disk_block_io->Media->MediaId,
+        (EFI_LBA)gpt->partition_entry_lba,
+        (UINTN)(sectors_for_table * 512),
+        gpt_table_buf
+    );
+
+    if (efi_error(st)) {
+        efi_free_pool(BS, gpt_table_buf);
+        efi_free_pool(BS, gpt_hdr_buf);
+        efi_free_pool(BS, handle_buffer);
+        return st;
+    }
+
+    /* Find the NXFS partition (2nd GPT entry, or first with matching type) */
+    for (uint32_t i = 0; i < num_entries; i++) {
+        gpt_entry_t *entry = (gpt_entry_t *)((uint8_t *)gpt_table_buf + i * entry_size);
+
+        /* Check if empty */
+        uint8_t zero_check = 0;
+        for (int b = 0; b < 16; b++)
+            zero_check |= entry->type_guid[b];
+        if (zero_check == 0)
+            continue;
+
+        /* Check for NXFS type GUID (Linux filesystem) */
+        int match = 1;
+        for (int b = 0; b < 16; b++) {
+            if (entry->type_guid[b] != nxfs_type_guid[b]) {
+                match = 0;
+                break;
+            }
+        }
+
+        if (match) {
+            /*
+             * If expected_id is provided, validate
+             * the partition unique GUID matches.
+             * This ensures we boot from the exact
+             * partition the NBT entry specifies.
+             */
+            if (expected_id != NULL) {
+                int guid_match = 1;
+                for (int b = 0; b < 16; b++) {
+                    if (entry->unique_guid[b] != expected_id[b]) {
+                        guid_match = 0;
+                        break;
+                    }
+                }
+                if (!guid_match) {
+                    continue;
+                }
+            }
+
+            partition_start_lba = entry->starting_lba;
+            break;
+        }
+    }
+
+    efi_free_pool(BS, gpt_table_buf);
+    efi_free_pool(BS, gpt_hdr_buf);
+
+    if (partition_start_lba == 0) {
+        efi_free_pool(BS, handle_buffer);
+        return EFI_NOT_FOUND;
+    }
+
+    /*
+     * Now find the partition-level Block I/O for this partition.
+     * Check all handles again for one with LogicalPartition == TRUE
+     * that matches our partition start LBA.
+     */
+    for (UINTN i = 0; i < num_handles; i++) {
+        EFI_BLOCK_IO_PROTOCOL *block_io = NULL;
+
+        st = (EFI_STATUS)nebuloader_call_efi(
+            (void *)BS->HandleProtocol,
+            3,
+            handle_buffer[i],
+            &BlockIoProtocolGuid,
+            &block_io
+        );
+
+        if (efi_error(st) || block_io == NULL)
+            continue;
+
+        if (block_io->Media->LogicalPartition) {
+            void *sector_buf = efi_alloc_pool(BS, 512);
+            if (!sector_buf)
+                continue;
+
+            st = (EFI_STATUS)nebuloader_call_efi(
+                (void *)block_io->ReadBlocks,
+                5,
+                block_io,
+                block_io->Media->MediaId,
+                (EFI_LBA)0,
+                (UINTN)512,
+                sector_buf
+            );
+
+            if (!efi_error(st)) {
+                uint32_t magic = 0;
+                for (int b = 0; b < 4; b++)
+                    ((uint8_t *)&magic)[b] = ((uint8_t *)sector_buf)[b];
+
+                if (magic == NVL_MAGIC) {
+                    *out_block_io = block_io;
+                    *out_partition_start_lba = 0;
+                    efi_free_pool(BS, sector_buf);
+                    efi_free_pool(BS, handle_buffer);
+                    return EFI_SUCCESS;
+                }
+            }
+            efi_free_pool(BS, sector_buf);
+        }
+    }
+
+    /*
+     * No partition-level Block I/O found with NVL magic.
+     * Fall back to using the whole-disk I/O with LBA offset.
+     */
+    *out_block_io = disk_block_io;
+    *out_partition_start_lba = partition_start_lba;
+    efi_free_pool(BS, handle_buffer);
+    return EFI_SUCCESS;
 }
 
 
@@ -281,304 +1769,506 @@ nbm_main(
 {
     EFI_STATUS Status;
 
-    if(Context == NULL)
-        return EFI_ABORTED;
+    g_nbm_ctx = Context;
 
-    if(Context->SystemTable == NULL)
+    DBG_PUTS("[NBM] nbm_main entered\r\n");
+
+    if(Context == NULL) {
+        DBG_PUTS("[NBM] Context NULL, aborting\r\n");
         return EFI_ABORTED;
+    }
+
+    if(Context->SystemTable == NULL) {
+        return EFI_ABORTED;
+    }
 
 
     EFI_SYSTEM_TABLE *ST = Context->SystemTable;
     EFI_BOOT_SERVICES *BS = ST->BootServices;
 
 
-    efi_print(ST, L"[NBM] A\r\n");
-    efi_print(ST, L"[NBM] Kernel Loader starting...\r\n");
-    efi_print(ST, L"[NBM] B\r\n");
-    efi_print(ST, L"[NBM] Before HandleProtocol\r\n");
-
-    serial_puts("[NBM-SERIAL] ST="); serial_puthex64((uint64_t)ST); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] ConOut="); serial_puthex64((uint64_t)ST->ConOut); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] OutputString="); serial_puthex64((uint64_t)ST->ConOut->OutputString); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] BS="); serial_puthex64((uint64_t)BS); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] HandleProtocol="); serial_puthex64((uint64_t)BS->HandleProtocol); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] ImageHandle="); serial_puthex64((uint64_t)Context->ImageHandle); serial_puts("\r\n");
+    NB_LOG("NBM0001", NVTX_SEVERITY_INFO, "NBM_", "nbm", "entry",
+           "Kernel loader initialized");
 
 
     /*
      * =====================================================
-     * Step 1: Open the filesystem
+     * Step 1: Find the NXFS partition via Block I/O
      * =====================================================
      */
 
-    EFI_LOADED_IMAGE *LoadedImage = NULL;
+    NB_LOG("NBM0002", NVTX_SEVERITY_INFO, "NBM_", "nbm", "nxfs_search",
+           "Searching NXFS partition");
 
-    Status = (EFI_STATUS)nebuloader_call_efi(
-        (void *)BS->HandleProtocol,
-        3,
-        Context->ImageHandle,
-        &LoadedImgGuid,
-        &LoadedImage
-    );
-    efi_print(ST, L"[NBM] After HandleProtocol\r\n");
+    EFI_BLOCK_IO_PROTOCOL *NxfsBlockIo = NULL;
+    uint64_t NxfsPartitionLba = 0;
+    Status = find_nxfs_partition(BS, &NxfsBlockIo, &NxfsPartitionLba, Context->entry_id);
 
-    serial_puts("[NBM-SERIAL] HandleProtocol Status="); serial_puthex64((uint64_t)Status); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] LoadedImage="); serial_puthex64((uint64_t)LoadedImage); serial_puts("\r\n");
-    if (!efi_error(Status) && LoadedImage) {
-        serial_puts("[NBM-SERIAL] DeviceHandle="); serial_puthex64((uint64_t)LoadedImage->DeviceHandle); serial_puts("\r\n");
-    }
-    serial_puts("[NBM-SERIAL] ConOut after HP="); serial_puthex64((uint64_t)ST->ConOut); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] OutputString after HP="); serial_puthex64((uint64_t)ST->ConOut->OutputString); serial_puts("\r\n");
-
-    if(efi_error(Status))
-    {
-        serial_puts("[NBM-SERIAL] FAIL: LoadedImage, Status="); serial_puthex64((uint64_t)Status); serial_puts("\r\n");
-        efi_print(ST, L"[NBM] Failed to get LoadedImage\r\n");
+    if (efi_error(Status)) {
+        NB_LOGFAIL("NBM0004", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "nxfs_search",
+                   "NXFS partition absent", (uint32_t)Status);
         return Status;
     }
 
-    serial_puts("[NBM-SERIAL] Step1 OK: LoadedImage obtained\r\n");
-
-    EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *FileSystem = NULL;
-
-    serial_puts("[NBM-SERIAL] Calling HandleProtocol for FileSystem...\r\n");
-    Status = (EFI_STATUS)nebuloader_call_efi(
-        (void *)BS->HandleProtocol,
-        3,
-        LoadedImage->DeviceHandle,
-        &SimpleFsGuid,
-        &FileSystem
-    );
-    serial_puts("[NBM-SERIAL] FileSystem HandleProtocol Status="); serial_puthex64((uint64_t)Status); serial_puts("\r\n");
-
-    if(efi_error(Status))
-    {
-        serial_puts("[NBM-SERIAL] FAIL: FileSystem\r\n");
-        efi_print(ST, L"[NBM] Failed to get FileSystem\r\n");
-        return Status;
-    }
-
-    serial_puts("[NBM-SERIAL] Step2 OK: FileSystem obtained\r\n");
-
-    EFI_FILE_PROTOCOL *Root = NULL;
-
-    serial_puts("[NBM-SERIAL] FileSystem ptr="); serial_puthex64((uint64_t)FileSystem); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] FileSystem->OpenVolume="); serial_puthex64((uint64_t)FileSystem->OpenVolume); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] FileSystem->Revision="); serial_puthex64((uint64_t)FileSystem->Revision); serial_puts("\r\n");
-
-    serial_puts("[NBM-SERIAL] Calling OpenVolume...\r\n");
-    Status = (EFI_STATUS)nebuloader_call_efi(
-        (void *)FileSystem->OpenVolume,
-        2,
-        FileSystem,
-        &Root
-    );
-    serial_puts("[NBM-SERIAL] OpenVolume Status="); serial_puthex64((uint64_t)Status); serial_puts("\r\n");
-
-    if(efi_error(Status))
-    {
-        serial_puts("[NBM-SERIAL] FAIL: OpenVolume\r\n");
-        efi_print(ST, L"[NBM] Failed to open volume\r\n");
-        return Status;
-    }
-
-    serial_puts("[NBM-SERIAL] Step3 OK: Volume opened\r\n");
-    efi_print(ST, L"[NBM] Filesystem opened.\r\n");
+    NB_LOG("NBM0003", NVTX_SEVERITY_INFO, "NBM_", "nbm", "nxfs_search",
+           "NXFS partition located");
 
 
     /*
      * =====================================================
-     * Step 2: Load the kernel (.nkrn) from disk
+     * Step 2: Read the NVL header from the NXFS partition
      * =====================================================
      */
 
-    EFI_FILE_PROTOCOL *KernelFile = NULL;
+    nxfs_boot_vol_t vol;
+    vol.BS = BS;
+    vol.block_io = NxfsBlockIo;
+    vol.partition_lba = NxfsPartitionLba;
+
+    NB_LOG("NBM0005", NVTX_SEVERITY_INFO, "NBM_", "nbm", "nvl_read",
+           "Reading NVL header");
+    /* Read the NVL header (sector 0 of the partition) */
+    void *hdr_buf = efi_alloc_pool(BS, 4096);
+    if (!hdr_buf) {
+        NB_LOGFAIL("NBM0006", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "nvl_read",
+                   "NVL header allocation failed", 0);
+        return EFI_OUT_OF_RESOURCES;
+    }
 
     Status = (EFI_STATUS)nebuloader_call_efi(
-        (void *)Root->Open,
+        (void *)NxfsBlockIo->ReadBlocks,
         5,
-        Root,
-        &KernelFile,
-        KERNEL_PATH,
-        EFI_FILE_MODE_READ,
-        (UINT64)0
+        NxfsBlockIo,
+        NxfsBlockIo->Media->MediaId,
+        (EFI_LBA)NxfsPartitionLba,
+        (UINTN)4096,
+        hdr_buf
     );
 
-    if(efi_error(Status))
-    {
-        efi_print(ST, L"[NBM] Failed to open kernel file\r\n");
+    if (efi_error(Status)) {
+        NB_LOGFAIL("NBM0006", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "nvl_read",
+                   "NVL header read failed", (uint32_t)Status);
+        efi_free_pool(BS, hdr_buf);
         return Status;
     }
 
-    efi_print(ST, L"[NBM] Kernel file opened.\r\n");
+    /* Copy header fields */
+    for (uint32_t i = 0; i < sizeof(nxfs_nvl_header_t); i++)
+        ((uint8_t *)&vol.header)[i] = ((uint8_t *)hdr_buf)[i];
 
+    efi_free_pool(BS, hdr_buf);
 
-    /*
-     * Get file size by reading with a zero buffer.
-     */
-
-    /*
-     * Get file size using GetInfo with EFI_FILE_INFO_ID.
-     * Some UEFI implementations don't handle Read with NULL buffer.
-     */
-
-    static EFI_GUID FileInfoGuid =
-    {
-        0x09576E92, 0x6D3F, 0x11D2,
-        { 0x8E, 0x39, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B }
-    };
-
-    #define EFI_FILE_INFO_SIZEOF ((sizeof(UINT64) + 12 + 4 + 4 + 8 + 8 + 8 + 8 + 4 + 16))
-
-    UINT8 FileInfoBuf[256];
-    UINTN FileInfoSize = sizeof(FileInfoBuf);
-
-    Status = (EFI_STATUS)nebuloader_call_efi(
-        (void *)KernelFile->GetInfo,
-        4,
-        KernelFile,
-        &FileInfoGuid,
-        &FileInfoSize,
-        FileInfoBuf
-    );
-
-    if(efi_error(Status))
-    {
-        serial_puts("[NBM-SERIAL] GetInfo failed\r\n");
-        efi_print(ST, L"[NBM] Failed to get kernel file info\r\n");
-        return Status;
-    }
-
-    /* FileSize is at offset 8 in EFI_FILE_INFO (Size at offset 0 is struct size) */
-    UINTN KernelFileSize = ((EFI_FILE_INFO *)FileInfoBuf)->FileSize;
-
-    serial_puts("[NBM-SERIAL] GetInfo Status="); serial_puthex64((uint64_t)Status); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] KernelFileSize="); serial_puthex64((uint64_t)KernelFileSize); serial_puts("\r\n");
-
-    if(KernelFileSize == 0)
-    {
-        efi_print(ST, L"[NBM] Kernel file is empty\r\n");
-        return EFI_NOT_FOUND;
-    }
-
-
-    /*
-     * Allocate memory for the kernel at preferred address 0x100000.
-     */
-
-    UINTN KernelPages = (KernelFileSize + 0xFFF) / 0x1000;
-    void *KernelBuffer = (void *)0x100000;
-
-    serial_puts("[NBM-SERIAL] KernelPages="); serial_puthex64((uint64_t)KernelPages); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] BS->AllocatePages="); serial_puthex64((uint64_t)BS->AllocatePages); serial_puts("\r\n");
-
-    Status = (EFI_STATUS)nebuloader_call_efi(
-        (void *)BS->AllocatePages,
-        4,
-        (UINTN)2,
-        (UINTN)2,
-        KernelPages,
-        &KernelBuffer
-    );
-
-    serial_puts("[NBM-SERIAL] AllocatePages Status="); serial_puthex64((uint64_t)Status); serial_puts("\r\n");
-
-    if(efi_error(Status))
-    {
-        efi_print(ST, L"[NBM] Failed to allocate kernel memory\r\n");
-        return Status;
-    }
-
-
-    /*
-     * Read the kernel file into allocated memory.
-     */
-
-    UINTN ReadSize = KernelFileSize;
-
-    Status = (EFI_STATUS)nebuloader_call_efi(
-        (void *)KernelFile->Read,
-        3,
-        KernelFile,
-        &ReadSize,
-        KernelBuffer
-    );
-
-    if(efi_error(Status))
-    {
-        efi_print(ST, L"[NBM] Failed to read kernel file\r\n");
-        return Status;
-    }
-
-
-    /*
-     * Close kernel file.
-     */
-
-    nebuloader_call_efi(
-        (void *)KernelFile->Close,
-        1,
-        KernelFile
-    );
-
-
-    /*
-     * Parse kernel as ELF64.
-     */
-
-    Elf64_Ehdr *ElfHdr = (Elf64_Ehdr *)KernelBuffer;
-
-    if(ElfHdr->e_ident[0] != 0x7F || ElfHdr->e_ident[1] != 'E' ||
-       ElfHdr->e_ident[2] != 'L'  || ElfHdr->e_ident[3] != 'F')
-    {
-        efi_print(ST, L"[NBM] Kernel is not a valid ELF file\r\n");
+    if (vol.header.magic != NVL_MAGIC) {
+        NB_LOGFAIL("NBM0006", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "nvl_read",
+                   "NVL header invalid", 0);
         return EFI_INVALID_PARAMETER;
     }
 
-    uint64_t KernelEntryPoint = ElfHdr->e_entry;
-    Elf64_Phdr *Phdrs = (Elf64_Phdr *)((uint8_t *)KernelBuffer + ElfHdr->e_phoff);
-
-    serial_puts("[NBM-SERIAL] ELF entry=0x"); serial_puthex64(KernelEntryPoint); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] ELF phoff="); serial_puthex64(ElfHdr->e_phoff); serial_puts(" phnum="); serial_puthex64(ElfHdr->e_phnum); serial_puts("\r\n");
-
-    for(uint16_t i = 0; i < ElfHdr->e_phnum; i++)
-    {
-        Elf64_Phdr *Ph = &Phdrs[i];
-
-        if(Ph->p_type != PT_LOAD)
-            continue;
-
-        serial_puts("[NBM-SERIAL] LOAD seg "); serial_puthex64(i);
-        serial_puts(" vaddr=0x"); serial_puthex64(Ph->p_vaddr);
-        serial_puts(" filesz=0x"); serial_puthex64(Ph->p_filesz);
-        serial_puts(" memsz=0x"); serial_puthex64(Ph->p_memsz);
-        serial_puts("\r\n");
-
-        uint8_t *Src = (uint8_t *)KernelBuffer + Ph->p_offset;
-        uint8_t *Dst = (uint8_t *)(uintptr_t)Ph->p_vaddr;
-
-        if(Ph->p_filesz > 0)
-        {
-            for(uint64_t j = 0; j < Ph->p_filesz; j++)
-                Dst[j] = Src[j];
-        }
-
-        if(Ph->p_memsz > Ph->p_filesz)
-        {
-            for(uint64_t j = Ph->p_filesz; j < Ph->p_memsz; j++)
-                Dst[j] = 0;
-        }
-    }
-
-    serial_puts("[NBM-SERIAL] Kernel ELF loaded.\r\n");
+    NB_LOG("NBM0007", NVTX_SEVERITY_INFO, "NBM_", "nbm", "nvl_read",
+           "NVL header validated");
 
 
     /*
      * =====================================================
-     * Step 3: Get framebuffer information (before memory map!)
+     * Step 3: Resolve the kernel path on NXFS
      * =====================================================
      */
 
+    NB_LOG("NBM0008", NVTX_SEVERITY_INFO, "NBM_", "nbm", "kern_path",
+           "Resolving kernel path");
+
+    uint64_t kernel_inode = nxfs_boot_resolve_path(&vol, KERNEL_PATH_NXFS);
+
+    if (kernel_inode == 0) {
+        NB_LOGFAIL("NBM0009", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "kern_path",
+                   "Kernel file absent", 0);
+        return EFI_NOT_FOUND;
+    }
+
+    NB_LOG("NBM0010", NVTX_SEVERITY_INFO, "NBM_", "nbm", "kern_load",
+           "Loading kernel file");
+
+
+    /*
+     * =====================================================
+     * Step 4: Read the kernel file from NXFS
+     * =====================================================
+     */
+
+    void *KernelBuffer = NULL;
+    uint64_t KernelFileSize = 0;
+
+    Status = nxfs_boot_read_file(&vol, kernel_inode, &KernelBuffer, &KernelFileSize);
+
+    if (efi_error(Status)) {
+        NB_LOGFAIL("NBM0011", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "kern_load",
+                   "Kernel read failed", (uint32_t)Status);
+        return Status;
+    }
+
+    if (KernelFileSize == 0) {
+        NB_LOGFAIL("NBM0012", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "kern_load",
+                   "Kernel file empty", 0);
+        efi_free_pool(BS, KernelBuffer);
+        return EFI_NOT_FOUND;
+    }
+
+    NB_LOG("NBM0013", NVTX_SEVERITY_INFO, "NBM_", "nbm", "kern_load",
+           "Kernel loaded");
+
+
+    /*
+     * =====================================================
+     * Step 4.5: Load NXFS driver from NXFS
+     * =====================================================
+     */
+
+    NB_LOG("NBM0029", NVTX_SEVERITY_INFO, "NBM_", "nbm", "drv_load",
+           "Resolving nxfs.nbdrv path");
+
+    DBG_PUTS("[NBM] Resolving nxfs.nbdrv...\r\n");
+    uint64_t nxfs_drv_inode = nxfs_boot_resolve_path(&vol, NXFS_DRV_PATH_NXFS);
+    DBG_PUTS("[NBM] nxfs.nbdrv inode = ");
+    DBG_PHEX64(nxfs_drv_inode);
+    DBG_PUTS("\r\n");
+
+    void *NxfsDrvBuffer = NULL;
+    uint64_t NxfsDrvFileSize = 0;
+
+    if (nxfs_drv_inode != 0) {
+        NB_LOG("NBM0030", NVTX_SEVERITY_INFO, "NBM_", "nbm", "drv_load",
+               "Loading nxfs.nbdrv");
+
+        Status = nxfs_boot_read_file(&vol, nxfs_drv_inode, &NxfsDrvBuffer, &NxfsDrvFileSize);
+
+        if (efi_error(Status) || NxfsDrvFileSize == 0) {
+            NB_LOGFAIL("NBM0031", NVTX_SEVERITY_WARN, "NBM_", "nbm", "drv_load",
+                       "nxfs.nbdrv read failed", (uint32_t)Status);
+            DBG_PUTS("[NBM] nxfs.nbdrv read FAILED, status=");
+            DBG_PHEX64((uint64_t)Status);
+            DBG_PUTS(" size=");
+            DBG_PHEX64(NxfsDrvFileSize);
+            DBG_PUTS("\r\n");
+            NxfsDrvBuffer = NULL;
+            NxfsDrvFileSize = 0;
+        } else {
+            DBG_PUTS("[NBM] nxfs.nbdrv loaded OK, size=");
+            DBG_PHEX64(NxfsDrvFileSize);
+            DBG_PUTS("\r\n");
+        }
+    } else {
+        NB_LOG("NBM0033", NVTX_SEVERITY_WARN, "NBM_", "nbm", "drv_load",
+               "nxfs.nbdrv not found on NXFS");
+        DBG_PUTS("[NBM] nxfs.nbdrv NOT FOUND\r\n");
+    }
+
+    DBG_PUTS("[NBM] --- Starting Step 4.6: Load additional drivers ---\r\n");
+
+    /*
+     * =====================================================
+     * Step 4.6: Load additional .nbdrv drivers from NXFS
+     * =====================================================
+     */
+
+    NKRN_DRIVER_ENTRY *driver_list = NULL;
+    uint32_t driver_list_count = 0;
+
+    /* Static save area for driver metadata — survives pool corruption */
+    static NKRN_DRIVER_ENTRY saved_drivers[MAX_DRIVER_LIST_ENTRIES];
+    uint32_t saved_driver_count = 0;
+
+    driver_list = (NKRN_DRIVER_ENTRY *)efi_alloc_pool(
+        BS, sizeof(NKRN_DRIVER_ENTRY) * MAX_DRIVER_LIST_ENTRIES);
+
+    if (driver_list != NULL) {
+        /*
+         * Each driver path as a static char array.
+         * Static arrays of *pointers* don't work in NBM PE/COFF
+         * (pointers aren't relocated), so we use a stack array
+         * and assign pointers at runtime.
+         */
+        static char P0[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','p','c','i','.','n','b','d','r','v', 0 };
+        static char P1[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','l','o','g','.','n','b','d','r','v', 0 };
+        static char P2[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','a','h','c','i','.','n','b','d','r','v', 0 };
+        static char P3[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','s','t','o','r','p','o','r','t','.','n','b','d','r','v', 0 };
+        static char P4[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','s','t','o','r','a','g','e','.','n','b','d','r','v', 0 };
+        static char P5[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','d','i','s','k','.','n','b','d','r','v', 0 };
+        static char P6[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','p','a','r','t','m','g','r','.','n','b','d','r','v', 0 };
+        static char P7[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','v','o','l','m','g','r','.','n','b','d','r','v', 0 };
+        static char P8[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','m','o','u','n','t','.','n','b','d','r','v', 0 };
+
+        /* Stack-allocated pointer arrays — safe from relocation bugs */
+        char *drv_paths[9];
+        char *drv_names[9];
+        drv_paths[0] = P0;  drv_names[0] = "npci";
+        drv_paths[1] = P1;  drv_names[1] = "nlog";
+        drv_paths[2] = P2;  drv_names[2] = "nahci";
+        drv_paths[3] = P3;  drv_names[3] = "nstorport";
+        drv_paths[4] = P4;  drv_names[4] = "nstorage";
+        drv_paths[5] = P5;  drv_names[5] = "ndisk";
+        drv_paths[6] = P6;  drv_names[6] = "npartmgr";
+        drv_paths[7] = P7;  drv_names[7] = "nvolmgr";
+        drv_paths[8] = P8;  drv_names[8] = "nmount";
+        #define NUM_EXTRA_DRIVERS 9
+
+        for (uint32_t d = 0; d < NUM_EXTRA_DRIVERS && driver_list_count < MAX_DRIVER_LIST_ENTRIES; d++) {
+            DBG_PUTS("[NBM] Resolving: ");
+            DBG_PUTS(drv_paths[d]);
+            DBG_PUTS("\r\n");
+
+            uint64_t drv_inode = nxfs_boot_resolve_path(&vol, drv_paths[d]);
+
+            if (drv_inode == 0) {
+                DBG_PUTS("[NBM]   not found\r\n");
+                continue;
+            }
+
+            void *drv_buffer = NULL;
+            uint64_t drv_size = 0;
+            Status = nxfs_boot_read_file(&vol, drv_inode, &drv_buffer, &drv_size);
+
+            if (efi_error(Status) || drv_size == 0 || drv_buffer == NULL) {
+                DBG_PUTS("[NBM]   read failed\r\n");
+                continue;
+            }
+
+            DBG_PUTS("[NBM]   loaded, size=");
+            DBG_PHEX64(drv_size);
+            DBG_PUTS("\r\n");
+
+            /* Populate driver list entry */
+            NKRN_DRIVER_ENTRY *entry = &driver_list[driver_list_count];
+            entry->address = (uint64_t)(uintptr_t)drv_buffer;
+            entry->size = drv_size;
+            for (uint32_t c = 0; c < 55 && drv_names[d][c]; c++)
+                entry->name[c] = drv_names[d][c];
+            entry->name[55] = '\0';
+
+            /* Also save to static storage (pool may corrupt driver_list) */
+            saved_drivers[saved_driver_count] = *entry;
+            saved_driver_count++;
+
+            driver_list_count++;
+        }
+
+        DBG_PUTS("[NBM] Driver list: ");
+        DBG_PHEX64(driver_list_count);
+        DBG_PUTS(" drivers\r\n");
+    } else {
+        DBG_PUTS("[NBM] Failed to allocate driver list\r\n");
+    }
+
+    DBG_PUTS("[NBM] --- Step 4.6 done ---\r\n");
+
+    /*
+     * =====================================================
+     * Step 4.7: Migrate driver data to EfiLoaderData
+     *
+     * MUST happen BEFORE GetMemoryMap. Calling AllocatePages
+     * after GetMemoryMap violates the UEFI spec and causes
+     * EFI_OUT_OF_RESOURCES on OVMF. EfiLoaderData pages
+     * persist after ExitBootServices so the kernel can
+     * access the driver binaries.
+     * =====================================================
+     */
+    DBG_PUTS("[NBM] --- Starting Step 4.7: Migrate to EfiLoaderData ---\r\n");
+
+    /* Compute total data size: all extra drivers + nxfs.nbdrv */
+    uint64_t total_drv_size = 0;
+    for (uint32_t d = 0; d < saved_driver_count; d++) {
+        total_drv_size += saved_drivers[d].size;
+    }
+    if (NxfsDrvBuffer != NULL && NxfsDrvFileSize > 0) {
+        total_drv_size += NxfsDrvFileSize;
+    }
+    DBG_PUTS("[NBM]   total_drv_size=");
+    DBG_PHEX64(total_drv_size);
+    DBG_PUTS("\r\n");
+
+    /* Single AllocatePages call for all driver data */
+    void *drv_blob = NULL;
+    if (total_drv_size > 0) {
+        drv_blob = efi_alloc_loader_data(BS, (UINTN)total_drv_size);
+    }
+
+    if (drv_blob) {
+        DBG_PUTS("[NBM]   drv_blob=");
+        DBG_PHEX64((uint64_t)(uintptr_t)drv_blob);
+        DBG_PUTS("\r\n");
+
+        /* Copy each extra driver into the blob, update saved addresses */
+        uint64_t blob_offset = 0;
+        for (uint32_t d = 0; d < saved_driver_count; d++) {
+            if (saved_drivers[d].address != 0 && saved_drivers[d].size > 0) {
+                uint8_t *dst = (uint8_t *)drv_blob + blob_offset;
+                uint8_t *src = (uint8_t *)(uintptr_t)saved_drivers[d].address;
+                for (uint64_t i = 0; i < saved_drivers[d].size; i++)
+                    dst[i] = src[i];
+                saved_drivers[d].address = (uint64_t)(uintptr_t)dst;
+                blob_offset += saved_drivers[d].size;
+            }
+        }
+
+        /* Copy nxfs.nbdrv blob too (also EfiBootServicesData) */
+        if (NxfsDrvBuffer != NULL && NxfsDrvFileSize > 0) {
+            uint8_t *dst = (uint8_t *)drv_blob + blob_offset;
+            uint8_t *src = (uint8_t *)NxfsDrvBuffer;
+            for (uint64_t i = 0; i < NxfsDrvFileSize; i++)
+                dst[i] = src[i];
+            NxfsDrvBuffer = (void *)dst;
+        }
+
+        DBG_PUTS("[NBM]   migration OK\r\n");
+    } else {
+        DBG_PUTS("[NBM]   drv_blob alloc FAILED\r\n");
+    }
+
+    DBG_PUTS("[NBM] --- Step 4.7 done ---\r\n");
+    DBG_PUTS("[NBM] --- Starting Step 5: ELF parse ---\r\n");
+
+
+    /*
+     * =====================================================
+     * Step 5: Parse kernel as NKRN
+     * =====================================================
+     */
+
+    NB_LOG("NBM0014", NVTX_SEVERITY_INFO, "NBM_", "nbm", "elf_parse",
+           "Validating kernel header");
+
+    DBG_PUTS("[NBM] Step 5: parse kernel format...\r\n");
+
+    NKRN_HEADER *NkrnHdr = (NKRN_HEADER *)KernelBuffer;
+
+    if(NkrnHdr->magic != NKRN_MAGIC)
+    {
+        NB_LOGFAIL("NBM0015", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "elf_parse",
+                   "Kernel format not NKRN", 0);
+        DBG_PUTS("[NBM] FATAL: kernel is not NKRN format\r\n");
+        return EFI_INVALID_PARAMETER;
+    }
+
+    DBG_PUTS("[NBM] NKRN v");
+    DBG_PHEX64(NkrnHdr->version_major);
+    DBG_PUTS(".");
+    DBG_PHEX64(NkrnHdr->version_minor);
+    DBG_PUTS(" sections=");
+    DBG_PHEX64(NkrnHdr->section_count);
+    DBG_PUTS(" relocs=");
+    DBG_PHEX64(NkrnHdr->relocation_count);
+    DBG_PUTS(" preferred_base=");
+    DBG_PHEX64(NkrnHdr->preferred_base);
+    DBG_PUTS(" entry_off=");
+    DBG_PHEX64(NkrnHdr->entry_point);
+    DBG_PUTS("\r\n");
+
+    NB_LOG("NBM0016", NVTX_SEVERITY_INFO, "NBM_", "nbm", "elf_parse",
+           "Kernel entry point parsed");
+
+    /*
+     * Parse NKRN section table.
+     * Sections have file_offset, virtual_address, file_size, memory_size.
+     * The kernel binary is already in KernelBuffer as a flat file image.
+     *
+     * For NKRN format, the section data lives at file_offset within
+     * the buffer. The preferred_base tells us where the kernel expects
+     * to be loaded. We compute Delta = actual_load - preferred_base
+     * and apply relocations using that delta.
+     */
+    NKRN_SECTION *NkrnSections = NULL;
+    if(NkrnHdr->section_count > 0 && NkrnHdr->section_table_offset > 0)
+    {
+        NkrnSections = (NKRN_SECTION *)((uint8_t *)KernelBuffer +
+                        NkrnHdr->section_table_offset);
+    }
+
+    DBG_PUTS("[NBM]   section_table at off=");
+    DBG_PHEX64(NkrnHdr->section_table_offset);
+    DBG_PUTS("\r\n");
+
+    /* Zero BSS for sections where memory_size > file_size */
+    if(NkrnSections != NULL)
+    {
+        for(uint32_t s = 0; s < NkrnHdr->section_count; s++)
+        {
+            NKRN_SECTION *Sec = &NkrnSections[s];
+            if(Sec->memory_size > Sec->file_size)
+            {
+                uint8_t *BssStart = (uint8_t *)KernelBuffer + Sec->file_offset + Sec->file_size;
+                uint64_t bss_len = Sec->memory_size - Sec->file_size;
+                for(uint64_t b = 0; b < bss_len; b++)
+                    BssStart[b] = 0;
+                DBG_PUTS("[NBM]   section[");
+                DBG_PHEX64(s);
+                DBG_PUTS("] BSS zeroed, len=");
+                DBG_PHEX64(bss_len);
+                DBG_PUTS("\r\n");
+            }
+        }
+    }
+
+    /*
+     * Apply NKRN relocations.
+     * Delta = actual image address - preferred_base.
+     * Each relocation adjusts an address within the image by Delta.
+     */
+    if(NkrnHdr->relocation_count > 0 && NkrnHdr->relocation_table_offset > 0)
+    {
+        NKRN_RELOCATION *NkrnRelocs =
+            (NKRN_RELOCATION *)((uint8_t *)KernelBuffer +
+             NkrnHdr->relocation_table_offset);
+
+        uint64_t Delta = (uint64_t)KernelBuffer - NkrnHdr->preferred_base;
+
+        DBG_PUTS("[NBM]   applying ");
+        DBG_PHEX64(NkrnHdr->relocation_count);
+        DBG_PUTS(" relocations, delta=");
+        DBG_PHEX64(Delta);
+        DBG_PUTS("\r\n");
+
+        for(uint32_t r = 0; r < NkrnHdr->relocation_count; r++)
+        {
+            NKRN_RELOCATION *Rel = &NkrnRelocs[r];
+            uint8_t *Address = (uint8_t *)KernelBuffer + Rel->offset;
+
+            switch(Rel->type)
+            {
+                case NKRN_RELOC_ABSOLUTE64:
+                case NKRN_RELOC_RELATIVE64:
+                case NKRN_RELOC_POINTER:
+                {
+                    uint64_t *Value = (uint64_t *)Address;
+                    *Value += Delta;
+                    break;
+                }
+                case NKRN_RELOC_RELATIVE32:
+                {
+                    uint32_t *Value = (uint32_t *)Address;
+                    *Value += (uint32_t)Delta;
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+    }
+
+    uint64_t FinalEntryPoint = (uint64_t)KernelBuffer + NkrnHdr->entry_point;
+    DBG_PUTS("[NBM] Step 5 done, FinalEP=");
+    DBG_PHEX64(FinalEntryPoint);
+    DBG_PUTS("\r\n");
+
+    NB_LOG("NBM0017", NVTX_SEVERITY_INFO, "NBM_", "nbm", "kern_load",
+           "Kernel NKRN loaded");
+
+
+    /*
+     * =====================================================
+     * Step 6: Get framebuffer information
+     * =====================================================
+     */
+
+    DBG_PUTS("[NBM] Step 6: GOP...\r\n");
     EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop = NULL;
 
     Status = (EFI_STATUS)nebuloader_call_efi(
@@ -622,17 +2312,23 @@ nbm_main(
                 FramebufferFormat = 0;
         }
 
-        efi_print(ST, L"[NBM] Framebuffer info obtained.\r\n");
+        NB_LOG("NBM0018", NVTX_SEVERITY_INFO, "NBM_", "nbm", "gop_info",
+               "Framebuffer info obtained");
     }
     else
     {
-        efi_print(ST, L"[NBM] Warning: No GOP found.\r\n");
+        NB_LOG("NBM0019", NVTX_SEVERITY_WARN, "NBM_", "nbm", "gop_info",
+               "No GOP found");
     }
+
+    DBG_PUTS("[NBM] Step 6 done, FB=");
+    DBG_PHEX64(FramebufferAddr);
+    DBG_PUTS("\r\n");
 
 
     /*
      * =====================================================
-     * Step 4: Find ACPI RSDP
+     * Step 7: Find ACPI RSDP
      * =====================================================
      */
 
@@ -661,19 +2357,24 @@ nbm_main(
 
     if(RsdpAddress != 0)
     {
-        efi_print(ST, L"[NBM] ACPI RSDP found.\r\n");
+        NB_LOG("NBM0020", NVTX_SEVERITY_INFO, "NBM_", "nbm", "acpi",
+               "ACPI RSDP found");
     }
     else
     {
-        efi_print(ST, L"[NBM] Warning: No ACPI RSDP found.\r\n");
+        NB_LOG("NBM0021", NVTX_SEVERITY_WARN, "NBM_", "nbm", "acpi",
+               "No ACPI RSDP found");
     }
+
+
+    DBG_PUTS("[NBM] Step 7 done, RSDP=");
+    DBG_PHEX64(RsdpAddress);
+    DBG_PUTS("\r\n");
 
 
     /*
      * =====================================================
-     * Step 5: Get memory map (MUST be last boot service call
-     *         before ExitBootServices - no boot service calls
-     *         allowed after this, including efi_print!)
+     * Step 8: Get memory map (MUST be last boot service call)
      * =====================================================
      */
 
@@ -681,9 +2382,6 @@ nbm_main(
     UINTN MapKey = 0;
     UINTN DescriptorSize = 0;
     UINT32 DescriptorVersion = 0;
-
-    serial_puts("[NBM-SERIAL] GetMemoryMap ptr="); serial_puthex64((uint64_t)BS->GetMemoryMap); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] MemoryMapSize="); serial_puthex64((uint64_t)MemoryMapSize); serial_puts("\r\n");
 
     Status = (EFI_STATUS)nebuloader_call_efi(
         (void *)BS->GetMemoryMap,
@@ -695,20 +2393,38 @@ nbm_main(
         &DescriptorVersion
     );
 
-    serial_puts("[NBM-SERIAL] GetMemoryMap Status="); serial_puthex64((uint64_t)Status); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] MemoryMapSize after="); serial_puthex64((uint64_t)MemoryMapSize); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] DescriptorSize="); serial_puthex64((uint64_t)DescriptorSize); serial_puts("\r\n");
-    serial_puts("[NBM-SERIAL] MapKey="); serial_puthex64((uint64_t)MapKey); serial_puts("\r\n");
-
     if(efi_error(Status))
     {
+        NB_LOGFAIL("NBM0022", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "memmap",
+                   "Memory map failed", (uint32_t)Status);
         for(;;) { __asm__ __volatile__("hlt"); }
     }
+
+    NB_LOG("NBM0023", NVTX_SEVERITY_INFO, "NBM_", "nbm", "memmap",
+           "Memory map collected");
+    DBG_PUTS("[NBM] Step 8 done, memmap entries=");
+    DBG_PHEX64(MemoryMapSize / DescriptorSize);
+    DBG_PUTS("\r\n");
 
 
     /*
      * =====================================================
-     * Step 6: Build the NKRN Boot Context
+     * Step 8.5: Reset NCFG fail count to 0
+     *
+     * This ensures the fail count resets on every successful
+     * boot. If the NBM crashes before this point, the fail
+     * count persists and recovery will trigger after 3 failures.
+     *
+     * NOTE: Skipped during two-stage boot to avoid UEFI calls
+     * after memory map collection which can corrupt OVMF state.
+     * =====================================================
+     */
+    DBG_PUTS("[NBM] Skipping NCFG reset (two-stage safe)\r\n");
+
+
+    /*
+     * =====================================================
+     * Step 9: Build the NKRN Boot Context
      * =====================================================
      */
 
@@ -727,15 +2443,34 @@ nbm_main(
     BootContext.initrd_address      = 0;
     BootContext.initrd_size         = 0;
     BootContext.boot_drive          = 0;
+    BootContext.nxfs_nbdrv_address  = (UINT64)(uintptr_t)NxfsDrvBuffer;
+    BootContext.nxfs_nbdrv_size     = NxfsDrvFileSize;
 
+    /* Store driver list entries in BootContext.reserved[] (already migrated) */
+    {
+        NKRN_DRIVER_ENTRY *ctx_entries = (NKRN_DRIVER_ENTRY *)&BootContext.reserved[0];
+        for (uint32_t d = 0; d < saved_driver_count; d++) {
+            ctx_entries[d].address = saved_drivers[d].address;
+            ctx_entries[d].size = saved_drivers[d].size;
+            for (int c = 0; c < 56; c++)
+                ctx_entries[d].name[c] = saved_drivers[d].name[c];
+        }
+        BootContext.driver_list_address = (uint64_t)(uintptr_t)ctx_entries;
+        BootContext.driver_list_count = (uint64_t)saved_driver_count;
+    }
+
+    NB_LOG("NBM0028", NVTX_SEVERITY_INFO, "NBM_", "nbm", "boot_ctx",
+           "Boot context built");
+    DBG_PUTS("[NBM] Step 9 done, context built\r\n");
 
     /*
      * =====================================================
-     * Step 7: ExitBootServices
+     * Step 10: ExitBootServices
      * =====================================================
      */
 
-    serial_puts("[NBM-SERIAL] Calling ExitBootServices...\r\n");
+    NB_SHUTDOWN();
+    DBG_PUTS("[NBM] Step 10: calling ExitBootServices...\r\n");
 
     Status = (EFI_STATUS)nebuloader_call_efi(
         (void *)BS->ExitBootServices,
@@ -776,32 +2511,28 @@ nbm_main(
 
     /*
      * =====================================================
-     * Step 9: Jump to the kernel
-     *
-     * After ExitBootServices, UEFI frees boot services memory.
-     * We save entry point and context pointer in callee-saved
-     * registers BEFORE switching stacks, then jump via asm.
+     * Step 11: Jump to the kernel
      * =====================================================
      */
 
-    static uint8_t boot_stack[0x1000] __attribute__((aligned(16)));
+    static uint8_t boot_stack[0x8000] __attribute__((aligned(16)));
     uint64_t boot_stack_end_val = (uint64_t)&boot_stack[sizeof(boot_stack)];
+
+    DBG_PHEX64(FinalEntryPoint);
+    DBG_PUTS("\r\n");
 
     __asm__ __volatile__(
         "cli\n"
-        /* r12 = kernel entry point, r13 = &BootContext */
         "mov %0, %%r12\n"
         "mov %1, %%r13\n"
-        /* Switch to boot stack */
         "mov %2, %%rsp\n"
         "xor %%rbp, %%rbp\n"
-        /* Call kernel(boot_context) */
         "mov %%r13, %%rdi\n"
         "call *%%r12\n"
         "1: hlt\n"
         "jmp 1b\n"
         :
-        : "r"(KernelEntryPoint), "r"(&BootContext), "r"(boot_stack_end_val)
+        : "r"(FinalEntryPoint), "r"(&BootContext), "r"(boot_stack_end_val)
         : "r12", "r13", "memory"
     );
 

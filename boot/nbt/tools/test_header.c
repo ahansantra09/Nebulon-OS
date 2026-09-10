@@ -1,10 +1,17 @@
 #include "../include/nbt.h"
+#include "../src/internal.h"
 
 
 int test_valid_header(void)
 {
 
     NBT_TABLE table;
+
+
+    nbt_memory_zero(
+        &table,
+        sizeof(table)
+    );
 
 
     table.header.magic =
@@ -35,7 +42,17 @@ int test_valid_header(void)
 
 
     handle.size =
-        sizeof(NBT_HEADER);
+        sizeof(table);
+
+
+    handle.readonly = 0;
+
+
+    handle.strings.data = NULL;
+
+    handle.strings.size = 0;
+
+    handle.strings.capacity = 0;
 
 
 

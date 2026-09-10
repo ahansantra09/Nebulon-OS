@@ -148,7 +148,14 @@ typedef enum
     /*
      * Entry already exists
      */
-    NBT_ERROR_ALREADY_EXISTS = 18
+    NBT_ERROR_ALREADY_EXISTS = 18,
+
+
+
+    /*
+     * Invalid boot priority value
+     */
+    NBT_ERROR_INVALID_PRIORITY = 19
 
 
 

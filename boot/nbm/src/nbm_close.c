@@ -15,6 +15,7 @@ nbm_close(
     Handle->imports = NULL;
     Handle->exports = NULL;
     Handle->entry = NULL;
+    Handle->flags = 0;
 
     return NBM_SUCCESS;
 }

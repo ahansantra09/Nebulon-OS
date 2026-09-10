@@ -2,3 +2,29 @@ vm/
 *.img
 kernel/build/
 kernel/nbkrnl.nkrn
+
+# Build artifacts
+boot/nebuloader/build/
+boot/nbt/build/
+boot/nbm/build/
+boot/ncfg/build/
+boot/.nba/build/
+log/build/
+security/build/
+drivers/nbdrv/build/
+
+# Editor files
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak
+*.log

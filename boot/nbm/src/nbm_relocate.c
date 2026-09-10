@@ -12,6 +12,7 @@
  */
 
 #include "../include/nbm.h"
+#include <string.h>
 
 NBM_ERROR_CODE
 nbm_apply_relocations(
@@ -49,6 +50,16 @@ nbm_apply_relocations(
         NBM_RELOCATION *Relocation =
             &Handle->relocations[i];
 
+        /* Validate relocation offset is within image bounds */
+        uint64_t access_size =
+            (Relocation->type == NBM_RELOC_RELATIVE32)
+            ? sizeof(uint32_t) : sizeof(uint64_t);
+
+        if(Relocation->offset + access_size > Handle->image_size)
+        {
+            return NBM_ERROR_INVALID_RELOCATION;
+        }
+
         uint8_t *Address =
             (uint8_t *)Handle->image +
             Relocation->offset;
@@ -60,7 +71,7 @@ nbm_apply_relocations(
                 uint64_t *Value =
                     (uint64_t *)Address;
 
-                *Value += Delta;
+                *Value = Relocation->addend + Delta;
 
                 break;
             }
@@ -70,19 +81,17 @@ nbm_apply_relocations(
                 uint64_t *Value =
                     (uint64_t *)Address;
 
-                *Value += Delta;
+                *Value = Relocation->addend + Delta;
 
                 break;
             }
 
             case NBM_RELOC_RELATIVE32:
             {
-                uint32_t *Value =
-                    (uint32_t *)Address;
-
-                *Value +=
-                    (uint32_t)Delta;
-
+                uint32_t Value;
+                memcpy(&Value, Address, sizeof(uint32_t));
+                Value += (uint32_t)(Relocation->addend + Delta);
+                memcpy(Address, &Value, sizeof(uint32_t));
                 break;
             }
 
@@ -93,7 +102,7 @@ nbm_apply_relocations(
 
                 *Pointer =
                     (void *)
-                    ((uint64_t)(*Pointer) + Delta);
+                    (Relocation->addend + (uint64_t)(*Pointer) + Delta);
 
                 break;
             }

@@ -1,4 +1,7 @@
 #include "../include/nbt.h"
+#include "../src/internal.h"
+
+static char test_str_buf[4096];
 
 
 
@@ -34,12 +37,22 @@ int test_writer(void)
 
 
 
-    table.entries[0].name[0] =
-        'B';
+    table.entries[0].name_offset =
+        0;
+
+    table.entries[0].name_length =
+        1;
 
 
-    table.entries[0].nbm_path[0] =
-        'K';
+    table.entries[0].path_offset =
+        0;
+
+    table.entries[0].path_length =
+        1;
+
+
+    table.entries[0].priority =
+        1;
 
 
 
@@ -59,7 +72,23 @@ int test_writer(void)
 
 
 
-    uint8_t buffer[1024];
+    STRING_TABLE strings;
+
+    string_table_init(&strings, test_str_buf, 4096);
+
+
+    handle.strings.data =
+        strings.data;
+
+    handle.strings.size =
+        strings.size;
+
+    handle.strings.capacity =
+        strings.capacity;
+
+
+
+    uint8_t buffer[4096];
 
 
 
@@ -69,6 +98,7 @@ int test_writer(void)
         sizeof(buffer))
         != NBT_SUCCESS)
     {
+        string_table_free(&strings);
         return 1;
     }
 
@@ -81,10 +111,17 @@ int test_writer(void)
 
     if(header->table_size !=
        sizeof(NBT_HEADER) +
-       sizeof(NBT_ENTRY))
+       sizeof(NBT_METADATA) +
+       sizeof(NBT_ENTRY) +
+       sizeof(NBT_SECURITY))
     {
+        string_table_free(&strings);
         return 1;
     }
+
+
+
+    string_table_free(&strings);
 
 
 

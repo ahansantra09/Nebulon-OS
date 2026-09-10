@@ -3,6 +3,18 @@
 
 
 /*
+ * Nebulon Boot Table
+ *
+ * Parser Implementation
+ *
+ * Version:
+ * 2.0
+ */
+
+
+
+
+/*
  * Parse NBT header
  *
  * Reads the header from
@@ -48,7 +60,6 @@ nbt_parse_entries(
     }
 
 
-
     if(table->header.entry_count >
        NBT_MAX_ENTRIES)
     {
@@ -60,8 +71,10 @@ nbt_parse_entries(
     size_t required_size;
 
 
+
     required_size =
         sizeof(NBT_HEADER) +
+        sizeof(NBT_METADATA) +
         (sizeof(NBT_ENTRY) *
         table->header.entry_count);
 
@@ -77,6 +90,68 @@ nbt_parse_entries(
     return NBT_SUCCESS;
 }
 
+
+
+/*
+ * Parse string table from buffer
+ */
+NBT_ERROR_CODE
+nbt_parse_string_table(
+    NBT_HANDLE *handle,
+    void *buffer,
+    size_t size
+)
+{
+
+    if(handle == NULL ||
+       buffer == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+
+    NBT_HEADER *header =
+        &handle->table->header;
+
+
+
+    if(header->string_table_size == 0)
+    {
+        return NBT_SUCCESS;
+    }
+
+
+
+    if(header->string_table_offset +
+       header->string_table_size > size)
+    {
+        return NBT_ERROR_CORRUPTED;
+    }
+
+
+
+    uint8_t *str_data =
+        (uint8_t *)buffer +
+        header->string_table_offset;
+
+
+
+    NBT_ERROR_CODE result;
+
+
+
+    result =
+        string_table_load(
+            &handle->strings,
+            str_data,
+            header->string_table_size
+        );
+
+
+
+    return result;
+}
 
 
 
@@ -128,6 +203,37 @@ nbt_parse(
         );
 
 
+    if(result != NBT_SUCCESS)
+    {
+        return result;
+    }
 
-    return result;
+
+
+    /*
+     * Allocate string table buffer
+     * if not already allocated
+     */
+    if(handle->strings.data == NULL &&
+       handle->table->header.string_table_size > 0)
+    {
+
+        handle->strings.data =
+            (char *)
+            ((uint8_t *)handle->table +
+             handle->table->header.string_table_offset);
+
+
+        handle->strings.size =
+            handle->table->header.string_table_size;
+
+
+        handle->strings.capacity =
+            handle->table->header.string_table_size;
+
+    }
+
+
+
+    return NBT_SUCCESS;
 }

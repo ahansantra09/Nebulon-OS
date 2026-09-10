@@ -1,0 +1,125 @@
+# Nebuloader Specification
+
+## Overview
+
+The Nebuloader is a two-stage UEFI application pair responsible for
+loading and executing Nebulon-OS boot modules. It follows the
+Windows-style `BOOTX64.EFI` / `bootmgfw.efi` architecture:
+
+- **Stage 1**: `BOOTX64.EFI` (Transferer) — thin shim
+- **Stage 2**: `nebuloader.efi` (Nebuloader) — full boot logic
+
+Both are PE/COFF EFI applications targeting x86_64 UEFI.
+
+## Transferer (`BOOTX64.EFI`)
+
+### Purpose
+
+Standard UEFI boot entry at `\EFI\BOOT\BOOTX64.EFI`. Its sole job
+is to locate and hand off to `nebuloader.efi`.
+
+### Behavior
+
+1. Obtains `EFI_LOADED_IMAGE_PROTOCOL` from its own image handle.
+2. Opens `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` on the same device (ESP).
+3. Constructs an `EFI_DEVICE_PATH` for `\EFI\NEBULON\nebuloader.efi`.
+4. Calls `BS->LoadImage()` with `SourceBuffer=NULL` (firmware reads from filesystem).
+5. Calls `BS->StartImage()` (does not return on success).
+
+Produces no screen output. Performs no validation. If `nebuloader.efi`
+is missing, the firmware handles the error.
+
+### Dependencies
+
+- gnu-efi: `crt0-efi-x86_64.o`, `libgnuefi`, `libefi`
+- No Nebulon-specific libraries.
+
+### Build Output
+
+| Artifact | Path | Size |
+|---|---|---|
+| `BOOTX64.EFI` | `\EFI\BOOT\BOOTX64.EFI` | ~60 KB |
+
+---
+
+## Nebuloader (`nebuloader.efi`)
+
+### Purpose
+
+Full Nebulon boot manager. Reads NBT, resolves NCFG, validates
+boot configuration, loads and executes NBM modules. Provides
+NVTX logging and NBA splash support.
+
+### Source Files
+
+| File | Description |
+|---|---|
+| `core/boot.c` | Main `efi_main` entry, NBT/NCFG/NBM orchestration |
+| `src/nbt.c` | NBT UEFI file I/O wrapper |
+| `src/nbm.c` | NBM load/execute wrapper |
+| `src/ncfg.c` | NCFG read/write wrapper |
+| `src/nvtx_wrapper.c` | NVTX logging shim (`calloc`/`malloc`/`free`/`realloc` → `AllocatePool`) |
+| `src/nba.c` | NBA splash display |
+| `src/inflate.c` | Decompressor for compressed assets |
+
+### Linked Libraries
+
+| Library | Description |
+|---|---|
+| `libnbt.a` | NBT parsing/serialization |
+| `libnbm.a` | NBM parsing/relocation/execution |
+| `libnvtx.a` | NVTX boot log writer |
+
+### NBM Context Setup
+
+The nebuloader populates an `NBM_CONTEXT` before calling `nbm_main()`:
+
+```c
+typedef struct {
+    EFI_HANDLE       ImageHandle;   // Original UEFI image handle
+    EFI_SYSTEM_TABLE *SystemTable;  // EFI System Table pointer
+    uint8_t          entry_id[16];  // NBT entry GUID bytes
+    CHAR16           ncfg_path[128]; // Full NCFG file path (wide)
+    NVTX_LOG_FN      NvtxLog;       // NVTX log callback (NULL-safe)
+    NVTX_LOGFAIL_FN  NvtxLogFail;   // NVTX logfail callback (NULL-safe)
+    NVTX_SHUTDOWN_FN NvtxShutdown;  // NVTX shutdown callback (NULL-safe)
+} NBM_CONTEXT;
+```
+
+### Build Output
+
+| Artifact | Path | Size |
+|---|---|---|
+| `nebuloader.efi` | `\EFI\NEBULON\nebuloader.efi` | ~145 KB |
+
+---
+
+## File Layout on EFI System Partition
+
+```
+\EFI\BOOT\BOOTX64.EFI              ← Transferer (Stage 1)
+\EFI\NEBULON\nebuloader.efi        ← Nebuloader (Stage 2)
+\EFI\NEBULON\nebulon.nbt           ← Nebulon Boot Table
+\EFI\NEBULON\manifest\{GUID}.nbm   ← Boot module
+\EFI\NEBULON\manifest\Recovery.nbm ← Recovery module
+\EFI\NEBULON\Configuration\{GUID}.ncfg ← Boot configuration
+\EFI\NEBULON\log\Boot.nvtx         ← NVTX boot log
+```
+
+## Build Flags
+
+```
+-ffreestanding -fshort-wchar -mno-red-zone -mno-mmx -mno-sse -mno-sse2
+-fno-stack-protector -fno-stack-check -fno-asynchronous-unwind-tables
+-fno-unwind-tables -fno-exceptions -fno-plt -fcf-protection=none
+-fno-pie -fpic -Wall -Wextra -O2
+```
+
+## ABI
+
+All UEFI calls go through gnu-efi's `uefi_call_wrapper()` (SysV → MS x64).
+
+## Error Handling
+
+Transferer: returns `EFI_STATUS` from `LoadImage`/`StartImage`.
+Nebuloader: logs errors via NVTX; does not return on fatal errors.

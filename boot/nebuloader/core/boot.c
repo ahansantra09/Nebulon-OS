@@ -1,41 +1,630 @@
+/*
+ * Nebulon Bootloader
+ *
+ * Recursive Boot Manager
+ *
+ * Boot Flow:
+ *   1. Read NBT (Nebulon Boot Table)
+ *   2. Find entry with priority 1
+ *   3. Read its NCFG file ({GUID}.ncfg)
+ *   4. Check fail counter:
+ *      - If fail >= 3, boot recovery NBM directly (no NCFG)
+ *   5. Check boot field:
+ *      - "normal": load and execute NBM specified by NBT entry
+ *      - "recovery": boot recovery NBM directly (no NCFG)
+ *      - "special": read special field (contains GUID), find that entry in NBT, repeat
+ *   6. Before NBM jump, increment fail counter
+ *   7. After NBM success, reset fail counter to 0
+ *
+ * All debug output goes to NVTX boot log (EFI/NEBULON/log/Boot.nvtx).
+ * Screen is reserved for boot animation and kernel messages only.
+ */
+
 #include <efi.h>
 #include <efilib.h>
-//#include <string.h>
+#include <string.h>
 
-#include "nbt.h"
-#include "nbm.h"
+#include "nbt_wrapper.h"
+#include "nbm_wrapper.h"
+#include "ncfg_wrapper.h"
+#include "nba_wrapper.h"
+#include "nvtx_wrapper.h"
+#include "neb_verify.h"
 
-#define STACK_ADDR              0x300000
-#define STACK_PAGES             16
-#define MAX_MEMORY_MAP_SIZE     (1024 * 16)
 
 
 
-EFI_GUID gEfiAcpi20TableGuid =
+#define SERIAL_PORT 0x3F8
+
+#ifdef NEBULON_DEBUG
+
+static uint8_t io_inb(uint16_t port)
 {
-    0x8868e871,
-    0xe4f1,
-    0x11d3,
-    {
-        0xbc,
-        0x22,
-        0x00,
-        0x80,
-        0xc7,
-        0x3c,
-        0x88,
-        0x81
+    uint8_t val;
+    asm volatile("inb %1, %0" : "=a"(val) : "Nd"(port));
+    return val;
+}
+
+static void io_outb(uint8_t val, uint16_t port)
+{
+    asm volatile("outb %0, %1" : : "a"(val), "Nd"(port));
+}
+
+static void serial_init(void)
+{
+    io_outb(0x00, SERIAL_PORT + 1);
+    io_outb(0x80, SERIAL_PORT + 3);
+    io_outb(0x03, SERIAL_PORT + 0);
+    io_outb(0x00, SERIAL_PORT + 1);
+    io_outb(0x03, SERIAL_PORT + 3);
+    io_outb(0xC7, SERIAL_PORT + 2);
+    io_outb(0x0B, SERIAL_PORT + 4);
+}
+
+static void serial_putc(char c)
+{
+    int timeout = 100000;
+    while (!(io_inb(SERIAL_PORT + 5) & 0x20) && --timeout);
+    if(timeout > 0)
+        io_outb((uint8_t)c, SERIAL_PORT);
+}
+
+static void DBG_PUTS(const char *s)
+{
+    while (*s) serial_putc(*s++);
+}
+
+#define DBG_INIT()    serial_init()
+#define DBG_PUTS(s)   DBG_PUTS(s)
+#define DBG_PUTC(c)   serial_putc(c)
+
+#else
+
+#define DBG_INIT()    ((void)0)
+#define DBG_PUTS(s)   ((void)0)
+#define DBG_PUTC(c)   ((void)0)
+
+#endif /* NEBULON_DEBUG */
+
+/*
+ * memcmp for freestanding UEFI.
+ * Without this, -fpic -shared causes an unresolved GOT entry (R_X86_64_GLOB_DAT)
+ * that the CRT0 _relocate never fills, leading to a page fault on call.
+ */
+int memcmp(const void *a, const void *b, unsigned long n)
+{
+    const unsigned char *p = a, *q = b;
+    while (n--) {
+        if (*p != *q) return *p - *q;
+        p++; q++;
     }
-};
+    return 0;
+}
+
+/* malloc/free shims provided by nvtx_wrapper.c */
 
 
+/*
+ * NVTX shim functions for NBM_CONTEXT.
+ * Bridge enum nvtx_severity to int for
+ * the function pointer types in nbm_context.h.
+ */
 
-static UINT8
-memory_map_buffer[
-    MAX_MEMORY_MAP_SIZE
-];
+static void nvtx_log_shim(
+    const char *ev, int sev, const char *comp,
+    const char *src, const char *task, const char *msg
+)
+{
+    NvtxLog(ev, (enum nvtx_severity)sev, comp, src, task, msg);
+}
+
+static void nvtx_logfail_shim(
+    const char *ev, int sev, const char *comp,
+    const char *src, const char *task, const char *msg, uint32_t err
+)
+{
+    NvtxLogFail(ev, (enum nvtx_severity)sev, comp, src, task, msg, err);
+}
 
 
+static int safe_strcmp(const char *a, const char *b)
+{
+    if(!a && !b) return 0;
+    if(!a) return -1;
+    if(!b) return 1;
+    while(*a && *a == *b) { a++; b++; }
+    return (unsigned char)*a - (unsigned char)*b;
+}
+
+
+#define MAX_RECURSION_DEPTH     64
+
+
+/*
+ * ============================================================
+ * NBT Entry Lookup
+ * ============================================================
+ */
+
+static EFI_STATUS
+find_nbt_entry_by_priority(
+    NBT_HANDLE *Table,
+    int32_t priority,
+    NBT_ENTRY **out_entry
+)
+{
+    *out_entry = NULL;
+
+    for(uint32_t i = 0; i < Table->table->header.entry_count; i++)
+    {
+        NBT_ENTRY *current = &Table->table->entries[i];
+
+        if(current->priority == priority)
+        {
+            *out_entry = current;
+            return EFI_SUCCESS;
+        }
+    }
+
+    return EFI_NOT_FOUND;
+}
+
+
+static EFI_STATUS
+find_nbt_entry_by_guid(
+    NBT_HANDLE *Table,
+    const uint8_t *guid,
+    NBT_ENTRY **out_entry
+)
+{
+    *out_entry = NULL;
+
+    for(uint32_t i = 0; i < Table->table->header.entry_count; i++)
+    {
+        NBT_ENTRY *current = &Table->table->entries[i];
+        int match = 1;
+
+        for(int b = 0; b < 16; b++)
+        {
+            if(current->id.data[b] != guid[b])
+            {
+                match = 0;
+                break;
+            }
+        }
+
+        if(match)
+        {
+            *out_entry = current;
+            return EFI_SUCCESS;
+        }
+    }
+
+    return EFI_NOT_FOUND;
+}
+
+
+static EFI_STATUS
+find_recovery_entry(
+    NBT_HANDLE *Table,
+    NBT_ENTRY **out_entry
+)
+{
+    *out_entry = NULL;
+
+    for(uint32_t i = 0; i < Table->table->header.entry_count; i++)
+    {
+        NBT_ENTRY *current = &Table->table->entries[i];
+
+        if(current->priority == -1)
+        {
+            *out_entry = current;
+            return EFI_SUCCESS;
+        }
+    }
+
+    return EFI_NOT_FOUND;
+}
+
+
+/*
+ * ============================================================
+ * NCFG Read and Parse (extracted to reduce stack usage)
+ * ============================================================
+ */
+
+typedef struct {
+    uint32_t fail_count;
+    const char *boot_str;
+    const char *special_str;
+    int has_ncfg;
+    void *ncfg_buf;
+    uint32_t ncfg_size;
+} NCFG_BOOT_INFO;
+
+static void
+ncfg_read_and_parse(
+    EFI_FILE_PROTOCOL *Root,
+    const uint8_t *guid,
+    NCFG_BOOT_INFO *info
+)
+{
+    NCFG_LOADER_HANDLE ncfg_handle;
+    const char *fail_str = NULL;
+
+    info->fail_count = 0;
+    info->boot_str = NULL;
+    info->special_str = NULL;
+    info->has_ncfg = 0;
+    info->ncfg_buf = NULL;
+    info->ncfg_size = 0;
+
+    if(EFI_ERROR(NcfgReadFromFile(Root, guid, &info->ncfg_buf, &info->ncfg_size)))
+        return;
+
+    info->has_ncfg = 1;
+
+    /* Verify NCFG signature (Ed25519) */
+    {
+        NEB_VERIFY_RESULT vrc = neb_verify_ncfg(
+            (const uint8_t *)info->ncfg_buf, info->ncfg_size
+        );
+        if(vrc != NEB_VERIFY_OK)
+        {
+            NvtxLogFail("BOOT0017", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "ncfg_verify",
+                        neb_verify_result_str(vrc), (uint32_t)(-vrc));
+            FreePool(info->ncfg_buf);
+            info->ncfg_buf = NULL;
+            info->ncfg_size = 0;
+            info->has_ncfg = 0;
+            return;
+        }
+        NvtxLog("BOOT0018", NVTX_SEVERITY_INFO, "NBLD", "boot", "ncfg_verify",
+                "NCFG signature verified");
+    }
+
+    if(info->ncfg_size < 4)
+    {
+        NvtxLogFail("BOOT0007", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "ncfg_parse",
+                    "NCFG too small", 0);
+        FreePool(info->ncfg_buf);
+        info->ncfg_buf = NULL;
+        info->has_ncfg = 0;
+        return;
+    }
+
+    {
+        uint32_t magic = 0;
+        for(int b = 0; b < 4; b++)
+            ((uint8_t *)&magic)[b] = ((uint8_t *)info->ncfg_buf)[b];
+        if(magic != 0x4647434E)
+        {
+            NvtxLog("BOOT0006", NVTX_SEVERITY_WARN, "NBLD", "boot", "ncfg_parse",
+                    "NCFG magic mismatch, resetting");
+            NcfgSetFailCount(Root, guid, info->ncfg_buf, info->ncfg_size, 0);
+            FreePool(info->ncfg_buf);
+            info->ncfg_buf = NULL;
+            info->ncfg_size = 0;
+            if(EFI_ERROR(NcfgReadFromFile(Root, guid, &info->ncfg_buf, &info->ncfg_size)))
+            {
+                info->has_ncfg = 0;
+                return;
+            }
+        }
+    }
+
+    if(ncfg_loader_open(&ncfg_handle, info->ncfg_buf, info->ncfg_size) != NCFG_SUCCESS)
+    {
+        NvtxLogFail("BOOT0007", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "ncfg_open",
+                    "NCFG parse failed", 0);
+        FreePool(info->ncfg_buf);
+        info->ncfg_buf = NULL;
+        info->has_ncfg = 0;
+        return;
+    }
+
+    ncfg_loader_get_key(&ncfg_handle, "Boot", "fail", &fail_str);
+    if(fail_str != NULL)
+    {
+        for(const char *p = fail_str; *p >= '0' && *p <= '9'; p++)
+            info->fail_count = info->fail_count * 10 + (*p - '0');
+    }
+
+    ncfg_loader_get_key(&ncfg_handle, "Boot", "boot", &info->boot_str);
+    ncfg_loader_get_key(&ncfg_handle, "Boot", "special", &info->special_str);
+
+    ncfg_loader_close(&ncfg_handle);
+}
+
+
+/*
+ * ============================================================
+ * Boot recovery (extracted to reduce stack usage)
+ * ============================================================
+ */
+
+static EFI_STATUS
+boot_recovery(
+    EFI_HANDLE ImageHandle,
+    EFI_SYSTEM_TABLE *SystemTable,
+    EFI_FILE_PROTOCOL *Root,
+    NBT_HANDLE *Table,
+    NBT_ENTRY *Entry,
+    NCFG_BOOT_INFO *info
+)
+{
+    EFI_STATUS Status;
+    NBT_ENTRY *RecoveryEntry = NULL;
+
+    Status = find_recovery_entry(Table, &RecoveryEntry);
+    if(EFI_ERROR(Status) || RecoveryEntry == NULL)
+    {
+        NvtxLogFail("BOOT0011", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "recovery",
+                    "No recovery entry found", 0);
+        return EFI_NOT_FOUND;
+    }
+
+    NvtxLog("BOOT0013", NVTX_SEVERITY_WARN, "NBLD", "boot", "recovery",
+            "Entering recovery boot path");
+
+    if(info->has_ncfg && info->ncfg_buf != NULL)
+    {
+        NcfgSetFailCount(Root, Entry->id.data, info->ncfg_buf, info->ncfg_size, 0);
+    }
+
+    {
+        NBM_CONTEXT *RecoveryCtx = AllocateZeroPool(sizeof(NBM_CONTEXT));
+        if(RecoveryCtx == NULL)
+            return EFI_OUT_OF_RESOURCES;
+
+        RecoveryCtx->ImageHandle = ImageHandle;
+        RecoveryCtx->SystemTable = SystemTable;
+        RecoveryCtx->ncfg_path[0] = L'\0';
+        RecoveryCtx->NvtxLog      = nvtx_log_shim;
+        RecoveryCtx->NvtxLogFail  = nvtx_logfail_shim;
+        RecoveryCtx->NvtxShutdown = NvtxShutdown;
+
+        NBM_HANDLE *RecoveryModule = AllocateZeroPool(sizeof(NBM_HANDLE));
+        if(RecoveryModule != NULL)
+        {
+            Status = NbmLoadModule(Root, (CHAR8 *)"manifest/Recovery.nbm", RecoveryModule);
+            if(!EFI_ERROR(Status))
+                NbmExecuteModule(RecoveryModule, RecoveryCtx);
+            NbmUnloadModule(RecoveryModule);
+        }
+        FreePool(RecoveryCtx);
+    }
+
+    return EFI_SUCCESS;
+}
+
+
+/*
+ * ============================================================
+ * Parse GUID from string (extracted to reduce stack usage)
+ * ============================================================
+ */
+
+static int
+parse_special_guid(
+    const char *special_str,
+    uint8_t *target_guid
+)
+{
+    uint32_t hex_vals[16];
+    const char *p = special_str;
+    int idx = 0;
+
+    while(*p && idx < 16)
+    {
+        if(*p == '-') { p++; continue; }
+
+        uint32_t val = 0;
+        for(int nibble = 0; nibble < 2 && *p; nibble++)
+        {
+            char c = *p++;
+            if(c >= '0' && c <= '9') val = (val << 4) | (c - '0');
+            else if(c >= 'A' && c <= 'F') val = (val << 4) | (c - 'A' + 10);
+            else if(c >= 'a' && c <= 'f') val = (val << 4) | (c - 'a' + 10);
+            else break;
+        }
+
+        if(idx < 16) hex_vals[idx++] = val;
+    }
+
+    if(idx < 16) return -1;
+
+    target_guid[0] = (uint8_t)(hex_vals[0] & 0xFF);
+    target_guid[1] = (uint8_t)((hex_vals[0] >> 8) & 0xFF);
+    target_guid[2] = (uint8_t)((hex_vals[0] >> 16) & 0xFF);
+    target_guid[3] = (uint8_t)((hex_vals[0] >> 24) & 0xFF);
+    target_guid[4] = (uint8_t)(hex_vals[1] & 0xFF);
+    target_guid[5] = (uint8_t)((hex_vals[1] >> 8) & 0xFF);
+    target_guid[6] = (uint8_t)(hex_vals[2] & 0xFF);
+    target_guid[7] = (uint8_t)((hex_vals[2] >> 8) & 0xFF);
+    target_guid[8] = (uint8_t)hex_vals[3];
+    target_guid[9] = (uint8_t)hex_vals[4];
+    target_guid[10] = (uint8_t)hex_vals[5];
+    target_guid[11] = (uint8_t)hex_vals[6];
+    target_guid[12] = (uint8_t)hex_vals[7];
+    target_guid[13] = (uint8_t)hex_vals[8];
+    target_guid[14] = (uint8_t)hex_vals[9];
+    target_guid[15] = (uint8_t)hex_vals[10];
+
+    return 0;
+}
+
+
+/*
+ * ============================================================
+ * Boot a single entry (recursive)
+ * ============================================================
+ */
+
+static EFI_STATUS
+execute_boot_entry(
+    EFI_HANDLE ImageHandle,
+    EFI_SYSTEM_TABLE *SystemTable,
+    EFI_FILE_PROTOCOL *Root,
+    NBT_HANDLE *Table,
+    NBT_ENTRY *Entry,
+    uint32_t depth
+)
+{
+    EFI_STATUS Status;
+    NCFG_BOOT_INFO ncfg;
+
+    if(depth >= MAX_RECURSION_DEPTH)
+    {
+        NvtxLogFail("BOOT0011", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "execute",
+                    "Max recursion depth", 0);
+        return EFI_UNSUPPORTED;
+    }
+
+    NvtxLog("BOOT0008", NVTX_SEVERITY_INFO, "NBLD", "boot", "execute",
+            "Preparing boot entry");
+    DBG_PUTS("[NBLD] Parsing NCFG...\n");
+
+    /* Read and parse NCFG */
+    ncfg_read_and_parse(Root, Entry->id.data, &ncfg);
+    DBG_PUTS("[NBLD] NCFG parsed\n");
+
+    /* Check fail threshold */
+    if(ncfg.has_ncfg && ncfg.fail_count >= 3)
+    {
+        Status = boot_recovery(ImageHandle, SystemTable, Root, Table, Entry, &ncfg);
+        if(ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
+        return EFI_SUCCESS;
+    }
+
+    /* Check boot field */
+    if(ncfg.boot_str != NULL && safe_strcmp(ncfg.boot_str, "recovery") == 0)
+    {
+        Status = boot_recovery(ImageHandle, SystemTable, Root, Table, Entry, &ncfg);
+        if(ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
+        return EFI_SUCCESS;
+    }
+    else if(ncfg.boot_str != NULL && safe_strcmp(ncfg.boot_str, "special") == 0)
+    {
+        if(ncfg.special_str == NULL || ncfg.special_str[0] == '\0')
+        {
+            NvtxLog("BOOT0006", NVTX_SEVERITY_WARN, "NBLD", "boot", "special",
+                    "Special field empty");
+            goto boot_nbm;
+        }
+
+        uint8_t target_guid[16];
+        if(parse_special_guid(ncfg.special_str, target_guid) != 0)
+        {
+            NvtxLog("BOOT0006", NVTX_SEVERITY_WARN, "NBLD", "boot", "special",
+                    "Invalid special GUID");
+            goto boot_nbm;
+        }
+
+        NBT_ENTRY *TargetEntry = NULL;
+        Status = find_nbt_entry_by_guid(Table, target_guid, &TargetEntry);
+
+        if(EFI_ERROR(Status) || TargetEntry == NULL)
+        {
+            NvtxLog("BOOT0006", NVTX_SEVERITY_WARN, "NBLD", "boot", "special",
+                    "Special GUID not found in NBT");
+            goto boot_nbm;
+        }
+
+        {
+            EFI_STATUS RecurseStatus = execute_boot_entry(
+                ImageHandle, SystemTable, Root,
+                Table, TargetEntry, depth + 1
+            );
+            if(ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
+            return RecurseStatus;
+        }
+    }
+
+boot_nbm:
+    /* Get NBM path from entry — validate string bounds first */
+    const char *EntryPath = NULL;
+
+    if(Entry->path_offset >= Table->table->header.string_table_size ||
+       Entry->path_length == 0 ||
+       Entry->path_offset + Entry->path_length > Table->table->header.string_table_size)
+    {
+        NvtxLogFail("BOOT0007", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "path_validate",
+                    "NBT entry path out of string table bounds", 0);
+        if(ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    string_table_get(&Table->strings, Entry->path_offset, Entry->path_length, &EntryPath);
+
+    /* Increment fail counter before loading NBM */
+    if(ncfg.has_ncfg && ncfg.ncfg_buf != NULL)
+    {
+        NcfgSetFailCount(Root, Entry->id.data, ncfg.ncfg_buf, ncfg.ncfg_size, ncfg.fail_count + 1);
+    }
+
+    /* Load and execute NBM */
+    DBG_PUTS("[NBLD] Loading NBM module...\n");
+    NBM_HANDLE *Module = AllocateZeroPool(sizeof(NBM_HANDLE));
+    if(Module == NULL) return EFI_OUT_OF_RESOURCES;
+
+    Status = NbmLoadModule(Root, (CHAR8 *)EntryPath, Module);
+
+    if(EFI_ERROR(Status))
+    {
+        NvtxLogFail("BOOT0007", NVTX_SEVERITY_CRITICAL, "NBM_", "boot", "nbm_load",
+                    "Failed to load NBM module", (uint32_t)Status);
+        FreePool(Module);
+        if(ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
+        return Status;
+    }
+
+    NBM_CONTEXT *Context = AllocateZeroPool(sizeof(NBM_CONTEXT));
+    if(Context == NULL)
+    {
+        NbmUnloadModule(Module);
+        if(ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
+        return EFI_OUT_OF_RESOURCES;
+    }
+
+    Context->ImageHandle = ImageHandle;
+    Context->SystemTable = SystemTable;
+
+    for(int i = 0; i < 16; i++)
+        Context->entry_id[i] = Entry->id.data[i];
+
+    if(ncfg.has_ncfg)
+        NcfgGuidToPath(Entry->id.data, Context->ncfg_path);
+    else
+        Context->ncfg_path[0] = L'\0';
+
+    Context->NvtxLog      = nvtx_log_shim;
+    Context->NvtxLogFail  = nvtx_logfail_shim;
+    Context->NvtxShutdown = NvtxShutdown;
+
+    NvtxLog("BOOT0005", NVTX_SEVERITY_INFO, "NBM_", "boot", "nbm_exec",
+            "Executing boot module");
+    DBG_PUTS("[NBLD] Executing NBM...\n");
+
+    Status = NbmExecuteModule(Module, Context);
+    DBG_PUTS("[NBLD] NBM returned\n");
+
+    /* NBM failed before ExitBootServices; flush remaining events */
+    NvtxShutdown();
+
+    NbmUnloadModule(Module);
+    FreePool(Context);
+    if(ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
+
+    return Status;
+}
+
+
+/*
+ * ============================================================
+ * Main Entry Point
+ * ============================================================
+ */
 
 EFI_STATUS EFIAPI
 efi_main(
@@ -43,56 +632,19 @@ efi_main(
     EFI_SYSTEM_TABLE *SystemTable
 )
 {
-    InitializeLib(
-        ImageHandle,
-        SystemTable
-    );
+    DBG_INIT();
+    DBG_PUTS("[NBLD] Nebuloader started\n");
 
-
+    InitializeLib(ImageHandle, SystemTable);
 
     EFI_STATUS Status;
 
+    EFI_LOADED_IMAGE *LoadedImage = NULL;
+    EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *FileSystem = NULL;
+    EFI_FILE_PROTOCOL *Root = NULL;
+    EFI_FILE_PROTOCOL *File = NULL;
 
-
-    EFI_LOADED_IMAGE
-        *LoadedImage = NULL;
-
-
-
-    EFI_SIMPLE_FILE_SYSTEM_PROTOCOL
-        *FileSystem = NULL;
-
-
-
-    EFI_FILE_PROTOCOL
-        *Root = NULL;
-
-
-
-    EFI_FILE_PROTOCOL
-        *File = NULL;
-
-
-
-    NBT_HANDLE
-        Table;
-
-
-
-    VOID
-        *TableBuffer = NULL;
-
-
-
-    Print(
-        L"[Nebulon] Boot Start\n"
-    );
-
-
-
-    /*
-     * Obtain loaded image
-     */
+    NBT_HANDLE Table;
 
     Status =
         uefi_call_wrapper(
@@ -103,21 +655,10 @@ efi_main(
             (VOID **)&LoadedImage
         );
 
-    Print(
-        L"LoadedImage %r\n",
-        Status
-    );
-
     if(EFI_ERROR(Status))
     {
         return Status;
     }
-
-
-
-    /*
-     * Locate filesystem
-     */
 
     Status =
         uefi_call_wrapper(
@@ -128,21 +669,10 @@ efi_main(
             (VOID **)&FileSystem
         );
 
-    Print(
-        L"FileSystem %r\n",
-        Status
-    );
-
     if(EFI_ERROR(Status))
     {
         return Status;
     }
-
-
-
-    /*
-     * Open EFI volume
-     */
 
     Status =
         uefi_call_wrapper(
@@ -152,21 +682,34 @@ efi_main(
             &Root
         );
 
-    Print(
-        L"OpenVolume %r\n",
-        Status
-    );
-
     if(EFI_ERROR(Status))
     {
+        DBG_PUTS("[NBLD] OpenVolume FAILED\n");
         return Status;
     }
+    DBG_PUTS("[NBLD] Volume opened\n");
 
+    /* Initialize NVTX boot log */
+    Status = NvtxInit(Root);
+    if(EFI_ERROR(Status))
+    {
+        DBG_PUTS("[NBLD] NvtxInit FAILED\n");
+        return EFI_OUT_OF_RESOURCES;
+    }
 
+    /* Initialize trusted key table for signature verification */
+    neb_verify_init();
+    DBG_PUTS("[NBLD] Trust table initialized\n");
 
-    /*
-     * Open boot table
-     */
+    NvtxLog("BOOT0001", NVTX_SEVERITY_INFO, "NBLD", "boot", "init_start",
+            "Nebuloader started");
+    NvtxLog("BOOT0002", NVTX_SEVERITY_INFO, "NBLD", "boot", "init_done",
+            "Initialization complete");
+
+    NvtxLog("BOOT0008", NVTX_SEVERITY_INFO, "NBLD", "boot", "boot_prep",
+            "Boot preparation initiated");
+
+    /* --- NBT/NBM boot path --- */
 
     Status =
         uefi_call_wrapper(
@@ -179,305 +722,101 @@ efi_main(
             0
         );
 
-    Print(
-        L"Open %r\n",
-        Status
-    );
-
     if(EFI_ERROR(Status))
     {
+        NvtxLogFail("BOOT0003", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_open",
+                    "Failed to open NBT file", (uint32_t)Status);
         return Status;
     }
 
-
-
-    Print(
-        L"NBT File Opened\n"
-    );
-
-    /*
-     * Load and validate
-     * Nebulon Boot Table
-     */
-
-    Status =
-        NbtOpenFromFile(
-            File,
-            &Table,
-            &TableBuffer
-        );
+    Status = NbtOpenFromFile(File, &Table);
 
     if(EFI_ERROR(Status))
     {
-        Print(
-            L"Failed to load NBT (%r)\n",
-            Status
-        );
-
-        uefi_call_wrapper(
-            File->Close,
-            1,
-            File
-        );
-
+        NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_open",
+                    "Failed to parse NBT", (uint32_t)Status);
+        uefi_call_wrapper(File->Close, 1, File);
         return Status;
     }
 
+    uefi_call_wrapper(File->Close, 1, File);
 
+    /* Validate NBT header fields before proceeding */
+    if(Table.table->header.entry_count > NBT_MAX_ENTRIES)
+    {
+        NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_validate",
+                    "NBT entry count exceeds maximum", Table.table->header.entry_count);
+        return EFI_SECURITY_VIOLATION;
+    }
 
-    Print(
-        L"NBT Loaded Successfully\n"
-    );
+    if(Table.table->header.string_table_size > NBT_MAX_STRING_SIZE)
+    {
+        NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_validate",
+                    "NBT string table size exceeds maximum", Table.table->header.string_table_size);
+        return EFI_SECURITY_VIOLATION;
+    }
 
+    if(Table.table->header.string_table_offset >= Table.table->header.table_size)
+    {
+        NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_validate",
+                    "NBT string table offset out of bounds", 0);
+        return EFI_SECURITY_VIOLATION;
+    }
 
+    /* Verify NBT signature (Ed25519) */
+    {
+        NEB_VERIFY_RESULT vrc = neb_verify_nbt(
+            (const uint8_t *)Table.table, Table.size
+        );
+        if(vrc != NEB_VERIFY_OK)
+        {
+            NvtxLogFail("BOOT0015", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_verify",
+                        neb_verify_result_str(vrc), (uint32_t)(-vrc));
+            return EFI_SECURITY_VIOLATION;
+        }
+        NvtxLog("BOOT0016", NVTX_SEVERITY_INFO, "NBT_", "boot", "nbt_verify",
+                "NBT signature verified");
+        DBG_PUTS("[NBLD] NBT verified OK\n");
+    }
 
-    Print(
-        L"Boot Entries : %u\n",
-        Table.table->header.entry_count
-    );
-
-
-
-    /*
-     * Temporary:
-     * Boot first entry.
-     *
-     * Later this becomes
-     * the Boot Policy
-     * Manager.
-     */
+    NvtxLog("BOOT0008", NVTX_SEVERITY_INFO, "NBLD", "boot", "config_load",
+            "Boot table loaded");
 
     if(Table.table->header.entry_count == 0)
     {
-        Print(
-            L"No boot entries found.\n"
-        );
-
-        FreePool(
-            TableBuffer
-        );
-
-        uefi_call_wrapper(
-            File->Close,
-            1,
-            File
-        );
-
+        NvtxLogFail("BOOT0011", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "config_load",
+                    "No boot entries in NBT", 0);
         return EFI_NOT_FOUND;
     }
-
-
 
     NBT_ENTRY *Entry = NULL;
-    
-    for(uint32_t i = 0;
-        i < Table.table->header.entry_count;
-        i++)
+    Status = find_nbt_entry_by_priority(&Table, 1, &Entry);
+
+    if(EFI_ERROR(Status) || Entry == NULL)
     {
-        NBT_ENTRY *Current =
-            &Table.table->entries[i];
-    
-        if((Current->flags & NBT_ENTRY_ACTIVE) &&
-           (Current->flags & NBT_ENTRY_DEFAULT))
-        {
-            Entry = Current;
-            break;
-        }
-    }
-
-    if(Entry == NULL)
-    {
-        Print(
-            L"No active default boot entry found.\n"
-        );
-
-        FreePool(
-            TableBuffer
-        );
-
-        uefi_call_wrapper(
-            File->Close,
-            1,
-            File
-        );
-
+        NvtxLogFail("BOOT0011", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "config_load",
+                    "No priority-1 entry found", 0);
         return EFI_NOT_FOUND;
     }
 
-    Print(L"\n");
-    Print(L"Selected Boot Entry\n");
-    Print(L"-------------------\n");
-    
-    Print(
-        L"Name : %a\n",
-        Entry->name
-    );
-    
-    Print(
-        L"NBM  : %a\n",
-        Entry->nbm_path
-    );
-    
-    Print(
-        L"Flags: 0x%08x\n",
-        Entry->flags
-    );
+    DBG_PUTS("[NBLD] Executing boot entry...\n");
+    Status =
+        execute_boot_entry(
+            ImageHandle,
+            SystemTable,
+            Root,
+            &Table,
+            Entry,
+            0
+        );
 
-
-
-    /*
-     * STEP 2.2
-     *
-     * Open the .nbm
-     * specified by
-     * Entry->nbm_path
-     */
-	/*
-	 * =====================================================
-	 * Load NBM module
-	 * =====================================================
-	 */
-
-	
-	NBM_HANDLE *Module;
-	
-	Module = AllocateZeroPool(sizeof(NBM_HANDLE));
-	
-	if(Module == NULL)
-	{
-	    return EFI_OUT_OF_RESOURCES;
-	}
-	
-	Status =
-	    NbmLoadModule(
-	        Root,
-	        (CHAR8 *)Entry->nbm_path,
-	        Module
-	    );
-	
-	if(EFI_ERROR(Status))
-	{
-	    Print(
-	        L"Failed to load NBM (%r)\n",
-	        Status
-	    );
-	
-	    FreePool(
-	        TableBuffer
-	    );
-	
-	    return Status;
-	}
-	
-	Print(
-	    L"NBM loaded successfully.\n"
-	);
-	
-	
-	
-	/*
-	 * =====================================================
-	 * Build execution context
-	 * =====================================================
-	 */
-	
-	NBM_CONTEXT *Context;
-	
-	Context =
-	    AllocateZeroPool(
-	        sizeof(NBM_CONTEXT)
-	    );
-	
-	if(Context == NULL)
-	{
-	    return EFI_OUT_OF_RESOURCES;
-	}
-	
-	Context->ImageHandle =
-	    ImageHandle;
-	
-	Context->SystemTable =
-	    SystemTable;
-	
-	
-	
-	/*
-	 * =====================================================
-	 * Execute module
-	 * =====================================================
-	 */
-	
-	Status =
-	    NbmExecuteModule(
-	        Module,
-	        Context
-	    );
-	
-	if(EFI_ERROR(Status))
-	{
-	    Print(
-	        L"NBM execution failed (%r)\n",
-	        Status
-	    );
-	
-	    NbmUnloadModule(
-	        Module
-	    );
-	
-	    FreePool(
-	        TableBuffer
-	    );
-	
-	    return Status;
-	}
-	
-	
-	
-	/*
-	 * =====================================================
-	 * Cleanup
-	 * =====================================================
-	 */
-	
-	Status =
-	    NbmUnloadModule(
-	        Module
-	    );
-	
-	if(EFI_ERROR(Status))
-	{
-	    Print(
-	        L"Warning: Failed to unload NBM (%r)\n",
-	        Status
-	    );
-	}
-	
-	FreePool(
-	    TableBuffer
-	);
-	
-	Print(
-	    L"\nNebulon boot completed.\n"
-	);
-	
-    
-    Print(
-        L"NBM loaded successfully.\n"
-    );
-
-
-    Print(
-        L"\nNebuloader Idle\n"
-    );
-
-
+    /* NVTX is already flushed inside execute_boot_entry before NBM jump.
+     * Any log calls here are no-ops (logger destroyed). */
 
     while(1)
     {
         __asm__ __volatile__("hlt");
     }
-
-
 
     return EFI_SUCCESS;
 }

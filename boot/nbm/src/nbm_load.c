@@ -94,6 +94,10 @@ nbm_load(
 
     /*
      * Verify signature.
+     * External signature is verified by the nebuloader before calling
+     * nbm_load. The internal NBM_SECTION_SIGNATURE check is for the
+     * legacy mknbm signing and is not compatible with neb_sign's
+     * external signature format.
      */
 
     Result =
@@ -103,7 +107,12 @@ nbm_load(
 
     if(Result != NBM_SUCCESS)
     {
-        return Result;
+        /* Tolerate missing internal signature only if NBM_FLAG_SIGNED
+         * is not set. If SIGNED flag is set, signature is required. */
+        if(Handle->header->flags & NBM_FLAG_SIGNED)
+        {
+            return Result;
+        }
     }
 
     /*
@@ -122,6 +131,32 @@ nbm_load(
     if(Result != NBM_SUCCESS)
     {
         return Result;
+    }
+
+    /*
+     * Zero BSS sections (memory_size > file_size).
+     */
+    for(uint32_t i = 0;
+        i < Handle->header->section_count;
+        i++)
+    {
+        NBM_SECTION *Sec =
+            (NBM_SECTION *)((uint8_t *)Handle->image +
+             Handle->header->section_table_offset) + i;
+
+        if(Sec->type == NBM_SECTION_BSS &&
+           Sec->memory_size > Sec->file_size)
+        {
+            uint8_t *BssStart =
+                (uint8_t *)Handle->image +
+                Sec->file_offset +
+                Sec->file_size;
+
+            uint64_t ZeroSize =
+                Sec->memory_size - Sec->file_size;
+
+            memset(BssStart, 0, (size_t)ZeroSize);
+        }
     }
 
     return NBM_SUCCESS;

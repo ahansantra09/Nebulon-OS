@@ -1,7 +1,6 @@
 #include "../include/nbt.h"
 #include "../src/internal.h"
 
-
 int test_boot_entry(void)
 {
 
@@ -30,14 +29,31 @@ int test_boot_entry(void)
 
     table.header.entry_count = 1;
 
+    table.metadata.creation_time = 1000;
+    table.metadata.modification_time = 1000;
+    table.metadata.nbm_version_major = 1;
 
 
-    table.entries[0].name[0] =
-        'A';
+
+    table.entries[0].name_offset =
+        0;
+
+    table.entries[0].name_length =
+        1;
 
 
-    table.entries[0].nbm_path[0] =
-        'N';
+    table.entries[0].path_offset =
+        0;
+
+    table.entries[0].path_length =
+        1;
+
+
+    table.entries[0].priority =
+        1;
+
+    table.entries[0].flags =
+        NBT_ENTRY_ACTIVE;
 
 
 
@@ -54,6 +70,14 @@ int test_boot_entry(void)
 
 
     handle.readonly = 0;
+
+
+
+    handle.strings.data = NULL;
+
+    handle.strings.size = 256;
+
+    handle.strings.capacity = 256;
 
 
 

@@ -19,6 +19,8 @@
 
 #include <stdint.h>
 
+#pragma pack(push, 1)
+
 /*
  * ------------------------------------------------------------
  * Boot Context
@@ -98,11 +100,36 @@ typedef struct
     uint32_t boot_drive;
 
     /*
+     * Physical address of loaded nxfs.nbdrv buffer.
+     * Set by NBM, consumed by kernel to initialize the
+     * NXFS filesystem driver before any file I/O.
+     */
+    uint64_t nxfs_nbdrv_address;
+
+    /*
+     * Size of the nxfs.nbdrv buffer in bytes.
+     */
+    uint64_t nxfs_nbdrv_size;
+
+    /*
+     * Physical address of driver list (array of NKRN_DRIVER_ENTRY).
+     * Set by NBM.
+     */
+    uint64_t driver_list_address;
+
+    /*
+     * Number of entries in the driver list.
+     */
+    uint64_t driver_list_count;
+
+    /*
      * Reserved for future use.
      */
-    uint8_t reserved[256];
+    uint8_t reserved[224];
 
 } NKRN_BOOT_CONTEXT;
+
+#pragma pack(pop)
 
 
 /*

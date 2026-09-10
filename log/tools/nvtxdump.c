@@ -1,0 +1,632 @@
+/**
+ * nvtxdump.c - NVTX binary log full dumper tool
+ *
+ * Reads NVTX binary log files (EVTX-grade chunked format) and displays
+ * them in human-readable text format. Supports variable-length records.
+ */
+
+#include "nvtx.h"
+#include "nvtx_format.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <dirent.h>
+#include <sys/stat.h>
+
+static void print_usage(const char *prog)
+{
+    fprintf(stderr, "Usage: %s <input.nvtx> [options]\n", prog);
+    fprintf(stderr, "Output formats (default: XML):\n");
+    fprintf(stderr, "  -L, --legacy      Output in legacy text format\n");
+    fprintf(stderr, "  -j, --json        Output in JSON format\n");
+    fprintf(stderr, "  -x, --xml         Output in XML format (default)\n");
+    fprintf(stderr, "Options:\n");
+    fprintf(stderr, "  --all             Show all records across all boot logs\n");
+    fprintf(stderr, "  -v, --verbose     Show full header/footer/chunk details (text mode)\n");
+    fprintf(stderr, "  -r, --raw         Show raw hex dump of each record (text mode)\n");
+    fprintf(stderr, "  -s <severity>     Filter by severity (INFO, WARN, CRITICAL)\n");
+    fprintf(stderr, "  -e <event_code>   Filter by event code (e.g. BOOT0001)\n");
+    fprintf(stderr, "  --start <epoch_us>  Filter: records after this timestamp\n");
+    fprintf(stderr, "  --end <epoch_us>    Filter: records before this timestamp\n");
+}
+
+static void print_hex(const uint8_t *data, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        printf("%02x ", data[i]);
+        if ((i + 1) % 16 == 0 && i + 1 < len)
+            printf("\n  ");
+    }
+}
+
+static void format_timestamp(uint64_t us, char *buf, size_t buf_size)
+{
+    time_t sec = (time_t)(us / 1000000);
+    struct tm tm;
+    gmtime_r(&sec, &tm);
+    snprintf(buf, buf_size, "%04d-%02d-%02dT%02d:%02d:%02d.%06lu",
+             tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+             tm.tm_hour, tm.tm_min, tm.tm_sec,
+             (unsigned long)(us % 1000000));
+}
+
+static void print_header(const struct nvtx_file_header *hdr, int verbose)
+{
+    char uuid_str[37];
+
+    printf("=== NVTX File Header ===\n");
+    printf("  Magic:            %.4s\n", hdr->magic);
+    printf("  Version:          %u.%u\n", hdr->format_version_major, hdr->format_version_minor);
+    printf("  Record version:   %u\n", hdr->record_version);
+    printf("  Header size:      %u bytes\n", hdr->header_size);
+    printf("  OS Code:          %.16s\n", hdr->os_code);
+    printf("  Architecture:     %u (0=x86_64)\n", hdr->architecture);
+    printf("  Endianness:       %u (0=LE)\n", hdr->endianness);
+    printf("  Total records:    %u\n", hdr->total_record_count);
+    printf("  Global sequence:  %lu\n", (unsigned long)hdr->global_sequence);
+    printf("  Chunk count:      %u\n", hdr->chunk_count);
+
+    nvtx_uuid_to_string(hdr->log_uuid, uuid_str, sizeof(uuid_str));
+    printf("  Log UUID:         %s\n", uuid_str);
+
+    nvtx_uuid_to_string(hdr->boot_uuid, uuid_str, sizeof(uuid_str));
+    printf("  Boot UUID:        %s\n", uuid_str);
+
+    nvtx_uuid_to_string(hdr->machine_uuid, uuid_str, sizeof(uuid_str));
+    printf("  Machine UUID:     %s\n", uuid_str);
+
+    if (verbose) {
+        char ts_buf[64];
+        format_timestamp(hdr->creation_time_utc_us, ts_buf, sizeof(ts_buf));
+        printf("  Created:          %s\n", ts_buf);
+
+        format_timestamp(hdr->modification_time_utc_us, ts_buf, sizeof(ts_buf));
+        printf("  Modified:         %s\n", ts_buf);
+
+        printf("  First chunk at:   0x%08x\n", hdr->first_chunk_offset);
+        printf("  Last chunk at:    0x%08x\n", hdr->last_chunk_offset);
+        printf("  File size:        %u bytes\n", hdr->file_size);
+        printf("  Registry version: %u\n", hdr->registry_version);
+        printf("  Header checksum:  0x%08x\n", hdr->header_checksum);
+        printf("  Flags:            0x%04x%s\n", hdr->flags,
+               (hdr->flags & 1) ? " (DIRTY)" : "");
+    }
+
+    printf("\n");
+}
+
+static void print_chunk_header(const struct nvtx_chunk_header *ch, int index, int verbose)
+{
+    char uuid_str[37];
+    printf("  --- Chunk %d ---\n", index);
+    printf("    Magic:          %.4s\n", ch->magic);
+    printf("    Size:           %u bytes\n", ch->chunk_size);
+    printf("    Header size:    %u bytes\n", ch->header_size);
+    printf("    Records:        %u (data %u bytes)\n", ch->record_count, ch->records_data_size);
+    printf("    Record IDs:     %lu..%lu\n",
+           (unsigned long)ch->first_record_id, (unsigned long)ch->last_record_id);
+
+    if (verbose) {
+        nvtx_uuid_to_string(ch->chunk_uuid, uuid_str, sizeof(uuid_str));
+        printf("    Chunk UUID:     %s\n", uuid_str);
+        printf("    Header CRC32:   0x%08x\n", ch->header_crc32);
+        printf("    Records CRC32:  0x%08x\n", ch->records_crc32);
+        printf("    Flags:          0x%04x%s\n", ch->flags,
+               (ch->flags & 1) ? " (DIRTY)" : "");
+        char ts_buf[64];
+        format_timestamp(ch->chunk_creation_utc_us, ts_buf, sizeof(ts_buf));
+        printf("    Created:        %s\n", ts_buf);
+    }
+}
+
+static void print_record(const struct nvtx_file_header *header,
+                         const struct nvtx_record *rec, uint16_t disk_size,
+                         int index, int verbose, int raw)
+{
+    char ts_buf[64];
+
+    if (raw) {
+        printf("  [RAW %04d size=%u] ", index, disk_size);
+        print_hex((const uint8_t *)rec, disk_size);
+        printf("\n");
+        return;
+    }
+
+    format_timestamp(rec->timestamp_utc_us, ts_buf, sizeof(ts_buf));
+
+    struct nvtx_record_resolved resolved;
+    nvtx_record_resolve(header, rec, &resolved);
+
+    /* Print only the actual message bytes */
+    char msg_buf[NVTX_MAX_MESSAGE_LENGTH + 1];
+    uint16_t msg_len = rec->message_length;
+    if (msg_len > NVTX_MAX_MESSAGE_LENGTH)
+        msg_len = NVTX_MAX_MESSAGE_LENGTH;
+    memcpy(msg_buf, rec->message, msg_len);
+    msg_buf[msg_len] = '\0';
+
+    printf("  [%04d] %s  %-8s %-8s %-16s  %s",
+           index, ts_buf,
+           nvtx_severity_string((enum nvtx_severity)rec->severity),
+           resolved.component,
+           resolved.task[0] ? resolved.task : "-",
+           msg_buf[0] ? msg_buf : "");
+
+    if (rec->failure)
+        printf("  [FAIL err=%u]", rec->error_code);
+
+    if (verbose) {
+        printf("  seq=%u pid=%u cpu=%u fl=0x%04x sz=%u",
+               rec->sequence, rec->pid, rec->cpu_id, rec->flags, disk_size);
+
+        char uuid_str[37];
+        nvtx_uuid_to_string(rec->boot_session_id, uuid_str, sizeof(uuid_str));
+        printf("  boot=%s", uuid_str);
+
+        printf("  crc=0x%08x", rec->record_checksum);
+    }
+
+    printf("\n");
+}
+
+static void print_record_xml(const struct nvtx_file_header *header,
+                             const struct nvtx_record *rec, int index)
+{
+    char ts_buf[64];
+    char uuid_str[37];
+
+    struct nvtx_record_resolved resolved;
+    nvtx_record_resolve(header, rec, &resolved);
+
+    format_timestamp(rec->timestamp_utc_us, ts_buf, sizeof(ts_buf));
+
+    char msg_buf[NVTX_MAX_MESSAGE_LENGTH + 1];
+    uint16_t msg_len = rec->message_length;
+    if (msg_len > NVTX_MAX_MESSAGE_LENGTH)
+        msg_len = NVTX_MAX_MESSAGE_LENGTH;
+    memcpy(msg_buf, rec->message, msg_len);
+    msg_buf[msg_len] = '\0';
+
+    /* Escape XML special characters in message */
+    char xml_msg[NVTX_MAX_MESSAGE_LENGTH * 2 + 1];
+    int mi = 0;
+    for (uint16_t i = 0; i < msg_len; i++) {
+        char c = msg_buf[i];
+        if (c == '&') {
+            xml_msg[mi++] = '&'; xml_msg[mi++] = 'a'; xml_msg[mi++] = 'm'; xml_msg[mi++] = 'p'; xml_msg[mi++] = ';';
+        } else if (c == '<') {
+            xml_msg[mi++] = '&'; xml_msg[mi++] = 'l'; xml_msg[mi++] = 't'; xml_msg[mi++] = ';';
+        } else if (c == '>') {
+            xml_msg[mi++] = '&'; xml_msg[mi++] = 'g'; xml_msg[mi++] = 't'; xml_msg[mi++] = ';';
+        } else if (c == '"') {
+            xml_msg[mi++] = '&'; xml_msg[mi++] = 'q'; xml_msg[mi++] = 'u'; xml_msg[mi++] = 'o'; xml_msg[mi++] = 't'; xml_msg[mi++] = ';';
+        } else if (c == '\'') {
+            xml_msg[mi++] = '&'; xml_msg[mi++] = 'a'; xml_msg[mi++] = 'p'; xml_msg[mi++] = 'o'; xml_msg[mi++] = 's'; xml_msg[mi++] = ';';
+        } else {
+            xml_msg[mi++] = c;
+        }
+    }
+    xml_msg[mi] = '\0';
+
+    nvtx_uuid_to_string(rec->boot_session_id, uuid_str, sizeof(uuid_str));
+
+    printf("    <Event>\n");
+    printf("      <Sequence>%d</Sequence>\n", index);
+    printf("      <Time>%s</Time>\n", ts_buf);
+    printf("      <EventCode>%.8s</EventCode>\n", rec->event_code);
+    printf("      <OSCode>%.16s</OSCode>\n", header->os_code);
+    printf("      <Severity>%s</Severity>\n",
+           nvtx_severity_string((enum nvtx_severity)rec->severity));
+    printf("      <Component>%s</Component>\n", resolved.component);
+    printf("      <Source>%s</Source>\n", resolved.source);
+    printf("      <Task>%s</Task>\n", resolved.task[0] ? resolved.task : "");
+    printf("      <PID>%u</PID>\n", rec->pid);
+    printf("      <CPUID>%u</CPUID>\n", rec->cpu_id);
+    printf("      <Failure>%s</Failure>\n", rec->failure ? "true" : "false");
+    printf("      <ErrorCode>%u</ErrorCode>\n", rec->error_code);
+    printf("      <Message>%s</Message>\n", xml_msg[0] ? xml_msg : "");
+    printf("      <BootSessionID>%s</BootSessionID>\n", uuid_str);
+    printf("      <SequenceNum>%u</SequenceNum>\n", rec->sequence);
+    printf("      <Flags>0x%04x</Flags>\n", rec->flags);
+    printf("    </Event>\n");
+}
+
+static void print_footer(const struct nvtx_file_footer *ftr, int verbose)
+{
+    printf("\n=== NVTX File Footer ===\n");
+    printf("  Magic:            %.4s\n", ftr->magic);
+    printf("  Footer size:      %u bytes\n", ftr->footer_size);
+    printf("  Valid records:    %u\n", ftr->valid_record_count);
+    printf("  Highest sequence: %u\n", ftr->highest_sequence);
+
+    if (verbose) {
+        char uuid_str[37];
+        nvtx_uuid_to_string(ftr->file_uuid, uuid_str, sizeof(uuid_str));
+        printf("  File UUID:        %s\n", uuid_str);
+
+        char ts_buf[64];
+        format_timestamp(ftr->last_event_time_utc_us, ts_buf, sizeof(ts_buf));
+        printf("  Last event at:    %s\n", ts_buf);
+
+        printf("  Last valid rec id:%lu\n", (unsigned long)ftr->last_valid_record_id);
+        printf("  Footer checksum:  0x%08x\n", ftr->footer_checksum);
+        printf("  Commit marker:    %.4s\n", ftr->commit_marker);
+    }
+}
+
+/* Dump a single .nvtx file. Returns number of records read. */
+static int dump_file(const char *path, int verbose, int raw, int json, int xml,
+                     const char *filter_severity, const char *filter_event,
+                     uint64_t start_time, uint64_t end_time, int xml_boot_num,
+                     const char *xml_boot_file)
+{
+    FILE *fp = fopen(path, "rb");
+    if (!fp) {
+        fprintf(stderr, "Error: cannot open '%s'\n", path);
+        return 0;
+    }
+
+    struct nvtx_file_header header;
+    if (fread(&header, sizeof(header), 1, fp) != 1) {
+        fprintf(stderr, "Error: cannot read header from '%s'\n", path);
+        fclose(fp);
+        return 0;
+    }
+
+    enum nvtx_status st = nvtx_validate_header(&header, 0);
+    if (st != NVTX_STATUS_SUCCESS) {
+        fprintf(stderr, "Error: invalid header in '%s' (status %d)\n", path, st);
+        fclose(fp);
+        return 0;
+    }
+
+    if (xml) {
+        printf("  <Boot id=\"%d\" file=\"%s\" os_code=\"%.16s\">\n",
+               xml_boot_num, xml_boot_file, header.os_code);
+        printf("    <Events>\n");
+    } else {
+        print_header(&header, verbose);
+    }
+
+    int record_count = 0;
+    int chunk_index = 0;
+    uint32_t chunk_offset = header.first_chunk_offset;
+
+    while (chunk_offset + NVTX_CHUNK_HEADER_SIZE <= header.file_size) {
+        struct nvtx_chunk_header chunk_hdr;
+        if (fseek(fp, chunk_offset, SEEK_SET) != 0)
+            break;
+        if (fread(&chunk_hdr, sizeof(chunk_hdr), 1, fp) != 1)
+            break;
+
+        if (memcmp(chunk_hdr.magic, NVTX_CHUNK_MAGIC, 4) != 0) {
+            chunk_offset += NVTX_CHUNK_SIZE;
+            continue;
+        }
+
+        if (verbose && !xml)
+            print_chunk_header(&chunk_hdr, chunk_index, verbose);
+
+        uint32_t rec_offset = chunk_offset + NVTX_CHUNK_HEADER_SIZE;
+        uint32_t rec_end = chunk_offset + NVTX_CHUNK_HEADER_SIZE +
+                           chunk_hdr.records_data_size;
+
+        while (rec_offset + NVTX_RECORD_MIN_SIZE <= rec_end &&
+               rec_offset + NVTX_RECORD_MIN_SIZE <= header.file_size) {
+
+            /* Read fixed header to get record_size */
+            uint8_t fixed_buf[NVTX_RECORD_MIN_SIZE];
+            if (fseek(fp, rec_offset, SEEK_SET) != 0)
+                break;
+            if (fread(fixed_buf, NVTX_RECORD_MIN_SIZE, 1, fp) != 1)
+                break;
+
+            /* Skip free-space records */
+            if (memcmp(fixed_buf, NVTX_FREE_RECORD_MAGIC, 4) == 0) {
+                uint32_t free_size = 0;
+                memcpy(&free_size, fixed_buf + 4, sizeof(free_size));
+                if (free_size == 0)
+                    free_size = NVTX_RECORD_MIN_SIZE;
+                rec_offset += NVTX_ALIGN_RECORD(free_size);
+                continue;
+            }
+
+            /* Get on-disk size */
+            uint16_t on_disk_size = 0;
+            memcpy(&on_disk_size, fixed_buf + 6, sizeof(on_disk_size));
+
+            if (on_disk_size < NVTX_RECORD_MIN_SIZE ||
+                on_disk_size > NVTX_RECORD_MAX_SIZE ||
+                rec_offset + on_disk_size > rec_end ||
+                rec_offset + on_disk_size > header.file_size) {
+                rec_offset += NVTX_RECORD_MIN_SIZE;
+                continue;
+            }
+
+            struct nvtx_record rec;
+            memset(&rec, 0, sizeof(rec));
+
+            /* Re-read the fixed part we already have, then read the rest */
+            memcpy(&rec, fixed_buf, NVTX_RECORD_MIN_SIZE);
+            if (on_disk_size > NVTX_RECORD_MIN_SIZE) {
+                if (fseek(fp, rec_offset + NVTX_RECORD_MIN_SIZE, SEEK_SET) != 0)
+                    break;
+                if (fread((uint8_t *)&rec + NVTX_RECORD_MIN_SIZE,
+                          on_disk_size - NVTX_RECORD_MIN_SIZE, 1, fp) != 1)
+                    break;
+            }
+
+            st = nvtx_validate_record(&rec, rec_offset);
+            if (st != NVTX_STATUS_SUCCESS) {
+                rec_offset += on_disk_size;
+                continue;
+            }
+
+            /* Unpack CRC+marker from message buffer for display */
+            nvtx_record_unpack_footer(&rec);
+
+            /* Apply filters */
+            if (filter_severity) {
+                enum nvtx_severity filt = nvtx_parse_severity(filter_severity);
+                if ((enum nvtx_severity)rec.severity != filt) {
+                    rec_offset += on_disk_size;
+                    continue;
+                }
+            }
+            if (filter_event && strncmp(rec.event_code, filter_event, 8) != 0) {
+                rec_offset += on_disk_size;
+                continue;
+            }
+            if (start_time > 0 && rec.timestamp_utc_us < start_time) {
+                rec_offset += on_disk_size;
+                continue;
+            }
+            if (end_time > 0 && rec.timestamp_utc_us > end_time) {
+                rec_offset += on_disk_size;
+                continue;
+            }
+
+            if (json) {
+                char ts_buf[64];
+                format_timestamp(rec.timestamp_utc_us, ts_buf, sizeof(ts_buf));
+
+                struct nvtx_record_resolved resolved;
+                nvtx_record_resolve(&header, &rec, &resolved);
+
+                /* Escape message for JSON */
+                char msg_buf[NVTX_MAX_MESSAGE_LENGTH * 2 + 1];
+                uint16_t msg_len = rec.message_length;
+                if (msg_len > NVTX_MAX_MESSAGE_LENGTH)
+                    msg_len = NVTX_MAX_MESSAGE_LENGTH;
+                int mi = 0;
+                for (uint16_t i = 0; i < msg_len; i++) {
+                    char c = rec.message[i];
+                    if (c == '"' || c == '\\') {
+                        msg_buf[mi++] = '\\';
+                        msg_buf[mi++] = c;
+                    } else if (c == '\n') {
+                        msg_buf[mi++] = '\\';
+                        msg_buf[mi++] = 'n';
+                    } else if (c == '\r') {
+                        msg_buf[mi++] = '\\';
+                        msg_buf[mi++] = 'r';
+                    } else if (c == '\t') {
+                        msg_buf[mi++] = '\\';
+                        msg_buf[mi++] = 't';
+                    } else {
+                        msg_buf[mi++] = c;
+                    }
+                }
+                msg_buf[mi] = '\0';
+
+                printf("{\"seq\":%u,\"time\":\"%s\",\"event\":\"%.8s\",\"severity\":\"%s\","
+                       "\"os_code\":\"%.16s\","
+                       "\"component\":\"%s\",\"source\":\"%s\",\"task\":\"%s\","
+                       "\"pid\":%u,\"cpu\":%u,\"failure\":%u,\"err\":%u,\"msg\":\"%s\"}\n",
+                       rec.sequence, ts_buf, rec.event_code,
+                       nvtx_severity_string((enum nvtx_severity)rec.severity),
+                       header.os_code,
+                       resolved.component, resolved.source, resolved.task,
+                       rec.pid, rec.cpu_id, rec.failure, rec.error_code, msg_buf);
+            } else if (xml) {
+                print_record_xml(&header, &rec, record_count);
+            } else {
+                print_record(&header, &rec, on_disk_size, record_count, verbose, raw);
+            }
+
+            record_count++;
+            rec_offset += on_disk_size;
+        }
+
+        chunk_index++;
+        chunk_offset += NVTX_CHUNK_SIZE;
+    }
+
+    if (xml) {
+        printf("    </Events>\n");
+        printf("  </Boot>\n");
+    } else {
+        /* Read footer */
+        struct nvtx_file_footer footer;
+        if (fseek(fp, -64, SEEK_END) == 0) {
+            if (fread(&footer, sizeof(footer), 1, fp) == 1) {
+                if (nvtx_validate_footer(&footer, header.file_size) == NVTX_STATUS_SUCCESS)
+                    print_footer(&footer, verbose);
+            }
+        }
+    }
+
+    fclose(fp);
+    return record_count;
+}
+
+/* Comparator for qsort: sort files by creation time (oldest first) */
+static int cmp_file_entry(const void *a, const void *b)
+{
+    const char *sa = *(const char *const *)a;
+    const char *sb = *(const char *const *)b;
+    return strcmp(sa, sb);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) {
+        print_usage(argv[0]);
+        return 1;
+    }
+
+    const char *input_path = NULL;
+    int verbose = 0;
+    int raw = 0;
+    int json = 0;
+    int xml = 0;
+    int legacy = 0;
+    int show_all = 0;
+    const char *filter_severity = NULL;
+    const char *filter_event = NULL;
+    uint64_t start_time = 0;
+    uint64_t end_time = 0;
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--verbose") == 0)
+            verbose = 1;
+        else if (strcmp(argv[i], "-r") == 0 || strcmp(argv[i], "--raw") == 0)
+            raw = 1;
+        else if (strcmp(argv[i], "-j") == 0 || strcmp(argv[i], "--json") == 0)
+            json = 1;
+        else if (strcmp(argv[i], "-x") == 0 || strcmp(argv[i], "--xml") == 0)
+            xml = 1;
+        else if (strcmp(argv[i], "-L") == 0 || strcmp(argv[i], "--legacy") == 0)
+            legacy = 1;
+        else if (strcmp(argv[i], "--all") == 0) {
+            show_all = 1;
+            verbose = 1;
+        }
+        else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc)
+            filter_severity = argv[++i];
+        else if (strcmp(argv[i], "-e") == 0 && i + 1 < argc)
+            filter_event = argv[++i];
+        else if (strcmp(argv[i], "--start") == 0 && i + 1 < argc)
+            start_time = (uint64_t)strtoull(argv[++i], NULL, 10);
+        else if (strcmp(argv[i], "--end") == 0 && i + 1 < argc)
+            end_time = (uint64_t)strtoull(argv[++i], NULL, 10);
+        else if (argv[i][0] != '-')
+            input_path = argv[i];
+    }
+
+    if (!input_path) {
+        fprintf(stderr, "Error: no input file specified\n");
+        return 1;
+    }
+
+    /* Default is XML. --legacy/-L forces text. -j forces JSON. -x explicitly XML. */
+    if (!xml && !json && !legacy)
+        xml = 1;
+    if (legacy) {
+        xml = 0;
+        json = 0;
+    }
+
+    if (xml && json) {
+        fprintf(stderr, "Error: --json and --xml cannot be used together\n");
+        return 1;
+    }
+
+    if (show_all) {
+        /* Collect all .nvtx files from the same directory */
+        char dir_buf[4096];
+        strncpy(dir_buf, input_path, sizeof(dir_buf) - 1);
+        dir_buf[sizeof(dir_buf) - 1] = '\0';
+
+        /* Find directory */
+        char *last_slash = strrchr(dir_buf, '/');
+        char dir_path[4096];
+        char target_name[256];
+        if (last_slash) {
+            *last_slash = '\0';
+            strcpy(dir_path, dir_buf);
+            strcpy(target_name, last_slash + 1);
+        } else {
+            strcpy(dir_path, ".");
+            strcpy(target_name, dir_buf);
+        }
+
+        DIR *d = opendir(dir_path);
+        if (!d) {
+            fprintf(stderr, "Error: cannot open directory '%s'\n", dir_path);
+            return 1;
+        }
+
+        /* Collect all .nvtx files */
+        char *files[1024];
+        int file_count = 0;
+        struct dirent *ent;
+        while ((ent = readdir(d)) != NULL && file_count < 1024) {
+            size_t nlen = strlen(ent->d_name);
+            if (nlen > 5 && strcmp(ent->d_name + nlen - 5, ".nvtx") == 0) {
+                char full_path[4096];
+                if (strcmp(dir_path, ".") == 0)
+                    snprintf(full_path, sizeof(full_path), "%s", ent->d_name);
+                else
+                    snprintf(full_path, sizeof(full_path), "%s/%s", dir_path, ent->d_name);
+                files[file_count] = strdup(full_path);
+                file_count++;
+            }
+        }
+        closedir(d);
+
+        /* Sort by name (timestamp-based names sort chronologically) */
+        qsort(files, file_count, sizeof(char *), cmp_file_entry);
+
+        if (file_count == 0) {
+            fprintf(stderr, "No .nvtx files found in '%s'\n", dir_path);
+            return 1;
+        }
+
+        if (xml)
+            printf("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<NVTXLog>\n");
+
+        int total_records = 0;
+        for (int fi = 0; fi < file_count; fi++) {
+            int boot_num = fi + 1;
+
+            if (xml) {
+                total_records += dump_file(files[fi], verbose, raw, json, xml,
+                                           filter_severity, filter_event,
+                                           start_time, end_time,
+                                           boot_num, files[fi]);
+            } else {
+                printf("\n");
+                printf("========================================\n");
+                printf("  Boot %d: %s\n", boot_num, files[fi]);
+                printf("========================================\n\n");
+
+                total_records += dump_file(files[fi], verbose, raw, json, xml,
+                                           filter_severity, filter_event,
+                                           start_time, end_time, 0, NULL);
+            }
+            free(files[fi]);
+        }
+
+        if (xml)
+            printf("</NVTXLog>\n");
+        else if (!json)
+            printf("\nTotal records across all boots: %d\n", total_records);
+    } else {
+        if (xml) {
+            printf("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<NVTXLog>\n");
+            dump_file(input_path, verbose, raw, json, xml,
+                      filter_severity, filter_event,
+                      start_time, end_time, 1, input_path);
+            printf("</NVTXLog>\n");
+        } else {
+            dump_file(input_path, verbose, raw, json, xml,
+                      filter_severity, filter_event,
+                      start_time, end_time, 0, NULL);
+        }
+    }
+
+    return 0;
+}
