@@ -10,66 +10,7 @@
 #include <string.h>
 
 #include "../include/ncfg.h"
-
-
-/* ================================================================
- * CRC32
- * ================================================================ */
-
-static uint32_t ncfg_crc_table[256];
-static uint8_t ncfg_crc_table_computed = 0;
-
-static void
-ncfg_make_crc_table(void)
-{
-    uint32_t c = 0;
-    uint32_t i = 0;
-    uint32_t j = 0;
-
-    for(i = 0; i < 256; i++)
-    {
-        c = i;
-
-        for(j = 0; j < 8; j++)
-        {
-            if(c & 1)
-            {
-                c = 0xEDB88320 ^ (c >> 1);
-            }
-            else
-            {
-                c = c >> 1;
-            }
-        }
-
-        ncfg_crc_table[i] = c;
-    }
-
-    ncfg_crc_table_computed = 1;
-}
-
-
-static uint32_t
-ncfg_compute_crc32(
-    const uint8_t *data,
-    size_t length
-)
-{
-    uint32_t crc = 0xFFFFFFFF;
-    size_t i = 0;
-
-    if(!ncfg_crc_table_computed)
-    {
-        ncfg_make_crc_table();
-    }
-
-    for(i = 0; i < length; i++)
-    {
-        crc = ncfg_crc_table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
-    }
-
-    return crc ^ 0xFFFFFFFF;
-}
+#include "../include/ncfg_loader.h"
 
 
 /* ================================================================

@@ -1062,3 +1062,182 @@ ncfg_get_value_type(
 
     return NCFG_SUCCESS;
 }
+
+
+/* ================================================================
+ * TYPED VALUE GETTERS
+ * ================================================================ */
+
+NCFG_ERROR_CODE
+ncfg_get_int(
+    NCFG_HANDLE *handle,
+    const char *section,
+    const char *key,
+    int64_t *value
+)
+{
+    const char *str = NULL;
+    char *end = NULL;
+
+    if(handle == NULL || section == NULL || key == NULL || value == NULL)
+    {
+        return NCFG_ERROR_INVALID_PARAMETER;
+    }
+
+    NCFG_ERROR_CODE result = ncfg_get_value(handle, section, key, &str);
+    if(result != NCFG_SUCCESS)
+    {
+        return result;
+    }
+
+    *value = 0;
+    long long v = strtoll(str, &end, 10);
+
+    if(end == str || *end != '\0')
+    {
+        return NCFG_ERROR_INVALID_VALUE;
+    }
+
+    *value = (int64_t)v;
+    return NCFG_SUCCESS;
+}
+
+
+NCFG_ERROR_CODE
+ncfg_get_bool(
+    NCFG_HANDLE *handle,
+    const char *section,
+    const char *key,
+    int *value
+)
+{
+    const char *str = NULL;
+
+    if(handle == NULL || section == NULL || key == NULL || value == NULL)
+    {
+        return NCFG_ERROR_INVALID_PARAMETER;
+    }
+
+    NCFG_ERROR_CODE result = ncfg_get_value(handle, section, key, &str);
+    if(result != NCFG_SUCCESS)
+    {
+        return result;
+    }
+
+    *value = 0;
+
+    if(strcmp(str, "true") == 0 || strcmp(str, "yes") == 0 ||
+       strcmp(str, "1") == 0 || strcmp(str, "on") == 0)
+    {
+        *value = 1;
+    }
+    else if(strcmp(str, "false") == 0 || strcmp(str, "no") == 0 ||
+            strcmp(str, "0") == 0 || strcmp(str, "off") == 0)
+    {
+        *value = 0;
+    }
+    else
+    {
+        return NCFG_ERROR_INVALID_VALUE;
+    }
+
+    return NCFG_SUCCESS;
+}
+
+
+NCFG_ERROR_CODE
+ncfg_get_float(
+    NCFG_HANDLE *handle,
+    const char *section,
+    const char *key,
+    double *value
+)
+{
+    const char *str = NULL;
+    char *end = NULL;
+
+    if(handle == NULL || section == NULL || key == NULL || value == NULL)
+    {
+        return NCFG_ERROR_INVALID_PARAMETER;
+    }
+
+    NCFG_ERROR_CODE result = ncfg_get_value(handle, section, key, &str);
+    if(result != NCFG_SUCCESS)
+    {
+        return result;
+    }
+
+    *value = 0.0;
+    double v = strtod(str, &end);
+
+    if(end == str || *end != '\0')
+    {
+        return NCFG_ERROR_INVALID_VALUE;
+    }
+
+    *value = v;
+    return NCFG_SUCCESS;
+}
+
+
+NCFG_ERROR_CODE
+ncfg_get_hex(
+    NCFG_HANDLE *handle,
+    const char *section,
+    const char *key,
+    uint64_t *value
+)
+{
+    const char *str = NULL;
+    char *end = NULL;
+
+    if(handle == NULL || section == NULL || key == NULL || value == NULL)
+    {
+        return NCFG_ERROR_INVALID_PARAMETER;
+    }
+
+    NCFG_ERROR_CODE result = ncfg_get_value(handle, section, key, &str);
+    if(result != NCFG_SUCCESS)
+    {
+        return result;
+    }
+
+    *value = 0;
+    unsigned long long v = strtoull(str, &end, 16);
+
+    if(end == str || *end != '\0')
+    {
+        return NCFG_ERROR_INVALID_VALUE;
+    }
+
+    *value = (uint64_t)v;
+    return NCFG_SUCCESS;
+}
+
+
+NCFG_ERROR_CODE
+ncfg_get_path(
+    NCFG_HANDLE *handle,
+    const char *section,
+    const char *key,
+    const char **value
+)
+{
+    if(handle == NULL || section == NULL || key == NULL || value == NULL)
+    {
+        return NCFG_ERROR_INVALID_PARAMETER;
+    }
+
+    NCFG_ERROR_CODE result = ncfg_get_value(handle, section, key, value);
+    if(result != NCFG_SUCCESS)
+    {
+        return result;
+    }
+
+    if(*value == NULL || (*value)[0] == '\0')
+    {
+        return NCFG_ERROR_INVALID_VALUE;
+    }
+
+    return NCFG_SUCCESS;
+}

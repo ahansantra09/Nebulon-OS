@@ -32,57 +32,6 @@ nbt_calculate_size(
 
 
 /*
- * CRC32 calculation
- * for security checksum
- */
-static uint32_t
-nbt_crc32(
-    const void *data,
-    size_t length
-)
-{
-
-    const uint8_t *bytes =
-        (const uint8_t *)data;
-
-
-    uint32_t crc = 0xFFFFFFFF;
-
-
-    for(size_t i = 0;
-        i < length;
-        i++)
-    {
-
-        crc ^= bytes[i];
-
-        for(int j = 0;
-            j < 8;
-            j++)
-        {
-
-            if(crc & 1)
-            {
-                crc = (crc >> 1) ^
-                      0xEDB88320;
-            }
-            else
-            {
-                crc = crc >> 1;
-            }
-
-        }
-
-    }
-
-
-    return crc ^ 0xFFFFFFFF;
-
-}
-
-
-
-/*
  * Serialize NBT table
  *
  * Writes:

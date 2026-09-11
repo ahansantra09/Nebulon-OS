@@ -156,12 +156,14 @@ sha512_final(SHA512_CTX *ctx, uint8_t hash[64])
 
     sha512_update(ctx, pad, (size_t)padlen);
 
-    /* Append length in bits (big-endian) */
+    /* Append length in bits (big-endian, 128-bit) */
     uint8_t lenpad[16];
+    memset(lenpad, 0, 16);
+    /* High 64 bits = 0 (messages < 2^64 bits) */
+    /* Low 64 bits = bits, big-endian at bytes [8..15] */
     for(int i = 7; i >= 0; i--)
     {
-        lenpad[7-i]   = (uint8_t)(bits >> (i * 8));
-        lenpad[15-i]  = 0; /* upper 64 bits zero (files < 2^64 bytes) */
+        lenpad[15-i] = (uint8_t)(bits >> (i * 8));
     }
 
     sha512_update(ctx, lenpad, 16);

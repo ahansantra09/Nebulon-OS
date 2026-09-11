@@ -154,4 +154,18 @@ nbt_check_index(
 
 
 
+/*
+ * Shared CRC32 (IEEE 802.3)
+ * with lookup table.
+ * Used by validate.c and writer.c.
+ */
+
+uint32_t
+nbt_crc32(
+    const void *data,
+    size_t length
+);
+
+
+
 #endif

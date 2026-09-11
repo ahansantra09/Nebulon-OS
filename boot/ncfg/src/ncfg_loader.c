@@ -13,66 +13,6 @@
 
 
 /* ================================================================
- * CRC32
- * ================================================================ */
-
-static uint32_t ncfg_loader_crc_table[256];
-static uint8_t ncfg_loader_crc_computed = 0;
-
-static void
-ncfg_loader_make_crc_table(void)
-{
-    uint32_t c = 0;
-    uint32_t i = 0;
-    uint32_t j = 0;
-
-    for(i = 0; i < 256; i++)
-    {
-        c = i;
-
-        for(j = 0; j < 8; j++)
-        {
-            if(c & 1)
-            {
-                c = 0xEDB88320 ^ (c >> 1);
-            }
-            else
-            {
-                c = c >> 1;
-            }
-        }
-
-        ncfg_loader_crc_table[i] = c;
-    }
-
-    ncfg_loader_crc_computed = 1;
-}
-
-
-static uint32_t
-ncfg_loader_compute_crc32(
-    const uint8_t *data,
-    uint32_t length
-)
-{
-    uint32_t crc = 0xFFFFFFFF;
-    uint32_t i = 0;
-
-    if(!ncfg_loader_crc_computed)
-    {
-        ncfg_loader_make_crc_table();
-    }
-
-    for(i = 0; i < length; i++)
-    {
-        crc = ncfg_loader_crc_table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
-    }
-
-    return crc ^ 0xFFFFFFFF;
-}
-
-
-/* ================================================================
  * LOADER API
  * ================================================================ */
 
@@ -342,7 +282,7 @@ ncfg_loader_verify_checksum(
         return NCFG_ERROR_INVALID_PARAMETER;
     }
 
-    computed = ncfg_loader_compute_crc32(
+    computed = ncfg_compute_crc32(
         (const uint8_t *)handle->data,
         handle->header->security_offset
     );

@@ -297,4 +297,26 @@ const char *nvtx_severity_string(enum nvtx_severity severity);
 
 uint32_t nvtx_field_checksum(const void *data, size_t size);
 
+
+/* ================================================================
+ *  Event Filtering / Query
+ * ================================================================ */
+
+typedef struct nvtx_query_filter {
+    const char *filter_severity;   /* "INFO", "WARN", "CRITICAL" or NULL */
+    const char *filter_event;      /* event code prefix or NULL */
+    const char *filter_component;  /* component name or NULL */
+    uint64_t    start_time;        /* 0 = no lower bound */
+    uint64_t    end_time;          /* 0 = no upper bound */
+    uint32_t    max_results;       /* 0 = unlimited */
+} nvtx_query_filter_t;
+
+enum nvtx_status nvtx_query_events(
+    NVTX_LOGGER *logger,
+    const nvtx_query_filter_t *filter,
+    struct nvtx_record_resolved *results,
+    uint32_t max_results,
+    uint32_t *out_count
+);
+
 #endif /* NVTX_H */

@@ -194,4 +194,49 @@ ncfg_get_value_type(
 );
 
 
+/* ================================================================
+ * TYPED VALUE GETTERS
+ * ================================================================ */
+
+NCFG_ERROR_CODE
+ncfg_get_int(
+    NCFG_HANDLE *handle,
+    const char *section,
+    const char *key,
+    int64_t *value
+);
+
+NCFG_ERROR_CODE
+ncfg_get_bool(
+    NCFG_HANDLE *handle,
+    const char *section,
+    const char *key,
+    int *value
+);
+
+NCFG_ERROR_CODE
+ncfg_get_float(
+    NCFG_HANDLE *handle,
+    const char *section,
+    const char *key,
+    double *value
+);
+
+NCFG_ERROR_CODE
+ncfg_get_hex(
+    NCFG_HANDLE *handle,
+    const char *section,
+    const char *key,
+    uint64_t *value
+);
+
+NCFG_ERROR_CODE
+ncfg_get_path(
+    NCFG_HANDLE *handle,
+    const char *section,
+    const char *key,
+    const char **value
+);
+
+
 #endif /* NEBULON_NCFG_H */

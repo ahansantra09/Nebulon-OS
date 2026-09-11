@@ -541,3 +541,355 @@ nbt_update_entry(
     return NBT_SUCCESS;
 
 }
+
+
+/*
+ * Get number of entries
+ */
+uint32_t
+nbt_get_entry_count(
+    NBT_HANDLE *handle
+)
+{
+
+    if(handle == NULL ||
+       handle->table == NULL)
+    {
+        return 0;
+    }
+
+    return handle->table->header.entry_count;
+}
+
+
+/*
+ * Lookup entry by display name
+ */
+NBT_ERROR_CODE
+nbt_find_entry_by_name(
+    NBT_HANDLE *handle,
+    const char *name,
+    uint32_t *index,
+    NBT_ENTRY *entry
+)
+{
+
+    if(handle == NULL ||
+       handle->table == NULL ||
+       name == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+    uint32_t count =
+        handle->table->header.entry_count;
+
+
+    for(uint32_t i = 0; i < count; i++)
+    {
+
+        NBT_ENTRY *e =
+            &handle->table->entries[i];
+
+
+        if(e->name_length == 0)
+        {
+            continue;
+        }
+
+
+        const char *str = NULL;
+
+        NBT_ERROR_CODE result =
+            string_table_get(
+                &handle->strings,
+                e->name_offset,
+                e->name_length,
+                &str
+            );
+
+
+        if(result != NBT_SUCCESS ||
+           str == NULL)
+        {
+            continue;
+        }
+
+
+        uint32_t len = e->name_length;
+        uint32_t name_len = 0;
+
+        while(name_len < len &&
+              name[name_len] != '\0')
+        {
+            name_len++;
+        }
+
+
+        if(len != name_len)
+        {
+            continue;
+        }
+
+
+        int match = 1;
+
+        for(uint32_t j = 0; j < len; j++)
+        {
+            if(str[j] != name[j])
+            {
+                match = 0;
+                break;
+            }
+        }
+
+
+        if(match)
+        {
+            if(index != NULL)
+            {
+                *index = i;
+            }
+
+            if(entry != NULL)
+            {
+                nbt_memory_copy(
+                    entry,
+                    e,
+                    sizeof(NBT_ENTRY)
+                );
+            }
+
+            return NBT_SUCCESS;
+        }
+
+    }
+
+
+    return NBT_ERROR_ENTRY_NOT_FOUND;
+}
+
+
+/*
+ * Lookup entry by NBM path
+ */
+NBT_ERROR_CODE
+nbt_find_entry_by_path(
+    NBT_HANDLE *handle,
+    const char *path,
+    uint32_t *index,
+    NBT_ENTRY *entry
+)
+{
+
+    if(handle == NULL ||
+       handle->table == NULL ||
+       path == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+    uint32_t count =
+        handle->table->header.entry_count;
+
+
+    for(uint32_t i = 0; i < count; i++)
+    {
+
+        NBT_ENTRY *e =
+            &handle->table->entries[i];
+
+
+        if(e->path_length == 0)
+        {
+            continue;
+        }
+
+
+        const char *str = NULL;
+
+        NBT_ERROR_CODE result =
+            string_table_get(
+                &handle->strings,
+                e->path_offset,
+                e->path_length,
+                &str
+            );
+
+
+        if(result != NBT_SUCCESS ||
+           str == NULL)
+        {
+            continue;
+        }
+
+
+        uint32_t len = e->path_length;
+        uint32_t path_len = 0;
+
+        while(path_len < len &&
+              path[path_len] != '\0')
+        {
+            path_len++;
+        }
+
+
+        if(len != path_len)
+        {
+            continue;
+        }
+
+
+        int match = 1;
+
+        for(uint32_t j = 0; j < len; j++)
+        {
+            if(str[j] != path[j])
+            {
+                match = 0;
+                break;
+            }
+        }
+
+
+        if(match)
+        {
+            if(index != NULL)
+            {
+                *index = i;
+            }
+
+            if(entry != NULL)
+            {
+                nbt_memory_copy(
+                    entry,
+                    e,
+                    sizeof(NBT_ENTRY)
+                );
+            }
+
+            return NBT_SUCCESS;
+        }
+
+    }
+
+
+    return NBT_ERROR_ENTRY_NOT_FOUND;
+}
+
+
+/*
+ * Lookup entry by GUID
+ */
+NBT_ERROR_CODE
+nbt_find_entry_by_guid(
+    NBT_HANDLE *handle,
+    const NBT_GUID *guid,
+    uint32_t *index,
+    NBT_ENTRY *entry
+)
+{
+
+    if(handle == NULL ||
+       handle->table == NULL ||
+       guid == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+    uint32_t count =
+        handle->table->header.entry_count;
+
+
+    for(uint32_t i = 0; i < count; i++)
+    {
+
+        NBT_ENTRY *e =
+            &handle->table->entries[i];
+
+
+        if(nbt_memory_compare(
+               e->id.data,
+               guid->data,
+               16) == 0)
+        {
+            if(index != NULL)
+            {
+                *index = i;
+            }
+
+            if(entry != NULL)
+            {
+                nbt_memory_copy(
+                    entry,
+                    e,
+                    sizeof(NBT_ENTRY)
+                );
+            }
+
+            return NBT_SUCCESS;
+        }
+
+    }
+
+
+    return NBT_ERROR_ENTRY_NOT_FOUND;
+}
+
+
+/*
+ * Get default boot entry
+ */
+NBT_ERROR_CODE
+nbt_get_default_entry(
+    NBT_HANDLE *handle,
+    uint32_t *index,
+    NBT_ENTRY *entry
+)
+{
+
+    if(handle == NULL ||
+       handle->table == NULL)
+    {
+        return NBT_ERROR_INVALID_PARAMETER;
+    }
+
+
+    uint32_t count =
+        handle->table->header.entry_count;
+
+
+    for(uint32_t i = 0; i < count; i++)
+    {
+
+        NBT_ENTRY *e =
+            &handle->table->entries[i];
+
+
+        if(e->flags & NBT_ENTRY_DEFAULT)
+        {
+            if(index != NULL)
+            {
+                *index = i;
+            }
+
+            if(entry != NULL)
+            {
+                nbt_memory_copy(
+                    entry,
+                    e,
+                    sizeof(NBT_ENTRY)
+                );
+            }
+
+            return NBT_SUCCESS;
+        }
+
+    }
+
+
+    return NBT_ERROR_ENTRY_NOT_FOUND;
+}

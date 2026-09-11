@@ -251,4 +251,73 @@ nbt_open_rw(
     size_t size
 );
 
+
+/*
+ * Lookup entry by display name.
+ *
+ * Returns NBT_ERROR_ENTRY_NOT_FOUND
+ * if no entry matches.
+ */
+NBT_ERROR_CODE
+nbt_find_entry_by_name(
+    NBT_HANDLE *handle,
+    const char *name,
+    uint32_t *index,
+    NBT_ENTRY *entry
+);
+
+
+/*
+ * Lookup entry by NBM path.
+ *
+ * Returns NBT_ERROR_ENTRY_NOT_FOUND
+ * if no entry matches.
+ */
+NBT_ERROR_CODE
+nbt_find_entry_by_path(
+    NBT_HANDLE *handle,
+    const char *path,
+    uint32_t *index,
+    NBT_ENTRY *entry
+);
+
+
+/*
+ * Lookup entry by GUID.
+ *
+ * Returns NBT_ERROR_ENTRY_NOT_FOUND
+ * if no entry matches.
+ */
+NBT_ERROR_CODE
+nbt_find_entry_by_guid(
+    NBT_HANDLE *handle,
+    const NBT_GUID *guid,
+    uint32_t *index,
+    NBT_ENTRY *entry
+);
+
+
+/*
+ * Get number of entries.
+ */
+uint32_t
+nbt_get_entry_count(
+    NBT_HANDLE *handle
+);
+
+
+/*
+ * Get default boot entry.
+ *
+ * Returns the entry with the DEFAULT flag,
+ * or NBT_ERROR_ENTRY_NOT_FOUND.
+ */
+NBT_ERROR_CODE
+nbt_get_default_entry(
+    NBT_HANDLE *handle,
+    uint32_t *index,
+    NBT_ENTRY *entry
+);
+
+
 #endif

@@ -190,39 +190,53 @@ static uint8_t nvtx_string_pool_intern(struct nvtx_file_header *header, const ch
     return (uint8_t)count;
 }
 
-static const char *nvtx_string_pool_resolve(const struct nvtx_file_header *header, uint8_t idx)
+static const char *nvtx_string_pool_resolve(const struct nvtx_file_header *header, uint8_t idx,
+                                            char *out_buf, uint32_t out_size)
 {
-    static char resolve_buf[NVTX_STRING_MAX_LEN + 1];
-
-    if (!header || idx == 0)
-        return "";
+    if (!header || idx == 0 || !out_buf || out_size == 0) {
+        if (out_buf && out_size > 0)
+            out_buf[0] = '\0';
+        return out_buf ? out_buf : "";
+    }
 
     const uint8_t *pool = header->extended;
     uint16_t count;
     memcpy(&count, pool, sizeof(count));
 
-    if (idx > count)
-        return "";
+    if (idx > count) {
+        out_buf[0] = '\0';
+        return out_buf;
+    }
 
     uint32_t offset = 4;
     for (uint16_t i = 1; i < idx; i++) {
-        if (offset >= NVTX_STRING_POOL_MAX_SIZE)
-            return "";
+        if (offset >= NVTX_STRING_POOL_MAX_SIZE) {
+            out_buf[0] = '\0';
+            return out_buf;
+        }
         uint8_t len = pool[offset];
         offset++;
         offset += len;
     }
 
-    if (offset >= NVTX_STRING_POOL_MAX_SIZE)
-        return "";
+    if (offset >= NVTX_STRING_POOL_MAX_SIZE) {
+        out_buf[0] = '\0';
+        return out_buf;
+    }
 
     uint8_t len = pool[offset];
-    if (offset + 1 + len > NVTX_STRING_POOL_MAX_SIZE)
-        return "";
+    if (offset + 1 + len > NVTX_STRING_POOL_MAX_SIZE) {
+        out_buf[0] = '\0';
+        return out_buf;
+    }
 
-    memcpy(resolve_buf, pool + offset + 1, len);
-    resolve_buf[len] = '\0';
-    return resolve_buf;
+    uint32_t copy_len = len;
+    if (copy_len >= out_size)
+        copy_len = out_size - 1;
+
+    memcpy(out_buf, pool + offset + 1, copy_len);
+    out_buf[copy_len] = '\0';
+    return out_buf;
 }
 
 /* ================================================================
@@ -906,18 +920,23 @@ void nvtx_record_resolve(
 
     out->base = *record;
 
-    const char *str;
+    char comp_buf[NVTX_STRING_MAX_LEN + 1];
+    char src_buf[NVTX_STRING_MAX_LEN + 1];
+    char task_buf[NVTX_STRING_MAX_LEN + 1];
 
-    str = nvtx_string_pool_resolve(header, record->component_idx);
-    strncpy(out->component, str, sizeof(out->component) - 1);
+    nvtx_string_pool_resolve(header, record->component_idx,
+                             comp_buf, sizeof(comp_buf));
+    strncpy(out->component, comp_buf, sizeof(out->component) - 1);
     out->component[sizeof(out->component) - 1] = '\0';
 
-    str = nvtx_string_pool_resolve(header, record->source_idx);
-    strncpy(out->source, str, sizeof(out->source) - 1);
+    nvtx_string_pool_resolve(header, record->source_idx,
+                             src_buf, sizeof(src_buf));
+    strncpy(out->source, src_buf, sizeof(out->source) - 1);
     out->source[sizeof(out->source) - 1] = '\0';
 
-    str = nvtx_string_pool_resolve(header, record->task_idx);
-    strncpy(out->task, str, sizeof(out->task) - 1);
+    nvtx_string_pool_resolve(header, record->task_idx,
+                             task_buf, sizeof(task_buf));
+    strncpy(out->task, task_buf, sizeof(out->task) - 1);
     out->task[sizeof(out->task) - 1] = '\0';
 }
 
@@ -1313,24 +1332,28 @@ enum nvtx_status nvtx_rotate_backup(
     logger->current_chunk_offset = 0;
 
     if (max_backups > 0 && logger->ops->list_dir && logger->ops->delete_file) {
-        char names[256][256];
-        uint32_t count = 0;
-        if (logger->ops->list_dir(backup_dir, ".nvtx", names, 256, &count) == 0) {
-            while (count > max_backups) {
-                uint32_t oldest_idx = 0;
-                for (uint32_t i = 1; i < count; i++) {
-                    if (strcmp(names[i], names[oldest_idx]) < 0)
-                        oldest_idx = i;
-                }
-                char oldest_path[512];
-                snprintf(oldest_path, sizeof(oldest_path), "%s/%s", backup_dir, names[oldest_idx]);
-                logger->ops->delete_file(oldest_path);
+        char (*names)[256] = (char (*)[256])calloc(max_backups > 256 ? 256 : max_backups, 256);
+        if (names) {
+            uint32_t count = 0;
+            uint32_t limit = max_backups > 256 ? 256 : max_backups;
+            if (logger->ops->list_dir(backup_dir, ".nvtx", names, limit, &count) == 0) {
+                while (count > max_backups) {
+                    uint32_t oldest_idx = 0;
+                    for (uint32_t i = 1; i < count; i++) {
+                        if (strcmp(names[i], names[oldest_idx]) < 0)
+                            oldest_idx = i;
+                    }
+                    char oldest_path[512];
+                    snprintf(oldest_path, sizeof(oldest_path), "%s/%s", backup_dir, names[oldest_idx]);
+                    logger->ops->delete_file(oldest_path);
 
-                if (oldest_idx < count - 1)
-                    memmove(names[oldest_idx], names[oldest_idx + 1],
-                            (count - oldest_idx - 1) * 256);
-                count--;
+                    if (oldest_idx < count - 1)
+                        memmove(names[oldest_idx], names[oldest_idx + 1],
+                                (count - oldest_idx - 1) * 256);
+                    count--;
+                }
             }
+            free(names);
         }
     }
 
@@ -1698,4 +1721,72 @@ const char *nvtx_get_os_code(NVTX_LOGGER *logger)
     if (!logger)
         return NULL;
     return logger->header.os_code;
+}
+
+/* ================================================================
+ *  Event Filtering / Query
+ * ================================================================ */
+
+enum nvtx_status nvtx_query_events(
+    NVTX_LOGGER *logger,
+    const nvtx_query_filter_t *filter,
+    struct nvtx_record_resolved *results,
+    uint32_t max_results,
+    uint32_t *out_count)
+{
+    if (!logger || !results || max_results == 0)
+        return NVTX_STATUS_INVALID_PARAM;
+    if (!logger->is_open)
+        return NVTX_STATUS_ERROR;
+
+    uint32_t count = 0;
+    nvtx_cursor_t cursor;
+
+    enum nvtx_status st = nvtx_cursor_init(logger, &cursor);
+    if (st != NVTX_STATUS_SUCCESS)
+        return st;
+
+    struct nvtx_record rec;
+    while (count < max_results) {
+        st = nvtx_cursor_next(&cursor, &rec);
+        if (st != NVTX_STATUS_SUCCESS)
+            break;
+
+        if (filter) {
+            if (filter->start_time > 0 && rec.timestamp_utc_us < filter->start_time)
+                continue;
+            if (filter->end_time > 0 && rec.timestamp_utc_us > filter->end_time)
+                continue;
+
+            if (filter->filter_severity) {
+                enum nvtx_severity sev = nvtx_parse_severity(filter->filter_severity);
+                if (rec.severity != (uint8_t)sev)
+                    continue;
+            }
+
+            if (filter->filter_event) {
+                if (strncmp(rec.event_code, filter->filter_event, 8) != 0)
+                    continue;
+            }
+
+            if (filter->filter_component) {
+                char comp_buf[NVTX_STRING_MAX_LEN + 1];
+                nvtx_string_pool_resolve(&logger->header, rec.component_idx,
+                                         comp_buf, sizeof(comp_buf));
+                if (strcmp(comp_buf, filter->filter_component) != 0)
+                    continue;
+            }
+
+            if (filter->max_results > 0 && count >= filter->max_results)
+                break;
+        }
+
+        nvtx_record_resolve(&logger->header, &rec, &results[count]);
+        count++;
+    }
+
+    if (out_count)
+        *out_count = count;
+
+    return count > 0 ? NVTX_STATUS_SUCCESS : NVTX_STATUS_NOT_FOUND;
 }

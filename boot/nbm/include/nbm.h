@@ -190,4 +190,94 @@ nbm_verify_signature(
     NBM_HANDLE *Handle
 );
 
+
+/*
+ * ------------------------------------------------------------
+ * Import Resolution
+ * ------------------------------------------------------------
+ *
+ * Resolve imports against a symbol table.
+ * The caller provides a lookup function that
+ * maps (library, symbol) -> address.
+ */
+
+typedef uint64_t (*NBM_RESOLVE_FN)(
+    const char *library,
+    const char *symbol,
+    void *context
+);
+
+NBM_ERROR_CODE
+nbm_resolve_imports(
+    NBM_HANDLE *Handle,
+    NBM_RESOLVE_FN resolver,
+    void *context
+);
+
+
+/*
+ * ------------------------------------------------------------
+ * Export Lookup
+ * ------------------------------------------------------------
+ *
+ * Find an exported symbol by name.
+ * Returns the symbol address or 0 if not found.
+ */
+
+uint64_t
+nbm_find_export(
+    NBM_HANDLE *Handle,
+    const char *symbol
+);
+
+
+/*
+ * ------------------------------------------------------------
+ * Module Info
+ * ------------------------------------------------------------
+ *
+ * Retrieve module metadata.
+ */
+
+typedef struct
+{
+    char module_name[64];
+    char module_version[32];
+    char compiler[64];
+    char build_date[32];
+    char build_time[32];
+    char target_os[32];
+    uint32_t section_count;
+    uint32_t relocation_count;
+    uint32_t import_count;
+    uint32_t export_count;
+    uint64_t entry_point;
+    uint64_t preferred_base;
+    uint32_t flags;
+    uint8_t  module_id[16];
+
+} NBM_MODULE_INFO;
+
+NBM_ERROR_CODE
+nbm_get_module_info(
+    NBM_HANDLE *Handle,
+    NBM_MODULE_INFO *Info
+);
+
+
+/*
+ * ------------------------------------------------------------
+ * Section Lookup
+ * ------------------------------------------------------------
+ *
+ * Find a section by name.
+ * Returns pointer to section or NULL.
+ */
+
+NBM_SECTION *
+nbm_find_section(
+    NBM_HANDLE *Handle,
+    const char *name
+);
+
 #endif

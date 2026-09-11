@@ -124,4 +124,15 @@ ncfg_loader_verify_checksum(
 );
 
 
+/* ================================================================
+ * Shared CRC32 (used by both loader and writer)
+ * ================================================================ */
+
+uint32_t
+ncfg_compute_crc32(
+    const uint8_t *data,
+    uint32_t length
+);
+
+
 #endif /* NEBULON_NCFG_LOADER_H */
