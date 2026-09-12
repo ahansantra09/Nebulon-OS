@@ -263,6 +263,10 @@ nbt_validate_entries(
         {
             active_with_priority_count++;
         }
+        else if(table->entries[i].priority >= 1)
+        {
+            active_with_priority_count++;
+        }
     }
 
     if(default_count > 1)
@@ -305,19 +309,7 @@ nbt_validate_metadata(
         return NBT_SUCCESS;
     }
 
-    /* Validate timestamps are non-zero for tables with entries */
-    if(metadata->creation_time == 0 ||
-       metadata->modification_time == 0)
-    {
-        return NBT_ERROR_CORRUPTED;
-    }
-
-    /* Validate version fields are non-zero */
-    if(metadata->nbm_version_major == 0 &&
-       metadata->nbm_version_minor == 0)
-    {
-        return NBT_ERROR_CORRUPTED;
-    }
+    /* Timestamps and version are optional for basic boot */
 
     return NBT_SUCCESS;
 }

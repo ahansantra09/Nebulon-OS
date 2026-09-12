@@ -55,6 +55,17 @@
 - **Binary serialization** — variable-length token format
 - **Policy enforcement** — max data size, token lifetime, clock skew
 
+### Proprietary Code Encryption (encryption/)
+- **AES-256-GCM authenticated encryption** — government-grade (NIST SP 800-38D)
+- **HKDF-SHA256 key derivation** — master key → per-file keys
+- **Encrypts .nbm files** — Nebulon Binary Modules (boot code)
+- **Encrypts nebuloader.efi** — UEFI boot manager
+- **Random nonces** — 12-byte per-encryption, never reused
+- **Key file management** — generate, load, store master keys
+- **Batch encryption** — recursive directory scan
+- **Tamper detection** — GCM tag verification rejects corrupted files
+- **64-byte encrypted header** — magic, version, algorithm, key_id, nonce, sizes
+
 ### Audit Trail (neb_audit)
 - **Hash-chained entries** — each entry's prev_hash = previous entry's entry_hash
 - **Tamper-evident** — any modification breaks the chain
@@ -77,7 +88,7 @@
 ### Build & Deploy
 - **`libnebcrypto.a`** — static library, 8 modules, ~5000 lines
 - **Tools** — `sign`, `verify`, `keygen` (auto-discover keys)
-- **Tests** — `test_signing` (512+ tests), `test_gov` (36 tests)
+- **Tests** — `test_signing` (512+ tests), `test_gov` (36 tests), `test_encryption` (18 tests)
 - **`make deploy`** — signs .nvtx files on EFI partition
 - **`make install`** — copies to `tools/` and `tests/`
 
@@ -132,6 +143,13 @@
 ## Key Files
 
 | Path | Description |
+|------|-------------|
+| `encryption/include/neb_encryption.h` | Encryption API — AES-256-GCM, key management |
+| `encryption/src/neb_encryption.c` | Encryption implementation |
+| `encryption/tools/encrypt` | Encryption CLI tool |
+| `encryption/tools/decrypt` | Decryption CLI tool |
+| `encryption/tools/test_encryption` | Encryption test suite (18 tests) |
+| `encryption/Makefile` | Encryption build system |
 |------|-------------|
 | `security/include/neb_sign.h` | Signing API — NEB_SIG_BLOCK, Ed25519, ECDSA P-384 |
 | `security/include/neb_x509.h` | X.509 certificate management |

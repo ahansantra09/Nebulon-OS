@@ -11,25 +11,39 @@
 
 #define NBM_PATH_PREFIX L"\\EFI\\NEBULON\\"
 
+#ifdef NEBULON_DEBUG
+
+#define NBM_DBG_INIT()  nbm_sinit()
+#define NBM_DBG_PUTC(c) NBM_DBG_PUTC(c)
+#define NBM_DBG_PUTS(s) NBM_DBG_PUTS(s)
+
 #define SERIAL_PORT 0x3F8
 static uint8_t nbm_inb(uint16_t p) { uint8_t v; asm volatile("inb %1,%0":"=a"(v):"Nd"(p)); return v; }
 static void nbm_outb(uint8_t v, uint16_t p) { asm volatile("outb %0,%1"::"a"(v),"Nd"(p)); }
 static void nbm_sinit(void) { nbm_outb(0,SERIAL_PORT+1); nbm_outb(0x80,SERIAL_PORT+3); nbm_outb(0x03,SERIAL_PORT+0); nbm_outb(0,SERIAL_PORT+1); nbm_outb(0x03,SERIAL_PORT+3); nbm_outb(0xC7,SERIAL_PORT+2); nbm_outb(0x0B,SERIAL_PORT+4); }
-static void nbm_sputc(char c) { while(!(nbm_inb(SERIAL_PORT+5)&0x20)); nbm_outb((uint8_t)c,SERIAL_PORT); }
-static void nbm_sputs(const char *s) { while(*s) nbm_sputc(*s++); }
-static void nbm_shex(uint32_t v) {
+static void NBM_DBG_PUTC(char c) { while(!(nbm_inb(SERIAL_PORT+5)&0x20)); nbm_outb((uint8_t)c,SERIAL_PORT); }
+static void NBM_DBG_PUTS(const char *s) { while(*s) NBM_DBG_PUTC(*s++); }
+static void NBM_DBG_PUTC(uint32_t v) {
     const char h[] = "0123456789ABCDEF";
     int i;
-    nbm_sputs("0x");
-    for(i = 28; i >= 0; i -= 4) nbm_sputc(h[(v >> i) & 0xF]);
+    NBM_DBG_PUTS("0x");
+    for(i = 28; i >= 0; i -= 4) NBM_DBG_PUTC(h[(v >> i) & 0xF]);
 }
 static void nbm_sdec(int v) {
     char buf[12]; int i = 0;
-    if(v < 0) { nbm_sputc('-'); v = -v; }
-    if(v == 0) { nbm_sputc('0'); return; }
+    if(v < 0) { NBM_DBG_PUTC('-'); v = -v; }
+    if(v == 0) { NBM_DBG_PUTC('0'); return; }
     while(v > 0) { buf[i++] = '0' + (v % 10); v /= 10; }
-    while(i > 0) nbm_sputc(buf[--i]);
+    while(i > 0) NBM_DBG_PUTC(buf[--i]);
 }
+
+#else
+
+#define NBM_DBG_INIT()  ((void)0)
+#define NBM_DBG_PUTC(c) ((void)0)
+#define NBM_DBG_PUTS(s) ((void)0)
+
+#endif /* NEBULON_DEBUG */
 
 
 static
@@ -209,12 +223,12 @@ NbmLoadModule(
         return EFI_INVALID_PARAMETER;
     }
 
-    nbm_sputs("[NBM] Loading: ");
+    NBM_DBG_PUTS("[NBM] Loading: ");
     {
         const char *p = RelativePath;
-        while(*p) nbm_sputc(*p++);
+        while(*p) NBM_DBG_PUTC(*p++);
     }
-    nbm_sputc('\n');
+    NBM_DBG_PUTC('\n');
 
     StrCpy(
         FullPath,
@@ -251,10 +265,10 @@ NbmLoadModule(
 
     if(EFI_ERROR(Status))
     {
-        nbm_sputs("[NBM] File open FAILED\n");
+        NBM_DBG_PUTS("[NBM] File open FAILED\n");
         return Status;
     }
-    nbm_sputs("[NBM] File opened, reading...\n");
+    NBM_DBG_PUTS("[NBM] File opened, reading...\n");
 
     Status =
         nbm_read_file(
@@ -271,29 +285,29 @@ NbmLoadModule(
 
     if(EFI_ERROR(Status))
     {
-        nbm_sputs("[NBM] File read FAILED\n");
+        NBM_DBG_PUTS("[NBM] File read FAILED\n");
         return Status;
     }
-    nbm_sputs("[NBM] File read OK\n");
+    NBM_DBG_PUTS("[NBM] File read OK\n");
 
 
     /* Verify NBM signature before loading into executable pages */
     {
-        nbm_sputs("[NBM] Verifying signature...\n");
+        NBM_DBG_PUTS("[NBM] Verifying signature...\n");
         NEB_VERIFY_RESULT vrc = neb_verify_nbm(
             (const uint8_t *)ImageBuffer, ImageSize
         );
         if(vrc != NEB_VERIFY_OK)
         {
-            nbm_sputs("[NBM] Signature FAILED\n");
+            NBM_DBG_PUTS("[NBM] Signature FAILED\n");
             FreePool(ImageBuffer);
             return EFI_SECURITY_VIOLATION;
         }
-        nbm_sputs("[NBM] Signature OK\n");
+        NBM_DBG_PUTS("[NBM] Signature OK\n");
     }
 
 
-    nbm_sputs("[NBM] Allocating pages...\n");
+    NBM_DBG_PUTS("[NBM] Allocating pages...\n");
     Pages =
         EFI_SIZE_TO_PAGES(
             ImageSize
@@ -335,7 +349,7 @@ NbmLoadModule(
 
     if(Result != NBM_SUCCESS)
     {
-        nbm_sputs("[NBM] nbm_open FAILED\n");
+        NBM_DBG_PUTS("[NBM] nbm_open FAILED\n");
         uefi_call_wrapper(
                 BS->FreePages,
                 2,
@@ -344,7 +358,7 @@ NbmLoadModule(
             );
         return EFI_LOAD_ERROR;
     }
-    nbm_sputs("[NBM] nbm_open OK\n");
+    NBM_DBG_PUTS("[NBM] nbm_open OK\n");
 
 
     Result =
@@ -354,9 +368,9 @@ NbmLoadModule(
 
     if(Result != NBM_SUCCESS)
     {
-        nbm_sputs("[NBM] nbm_load FAILED err=");
-        nbm_shex((uint32_t)Result);
-        nbm_sputs("\n");
+        NBM_DBG_PUTS("[NBM] nbm_load FAILED err=");
+        NBM_DBG_PUTC(Result);
+        NBM_DBG_PUTS("\n");
         nbm_close(Handle);
         uefi_call_wrapper(
                 BS->FreePages,
@@ -369,7 +383,7 @@ NbmLoadModule(
     }
 
 
-    nbm_sputs("[NBM] nbm_load OK, executing...\n");
+    NBM_DBG_PUTS("[NBM] nbm_load OK, executing...\n");
 
     Handle->flags = Pages;
 

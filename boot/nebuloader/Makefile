@@ -56,7 +56,8 @@ NBM_INC    := $(ROOT)/boot/nbm/include
 NCFG_INC   := $(ROOT)/boot/ncfg/include
 NVTX_INC   := $(ROOT)/log/include
 NBA_INC    := $(ROOT)/boot/.nba/include
-SECURITY_INC := $(ROOT)/security
+SECURITY_INC := $(ROOT)/boot/security
+BOOT_ENC_INC := $(ROOT)/boot/encryption
 
 
 CFLAGS := \
@@ -67,6 +68,7 @@ CFLAGS := \
     -I$(NVTX_INC) \
     -I$(NBA_INC) \
     -I$(SECURITY_INC) \
+    -I$(BOOT_ENC_INC) \
     -I$(GNU_EFI_DIR)/inc \
     -ffreestanding \
     -fshort-wchar \
@@ -107,6 +109,11 @@ TRANSFERER_SEC_OBJ := $(OBJ_DIR)/t_ed25519.o \
                       $(OBJ_DIR)/t_sha512.o \
                       $(OBJ_DIR)/t_neb_verify.o
 
+TRANSFERER_ENC_OBJ := $(OBJ_DIR)/t_aes256.o \
+                      $(OBJ_DIR)/t_gcm.o \
+                      $(OBJ_DIR)/t_hkdf.o \
+                      $(OBJ_DIR)/t_neb_enc_boot.o
+
 
 # ============================================================
 # Source Files — Nebuloader (Stage 2)
@@ -138,6 +145,11 @@ SECURITY_OBJ := $(OBJ_DIR)/ed25519.o \
                 $(OBJ_DIR)/sha512.o \
                 $(OBJ_DIR)/neb_verify.o
 
+ENC_OBJ := $(OBJ_DIR)/aes256.o \
+           $(OBJ_DIR)/gcm.o \
+           $(OBJ_DIR)/hkdf.o \
+           $(OBJ_DIR)/neb_enc_boot.o
+
 
 # ============================================================
 # Signing
@@ -158,10 +170,10 @@ NBM_RECOVERY := $(ROOT)/boot/nbm/build/bin/Recovery.nbm
 # ============================================================
 
 
-.PHONY: all clean rebuild deploy dirs sign scan-keys
+.PHONY: all clean rebuild deploy dirs scan-keys
 
 
-all: dirs $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi sign
+all: dirs $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi
 
 
 dirs:
@@ -205,17 +217,30 @@ $(OBJ_DIR)/t_sha256.o: $(ROOT)/security/sha256.c
 $(OBJ_DIR)/t_sha512.o: $(ROOT)/security/sha512.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/t_neb_verify.o: $(ROOT)/security/neb_verify.c
+$(OBJ_DIR)/t_neb_verify.o: $(ROOT)/boot/security/neb_verify.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+# Transferer encryption objects
+$(OBJ_DIR)/t_aes256.o: $(ROOT)/boot/encryption/aes256.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/t_gcm.o: $(ROOT)/boot/encryption/gcm.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/t_hkdf.o: $(ROOT)/boot/encryption/hkdf.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/t_neb_enc_boot.o: $(ROOT)/boot/encryption/neb_enc_boot.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 
-$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TRANSFERER_SEC_OBJ)
+$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TRANSFERER_SEC_OBJ) $(TRANSFERER_ENC_OBJ)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
 		-T$(GNU_EFI_DIR)/gnuefi/elf_x86_64_efi.lds \
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
-		$(TRANSFERER_OBJ) $(TRANSFERER_SEC_OBJ) \
+		$(TRANSFERER_OBJ) $(TRANSFERER_SEC_OBJ) $(TRANSFERER_ENC_OBJ) \
 		-o $@ -lgnuefi -lefi
 
 
@@ -258,16 +283,29 @@ $(NBA_OBJ): $(NBA_SRC)
 $(INFLATE_OBJ): $(INFLATE_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/ed25519.o: $(ROOT)/security/ed25519.c
+$(OBJ_DIR)/ed25519.o: $(ROOT)/boot/security/ed25519.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/sha256.o: $(ROOT)/security/sha256.c
+$(OBJ_DIR)/sha256.o: $(ROOT)/boot/security/sha256.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/sha512.o: $(ROOT)/security/sha512.c
+$(OBJ_DIR)/sha512.o: $(ROOT)/boot/security/sha512.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/neb_verify.o: $(ROOT)/security/neb_verify.c
+$(OBJ_DIR)/neb_verify.o: $(ROOT)/boot/security/neb_verify.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+# Nebuloader encryption objects
+$(OBJ_DIR)/aes256.o: $(ROOT)/boot/encryption/aes256.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/gcm.o: $(ROOT)/boot/encryption/gcm.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/hkdf.o: $(ROOT)/boot/encryption/hkdf.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/neb_enc_boot.o: $(ROOT)/boot/encryption/neb_enc_boot.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 
@@ -284,7 +322,7 @@ NBA_LINK    := $(ROOT)/boot/.nba/build/lib/libnba.a
 
 NEBULOADER_OBJS := $(BOOT_OBJ) $(NBT_OBJ) $(NBM_OBJ) $(NCFG_OBJ) \
                    $(NCFG_LDR_OBJ) $(NVTX_OBJ) $(NBA_OBJ) $(INFLATE_OBJ) \
-                   $(SECURITY_OBJ)
+                   $(SECURITY_OBJ) $(ENC_OBJ)
 
 $(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK)
 	$(LD) -shared -Bsymbolic \
@@ -313,28 +351,6 @@ $(BUILD_DIR)/nebuloader.efi: $(BUILD_DIR)/nebuloader.so $(NEB_SIGN)
 	$(NEB_SIGN) -key $(DEV_KEY) -in $(BUILD_DIR)/nebuloader_unsigned.efi -out $@ -raw -verify -secver 1
 	@rm -f $(BUILD_DIR)/nebuloader_unsigned.efi
 
-sign: $(NEB_SIGN)
-	@if [ -f "$(NBT_FILE)" ]; then \
-		echo "  SIGN    nebulon.nbt"; \
-		$(NEB_SIGN) -key $(DEV_KEY) -in $(NBT_FILE) -out $(NBT_FILE) -verify -secver 1; \
-	fi
-	@if [ -f "$(NCFG_FILE)" ]; then \
-		echo "  SIGN    boot.ncfg"; \
-		$(NEB_SIGN) -key $(DEV_KEY) -in $(NCFG_FILE) -out $(NCFG_FILE) -verify -secver 1; \
-	fi
-	@if [ -d "$(NBM_DIR)" ]; then \
-		for f in $(NBM_DIR)/*.nbm; do \
-			if [ -f "$$f" ]; then \
-				echo "  SIGN    $$(basename $$f)"; \
-				$(NEB_SIGN) -key $(DEV_KEY) -in "$$f" -out "$$f" -verify -secver 1; \
-			fi; \
-		done; \
-	fi
-	@if [ -f "$(NBM_RECOVERY)" ]; then \
-		echo "  SIGN    recovery.nbm"; \
-		$(NEB_SIGN) -key $(DEV_KEY) -in $(NBM_RECOVERY) -out $(NBM_RECOVERY) -verify -secver 1; \
-	fi
-
 
 # ============================================================
 # Deploy — Local disk image
@@ -347,18 +363,34 @@ deploy: all scan-keys
 		exit 0; \
 	fi
 	@echo "Deploying to $(IMG)..."
-	LOOP_DEV=$$(sudo losetup -Pf --show "$(IMG)"); \
+	@# Find existing loop with partitions, or create new one
+	LOOP_DEV=$$(sudo losetup -j "$(IMG)" | grep -m1 "p1:" | cut -d: -f1); \
+	if [ -z "$$LOOP_DEV" ]; then \
+		LOOP_DEV=$$(sudo losetup -fP --show "$(IMG)"); \
+		sleep 1; \
+	fi; \
+	echo "Using loop: $${LOOP_DEV}"; \
 	PARTITION="$${LOOP_DEV}p1"; \
 	mkdir -p $(ROOT)/boot/build/mnt_efi; \
 	sudo mount "$${PARTITION}" $(ROOT)/boot/build/mnt_efi; \
-	sudo cp -f $(BUILD_DIR)/BOOTX64.EFI $(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI; \
-	echo "Deployed: EFI/BOOT/BOOTX64.EFI (transferer)"; \
-	sudo mkdir -p $(ROOT)/boot/build/mnt_efi/EFI/NEBULON; \
-	sudo cp -f $(BUILD_DIR)/nebuloader.efi $(ROOT)/boot/build/mnt_efi/EFI/NEBULON/nebuloader.efi; \
-	echo "Deployed: EFI/NEBULON/nebuloader.efi (stage 2, embedded sig)"; \
+	MNT=$(ROOT)/boot/build/mnt_efi; \
+	sudo mkdir -p "$$MNT/EFI/BOOT"; \
+	sudo cp -f $(BUILD_DIR)/BOOTX64.EFI "$$MNT/EFI/BOOT/BOOTX64.EFI"; \
+	echo "Deployed: EFI/BOOT/BOOTX64.EFI"; \
+	sudo mkdir -p "$$MNT/EFI/NEBULON/log"; \
+	sudo cp -f $(BUILD_DIR)/nebuloader.efi "$$MNT/EFI/NEBULON/nebuloader.efi"; \
+	echo "Deployed: EFI/NEBULON/nebuloader.efi"; \
+	sudo cp -f $(NBT_FILE) "$$MNT/EFI/NEBULON/nebulon.nbt"; \
+	echo "Deployed: EFI/NEBULON/nebulon.nbt"; \
+	if [ -d "$(NBM_DIR)" ]; then \
+		for f in $(NBM_DIR)/*.nbm; do \
+			sudo cp -f "$$f" "$$MNT/EFI/NEBULON/" 2>/dev/null; \
+		done; \
+		echo "Deployed: NBM modules"; \
+	fi; \
+	sudo mkdir -p "$$MNT/EFI/NEBULON/Configuration"; \
 	sync; \
-	sudo umount $(ROOT)/boot/build/mnt_efi; \
-	sudo losetup -d "$${LOOP_DEV}"
+	sudo umount "$$MNT"
 
 
 # ============================================================

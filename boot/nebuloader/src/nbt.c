@@ -152,13 +152,11 @@ NbtOpenFromFile(
      * Parse NBT structure
      */
 
-    if(
-        nbt_parse(
-            Handle
-        ) != NBT_SUCCESS)
+    Result = nbt_parse(Handle);
+
+    if(Result != NBT_SUCCESS)
     {
         FreePool(RawBuffer);
-
         return EFI_LOAD_ERROR;
     }
 
@@ -168,13 +166,11 @@ NbtOpenFromFile(
      * Validate NBT
      */
 
-    if(
-        nbt_validate(
-            Handle
-        ) != NBT_SUCCESS)
+    Result = nbt_validate(Handle);
+
+    if(Result != NBT_SUCCESS)
     {
         FreePool(RawBuffer);
-
         return EFI_LOAD_ERROR;
     }
 

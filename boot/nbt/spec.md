@@ -10,11 +10,11 @@ NBM module paths, and boot priorities.
 
 ```
 +---------------------------+
-| NBT_HEADER                |  96 bytes
+| NBT_HEADER                |  72 bytes
 +---------------------------+
 | NBT_METADATA              |  256 bytes
 +---------------------------+
-| NBT_ENTRY[entry_count]    |  448 bytes each
+| NBT_ENTRY[entry_count]    |  352 bytes each
 +---------------------------+
 | String Table              |  variable
 +---------------------------+
@@ -24,12 +24,14 @@ NBM module paths, and boot priorities.
 
 ## NBT_HEADER
 
+Total size: 72 bytes.
+
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | magic | `0x5454424E` ("NBTT") |
 | 0x04 | 2 | version_major | Format major (2) |
 | 0x06 | 2 | version_minor | Format minor (0) |
-| 0x08 | 4 | header_size | Size of this header (96) |
+| 0x08 | 4 | header_size | Size of this header (72) |
 | 0x0C | 4 | entry_count | Number of boot entries |
 | 0x10 | 8 | table_size | Total serialized file size |
 | 0x18 | 8 | flags | File-level flags |
@@ -61,7 +63,7 @@ NBM module paths, and boot priorities.
 
 ## NBT_ENTRY
 
-Each entry is 448 bytes.
+Each entry is 352 bytes.
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|

@@ -705,12 +705,15 @@ efi_main(
             "Nebuloader started");
     NvtxLog("BOOT0002", NVTX_SEVERITY_INFO, "NBLD", "boot", "init_done",
             "Initialization complete");
+    DBG_PUTS("[NBLD] NvtxLog OK\n");
 
     NvtxLog("BOOT0008", NVTX_SEVERITY_INFO, "NBLD", "boot", "boot_prep",
             "Boot preparation initiated");
+    DBG_PUTS("[NBLD] Boot prep logged\n");
 
     /* --- NBT/NBM boot path --- */
 
+    DBG_PUTS("[NBLD] Opening NBT file...\n");
     Status =
         uefi_call_wrapper(
             Root->Open,
@@ -724,15 +727,19 @@ efi_main(
 
     if(EFI_ERROR(Status))
     {
+        DBG_PUTS("[NBLD] NBT open FAILED\n");
         NvtxLogFail("BOOT0003", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_open",
                     "Failed to open NBT file", (uint32_t)Status);
         return Status;
     }
+    DBG_PUTS("[NBLD] NBT file opened\n");
 
     Status = NbtOpenFromFile(File, &Table);
+    DBG_PUTS("[NBLD] NbtOpenFromFile returned\n");
 
     if(EFI_ERROR(Status))
     {
+        DBG_PUTS("[NBLD] NbtOpenFromFile FAILED\n");
         NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_open",
                     "Failed to parse NBT", (uint32_t)Status);
         uefi_call_wrapper(File->Close, 1, File);
@@ -740,10 +747,13 @@ efi_main(
     }
 
     uefi_call_wrapper(File->Close, 1, File);
+    DBG_PUTS("[NBLD] NBT parsed OK\n");
 
     /* Validate NBT header fields before proceeding */
+    DBG_PUTS("[NBLD] Validating NBT...\n");
     if(Table.table->header.entry_count > NBT_MAX_ENTRIES)
     {
+        DBG_PUTS("[NBLD] NBT validation FAILED: entry_count\n");
         NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_validate",
                     "NBT entry count exceeds maximum", Table.table->header.entry_count);
         return EFI_SECURITY_VIOLATION;
@@ -751,6 +761,7 @@ efi_main(
 
     if(Table.table->header.string_table_size > NBT_MAX_STRING_SIZE)
     {
+        DBG_PUTS("[NBLD] NBT validation FAILED: string_table_size\n");
         NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_validate",
                     "NBT string table size exceeds maximum", Table.table->header.string_table_size);
         return EFI_SECURITY_VIOLATION;
@@ -758,13 +769,16 @@ efi_main(
 
     if(Table.table->header.string_table_offset >= Table.table->header.table_size)
     {
+        DBG_PUTS("[NBLD] NBT validation FAILED: string_table_offset\n");
         NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_validate",
                     "NBT string table offset out of bounds", 0);
         return EFI_SECURITY_VIOLATION;
     }
+    DBG_PUTS("[NBLD] NBT validation OK\n");
 
     /* Verify NBT signature (Ed25519) */
     {
+        DBG_PUTS("[NBLD] Verifying NBT signature...\n");
         NEB_VERIFY_RESULT vrc = neb_verify_nbt(
             (const uint8_t *)Table.table, Table.size
         );

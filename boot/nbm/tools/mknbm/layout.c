@@ -434,21 +434,7 @@ layout_exports(
 
 /*
 ---------------------------------------
-Layout strings
----------------------------------------
-*/
-static void
-layout_strings(
-    MKNBM_CONTEXT *Context,
-    uint64_t *offset
-)
-{
-    (void)Context;
-    (void)offset;
-}
-
-
-/*
+*//*
 ---------------------------------------
 Calculate complete image
 ---------------------------------------
@@ -515,11 +501,6 @@ mknbm_layout_image(
     );
 
     layout_exports(
-        Context,
-        &offset
-    );
-
-    layout_strings(
         Context,
         &offset
     );

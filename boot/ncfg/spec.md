@@ -37,8 +37,9 @@ for storing key-value configuration data. Converts from human-readable
 | 0x1C | 4 | string_offset | Offset to string blob |
 | 0x20 | 4 | string_size | Size of string blob |
 | 0x24 | 4 | security_offset | Offset to security block |
-| 0x28 | 4 | flags | File-level flags |
-| 0x2C | 8 | reserved | Reserved |
+| 0x28 | 4 | mutable_offset | Offset to mutable region (0 = entire file signed) |
+| 0x2C | 4 | flags | File-level flags |
+| 0x30 | 16 | reserved | Reserved |
 
 ### File Flags
 
@@ -91,12 +92,16 @@ Maximum string length: 1024 bytes.
 
 ## NCFG_SECURITY
 
+Total size: 256 bytes.
+
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | checksum | CRC32 of entire file (excluding this block) |
-| 0x04 | 4 | signature_algorithm | Signature algorithm ID |
-| 0x08 | 228 | signature | Signature data |
-| 0xEC | 24 | reserved | Reserved |
+| 0x04 | 4 | signature_algorithm | Signature algorithm (3=Ed25519) |
+| 0x08 | 64 | signature | Ed25519 signature |
+| 0x48 | 8 | key_id | First 8 bytes of SHA-256(pubkey) |
+| 0x50 | 2 | security_version | Anti-rollback version |
+| 0x52 | 174 | reserved | Reserved |
 
 ## In-Memory Representation
 
@@ -168,6 +173,16 @@ NCFG_ERROR_CODE ncfg_remove_key(NCFG_HANDLE *handle, const char *section, const 
 NCFG_ERROR_CODE ncfg_find_key(NCFG_HANDLE *handle, const char *section, const char *key, uint32_t *section_index, uint32_t *key_index);
 ```
 
+### Typed Value Getters
+
+```c
+NCFG_ERROR_CODE ncfg_get_int(NCFG_HANDLE *handle, const char *section, const char *key, int64_t *result);
+NCFG_ERROR_CODE ncfg_get_bool(NCFG_HANDLE *handle, const char *section, const char *key, int *result);
+NCFG_ERROR_CODE ncfg_get_float(NCFG_HANDLE *handle, const char *section, const char *key, double *result);
+NCFG_ERROR_CODE ncfg_get_hex(NCFG_HANDLE *handle, const char *section, const char *key, uint64_t *result);
+NCFG_ERROR_CODE ncfg_get_path(NCFG_HANDLE *handle, const char *section, const char *key, char *result, size_t result_size);
+```
+
 ### Serialization
 
 ```c
@@ -218,7 +233,7 @@ NCFG_ERROR_CODE ncfg_get_value_type(const char *value, uint16_t *type);
 ## Build
 
 ```bash
-make          # Build libncfg.a + mknbf (INI-to-NCFG converter)
+make          # Build libncfg.a + mkncfg (INI-to-NCFG converter)
 make clean    # Clean build artifacts
 make rebuild  # Full rebuild
 ```

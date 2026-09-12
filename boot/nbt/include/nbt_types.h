@@ -34,7 +34,7 @@
  * NBT Format Version
  */
 #define NBT_VERSION_MAJOR 2
-#define NBT_VERSION_MINOR 0
+#define NBT_VERSION_MINOR 1
 
 
 

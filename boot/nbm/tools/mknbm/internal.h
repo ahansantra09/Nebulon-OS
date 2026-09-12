@@ -203,7 +203,7 @@ const char *
 elf_symbol_name(
     MKNBM_ELF *image,
     Elf64_Sym *symbol,
-    int demangle
+    int dynamic
 );
 
 
@@ -269,13 +269,6 @@ mknbm_destroy(
  * CLI
  * ============================================================
  */
-
-MKNBM_ERROR
-mknbm_parse_arguments(
-    MKNBM_CONTEXT *Context,
-    int argc,
-    char **argv
-);
 
 
 
@@ -370,21 +363,8 @@ elf_build_exports(
 );
 
 
-const char *
-elf_symbol_name(
-    MKNBM_ELF *image,
-    Elf64_Sym *symbol,
-    int dynamic
-);
-
 MKNBM_ERROR
 mknbm_layout_image(
-    MKNBM_CONTEXT *Context
-);
-
-
-MKNBM_ERROR
-mknbm_write_output(
     MKNBM_CONTEXT *Context
 );
 

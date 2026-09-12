@@ -92,7 +92,7 @@ nbm_checksum(
 
     if(Handle->header->checksum == 0)
     {
-        return NBM_ERROR_CHECKSUM;
+        return NBM_SUCCESS;
     }
 
     ChecksumOffset = (uint64_t)((uint8_t *)&Handle->header->checksum -

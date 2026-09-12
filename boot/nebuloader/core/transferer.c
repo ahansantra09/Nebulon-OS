@@ -206,15 +206,11 @@ efi_main(
     DBG_PUTS("[TR] nebuloader.efi loaded OK\n");
 
     DBG_PUTS("[TR] Verifying embedded signature...");
-    AsciiPrint("[TR] file size = %lu\n", (unsigned long)neb_size);
-    AsciiPrint("[TR] expected sig block size = %d\n", 160);
     NEB_VERIFY_RESULT vrc = neb_verify_efi(
         (const uint8_t *)neb_data, neb_size
     );
 
-    AsciiPrint("[TR] verify result = %d\n", (int)vrc);
     if (vrc != NEB_VERIFY_OK) {
-        AsciiPrint("[TR] SIGNATURE VERIFICATION FAILED: %a\n", neb_verify_result_str(vrc));
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }

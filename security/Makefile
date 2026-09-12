@@ -212,6 +212,55 @@ deploy: $(SIGN_TOOL)
 	echo "Done."
 
 # ============================================================
+# Sign
+#
+# Signs all component files in the build tree (not on disk).
+# Run this after building all components, before deploying.
+#
+# Signs: nebulon.nbt, *.nbm, boot.ncfg, nebuloader.efi
+# Does NOT sign BOOTX64.EFI (root of trust).
+#
+# Usage: make sign
+# ============================================================
+
+.PHONY: sign
+
+sign: $(SIGN_TOOL)
+	@echo "Signing all components..."
+	@FOUND=0; \
+	if [ -f "$(ROOT)/boot/nbt/nebulon.nbt" ]; then \
+		echo "  Signing nebulon.nbt"; \
+		"$(SIGN_TOOL)" -in "$(ROOT)/boot/nbt/nebulon.nbt"; \
+		FOUND=$$((FOUND + 1)); \
+	fi; \
+	for f in $(ROOT)/boot/nbm/build/bin/*.nbm; do \
+		if [ -f "$$f" ]; then \
+			echo "  Signing $$(basename $$f)"; \
+			"$(SIGN_TOOL)" -in "$$f"; \
+			FOUND=$$((FOUND + 1)); \
+		fi; \
+	done; \
+	if [ -f "$(ROOT)/boot/ncfg/build/boot.ncfg" ]; then \
+		echo "  Signing boot.ncfg"; \
+		"$(SIGN_TOOL)" -in "$(ROOT)/boot/ncfg/build/boot.ncfg" --ncfg; \
+		FOUND=$$((FOUND + 1)); \
+	fi; \
+	for f in $(ROOT)/boot/nvtx/build/bin/*.nvtx; do \
+		if [ -f "$$f" ]; then \
+			echo "  Signing $$(basename $$f)"; \
+			"$(SIGN_TOOL)" -in "$$f" --nvtx; \
+			FOUND=$$((FOUND + 1)); \
+		fi; \
+	done; \
+	if [ -f "$(ROOT)/boot/nebuloader/build/nebuloader.efi" ]; then \
+		echo "  Signing nebuloader.efi"; \
+		"$(SIGN_TOOL)" -in "$(ROOT)/boot/nebuloader/build/nebuloader.efi"; \
+		FOUND=$$((FOUND + 1)); \
+	fi; \
+	echo "Signed $$FOUND file(s)"
+
+
+# ============================================================
 # Clean
 # ============================================================
 

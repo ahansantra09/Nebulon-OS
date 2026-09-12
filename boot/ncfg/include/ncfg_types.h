@@ -18,7 +18,7 @@
 
 #define NCFG_MAGIC              0x4647434E  /* "NCFG" */
 #define NCFG_VERSION_MAJOR      1
-#define NCFG_VERSION_MINOR      0
+#define NCFG_VERSION_MINOR      1
 #define NCFG_HEADER_SIZE        64
 #define NCFG_SECTION_SIZE       16
 #define NCFG_KEY_SIZE           16

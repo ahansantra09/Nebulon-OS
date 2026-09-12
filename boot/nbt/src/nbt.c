@@ -74,7 +74,7 @@ nbt_open_rw(
 
 
 
-    if(size < sizeof(NBT_TABLE))
+    if(size < sizeof(NBT_HEADER) + sizeof(NBT_METADATA))
     {
         return NBT_ERROR_BUFFER_TOO_SMALL;
     }
@@ -128,7 +128,7 @@ nbt_open(
 
 
 
-    if(size < sizeof(NBT_TABLE))
+    if(size < sizeof(NBT_HEADER) + sizeof(NBT_METADATA))
     {
         return NBT_ERROR_BUFFER_TOO_SMALL;
     }

@@ -27,7 +27,7 @@
 #define NBM_MAGIC              0x304D424E      /* "NBM0" */
 
 #define NBM_VERSION_MAJOR      1
-#define NBM_VERSION_MINOR      0
+#define NBM_VERSION_MINOR      1
 
 #define NBM_MAX_SECTIONS       64
 #define NBM_MAX_RELOCATIONS    65535
