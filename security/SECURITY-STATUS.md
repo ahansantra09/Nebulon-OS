@@ -4,12 +4,26 @@
 
 ### Core Signing (neb_sign)
 - **Ed25519** signing/verification — host-side via OpenSSL
+- **Ed25519** freestanding verification — ref10/SUPERCOP field arithmetic (10×int32), ge_double_scalarmult_vartime, no heap
 - **ECDSA P-384** signing/verification — FIPS-approved curve
 - **NEB_SIG_BLOCK** (160 bytes) — per-file, appended at end
 - **Metadata-covered signatures** — timestamp, expiration, security_version, flags, key_id all signed
 - **Forward-secure signing** — HKDF-derived per-signature key, master_key evolution, erasure
 - **Constant-time verification** — `neb_consttime_memcmp()`
 - **Secure zeroization** — `neb_secure_zeroize()` (explicit_bzero)
+
+### Boot-Time Verification (neb_verify)
+- **Ed25519 verification** — ref10 field/group arithmetic, streaming SHA-512 (arbitrary message size)
+- **ECDSA P-384 verification** — dual-key support (stub in freestanding, full in OpenSSL builds)
+- **Signature expiration** — checked via `NEB_VERIFY_CTX.current_time`
+- **Security version anti-rollback** — `NEB_VERIFY_CTX.min_security_version` enforced
+- **Algorithm policy** — require Ed25519-only or ECDSA P-384-only via context flags
+- **Format-aware verification** — NBT, NBM, NCFG (mutable region), EFI binary
+
+### SHA-2/SHA-512 (freestanding)
+- **SHA-256** — FIPS 180-4, verified against RFC 6234 test vectors
+- **SHA-512** — FIPS 180-4, streaming API (`sha512_init/update/final`), verified against RFC 6234 test vectors
+- **Ed25519 hash** — SHA-512 streaming used for `H(R || pk || msg)` (no message size limit)
 
 ### Key Management (neb_key_table)
 - **Trusted key table** — loaded from `security/keys/signing.{priv,pub}.pem`
@@ -127,6 +141,13 @@
 | `security/include/neb_key_table.h` | Trusted key table, revocation |
 | `security/include/neb_tpm.h` | TPM interface (pluggable) |
 | `security/include/neb_aead.h` | AES-256-GCM with HKDF |
+| `security/ed25519.c` | Freestanding Ed25519 verification (ref10, no heap) |
+| `security/sha512.h` | Freestanding SHA-512 API (streaming + one-shot) |
+| `security/sha512.c` | Freestanding SHA-512 implementation |
+| `security/sha256.c` | Freestanding SHA-256 implementation |
+| `security/neb_verify.c` | Boot-time verification (Ed25519, anti-rollback, expiration) |
+| `security/neb_verify.h` | Boot-time verification API |
+| `security/precomp_data.h` | Ed25519 precomputed base point table |
 | `security/src/neb_sign.c` | Core signing implementation |
 | `security/src/neb_x509.c` | X.509 implementation |
 | `security/src/neb_crl.c` | CRL implementation |

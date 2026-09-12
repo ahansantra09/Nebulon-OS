@@ -24,6 +24,8 @@ typedef enum {
     NEB_VERIFY_BAD_ALGORITHM   = -3,
     NEB_VERIFY_BAD_CHECKSUM    = -4,
     NEB_VERIFY_KEY_UNTRUSTED   = -6,
+    NEB_VERIFY_SIG_EXPIRED     = -7,
+    NEB_VERIFY_ROLLBACK        = -8,
     NEB_VERIFY_BAD_SIGNATURE   = -10,
     NEB_VERIFY_NOT_SIGNED      = -11,
     NEB_VERIFY_TAMPERED        = -12
@@ -36,6 +38,7 @@ typedef enum {
 #define NEB_VERIFY_SIG_BLOCK_SIZE    160
 #define NEB_VERIFY_COMMIT_MARKER     0x4E454253  /* "NEBS" */
 #define NEB_VERIFY_ALG_ED25519       3
+#define NEB_VERIFY_ALG_ECDSA_P384    4
 
 #pragma pack(push, 1)
 typedef struct {
@@ -53,6 +56,23 @@ typedef struct {
     uint32_t commit_marker;
 } NEB_VERIFY_SIG_BLOCK;
 #pragma pack(pop)
+
+/* ============================================================
+ * Verification Context (security policy)
+ * ============================================================ */
+
+typedef struct {
+    uint64_t current_time;         /* Unix epoch for expiration check (0 = skip) */
+    uint16_t min_security_version; /* Minimum security_version (0 = skip) */
+    uint8_t  require_ed25519;      /* 1 = require Ed25519, 0 = accept either */
+    uint8_t  require_ecdsa;        /* 1 = require ECDSA P-384, 0 = accept either */
+    /* ECDSA P-384 public key for dual-key verification (33 bytes, uncompressed) */
+    uint8_t  ecdsa_pubkey[97];
+    uint8_t  ecdsa_pubkey_loaded;  /* 1 = ecdsa_pubkey is valid */
+} NEB_VERIFY_CTX;
+
+/* Default context (no expiration check, no version floor) */
+#define NEB_VERIFY_CTX_DEFAULT { 0, 0, 0, 0, {0}, 0 }
 
 /* ============================================================
  * API
@@ -75,6 +95,19 @@ neb_verify_ncfg(const uint8_t *data, size_t size);
 /* Verify EFI binary (embedded signature in last 160 bytes) */
 NEB_VERIFY_RESULT
 neb_verify_efi(const uint8_t *data, size_t size);
+
+/* Verify with security context (expiration, anti-rollback, dual-key) */
+NEB_VERIFY_RESULT
+neb_verify_nbt_ctx(const uint8_t *data, size_t size, const NEB_VERIFY_CTX *ctx);
+
+NEB_VERIFY_RESULT
+neb_verify_nbm_ctx(const uint8_t *data, size_t size, const NEB_VERIFY_CTX *ctx);
+
+NEB_VERIFY_RESULT
+neb_verify_ncfg_ctx(const uint8_t *data, size_t size, const NEB_VERIFY_CTX *ctx);
+
+NEB_VERIFY_RESULT
+neb_verify_efi_ctx(const uint8_t *data, size_t size, const NEB_VERIFY_CTX *ctx);
 
 /* Result to string */
 const char *neb_verify_result_str(NEB_VERIFY_RESULT result);

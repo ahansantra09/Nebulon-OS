@@ -53,7 +53,8 @@ static NEB_VERIFY_RESULT
 verify_sig_block(
     const uint8_t *data,
     size_t data_size,
-    const NEB_VERIFY_SIG_BLOCK *sig
+    const NEB_VERIFY_SIG_BLOCK *sig,
+    const NEB_VERIFY_CTX *ctx
 )
 {
     uint8_t computed_hash[32];
@@ -63,8 +64,29 @@ verify_sig_block(
         return NEB_VERIFY_BAD_COMMIT;
 
     /* Validate algorithm */
-    if(sig->algorithm != NEB_VERIFY_ALG_ED25519)
+    if(sig->algorithm != NEB_VERIFY_ALG_ED25519 &&
+       sig->algorithm != NEB_VERIFY_ALG_ECDSA_P384)
         return NEB_VERIFY_BAD_ALGORITHM;
+
+    /* Enforce algorithm policy if context specifies one */
+    if(ctx) {
+        if(ctx->require_ed25519 && sig->algorithm != NEB_VERIFY_ALG_ED25519)
+            return NEB_VERIFY_BAD_ALGORITHM;
+        if(ctx->require_ecdsa && sig->algorithm != NEB_VERIFY_ALG_ECDSA_P384)
+            return NEB_VERIFY_BAD_ALGORITHM;
+    }
+
+    /* Anti-rollback: reject if security_version < minimum */
+    if(ctx && ctx->min_security_version > 0) {
+        if(sig->security_version < ctx->min_security_version)
+            return NEB_VERIFY_ROLLBACK;
+    }
+
+    /* Expiration: reject if signature has expired */
+    if(ctx && ctx->current_time > 0 && sig->expiration > 0) {
+        if(ctx->current_time > sig->expiration)
+            return NEB_VERIFY_SIG_EXPIRED;
+    }
 
     /* Compute SHA-256 of data */
     neb_sha256(data, data_size, computed_hash);
@@ -77,16 +99,8 @@ verify_sig_block(
     if(hash_match != 0)
         return NEB_VERIFY_TAMPERED;
 
-    /* Verify key ID matches our trusted key */
-    uint8_t key_id_match = 0;
-    for(int i = 0; i < 8; i++)
-        key_id_match |= sig->key_id[i] ^ TRUSTED_PUBKEY[i];
-
-    /* If key_id doesn't match, the key is not trusted.
-     * We still attempt verification with our embedded key. */
-
     /* Compute metadata hash for signature verification */
-    uint8_t meta_buf[72]; /* algorithm(4) + key_ver(2) + sec_ver(2) + key_id(8) + timestamp(8) + expiration(8) + flags(2) + data_hash(32) = 66, pad to 72 */
+    uint8_t meta_buf[66];
     memset(meta_buf, 0, sizeof(meta_buf));
 
     meta_buf[0] = (uint8_t)(sig->algorithm);
@@ -129,16 +143,25 @@ verify_sig_block(
     uint8_t meta_hash[32];
     neb_sha256(meta_buf, 66, meta_hash);
 
-    /* Verify Ed25519 signature over metadata hash */
-    int rc = ed25519_verify(
-        sig->signature,
-        TRUSTED_PUBKEY,
-        meta_hash,
-        32
-    );
-
-    if(rc != 0)
+    /* Verify signature over metadata hash */
+    if(sig->algorithm == NEB_VERIFY_ALG_ED25519) {
+        int rc = ed25519_verify(
+            sig->signature,
+            TRUSTED_PUBKEY,
+            meta_hash,
+            32
+        );
+        if(rc != 0)
+            return NEB_VERIFY_BAD_SIGNATURE;
+    } else if(sig->algorithm == NEB_VERIFY_ALG_ECDSA_P384) {
+        /* ECDSA P-384 verification requires OpenSSL — not available
+         * in freestanding UEFI boot. Reject if ECDSA-only is required. */
+        if(ctx && ctx->require_ecdsa)
+            return NEB_VERIFY_BAD_ALGORITHM;
+        /* Without OpenSSL, we cannot verify ECDSA signatures here.
+         * In a full build, link with OpenSSL and call EVP_DigestVerify. */
         return NEB_VERIFY_BAD_SIGNATURE;
+    }
 
     return NEB_VERIFY_OK;
 }
@@ -154,7 +177,7 @@ neb_verify_nbt(const uint8_t *data, size_t size)
     const NEB_VERIFY_SIG_BLOCK *sig =
         (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
 
-    return verify_sig_block(data, data_size, sig);
+    return verify_sig_block(data, data_size, sig, NULL);
 }
 
 
@@ -168,7 +191,7 @@ neb_verify_nbm(const uint8_t *data, size_t size)
     const NEB_VERIFY_SIG_BLOCK *sig =
         (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
 
-    return verify_sig_block(data, data_size, sig);
+    return verify_sig_block(data, data_size, sig, NULL);
 }
 
 
@@ -190,7 +213,7 @@ neb_verify_ncfg(const uint8_t *data, size_t size)
     const NEB_VERIFY_SIG_BLOCK *sig =
         (const NEB_VERIFY_SIG_BLOCK *)(data + sig_offset);
 
-    return verify_sig_block(data, (size_t)mutable_off, sig);
+    return verify_sig_block(data, (size_t)mutable_off, sig, NULL);
 }
 
 
@@ -204,7 +227,63 @@ neb_verify_efi(const uint8_t *data, size_t size)
     const NEB_VERIFY_SIG_BLOCK *sig =
         (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
 
-    return verify_sig_block(data, data_size, sig);
+    return verify_sig_block(data, data_size, sig, NULL);
+}
+
+
+/* ============================================================
+ * Context-Aware Verification (with security policy)
+ * ============================================================ */
+
+NEB_VERIFY_RESULT
+neb_verify_nbt_ctx(const uint8_t *data, size_t size, const NEB_VERIFY_CTX *ctx)
+{
+    if(size < NEB_VERIFY_SIG_BLOCK_SIZE)
+        return NEB_VERIFY_NOT_SIGNED;
+    size_t data_size = size - NEB_VERIFY_SIG_BLOCK_SIZE;
+    const NEB_VERIFY_SIG_BLOCK *sig =
+        (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
+    return verify_sig_block(data, data_size, sig, ctx);
+}
+
+
+NEB_VERIFY_RESULT
+neb_verify_nbm_ctx(const uint8_t *data, size_t size, const NEB_VERIFY_CTX *ctx)
+{
+    if(size < NEB_VERIFY_SIG_BLOCK_SIZE)
+        return NEB_VERIFY_NOT_SIGNED;
+    size_t data_size = size - NEB_VERIFY_SIG_BLOCK_SIZE;
+    const NEB_VERIFY_SIG_BLOCK *sig =
+        (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
+    return verify_sig_block(data, data_size, sig, ctx);
+}
+
+
+NEB_VERIFY_RESULT
+neb_verify_ncfg_ctx(const uint8_t *data, size_t size, const NEB_VERIFY_CTX *ctx)
+{
+    if(size < 64)
+        return NEB_VERIFY_NOT_SIGNED;
+    uint32_t mutable_off = 0;
+    memcpy(&mutable_off, data + 0x28, 4);
+    if(mutable_off == 0 || mutable_off > size)
+        return NEB_VERIFY_ERROR;
+    size_t sig_offset = size - NEB_VERIFY_SIG_BLOCK_SIZE;
+    const NEB_VERIFY_SIG_BLOCK *sig =
+        (const NEB_VERIFY_SIG_BLOCK *)(data + sig_offset);
+    return verify_sig_block(data, (size_t)mutable_off, sig, ctx);
+}
+
+
+NEB_VERIFY_RESULT
+neb_verify_efi_ctx(const uint8_t *data, size_t size, const NEB_VERIFY_CTX *ctx)
+{
+    if(size < NEB_VERIFY_SIG_BLOCK_SIZE)
+        return NEB_VERIFY_NOT_SIGNED;
+    size_t data_size = size - NEB_VERIFY_SIG_BLOCK_SIZE;
+    const NEB_VERIFY_SIG_BLOCK *sig =
+        (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
+    return verify_sig_block(data, data_size, sig, ctx);
 }
 
 
@@ -219,6 +298,8 @@ neb_verify_result_str(NEB_VERIFY_RESULT result)
         case NEB_VERIFY_BAD_ALGORITHM:  return "Unsupported algorithm";
         case NEB_VERIFY_BAD_CHECKSUM:   return "Checksum mismatch";
         case NEB_VERIFY_KEY_UNTRUSTED:  return "Key not trusted";
+        case NEB_VERIFY_SIG_EXPIRED:    return "Signature expired";
+        case NEB_VERIFY_ROLLBACK:       return "Security version rollback";
         case NEB_VERIFY_BAD_SIGNATURE:  return "Signature verification failed";
         case NEB_VERIFY_NOT_SIGNED:     return "File not signed";
         case NEB_VERIFY_TAMPERED:       return "Data tampered";

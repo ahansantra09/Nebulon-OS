@@ -11,6 +11,8 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "sha512.h"
+
 /* SHA-512 Constants */
 static const uint64_t K512[80] = {
     0x428a2f98d728ae22ULL, 0x7137449123ef65cdULL, 0xb5c0fbcfec4d3b2fULL, 0xe9b5dba58189dbbcULL,
@@ -42,13 +44,6 @@ static const uint64_t K512[80] = {
 #define EP1(x)        (ROR64(x, 14) ^ ROR64(x, 18) ^ ROR64(x, 41))
 #define SIG0(x)       (ROR64(x, 1) ^ ROR64(x, 8) ^ ((x) >> 7))
 #define SIG1(x)       (ROR64(x, 19) ^ ROR64(x, 61) ^ ((x) >> 6))
-
-typedef struct {
-    uint64_t state[8];
-    uint64_t count;
-    uint8_t  buffer[128];
-    size_t   buf_len;
-} SHA512_CTX;
 
 static void
 sha512_transform(uint64_t state[8], const uint8_t block[128])
@@ -87,7 +82,7 @@ sha512_transform(uint64_t state[8], const uint8_t block[128])
     state[4] += e; state[5] += f; state[6] += g; state[7] += h;
 }
 
-static void
+void
 sha512_init(SHA512_CTX *ctx)
 {
     ctx->state[0] = 0x6a09e667f3bcc908ULL;
@@ -102,7 +97,7 @@ sha512_init(SHA512_CTX *ctx)
     ctx->buf_len = 0;
 }
 
-static void
+void
 sha512_update(SHA512_CTX *ctx, const uint8_t *data, size_t len)
 {
     size_t i = 0;
@@ -140,7 +135,7 @@ sha512_update(SHA512_CTX *ctx, const uint8_t *data, size_t len)
     }
 }
 
-static void
+void
 sha512_final(SHA512_CTX *ctx, uint8_t hash[64])
 {
     uint64_t bits = ctx->count * 8;
