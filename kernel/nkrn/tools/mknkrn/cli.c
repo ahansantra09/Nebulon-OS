@@ -151,6 +151,27 @@ main(
 
 
     /*
+     * Populate section table, relocation table,
+     * and copy section data into the image buffer.
+     */
+    result =
+        mknkrn_finalize(
+            &Context
+        );
+
+
+    if(result != MKNKRN_SUCCESS)
+    {
+        printf(
+            "Image finalize failed.\n"
+        );
+
+        goto fail;
+    }
+
+
+
+    /*
      * Write output
      */
     result =

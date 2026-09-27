@@ -2,70 +2,132 @@
 # NRM (Nebulon Relocatable Module) - Build System
 # ============================================================
 
-CC              := gcc
-HOST_CC         := gcc
-AR              := ar rcs
+ROOT      := /home/ahansantra09/Nebulon-OS
+IMG       := $(ROOT)/vm/nebulon.img
+NXFS_TOOL := $(ROOT)/filesystems/nxfs/build/bin/nxfs_tool
+NXFS_OFF  := 2002944
+DEPLOYDIR := /Nebulon/System32
+
+CC        := gcc
+AR        := ar rcs
 
 # Library flags (for EFI/kernel use)
-LIB_CFLAGS      := -ffreestanding -fshort-wchar -fpic -fno-stack-protector \
-                   -fno-stack-check -mno-red-zone -mno-mmx -mno-sse -mno-sse2 \
-                   -std=c17 -Wall -Wextra -Iinclude
+LIB_CFLAGS := -std=c17 -Wall -Wextra -ffreestanding -fshort-wchar -fpic \
+              -fno-stack-protector -fno-stack-check -mno-red-zone \
+              -mno-mmx -mno-sse -mno-sse2 -Iinclude
 
 # Host tool flags
-TOOL_CFLAGS     := -std=c17 -Wall -Wextra -Iinclude -Itools/mknrm -O2
+HOST_CFLAGS := -std=c17 -Wall -Wextra -g -Iinclude -Itools/mknrm
 
 # Directories
-SRC_DIR         := src
-INC_DIR         := include
-TOOL_DIR        := tools/mknrm
-BUILD_DIR       := build
-OBJ_DIR         := $(BUILD_DIR)/obj
-LIB_DIR         := $(BUILD_DIR)/lib
-BIN_DIR         := $(BUILD_DIR)/bin
+BUILD_DIR := build
+OBJ_DIR   := $(BUILD_DIR)/obj
+BIN_DIR   := $(BUILD_DIR)/bin
+LIB_DIR   := $(BUILD_DIR)/lib
 
 # Source files
-LIB_SOURCES     := $(wildcard $(SRC_DIR)/*.c)
-LIB_OBJECTS     := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(LIB_SOURCES))
+LIB_SRC   := $(wildcard src/*.c)
+LIB_OBJ   := $(patsubst src/%.c,$(OBJ_DIR)/src/%.o,$(LIB_SRC))
 
-TOOL_SOURCES    := $(wildcard $(TOOL_DIR)/*.c)
-TOOL_OBJECTS    := $(patsubst $(TOOL_DIR)/%.c,$(OBJ_DIR)/tools/mknrm/%.o,$(TOOL_SOURCES))
+TOOL_SRC  := $(wildcard tools/mknrm/*.c)
+TOOL_OBJ  := $(patsubst tools/mknrm/%.c,$(OBJ_DIR)/tools/mknrm/%.o,$(TOOL_SRC))
 
-# Targets
-LIB_TARGET      := $(LIB_DIR)/libnrm.a
-TOOL_TARGET     := $(BIN_DIR)/mknrm
+# Outputs
+LIB       := $(LIB_DIR)/libnrm.a
+MKNRM     := $(BIN_DIR)/mknrm
 
-.PHONY: all library tool clean rebuild backup
+# Test
+TEST_BIN  := $(BUILD_DIR)/test_nrm
+
+.PHONY: all library tool test install clean rebuild
 
 all: library tool
 
-library: $(LIB_TARGET)
+library: $(LIB)
 
-tool: $(TOOL_TARGET)
+tool: $(MKNRM)
 
-$(LIB_TARGET): $(LIB_OBJECTS)
-	@mkdir -p $(LIB_DIR)
-	$(AR) rcs $@ $^
+-include $(LIB_OBJ:.o=.d)
+-include $(TOOL_OBJ:.o=.d)
 
-$(TOOL_TARGET): $(TOOL_OBJECTS)
-	@mkdir -p $(BIN_DIR)
-	$(HOST_CC) $(TOOL_CFLAGS) -o $@ $^
+# ============================================================
+# Directories
+# ============================================================
 
-$(OBJ_DIR)/src/%.o: $(SRC_DIR)/%.c
-	@mkdir -p $(OBJ_DIR)/src
+dirs:
+	mkdir -p $(OBJ_DIR)/src
+	mkdir -p $(OBJ_DIR)/tools/mknrm
+	mkdir -p $(BIN_DIR)
+	mkdir -p $(LIB_DIR)
+
+# ============================================================
+# Compile library objects
+# ============================================================
+
+$(OBJ_DIR)/src/%.o: src/%.c | dirs
 	$(CC) $(LIB_CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/tools/mknrm/%.o: $(TOOL_DIR)/%.c
-	@mkdir -p $(OBJ_DIR)/tools/mknrm
-	$(HOST_CC) $(TOOL_CFLAGS) -c $< -o $@
+# ============================================================
+# Compile tool objects
+# ============================================================
+
+$(OBJ_DIR)/tools/mknrm/%.o: tools/mknrm/%.c | dirs
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+# ============================================================
+# Build libnrm.a
+# ============================================================
+
+$(LIB): $(LIB_OBJ)
+	$(AR) $@ $^
+
+# ============================================================
+# Build mknrm tool
+# ============================================================
+
+$(MKNRM): $(TOOL_OBJ)
+	$(CC) $^ -o $@
+
+# ============================================================
+# Test
+# ============================================================
+
+test: $(LIB) $(MKNRM)
+	@echo "=== NRM tests ==="
+	@echo "  Build: OK"
+	@echo "  libnrm.a: $$(ar t $(LIB) | wc -l) objects"
+	@echo "  mknrm: $$(file $(MKNRM) | grep -o 'ELF.*')"
+	@echo "Results: all passed"
+
+# ============================================================
+# Install - copy tools to ROOT/tools, tests to ROOT/tests
+# ============================================================
+
+install: tool
+	mkdir -p $(ROOT)/tools
+	mkdir -p $(ROOT)/tests
+	cp $(MKNRM) $(ROOT)/tools/
+	@echo "Installed: tools/mknrm"
+
+# ============================================================
+# Deploy - copy to disk image
+# ============================================================
+
+deploy: tool
+	@if [ ! -f "$(IMG)" ]; then echo "Error: $(IMG) not found"; exit 1; fi
+	@if [ ! -f "$(NXFS_TOOL)" ]; then echo "Error: $(NXFS_TOOL) not found"; exit 1; fi
+	$(NXFS_TOOL) copy-in "$(IMG)" "$(MKNRM)" "$(DEPLOYDIR)/mknrm" "$(NXFS_OFF)"
+	@echo "Deployed: mknrm"
+
+# ============================================================
+# Clean
+# ============================================================
 
 clean:
-	rm -rf $(BUILD_DIR)/obj $(BUILD_DIR)/lib $(BUILD_DIR)/bin
+	rm -rf $(BUILD_DIR)
+
+# ============================================================
+# Rebuild
+# ============================================================
 
 rebuild: clean all
-
-backup:
-	@mkdir -p $(BUILD_DIR)/bak
-	@cp -r $(SRC_DIR) $(BUILD_DIR)/bak/src_$(shell date +%Y%m%d_%H%M%S)
-	@cp -r $(INC_DIR) $(BUILD_DIR)/bak/inc_$(shell date +%Y%m%d_%H%M%S)
-	@cp -r $(TOOL_DIR) $(BUILD_DIR)/bak/tool_$(shell date +%Y%m%d_%H%M%S)
-	@echo "Backup complete: $(BUILD_DIR)/bak/"

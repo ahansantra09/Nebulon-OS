@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include "sha256.h"
 
 /* SHA-256 Constants */
 static const uint32_t K256[64] = {
@@ -38,13 +39,6 @@ static const uint32_t K256[64] = {
 #define EP1(x)        (ROR32(x, 6) ^ ROR32(x, 11) ^ ROR32(x, 25))
 #define SIG0(x)       (ROR32(x, 7) ^ ROR32(x, 18) ^ ((x) >> 3))
 #define SIG1(x)       (ROR32(x, 17) ^ ROR32(x, 19) ^ ((x) >> 10))
-
-typedef struct {
-    uint32_t state[8];
-    uint64_t count;
-    uint8_t  buffer[64];
-    uint32_t buf_len;
-} SHA256_CTX;
 
 static void
 sha256_transform(uint32_t state[8], const uint8_t block[64])

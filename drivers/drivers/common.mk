@@ -1,30 +1,39 @@
-# Common Makefile for all .nbdrv drivers
-# Include this from each driver's Makefile with: include ../../common.mk
+# ================================================================
+#  Common Makefile for all .nbdrv drivers
+#
+#  Per-driver Makefile should contain only:
+#    include ../../common.mk
+#
+#  The driver name is taken from the directory name.
+#  Sources are auto-discovered from src/.
+#  Output goes to build/<name>.nbdrv.
+# ================================================================
+
 ROOT      := /home/ahansantra09/Nebulon-OS
 NBDRV     := $(ROOT)/drivers/nbdrv
 NBDRV_INC := $(NBDRV)/include
-IMG       := $(ROOT)/vm/nebulon.img
-NXFS_TOOL := $(ROOT)/filesystems/nxfs/build/bin/nxfs_tool
-NXFS_OFF  := 2002944
-DEPLOYDIR := /N/Windows/System32/drivers
 
-CC       := gcc
-CFLAGS   := -std=c17 -Wall -Wextra -Werror -fpie -fPIC \
-            -I$(NBDRV_INC) -Iinclude -g -O2
-LDFLAGS  := -shared -T $(NBDRV)/driver.ld -nostdlib
+MK_TOOL   := $(NBDRV)/build/bin/mknbdrv
+DUMP_TOOL := $(NBDRV)/build/bin/dumpnbdrv
 
-BUILD    := $(CURDIR)/build
-OBJ_DIR  := $(BUILD)/obj
+CC        := gcc
+CFLAGS    := -std=c17 -Wall -Wextra -Werror -fpie -fPIC \
+             -I$(NBDRV_INC) -Iinclude -g -O2
+LDFLAGS   := -shared -T $(NBDRV)/driver.ld -nostdlib
 
-# Auto-detect sources from src/ directory
-SRCS     := $(wildcard src/*.c)
-OBJS     := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SRCS))
+BUILD     := $(CURDIR)/build
+OBJ_DIR   := $(BUILD)/obj
 
-# Driver name defaults to directory name
-DRV_NAME := $(notdir $(CURDIR))
-TARGET   := $(BUILD)/$(DRV_NAME).nbdrv
+# Auto-detect sources
+SRCS      := $(wildcard src/*.c)
+OBJS      := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(SRCS))
 
-.PHONY: all clean install
+# Driver name from directory
+DRV_NAME  := $(notdir $(CURDIR))
+ELF       := $(BUILD)/$(DRV_NAME).elf
+TARGET    := $(BUILD)/$(DRV_NAME).nbdrv
+
+.PHONY: all clean dump
 
 all: $(TARGET)
 
@@ -34,16 +43,20 @@ $(OBJ_DIR):
 $(OBJ_DIR)/%.o: src/%.c | $(OBJ_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(TARGET): $(OBJS)
+$(ELF): $(OBJS)
 	mkdir -p $(BUILD)
 	$(CC) $(LDFLAGS) $^ -L$(NBDRV)/build/lib -lnbdrv -o $@
-	@echo "Built: $@"
+
+$(TARGET): $(ELF) $(MK_TOOL)
+	$(MK_TOOL) -i $< -o $@ \
+		--name $(DRV_NAME) \
+		--version 1.0.0 \
+		--vendor "Nebulon-OS" \
+		--flag pnp --flag power --flag dynamic
+	@echo "Built: $(DRV_NAME).nbdrv"
+
+dump: $(TARGET) $(DUMP_TOOL)
+	$(DUMP_TOOL) $(TARGET) --verify
 
 clean:
 	rm -rf $(BUILD)
-
-install: $(TARGET)
-	@if [ ! -f "$(IMG)" ]; then echo "Error: $(IMG) not found"; exit 1; fi
-	@if [ ! -f "$(NXFS_TOOL)" ]; then echo "Error: $(NXFS_TOOL) not found"; exit 1; fi
-	$(NXFS_TOOL) copy-in "$(IMG)" "$(TARGET)" "$(DEPLOYDIR)/$(DRV_NAME).nbdrv" "$(NXFS_OFF)"
-	@echo "Installed: $(DRV_NAME).nbdrv"

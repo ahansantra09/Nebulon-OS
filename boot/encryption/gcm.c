@@ -12,6 +12,9 @@
 #include "aes256.h"
 #include <string.h>
 
+extern void *malloc(unsigned long size);
+extern void free(void *ptr);
+
 /* ============================================================
  * GHASH over GF(2^128)
  *
@@ -61,8 +64,9 @@ static void ghash_mul(uint8_t result[GCM_BLOCK_SIZE],
 
             /* V = V >> 1 */
             uint8_t carry = V[15] & 1;
-            for(j = 15; j > 0; j--)
-                V[j] = (V[j] >> 1) | (V[j-1] << 7);
+            int k;
+            for(k = 15; k > 0; k--)
+                V[k] = (V[k] >> 1) | (V[k-1] << 7);
             V[0] >>= 1;
 
             /* If carry, XOR reduction polynomial */
@@ -173,6 +177,15 @@ void gcm_encrypt(GCM_CTX *ctx,
 
     memcpy(counter, ctx->J0, GCM_BLOCK_SIZE);
 
+    /* Increment counter to J0+1 (first keystream block) */
+    {
+        int k;
+        for(k = GCM_BLOCK_SIZE - 1; k > 0; k--)
+        {
+            if(++counter[k] != 0) break;
+        }
+    }
+
     /* Process AAD (pad if needed) */
     if(ctx->aad_len > 0 && ctx->buf_len > 0)
     {
@@ -185,9 +198,9 @@ void gcm_encrypt(GCM_CTX *ctx,
     /* Encrypt plaintext blocks */
     for(i = 0; i < len; i += GCM_BLOCK_SIZE)
     {
-        /* Increment counter (starts at J0+1) */
-        aes256_encrypt_block(counter, ctx->expanded_key);
+        /* Encrypt: copy counter to enc_counter, then encrypt enc_counter in-place */
         memcpy(enc_counter, counter, GCM_BLOCK_SIZE);
+        aes256_encrypt_block(enc_counter, ctx->expanded_key);
 
         size_t block_len = (len - i < GCM_BLOCK_SIZE) ? (len - i) : GCM_BLOCK_SIZE;
 
@@ -201,9 +214,12 @@ void gcm_encrypt(GCM_CTX *ctx,
         ghash_update_block(ctx, ctx->buf);
 
         /* Increment counter */
-        for(j = GCM_BLOCK_SIZE - 1; j > 0; j--)
         {
-            if(++counter[j] != 0) break;
+            int k;
+            for(k = GCM_BLOCK_SIZE - 1; k > 0; k--)
+            {
+                if(++counter[k] != 0) break;
+            }
         }
     }
 
@@ -236,6 +252,15 @@ int gcm_decrypt(GCM_CTX *ctx,
 
     memcpy(counter, ctx->J0, GCM_BLOCK_SIZE);
 
+    /* Increment counter to J0+1 (first keystream block) */
+    {
+        int k;
+        for(k = GCM_BLOCK_SIZE - 1; k > 0; k--)
+        {
+            if(++counter[k] != 0) break;
+        }
+    }
+
     /* Process AAD (pad if needed) */
     if(ctx->aad_len > 0 && ctx->buf_len > 0)
     {
@@ -256,17 +281,20 @@ int gcm_decrypt(GCM_CTX *ctx,
 
         ghash_update_block(ctx, ctx->buf);
 
-        /* Decrypt */
-        aes256_encrypt_block(counter, ctx->expanded_key);
+        /* Decrypt: copy counter to enc_counter, then encrypt enc_counter in-place */
         memcpy(enc_counter, counter, GCM_BLOCK_SIZE);
+        aes256_encrypt_block(enc_counter, ctx->expanded_key);
 
         for(j = 0; j < block_len; j++)
             plaintext[i + j] = ciphertext[i + j] ^ enc_counter[j];
 
         /* Increment counter */
-        for(j = GCM_BLOCK_SIZE - 1; j > 0; j--)
         {
-            if(++counter[j] != 0) break;
+            int k;
+            for(k = GCM_BLOCK_SIZE - 1; k > 0; k--)
+            {
+                if(++counter[k] != 0) break;
+            }
         }
     }
 
@@ -305,14 +333,20 @@ int gcm_encrypt_one_shot(
     uint8_t *ciphertext,
     uint8_t tag[GCM_TAG_SIZE])
 {
-    GCM_CTX ctx;
+    GCM_CTX *ctx;
 
-    gcm_init(&ctx, key, nonce);
+    ctx = (GCM_CTX *)malloc(sizeof(GCM_CTX));
+    if(!ctx) return -1;
+
+    gcm_init(ctx, key, nonce);
 
     if(aad && aad_len > 0)
-        gcm_update_aad(&ctx, aad, aad_len);
+        gcm_update_aad(ctx, aad, aad_len);
 
-    gcm_encrypt(&ctx, plaintext, ciphertext, pt_len, tag);
+    gcm_encrypt(ctx, plaintext, ciphertext, pt_len, tag);
+
+    memset(ctx, 0, sizeof(GCM_CTX));
+    free(ctx);
 
     return 0;
 }
@@ -325,15 +359,21 @@ int gcm_decrypt_one_shot(
     uint8_t *plaintext,
     const uint8_t tag[GCM_TAG_SIZE])
 {
-    GCM_CTX ctx;
+    GCM_CTX *ctx;
     int rc;
 
-    gcm_init(&ctx, key, nonce);
+    ctx = (GCM_CTX *)malloc(sizeof(GCM_CTX));
+    if(!ctx) return -1;
+
+    gcm_init(ctx, key, nonce);
 
     if(aad && aad_len > 0)
-        gcm_update_aad(&ctx, aad, aad_len);
+        gcm_update_aad(ctx, aad, aad_len);
 
-    rc = gcm_decrypt(&ctx, ciphertext, plaintext, ct_len, tag);
+    rc = gcm_decrypt(ctx, ciphertext, plaintext, ct_len, tag);
+
+    memset(ctx, 0, sizeof(GCM_CTX));
+    free(ctx);
 
     return rc;
 }

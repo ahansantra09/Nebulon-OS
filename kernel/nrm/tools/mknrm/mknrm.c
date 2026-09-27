@@ -80,7 +80,7 @@ MKNRM_ERROR mknrm_build(MKNRM_CONTEXT *ctx)
         return err;
     }
 
-    /* Build imports (stub for now) */
+    /* Build imports */
     err = elf_build_imports(&ctx->elf);
     if (err != MKNRM_SUCCESS) {
         fprintf(stderr, "Error: Failed to build imports\n");

@@ -1,241 +1,121 @@
-#ifndef NAHCI_H
-#define NAHCI_H
-#include "nbdrv.h"
+#pragma once
 
-#define NAHCI_MAX_PORTS 32
-#define NAHCI_MAX_DEVICES 16
-#define NAHCI_CMD_LIST_SIZE 32
-#define NAHCI_FIS_SIZE 256
+#include <nbdrv.h>
+#include <stdint.h>
 
-#define NAHCI_GHC     0x04
-#define NAHCI_IS      0x08
-#define NAHCI_PI      0x0C
-#define NAHCI_VER     0x10
-#define NAHCI_CCC_CTL 0x14
-#define NAHCI_CCC_PORTS 0x18
-#define NAHCI_EM_LOC  0x1C
-#define NAHCI_EM_CTL  0x24
-#define NAHCI_CAP2    0x24
-#define NAHCI_CAP     0x00
+#define AHCI_CAP        0x00
+#define AHCI_GHC        0x04
+#define AHCI_IS         0x08
+#define AHCI_PI         0x0C
+#define AHCI_CMD        0x18
+#define AHCI_SERR       0x30
+#define AHCI_CAP2       0x24
+#define AHCI_BOHC       0x28
 
-#define NAHCI_GHC_HR     (1u << 0)
-#define NAHCI_GHC_IE     (1u << 1)
-#define NAHCI_GHC_AHCIEN (1u << 31)
+#define AHCI_PORT_CMD       0x18
+#define AHCI_PORT_TFD       0x20
+#define AHCI_PORT_SIG       0x24
+#define AHCI_PORT_SSTS      0x28
+#define AHCI_PORT_SCTL      0x2C
+#define AHCI_PORT_SERR      0x30
+#define AHCI_PORT_IS        0x38
+#define AHCI_PORT_IE        0x3C
+#define AHCI_PORT_CMD_ADDR  0x00
+#define AHCI_PORT_CMD_ADDRU 0x04
+#define AHCI_PORT_FBS_ADDR  0x08
+#define AHCI_PORT_FBS_ADDRU 0x0C
 
-#define NAHCI_PxCMD      0x18
-#define NAHCI_PxSCTL     0x2C
-#define NAHCI_PxSERR     0x30
-#define NAHCI_PxSSTS     0x28
-#define NAHCI_PxCI       0x38
-#define NAHCI_PxSNTF     0x3C
-#define NAHCI_PxIS       0x10
-#define NAHCI_PxIE       0x14
-#define NAHCI_PxTFD      0x20
-#define NAHCI_PxSIG      0x24
-#define NAHCI_PxACTIVATE 0x44
-#define NAHCI_PxDEVSLP   0x44
+#define AHCI_GHC_HR         (1u << 0)
+#define AHCI_GHC_IE         (1u << 1)
+#define AHCI_GHC_AE         (1u << 31)
 
-#define NAHCI_PxCMD_ST    (1u << 0)
-#define NAHCI_PxCMD_FRE   (1u << 4)
-#define NAHCI_PxCMD_FR    (1u << 14)
-#define NAHCI_PxCMD_CR    (1u << 15)
+#define AHCI_PORT_CMD_ST    (1u << 0)
+#define AHCI_PORT_CMD_FRE   (1u << 4)
+#define AHCI_PORT_CMD_FR    (1u << 14)
+#define AHCI_PORT_CMD_CR    (1u << 15)
 
-#define NAHCI_PxSSTS_DET_MASK 0x0F
-#define NAHCI_PxSSTS_DET_PRESENT 0x01
-#define NAHCI_PxSSTS_SPD_MASK   0xF0
-#define NAHCI_PxSSTS_IPM_MASK   0xF00
+#define AHCI_PORT_TFD_BSY   0x80
+#define AHCI_PORT_TFD_DRQ   0x08
+#define AHCI_PORT_TFD_ERR   0x01
 
-#define NAHCI_CMD_READ_DMA_EXT  0x25
-#define NAHCI_CMD_WRITE_DMA_EXT 0x35
-#define NAHCI_CMD_CACHE_FLUSH   0xEA
-#define NAHCI_CMD_IDENTIFY      0xEC
-#define NAHCI_CMD_PACKET        0xA0
+#define AHCI_PORT_SSTS_DET_MASK   0x0F
+#define AHCI_PORT_SSTS_DET_PRESENT 0x01
 
-#define NAHCI_FIS_TYPE_REG_H2D  0x27
-#define NAHCI_FIS_TYPE_REG_D2H  0x34
-#define NAHCI_FIS_TYPE_DMA_ACT  0x39
-#define NAHCI_FIS_TYPE_DMA_SETUP 0x41
-#define NAHCI_FIS_TYPE_PIO_SETUP 0x5F
-#define NAHCI_FIS_TYPE_DATA     0x46
+#define AHCI_CMD_READ_DMA_EXT    0x25
+#define AHCI_CMD_WRITE_DMA_EXT   0x35
+#define AHCI_CMD_IDENTIFY_DEVICE 0xEC
+#define AHCI_FIS_TYPE_H2D        0x27
 
-#define NAHCI_IOCTL_QUERY        0x81010000
-#define NAHCI_IOCTL_START        0x81010004
-#define NAHCI_IOCTL_STOP         0x81010008
-#define NAHCI_IOCTL_IDENTIFY     0x8101000C
-#define NAHCI_IOCTL_READ         0x81010010
-#define NAHCI_IOCTL_WRITE        0x81010014
-#define NAHCI_IOCTL_FLUSH        0x81010018
-#define NAHCI_IOCTL_GET_PORT_INFO 0x8101001C
+#define AHCI_MAX_PORTS      32
+#define AHCI_MAX_CMD_SLOTS  32
+#define AHCI_CMD_LIST_SIZE  1024
+#define AHCI_FIS_SIZE       256
+#define AHCI_CMD_TABLE_SIZE 1024
 
-#pragma pack(push, 1)
+#define AHCI_IOCTL_GET_PORT_COUNT    0x200
+#define AHCI_IOCTL_GET_PORT_INFO     0x201
+#define AHCI_IOCTL_GET_TOTAL_SECTORS 0x202
+#define AHCI_IOCTL_GET_SECTOR_SIZE   0x203
 
-typedef struct {
-    uint8_t  fis_type;
-    uint8_t  pmrd_c;
-    uint8_t  command;
-    uint8_t  feature_l;
-    uint8_t  lba_low;
-    uint8_t  lba_mid;
-    uint8_t  lba_high;
-    uint8_t  device;
-    uint8_t  lba_low_exp;
-    uint8_t  lba_mid_exp;
-    uint8_t  lba_high_exp;
-    uint8_t  feature_h;
-    uint8_t  sector_count_l;
-    uint8_t  sector_count_h;
-    uint8_t  _rsvd;
-    uint8_t  control;
-    uint8_t  _rsvd2[4];
-} NAHCI_FIS_REG_H2D;
+typedef struct __attribute__((packed)) {
+    uint8_t cfl;
+    uint8_t a;
+    uint16_t prdtl;
+    uint32_t prdbc;
+    uint64_t ctba;
+    uint32_t reserved;
+} AHCI_CMD_HEADER;
 
-typedef struct {
-    uint8_t  fis_type;
-    uint8_t  status;
-    uint8_t  error;
-    uint8_t  lba_low;
-    uint8_t  lba_mid;
-    uint8_t  lba_high;
-    uint8_t  device;
-    uint8_t  lba_low_exp;
-    uint8_t  lba_mid_exp;
-    uint8_t  lba_high_exp;
-    uint8_t  _rsvd;
-    uint8_t  sector_count_l;
-    uint8_t  sector_count_h;
-    uint8_t  _rsvd2[2];
-    uint8_t  status_h;
-} NAHCI_FIS_REG_D2H;
+typedef struct __attribute__((packed)) {
+    uint8_t fis_type;
+    uint8_t pmport_crio;
+    uint8_t command;
+    uint8_t features_lo;
+    uint8_t lba_low;
+    uint8_t lba_mid;
+    uint8_t lba_high;
+    uint8_t device;
+    uint8_t lba_ext_lo;
+    uint8_t lba_ext_mid;
+    uint8_t lba_ext_high;
+    uint8_t features_hi;
+    uint16_t count;
+    uint8_t icc;
+    uint8_t control;
+    uint8_t reserved[4];
+} AHCI_H2D_FIS;
+
+typedef struct __attribute__((packed)) {
+    uint32_t base_addr_lo;
+    uint32_t base_addr_hi;
+    uint32_t reserved;
+    uint32_t byte_count;
+} AHCI_PRDT_ENTRY;
+
+typedef struct __attribute__((packed)) {
+    AHCI_H2D_FIS cfis;
+    uint8_t padding[44];
+    AHCI_PRDT_ENTRY prdt[1];
+} AHCI_COMMAND_TABLE;
 
 typedef struct {
-    uint8_t  fis_type;
-    uint8_t  _rsvd;
-    uint8_t  status;
-    uint8_t  error;
-    uint32_t lba;
-    uint16_t _rsvd2;
-    uint16_t sector_count;
-    uint32_t _rsvd3;
-    uint8_t  e_status;
-    uint8_t  transfer_count_l;
-    uint8_t  transfer_count_h;
-    uint8_t  _rsvd4;
-} NAHCI_FIS_PIO_SETUP;
-
-typedef struct {
-    uint16_t flags;
-    uint16_t _rsvd;
-    uint32_t buffer_lo;
-    uint32_t buffer_hi;
-    uint32_t _rsvd2;
-    uint32_t transfer_count;
-    uint32_t _rsvd3;
-} NAHCI_FIS_DMA_SETUP;
-
-typedef struct {
-    uint8_t  cfis[16];
-    uint8_t  acmd[16];
-    uint8_t  rsvd[48];
-} NAHCI_CMD_TABLE;
-
-typedef struct {
-    uint32_t opts;
-    uint32_t addr_lo;
-    uint32_t addr_hi;
-    uint32_t _rsvd;
-} NAHCI_PRD;
-
-typedef struct {
-    uint32_t opts;
-    uint32_t base_lo;
-    uint32_t base_hi;
-    uint32_t rsvd;
-    uint32_t dbg_lo;
-    uint32_t dbg_hi;
-    uint32_t rsvd2;
-    uint16_t pktlen;
-    uint16_t _rsvd3;
-} NAHCI_CMD_HEADER;
-
-typedef struct {
-    uint32_t cap;
-    uint32_t ghc;
-    uint32_t is;
-    uint32_t pi;
-    uint32_t vs;
-    uint32_t ccc_ctl;
-    uint32_t ccc_ports;
-    uint32_t em_loc;
-    uint32_t em_ctl;
-    uint32_t cap2;
-    uint32_t bohc;
-    uint8_t  rsvd[0xA4 - 0x2C];
-    uint8_t  nvs[0xFF - 0xA4 + 1];
-    uint8_t  rsvd2[0x180 - 0x100];
-    uint32_t port[32];
-} NAHCI_HBA_MEM;
-
-typedef struct {
-    uint8_t  port_num;
-    uint8_t  active;
-    uint8_t  speed;
-    uint16_t sector_size;
-    uint64_t max_lba;
-    char     serial[20];
-    char     model[40];
-    char     firmware[8];
-} NAHCI_PORT_INFO;
-
-typedef struct {
-    uint64_t lba;
-    uint32_t count;
-    uint8_t  port;
-    void    *buffer;
-} NAHCI_IO_INPUT;
-
-typedef struct {
-    uint32_t capacity_sectors;
-    uint32_t sector_size;
+    volatile uint32_t *abar;
     uint32_t port_count;
-    uint32_t ahci_version;
-} NAHCI_CONTROLLER_INFO;
+    uint32_t ports_implemented;
+    void *cmd_list_virt[AHCI_MAX_PORTS];
+    uint32_t cmd_list_phys[AHCI_MAX_PORTS];
+    void *fis_virt[AHCI_MAX_PORTS];
+    uint32_t fis_phys[AHCI_MAX_PORTS];
+    void *cmd_table_virt[AHCI_MAX_PORTS];
+    uint32_t cmd_table_phys[AHCI_MAX_PORTS];
+} AHCI_CONTROLLER;
 
-#pragma pack(pop)
+typedef struct {
+    AHCI_CONTROLLER *controller;
+    uint32_t port;
+    uint64_t total_sectors;
+    uint32_t sector_size;
+    NB_LOCK lock;
+} AHCI_PORT_DATA;
 
-typedef struct _NAHCI_PORT {
-    volatile uint32_t *virt_addr;
-    uint64_t            phys_addr;
-    NAHCI_CMD_HEADER   *cmd_list;
-    uint64_t            cmd_list_phys;
-    NAHCI_CMD_TABLE    *cmd_tables[NAHCI_CMD_LIST_SIZE];
-    uint64_t            cmd_tables_phys[NAHCI_CMD_LIST_SIZE];
-    void               *fis_recv;
-    uint64_t            fis_recv_phys;
-    uint8_t             port_num;
-    uint8_t             active;
-    uint16_t            sector_size;
-    uint64_t            max_lba;
-    NAHCI_PORT_INFO     info;
-} NAHCI_PORT;
-
-typedef struct _NAHCI_DEVICE_EXT {
-    NB_KERNEL_IFACE    *kernel;
-    NB_DEVICE_OBJECT   *device;
-    NB_LOCK             lock;
-    int                 initialized;
-    int                 running;
-    NAHCI_HBA_MEM      *hba;
-    void               *hba_virt;
-    uint64_t            hba_phys;
-    uint32_t            hba_size;
-    NAHCI_PORT          ports[NAHCI_MAX_PORTS];
-    uint32_t            port_count;
-    uint32_t            cap;
-    uint32_t            version;
-    uint32_t            commands_sent;
-    uint32_t            commands_completed;
-    uint32_t            commands_failed;
-    uint8_t             next_tag;
-} NAHCI_DEVICE_EXT;
-
-#endif
+void nahci_init(NB_KERNEL_IFACE *kernel);

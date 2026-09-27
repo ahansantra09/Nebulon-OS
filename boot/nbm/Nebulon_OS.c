@@ -542,10 +542,6 @@ static int nbm_memcmp(const void *a, const void *b, uint32_t n)
  */
 #ifdef NEBULON_DEBUG
 
-static inline void outb(unsigned short port, unsigned char val)
-{
-    __asm__ __volatile__("outb %0, %1" : : "a"(val), "Nd"(port));
-}
 
 static inline unsigned char inb(unsigned short port)
 {
@@ -561,19 +557,7 @@ static void serial_putc(char c)
     if(timeout > 0) outb(0x3F8, c);
 }
 
-static void DBG_PUTS(const char *s)
-{
-    while (*s) serial_putc(*s++);
-}
 
-static void DBG_PHEX64(uint64_t val)
-{
-    const char hex[] = "0123456789ABCDEF";
-    int i;
-    DBG_PUTS("0x");
-    for (i = 60; i >= 0; i -= 4)
-        serial_putc(hex[(val >> i) & 0xF]);
-}
 
 #define DBG_PUTS(s)      DBG_PUTS(s)
 #define DBG_PHEX64(v)    DBG_PHEX64(v)
@@ -775,11 +759,6 @@ static void *efi_alloc_loader_data(EFI_BOOT_SERVICES *BS, UINTN size)
 {
     UINTN num_pages = (size + 0xFFF) / 0x1000;
     void *buf = NULL;
-    DBG_PUTS("[NBM]   ALLOC_LOADER: pages=");
-    DBG_PHEX64(num_pages);
-    DBG_PUTS(" size=");
-    DBG_PHEX64(size);
-    DBG_PUTS("\r\n");
     EFI_STATUS st = (EFI_STATUS)nebuloader_call_efi(
         (void *)BS->AllocatePages,
         4,
@@ -788,11 +767,6 @@ static void *efi_alloc_loader_data(EFI_BOOT_SERVICES *BS, UINTN size)
         num_pages,
         &buf
     );
-    DBG_PUTS("[NBM]   ALLOC_LOADER: st=");
-    DBG_PHEX64((uint64_t)st);
-    DBG_PUTS(" buf=");
-    DBG_PHEX64((uint64_t)(uintptr_t)buf);
-    DBG_PUTS("\r\n");
     if (efi_error(st))
         return NULL;
     return buf;
@@ -885,11 +859,6 @@ static int nxfs_boot_read_mft_record(
 
     EFI_STATUS st = nxfs_boot_read_cluster(vol, cluster, cluster_buf);
     if (efi_error(st)) {
-        DBG_PUTS("[NBM]   MFT read_cluster fail: cluster=");
-        DBG_PHEX64(cluster);
-        DBG_PUTS(" err=");
-        DBG_PHEX64((uint64_t)st);
-        DBG_PUTS("\r\n");
         efi_free_pool(vol->BS, cluster_buf);
         return -1;
     }
@@ -914,19 +883,6 @@ static int nxfs_boot_read_mft_record(
 
     /* Verify magic */
     if (record->magic != 0x45494C46)  /* "FILE" */ {
-        DBG_PUTS("[NBM]   MFT magic fail: inode=");
-        DBG_PHEX64((uint64_t)inode);
-        DBG_PUTS(" expected=45494C46 got=");
-        DBG_PHEX64((uint64_t)record->magic);
-        DBG_PUTS(" cluster=");
-        DBG_PHEX64(cluster);
-        DBG_PUTS(" off=");
-        DBG_PHEX64((uint64_t)offset_in_cluster);
-        DBG_PUTS(" mft_start=");
-        DBG_PHEX64(vol->header.mft_start);
-        DBG_PUTS(" cs=");
-        DBG_PHEX64(vol->header.cluster_size);
-        DBG_PUTS("\r\n");
         return -1;
     }
 
@@ -1268,41 +1224,20 @@ static EFI_STATUS nxfs_boot_read_file(
     uint64_t *out_size
 )
 {
-    DBG_PUTS("[NBM]   read_file: inode=");
-    DBG_PHEX64(inode);
-    DBG_PUTS("\r\n");
 
     nxfs_mft_record_t *rec = (nxfs_mft_record_t *)efi_alloc_pool(vol->BS, NXFS_MFT_RECORD_SIZE);
-    DBG_PUTS("[NBM]   read_file: after alloc_pool\r\n");
     if (!rec) {
-        DBG_PUTS("[NBM]   read_file: alloc_pool FAILED\r\n");
         return EFI_OUT_OF_RESOURCES;
     }
 
-    DBG_PUTS("[NBM]   read_file: calling read_mft\r\n");
     if (nxfs_boot_read_mft_record(vol, (uint32_t)inode, rec) != 0) {
-        DBG_PUTS("[NBM]   read_file: MFT read FAILED\r\n");
         efi_free_pool(vol->BS, rec);
         return EFI_DEVICE_ERROR;
     }
-    DBG_PUTS("[NBM]   read_file: MFT read OK, magic=");
-    DBG_PHEX64((uint64_t)rec->magic);
-    DBG_PUTS(" attrs_off=");
-    DBG_PHEX64((uint64_t)rec->attrs_offset);
-    DBG_PUTS(" bytes_used=");
-    DBG_PHEX64((uint64_t)rec->bytes_used);
-    DBG_PUTS("\r\n");
 
     /* Get file size from FILE_NAME attribute */
-    DBG_PUTS("[NBM]   read_file: finding FILE_NAME\r\n");
     nxfs_attr_header_t *fn_attr = nxfs_boot_find_attr(rec, ATTR_FILE_NAME);
-    DBG_PUTS("[NBM]   read_file: FILE_NAME result=");
-    DBG_PHEX64((uint64_t)(uintptr_t)fn_attr);
-    DBG_PUTS("\r\n");
     if (!fn_attr) {
-        DBG_PUTS("[NBM]   read_file: FILE_NAME attr not found for inode=");
-        DBG_PHEX64(inode);
-        DBG_PUTS("\r\n");
         efi_free_pool(vol->BS, rec);
         return EFI_NOT_FOUND;
     }
@@ -1310,9 +1245,6 @@ static EFI_STATUS nxfs_boot_read_file(
     nxfs_attr_filename_t *fn = (nxfs_attr_filename_t *)((uint8_t *)fn_attr + sizeof(nxfs_attr_header_t));
     uint64_t file_size = fn->file_size;
 
-    DBG_PUTS("[NBM]   read_file: file_size=");
-    DBG_PHEX64(file_size);
-    DBG_PUTS("\r\n");
 
     if (file_size == 0) {
         *out_buf = NULL;
@@ -1322,18 +1254,11 @@ static EFI_STATUS nxfs_boot_read_file(
     }
 
     /* Find DATA attribute */
-    DBG_PUTS("[NBM]   read_file: finding DATA attr\r\n");
     nxfs_attr_header_t *data_attr = nxfs_boot_find_attr(rec, ATTR_DATA);
-    DBG_PUTS("[NBM]   read_file: DATA result=");
-    DBG_PHEX64((uint64_t)(uintptr_t)data_attr);
     if (!data_attr) {
-        DBG_PUTS(" NULL\r\n");
         efi_free_pool(vol->BS, rec);
         return EFI_NOT_FOUND;
     }
-    DBG_PUTS(" non_res=");
-    DBG_PHEX64((uint64_t)data_attr->non_resident);
-    DBG_PUTS("\r\n");
 
     void *file_buf = NULL;
     EFI_STATUS st;
@@ -1362,68 +1287,40 @@ static EFI_STATUS nxfs_boot_read_file(
 
     /* Non-resident: parse data runs */
     nxfs_attr_nonres_t *nr = (nxfs_attr_nonres_t *)((uint8_t *)data_attr + sizeof(nxfs_attr_header_t));
-    DBG_PUTS("[NBM]   read_file: non-res, data_runs_off=");
-    DBG_PHEX64((uint64_t)nr->data_runs_offset);
-    DBG_PUTS(" attr_len=");
-    DBG_PHEX64((uint64_t)data_attr->length);
-    DBG_PUTS("\r\n");
     const uint8_t *run_data = (const uint8_t *)nr + nr->data_runs_offset;
     uint32_t run_size = data_attr->length - sizeof(nxfs_attr_header_t) - nr->data_runs_offset;
 
-    DBG_PUTS("[NBM]   read_file: run_size=");
-    DBG_PHEX64((uint64_t)run_size);
-    DBG_PUTS("\r\n");
 
     nxfs_data_run_t *runs = (nxfs_data_run_t *)efi_alloc_pool(vol->BS, NXFS_MAX_EXTENTS * sizeof(nxfs_data_run_t));
     if (!runs) {
-        DBG_PUTS("[NBM]   read_file: runs alloc FAILED\r\n");
         efi_free_pool(vol->BS, rec);
         return EFI_OUT_OF_RESOURCES;
     }
     uint32_t run_count = nxfs_boot_parse_data_runs(run_data, run_size, runs, NXFS_MAX_EXTENTS);
 
-    DBG_PUTS("[NBM]   read_file: run_count=");
-    DBG_PHEX64((uint64_t)run_count);
-    DBG_PUTS("\r\n");
 
     /* Allocate file buffer */
     file_buf = efi_alloc_pool(vol->BS, (UINTN)file_size);
-    DBG_PUTS("[NBM]   read_file: file_buf=");
-    DBG_PHEX64((uint64_t)(uintptr_t)file_buf);
     if (!file_buf) {
-        DBG_PUTS(" NULL\r\n");
         efi_free_pool(vol->BS, rec);
         return EFI_OUT_OF_RESOURCES;
     }
-    DBG_PUTS("\r\n");
 
     /* Zero entire buffer */
     for (uint64_t i = 0; i < file_size; i++)
         ((uint8_t *)file_buf)[i] = 0;
-    DBG_PUTS("[NBM]   read_file: zeroed\r\n");
 
     /* Allocate cluster read buffer */
     void *cluster_buf = efi_alloc_pool(vol->BS, vol->header.cluster_size);
-    DBG_PUTS("[NBM]   read_file: cluster_buf=");
-    DBG_PHEX64((uint64_t)(uintptr_t)cluster_buf);
     if (!cluster_buf) {
-        DBG_PUTS(" NULL\r\n");
         efi_free_pool(vol->BS, file_buf);
         efi_free_pool(vol->BS, rec);
         return EFI_OUT_OF_RESOURCES;
     }
-    DBG_PUTS("\r\n");
 
     /* Read data through runs */
     uint64_t file_offset = 0;
     for (uint32_t r = 0; r < run_count; r++) {
-        DBG_PUTS("[NBM]   read_file: run[");
-        DBG_PHEX64((uint64_t)r);
-        DBG_PUTS("] offset=");
-        DBG_PHEX64((uint64_t)runs[r].offset);
-        DBG_PUTS(" len=");
-        DBG_PHEX64((uint64_t)runs[r].length);
-        DBG_PUTS("\r\n");
         for (uint64_t c = 0; c < runs[r].length; c++) {
             uint64_t cl = (uint64_t)(runs[r].offset + (int64_t)c);
             st = nxfs_boot_read_cluster(vol, cl, cluster_buf);
@@ -1771,10 +1668,8 @@ nbm_main(
 
     g_nbm_ctx = Context;
 
-    DBG_PUTS("[NBM] nbm_main entered\r\n");
 
     if(Context == NULL) {
-        DBG_PUTS("[NBM] Context NULL, aborting\r\n");
         return EFI_ABORTED;
     }
 
@@ -1926,11 +1821,7 @@ nbm_main(
     NB_LOG("NBM0029", NVTX_SEVERITY_INFO, "NBM_", "nbm", "drv_load",
            "Resolving nxfs.nbdrv path");
 
-    DBG_PUTS("[NBM] Resolving nxfs.nbdrv...\r\n");
     uint64_t nxfs_drv_inode = nxfs_boot_resolve_path(&vol, NXFS_DRV_PATH_NXFS);
-    DBG_PUTS("[NBM] nxfs.nbdrv inode = ");
-    DBG_PHEX64(nxfs_drv_inode);
-    DBG_PUTS("\r\n");
 
     void *NxfsDrvBuffer = NULL;
     uint64_t NxfsDrvFileSize = 0;
@@ -1944,25 +1835,15 @@ nbm_main(
         if (efi_error(Status) || NxfsDrvFileSize == 0) {
             NB_LOGFAIL("NBM0031", NVTX_SEVERITY_WARN, "NBM_", "nbm", "drv_load",
                        "nxfs.nbdrv read failed", (uint32_t)Status);
-            DBG_PUTS("[NBM] nxfs.nbdrv read FAILED, status=");
-            DBG_PHEX64((uint64_t)Status);
-            DBG_PUTS(" size=");
-            DBG_PHEX64(NxfsDrvFileSize);
-            DBG_PUTS("\r\n");
             NxfsDrvBuffer = NULL;
             NxfsDrvFileSize = 0;
         } else {
-            DBG_PUTS("[NBM] nxfs.nbdrv loaded OK, size=");
-            DBG_PHEX64(NxfsDrvFileSize);
-            DBG_PUTS("\r\n");
         }
     } else {
         NB_LOG("NBM0033", NVTX_SEVERITY_WARN, "NBM_", "nbm", "drv_load",
                "nxfs.nbdrv not found on NXFS");
-        DBG_PUTS("[NBM] nxfs.nbdrv NOT FOUND\r\n");
     }
 
-    DBG_PUTS("[NBM] --- Starting Step 4.6: Load additional drivers ---\r\n");
 
     /*
      * =====================================================
@@ -1987,39 +1868,65 @@ nbm_main(
          * (pointers aren't relocated), so we use a stack array
          * and assign pointers at runtime.
          */
-        static char P0[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','p','c','i','.','n','b','d','r','v', 0 };
-        static char P1[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','l','o','g','.','n','b','d','r','v', 0 };
-        static char P2[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','a','h','c','i','.','n','b','d','r','v', 0 };
-        static char P3[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','s','t','o','r','p','o','r','t','.','n','b','d','r','v', 0 };
-        static char P4[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','s','t','o','r','a','g','e','.','n','b','d','r','v', 0 };
-        static char P5[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','d','i','s','k','.','n','b','d','r','v', 0 };
-        static char P6[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','p','a','r','t','m','g','r','.','n','b','d','r','v', 0 };
-        static char P7[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','v','o','l','m','g','r','.','n','b','d','r','v', 0 };
-        static char P8[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','m','o','u','n','t','.','n','b','d','r','v', 0 };
+        static char P0[]  = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','a','h','c','i','.','n','b','d','r','v', 0 };
+        static char P1[]  = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','v','i','r','t','i','o','b','l','k','.','n','b','d','r','v', 0 };
+        static char P2[]  = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','d','i','s','k','.','n','b','d','r','v', 0 };
+        static char P3[]  = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','p','a','r','t','i','t','i','o','n','.','n','b','d','r','v', 0 };
+        static char P4[]  = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','x','f','s','.','n','b','d','r','v', 0 };
+        static char P5[]  = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','h','d','d','.','n','b','d','r','v', 0 };
+        static char P6[]  = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','s','s','d','.','n','b','d','r','v', 0 };
+        static char P7[]  = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','b','l','o','c','k','.','n','b','d','r','v', 0 };
+        static char P8[]  = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','g','p','t','.','n','b','d','r','v', 0 };
+        static char P9[]  = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','m','b','r','.','n','b','d','r','v', 0 };
+        static char P10[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','f','a','t','3','2','.','n','b','d','r','v', 0 };
+        static char P11[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','e','x','f','a','t','.','n','b','d','r','v', 0 };
+        static char P12[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','n','t','f','s','.','n','b','d','r','v', 0 };
+        static char P13[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','c','l','a','s','s','p','n','p','.','n','b','d','r','v', 0 };
+        static char P14[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','n','v','m','e','.','n','b','d','r','v', 0 };
+        static char P15[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','s','c','s','i','.','n','b','d','r','v', 0 };
+        static char P16[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','s','a','s','.','n','b','d','r','v', 0 };
+        static char P17[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','u','s','b','s','t','o','r','.','n','b','d','r','v', 0 };
+        static char P18[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','u','s','b','u','a','s','.','n','b','d','r','v', 0 };
+        static char P19[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','v','i','r','t','i','o','s','c','s','i','.','n','b','d','r','v', 0 };
+        static char P20[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','s','t','o','r','p','o','r','t','.','n','b','d','r','v', 0 };
+        static char P21[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','v','o','l','m','g','r','.','n','b','d','r','v', 0 };
+        static char P22[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','v','o','l','s','n','a','p','.','n','b','d','r','v', 0 };
+        static char P23[] = { '/','N','e','b','u','l','o','n','/','S','y','s','t','e','m','3','2','/','d','r','i','v','e','r','s','/','n','a','t','a','.','n','b','d','r','v', 0 };
 
         /* Stack-allocated pointer arrays — safe from relocation bugs */
-        char *drv_paths[9];
-        char *drv_names[9];
-        drv_paths[0] = P0;  drv_names[0] = "npci";
-        drv_paths[1] = P1;  drv_names[1] = "nlog";
-        drv_paths[2] = P2;  drv_names[2] = "nahci";
-        drv_paths[3] = P3;  drv_names[3] = "nstorport";
-        drv_paths[4] = P4;  drv_names[4] = "nstorage";
-        drv_paths[5] = P5;  drv_names[5] = "ndisk";
-        drv_paths[6] = P6;  drv_names[6] = "npartmgr";
-        drv_paths[7] = P7;  drv_names[7] = "nvolmgr";
-        drv_paths[8] = P8;  drv_names[8] = "nmount";
-        #define NUM_EXTRA_DRIVERS 9
+        char *drv_paths[24];
+        char *drv_names[24];
+        drv_paths[0]  = P0;   drv_names[0]  = "nahci";
+        drv_paths[1]  = P1;   drv_names[1]  = "nvirtioblk";
+        drv_paths[2]  = P2;   drv_names[2]  = "ndisk";
+        drv_paths[3]  = P3;   drv_names[3]  = "npartition";
+        drv_paths[4]  = P4;   drv_names[4]  = "nxfs";
+        drv_paths[5]  = P5;   drv_names[5]  = "nhdd";
+        drv_paths[6]  = P6;   drv_names[6]  = "nssd";
+        drv_paths[7]  = P7;   drv_names[7]  = "nblock";
+        drv_paths[8]  = P8;   drv_names[8]  = "ngpt";
+        drv_paths[9]  = P9;   drv_names[9]  = "nmbr";
+        drv_paths[10] = P10;  drv_names[10] = "nfat32";
+        drv_paths[11] = P11;  drv_names[11] = "nexfat";
+        drv_paths[12] = P12;  drv_names[12] = "nntfs";
+        drv_paths[13] = P13;  drv_names[13] = "nclasspnp";
+        drv_paths[14] = P14;  drv_names[14] = "nnvme";
+        drv_paths[15] = P15;  drv_names[15] = "nscsi";
+        drv_paths[16] = P16;  drv_names[16] = "nsas";
+        drv_paths[17] = P17;  drv_names[17] = "nusbstor";
+        drv_paths[18] = P18;  drv_names[18] = "nusbuas";
+        drv_paths[19] = P19;  drv_names[19] = "nvirtioscsi";
+        drv_paths[20] = P20;  drv_names[20] = "nstorport";
+        drv_paths[21] = P21;  drv_names[21] = "nvolmgr";
+        drv_paths[22] = P22;  drv_names[22] = "nvolsnap";
+        drv_paths[23] = P23;  drv_names[23] = "nata";
+        #define NUM_EXTRA_DRIVERS 24
 
         for (uint32_t d = 0; d < NUM_EXTRA_DRIVERS && driver_list_count < MAX_DRIVER_LIST_ENTRIES; d++) {
-            DBG_PUTS("[NBM] Resolving: ");
-            DBG_PUTS(drv_paths[d]);
-            DBG_PUTS("\r\n");
 
             uint64_t drv_inode = nxfs_boot_resolve_path(&vol, drv_paths[d]);
 
             if (drv_inode == 0) {
-                DBG_PUTS("[NBM]   not found\r\n");
                 continue;
             }
 
@@ -2028,13 +1935,9 @@ nbm_main(
             Status = nxfs_boot_read_file(&vol, drv_inode, &drv_buffer, &drv_size);
 
             if (efi_error(Status) || drv_size == 0 || drv_buffer == NULL) {
-                DBG_PUTS("[NBM]   read failed\r\n");
                 continue;
             }
 
-            DBG_PUTS("[NBM]   loaded, size=");
-            DBG_PHEX64(drv_size);
-            DBG_PUTS("\r\n");
 
             /* Populate driver list entry */
             NKRN_DRIVER_ENTRY *entry = &driver_list[driver_list_count];
@@ -2051,14 +1954,9 @@ nbm_main(
             driver_list_count++;
         }
 
-        DBG_PUTS("[NBM] Driver list: ");
-        DBG_PHEX64(driver_list_count);
-        DBG_PUTS(" drivers\r\n");
     } else {
-        DBG_PUTS("[NBM] Failed to allocate driver list\r\n");
     }
 
-    DBG_PUTS("[NBM] --- Step 4.6 done ---\r\n");
 
     /*
      * =====================================================
@@ -2071,7 +1969,6 @@ nbm_main(
      * access the driver binaries.
      * =====================================================
      */
-    DBG_PUTS("[NBM] --- Starting Step 4.7: Migrate to EfiLoaderData ---\r\n");
 
     /* Compute total data size: all extra drivers + nxfs.nbdrv */
     uint64_t total_drv_size = 0;
@@ -2081,9 +1978,6 @@ nbm_main(
     if (NxfsDrvBuffer != NULL && NxfsDrvFileSize > 0) {
         total_drv_size += NxfsDrvFileSize;
     }
-    DBG_PUTS("[NBM]   total_drv_size=");
-    DBG_PHEX64(total_drv_size);
-    DBG_PUTS("\r\n");
 
     /* Single AllocatePages call for all driver data */
     void *drv_blob = NULL;
@@ -2092,9 +1986,6 @@ nbm_main(
     }
 
     if (drv_blob) {
-        DBG_PUTS("[NBM]   drv_blob=");
-        DBG_PHEX64((uint64_t)(uintptr_t)drv_blob);
-        DBG_PUTS("\r\n");
 
         /* Copy each extra driver into the blob, update saved addresses */
         uint64_t blob_offset = 0;
@@ -2118,13 +2009,9 @@ nbm_main(
             NxfsDrvBuffer = (void *)dst;
         }
 
-        DBG_PUTS("[NBM]   migration OK\r\n");
     } else {
-        DBG_PUTS("[NBM]   drv_blob alloc FAILED\r\n");
     }
 
-    DBG_PUTS("[NBM] --- Step 4.7 done ---\r\n");
-    DBG_PUTS("[NBM] --- Starting Step 5: ELF parse ---\r\n");
 
 
     /*
@@ -2136,7 +2023,6 @@ nbm_main(
     NB_LOG("NBM0014", NVTX_SEVERITY_INFO, "NBM_", "nbm", "elf_parse",
            "Validating kernel header");
 
-    DBG_PUTS("[NBM] Step 5: parse kernel format...\r\n");
 
     NKRN_HEADER *NkrnHdr = (NKRN_HEADER *)KernelBuffer;
 
@@ -2144,23 +2030,9 @@ nbm_main(
     {
         NB_LOGFAIL("NBM0015", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "elf_parse",
                    "Kernel format not NKRN", 0);
-        DBG_PUTS("[NBM] FATAL: kernel is not NKRN format\r\n");
         return EFI_INVALID_PARAMETER;
     }
 
-    DBG_PUTS("[NBM] NKRN v");
-    DBG_PHEX64(NkrnHdr->version_major);
-    DBG_PUTS(".");
-    DBG_PHEX64(NkrnHdr->version_minor);
-    DBG_PUTS(" sections=");
-    DBG_PHEX64(NkrnHdr->section_count);
-    DBG_PUTS(" relocs=");
-    DBG_PHEX64(NkrnHdr->relocation_count);
-    DBG_PUTS(" preferred_base=");
-    DBG_PHEX64(NkrnHdr->preferred_base);
-    DBG_PUTS(" entry_off=");
-    DBG_PHEX64(NkrnHdr->entry_point);
-    DBG_PUTS("\r\n");
 
     NB_LOG("NBM0016", NVTX_SEVERITY_INFO, "NBM_", "nbm", "elf_parse",
            "Kernel entry point parsed");
@@ -2182,9 +2054,6 @@ nbm_main(
                         NkrnHdr->section_table_offset);
     }
 
-    DBG_PUTS("[NBM]   section_table at off=");
-    DBG_PHEX64(NkrnHdr->section_table_offset);
-    DBG_PUTS("\r\n");
 
     /* Zero BSS for sections where memory_size > file_size */
     if(NkrnSections != NULL)
@@ -2198,11 +2067,6 @@ nbm_main(
                 uint64_t bss_len = Sec->memory_size - Sec->file_size;
                 for(uint64_t b = 0; b < bss_len; b++)
                     BssStart[b] = 0;
-                DBG_PUTS("[NBM]   section[");
-                DBG_PHEX64(s);
-                DBG_PUTS("] BSS zeroed, len=");
-                DBG_PHEX64(bss_len);
-                DBG_PUTS("\r\n");
             }
         }
     }
@@ -2220,11 +2084,6 @@ nbm_main(
 
         uint64_t Delta = (uint64_t)KernelBuffer - NkrnHdr->preferred_base;
 
-        DBG_PUTS("[NBM]   applying ");
-        DBG_PHEX64(NkrnHdr->relocation_count);
-        DBG_PUTS(" relocations, delta=");
-        DBG_PHEX64(Delta);
-        DBG_PUTS("\r\n");
 
         for(uint32_t r = 0; r < NkrnHdr->relocation_count; r++)
         {
@@ -2254,9 +2113,6 @@ nbm_main(
     }
 
     uint64_t FinalEntryPoint = (uint64_t)KernelBuffer + NkrnHdr->entry_point;
-    DBG_PUTS("[NBM] Step 5 done, FinalEP=");
-    DBG_PHEX64(FinalEntryPoint);
-    DBG_PUTS("\r\n");
 
     NB_LOG("NBM0017", NVTX_SEVERITY_INFO, "NBM_", "nbm", "kern_load",
            "Kernel NKRN loaded");
@@ -2268,7 +2124,6 @@ nbm_main(
      * =====================================================
      */
 
-    DBG_PUTS("[NBM] Step 6: GOP...\r\n");
     EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop = NULL;
 
     Status = (EFI_STATUS)nebuloader_call_efi(
@@ -2321,9 +2176,6 @@ nbm_main(
                "No GOP found");
     }
 
-    DBG_PUTS("[NBM] Step 6 done, FB=");
-    DBG_PHEX64(FramebufferAddr);
-    DBG_PUTS("\r\n");
 
 
     /*
@@ -2367,9 +2219,6 @@ nbm_main(
     }
 
 
-    DBG_PUTS("[NBM] Step 7 done, RSDP=");
-    DBG_PHEX64(RsdpAddress);
-    DBG_PUTS("\r\n");
 
 
     /*
@@ -2402,9 +2251,6 @@ nbm_main(
 
     NB_LOG("NBM0023", NVTX_SEVERITY_INFO, "NBM_", "nbm", "memmap",
            "Memory map collected");
-    DBG_PUTS("[NBM] Step 8 done, memmap entries=");
-    DBG_PHEX64(MemoryMapSize / DescriptorSize);
-    DBG_PUTS("\r\n");
 
 
     /*
@@ -2419,7 +2265,6 @@ nbm_main(
      * after memory map collection which can corrupt OVMF state.
      * =====================================================
      */
-    DBG_PUTS("[NBM] Skipping NCFG reset (two-stage safe)\r\n");
 
 
     /*
@@ -2461,7 +2306,6 @@ nbm_main(
 
     NB_LOG("NBM0028", NVTX_SEVERITY_INFO, "NBM_", "nbm", "boot_ctx",
            "Boot context built");
-    DBG_PUTS("[NBM] Step 9 done, context built\r\n");
 
     /*
      * =====================================================
@@ -2470,7 +2314,6 @@ nbm_main(
      */
 
     NB_SHUTDOWN();
-    DBG_PUTS("[NBM] Step 10: calling ExitBootServices...\r\n");
 
     Status = (EFI_STATUS)nebuloader_call_efi(
         (void *)BS->ExitBootServices,
@@ -2515,11 +2358,9 @@ nbm_main(
      * =====================================================
      */
 
-    static uint8_t boot_stack[0x8000] __attribute__((aligned(16)));
+    static uint8_t boot_stack[0x40000] __attribute__((aligned(16)));
     uint64_t boot_stack_end_val = (uint64_t)&boot_stack[sizeof(boot_stack)];
 
-    DBG_PHEX64(FinalEntryPoint);
-    DBG_PUTS("\r\n");
 
     __asm__ __volatile__(
         "cli\n"

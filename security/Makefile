@@ -157,23 +157,23 @@ install: build
 	@echo "Installed to $(INSTALL_TOOLS)/ and $(INSTALL_TESTS)/"
 
 # ============================================================
-# Deploy
+# Sign
 #
 # Mounts the EFI partition from the boot image via loop,
 # signs all .nvtx, .nbm, .nbt, .ncfg files and nebuloader.efi in-place.
 # Does NOT sign BOOTX64.EFI (it is the root of trust).
 #
 # Usage:
-#   make deploy                    sign on default image
-#   make deploy IMG=/path/to.img   sign on custom image
+#   make sign                    sign on default image
+#   make sign IMG=/path/to.img   sign on custom image
 #
 # Requires: sudo (for losetup, mount, umount)
 # ============================================================
 
-.PHONY: deploy
+.PHONY: sign
 
-deploy: $(SIGN_TOOL)
-	@echo "Deploying signatures on $(IMG)..."
+sign: $(SIGN_TOOL)
+	@echo "Signing EFI partition on $(IMG)..."
 	@LOOP=$$(sudo losetup -Pf --show "$(IMG)"); \
 	PART="$${LOOP}p1"; \
 	mkdir -p "$(MOUNT_POINT)"; \
@@ -181,9 +181,14 @@ deploy: $(SIGN_TOOL)
 	echo "Mounted $${PART}"; \
 	FOUND=0; \
 	if [ -f "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi" ]; then \
-		echo "  Signing (full): nebuloader.efi"; \
-		sudo "$(SIGN_TOOL)" -in "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi" --verify; \
-		if [ $$? -eq 0 ]; then FOUND=$$((FOUND + 1)); fi; \
+		MAGIC=$$(sudo xxd -l 4 -p "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi"); \
+		if [ "$$MAGIC" = "4e42454e" ]; then \
+			echo "  Skipping: nebuloader.efi (encrypted)"; \
+		else \
+			echo "  Signing (full): nebuloader.efi"; \
+			sudo "$(SIGN_TOOL)" -in "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi"; \
+			if [ $$? -eq 0 ]; then FOUND=$$((FOUND + 1)); fi; \
+		fi; \
 	fi; \
 	for f in $$(sudo find "$(MOUNT_POINT)" -name '*.nvtx' -type f 2>/dev/null); do \
 		echo "  Signing (nvtx header): $$f"; \
@@ -191,6 +196,11 @@ deploy: $(SIGN_TOOL)
 		if [ $$? -eq 0 ]; then FOUND=$$((FOUND + 1)); fi; \
 	done; \
 	for f in $$(sudo find "$(MOUNT_POINT)" -name '*.nbm' -type f 2>/dev/null); do \
+		MAGIC=$$(sudo xxd -l 4 -p "$$f"); \
+		if [ "$$MAGIC" = "4e42454e" ]; then \
+			echo "  Skipping: $$(basename $$f) (encrypted)"; \
+			continue; \
+		fi; \
 		echo "  Signing (full): $$f"; \
 		sudo "$(SIGN_TOOL)" -in "$$f"; \
 		if [ $$? -eq 0 ]; then FOUND=$$((FOUND + 1)); fi; \
@@ -210,54 +220,6 @@ deploy: $(SIGN_TOOL)
 	sudo umount "$(MOUNT_POINT)"; \
 	sudo losetup -d "$${LOOP}"; \
 	echo "Done."
-
-# ============================================================
-# Sign
-#
-# Signs all component files in the build tree (not on disk).
-# Run this after building all components, before deploying.
-#
-# Signs: nebulon.nbt, *.nbm, boot.ncfg, nebuloader.efi
-# Does NOT sign BOOTX64.EFI (root of trust).
-#
-# Usage: make sign
-# ============================================================
-
-.PHONY: sign
-
-sign: $(SIGN_TOOL)
-	@echo "Signing all components..."
-	@FOUND=0; \
-	if [ -f "$(ROOT)/boot/nbt/nebulon.nbt" ]; then \
-		echo "  Signing nebulon.nbt"; \
-		"$(SIGN_TOOL)" -in "$(ROOT)/boot/nbt/nebulon.nbt"; \
-		FOUND=$$((FOUND + 1)); \
-	fi; \
-	for f in $(ROOT)/boot/nbm/build/bin/*.nbm; do \
-		if [ -f "$$f" ]; then \
-			echo "  Signing $$(basename $$f)"; \
-			"$(SIGN_TOOL)" -in "$$f"; \
-			FOUND=$$((FOUND + 1)); \
-		fi; \
-	done; \
-	if [ -f "$(ROOT)/boot/ncfg/build/boot.ncfg" ]; then \
-		echo "  Signing boot.ncfg"; \
-		"$(SIGN_TOOL)" -in "$(ROOT)/boot/ncfg/build/boot.ncfg" --ncfg; \
-		FOUND=$$((FOUND + 1)); \
-	fi; \
-	for f in $(ROOT)/boot/nvtx/build/bin/*.nvtx; do \
-		if [ -f "$$f" ]; then \
-			echo "  Signing $$(basename $$f)"; \
-			"$(SIGN_TOOL)" -in "$$f" --nvtx; \
-			FOUND=$$((FOUND + 1)); \
-		fi; \
-	done; \
-	if [ -f "$(ROOT)/boot/nebuloader/build/nebuloader.efi" ]; then \
-		echo "  Signing nebuloader.efi"; \
-		"$(SIGN_TOOL)" -in "$(ROOT)/boot/nebuloader/build/nebuloader.efi"; \
-		FOUND=$$((FOUND + 1)); \
-	fi; \
-	echo "Signed $$FOUND file(s)"
 
 
 # ============================================================

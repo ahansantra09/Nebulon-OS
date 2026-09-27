@@ -287,7 +287,85 @@ elf_build_imports(
     MKNKRN_ELF *image
 )
 {
-    (void)image;
+    if(image == NULL)
+    {
+        return MKNKRN_ERROR_INVALID_PARAMETER;
+    }
+
+    Elf64_Sym *syms = image->dynamic_symbols ?
+        image->dynamic_symbols : image->symbols;
+
+    uint32_t count = image->dynamic_symbol_count ?
+        image->dynamic_symbol_count : image->symbol_count;
+
+    if(syms == NULL || count == 0)
+    {
+        image->imports = NULL;
+        image->import_count = 0;
+        return MKNKRN_SUCCESS;
+    }
+
+    uint32_t needed = 0;
+
+    for(uint32_t i = 1; i < count; i++)
+    {
+        if(syms[i].st_shndx == SHN_UNDEF && syms[i].st_name != 0)
+        {
+            const char *name = elf_symbol_name(image, &syms[i],
+                image->dynamic_symbols != NULL);
+            if(name && name[0] != '\0' &&
+               strcmp(name, "_GLOBAL_OFFSET_TABLE_") != 0)
+            {
+                needed++;
+            }
+        }
+    }
+
+    if(needed == 0)
+    {
+        image->imports = NULL;
+        image->import_count = 0;
+        return MKNKRN_SUCCESS;
+    }
+
+    image->imports = MKNKRN_MALLOC(needed * sizeof(NKRN_IMPORT));
+    if(image->imports == NULL)
+    {
+        return MKNKRN_ERROR_OUT_OF_MEMORY;
+    }
+
+    memset(image->imports, 0, needed * sizeof(NKRN_IMPORT));
+
+    image->import_count = 0;
+
+    for(uint32_t i = 1; i < count; i++)
+    {
+        if(syms[i].st_shndx != SHN_UNDEF || syms[i].st_name == 0)
+        {
+            continue;
+        }
+
+        const char *name = elf_symbol_name(image, &syms[i],
+            image->dynamic_symbols != NULL);
+        if(name == NULL || name[0] == '\0')
+        {
+            continue;
+        }
+        if(strcmp(name, "_GLOBAL_OFFSET_TABLE_") == 0)
+        {
+            continue;
+        }
+
+        NKRN_IMPORT *imp = &image->imports[image->import_count];
+
+        strncpy(imp->library, "unknown", 63);
+        strncpy(imp->symbol, name, 63);
+        imp->patch_offset = 0;
+        imp->address = NULL;
+
+        image->import_count++;
+    }
+
     return MKNKRN_SUCCESS;
 }
 
@@ -297,7 +375,92 @@ elf_build_exports(
     MKNKRN_ELF *image
 )
 {
-    (void)image;
+    if(image == NULL)
+    {
+        return MKNKRN_ERROR_INVALID_PARAMETER;
+    }
+
+    Elf64_Sym *syms = image->dynamic_symbols ?
+        image->dynamic_symbols : image->symbols;
+
+    uint32_t count = image->dynamic_symbol_count ?
+        image->dynamic_symbol_count : image->symbol_count;
+
+    if(syms == NULL || count == 0)
+    {
+        image->exports = NULL;
+        image->export_count = 0;
+        return MKNKRN_SUCCESS;
+    }
+
+    uint32_t needed = 0;
+
+    for(uint32_t i = 1; i < count; i++)
+    {
+        if(syms[i].st_shndx == SHN_UNDEF)
+        {
+            continue;
+        }
+
+        int binding = ELF64_ST_BIND(syms[i].st_info);
+        int type = ELF64_ST_TYPE(syms[i].st_info);
+
+        if((binding == STB_GLOBAL || binding == STB_WEAK) &&
+           (type == STT_FUNC || type == STT_OBJECT || type == STT_NOTYPE))
+        {
+            needed++;
+        }
+    }
+
+    if(needed == 0)
+    {
+        image->exports = NULL;
+        image->export_count = 0;
+        return MKNKRN_SUCCESS;
+    }
+
+    image->exports = MKNKRN_MALLOC(needed * sizeof(NKRN_EXPORT));
+    if(image->exports == NULL)
+    {
+        return MKNKRN_ERROR_OUT_OF_MEMORY;
+    }
+
+    memset(image->exports, 0, needed * sizeof(NKRN_EXPORT));
+
+    image->export_count = 0;
+
+    for(uint32_t i = 1; i < count; i++)
+    {
+        if(syms[i].st_shndx == SHN_UNDEF)
+        {
+            continue;
+        }
+
+        int binding = ELF64_ST_BIND(syms[i].st_info);
+        int type = ELF64_ST_TYPE(syms[i].st_info);
+
+        if((binding == STB_GLOBAL || binding == STB_WEAK) &&
+           (type == STT_FUNC || type == STT_OBJECT || type == STT_NOTYPE))
+        {
+            NKRN_EXPORT *exp = &image->exports[image->export_count];
+
+            const char *name = elf_symbol_name(image, &syms[i],
+                image->dynamic_symbols != NULL);
+            if(name && name[0] != '\0')
+            {
+                strncpy(exp->symbol, name, 63);
+            }
+            else
+            {
+                snprintf(exp->symbol, 64, "export_%u", image->export_count);
+            }
+
+            exp->address = syms[i].st_value;
+
+            image->export_count++;
+        }
+    }
+
     return MKNKRN_SUCCESS;
 }
 

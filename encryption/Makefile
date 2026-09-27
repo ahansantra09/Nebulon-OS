@@ -31,6 +31,8 @@ TOOL_DIR   = $(BUILD_DIR)/tools
 SRC_DIR    = $(ROOT)/encryption/src
 TOOL_SRC   = $(ROOT)/encryption/tools
 INC_DIR    = $(ROOT)/encryption/include
+INSTALL_TOOLS = $(ROOT)/tools
+INSTALL_TESTS = $(ROOT)/tests
 
 OBJS = $(OBJ_DIR)/neb_encryption.o
 LIB_STATIC = $(LIB_DIR)/libnebenc.a
@@ -88,36 +90,69 @@ test: $(TOOL_DIR)/test_encryption
 # ============================================================
 # Encrypt
 #
-# Encrypts all NBM modules and nebuloader.efi using AES-256-GCM.
-# Keys are stored in TPM NVRAM.
+# Mounts the EFI partition from the boot image, encrypts
+# nebuloader.efi and all .nbm modules with AES-256-GCM in-place.
+# Does NOT encrypt BOOTX64.EFI (it is the root of trust).
 #
-# Usage: make encrypt
+# Usage:
+#   make encrypt                    encrypt on default image
+#   make encrypt IMG=/path/to.img   encrypt on custom image
+#
+# Requires: sudo (for losetup, mount, umount)
 # ============================================================
+
+IMG         ?= $(ROOT)/vm/nebulon.img
+MOUNT_POINT := $(ROOT)/vm/mnt
+ENCRYPT_TOOL := $(TOOL_DIR)/encrypt
+ENCRYPT_KEY  := $(ROOT)/security/keys/encryption.key
 
 .PHONY: encrypt
 
 encrypt: $(TOOL_DIR)/encrypt
-	@echo "Encrypting all components..."
-	@FOUND=0; \
-	for f in $(ROOT)/boot/nbm/build/bin/*.nbm; do \
-		if [ -f "$$f" ]; then \
-			echo "  Encrypting $$(basename $$f)"; \
-			"$(TOOL_DIR)" encrypt "$$f" "$$f.enc"; \
+	@echo "Encrypting EFI partition on $(IMG)..."
+	@LOOP=$$(sudo losetup -Pf --show "$(IMG)"); \
+	PART="$${LOOP}p1"; \
+	mkdir -p "$(MOUNT_POINT)"; \
+	sudo mount "$${PART}" "$(MOUNT_POINT)"; \
+	echo "Mounted $${PART}"; \
+	FOUND=0; \
+	if [ -f "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi" ]; then \
+		MAGIC=$$(sudo xxd -l 4 -p "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi"); \
+		if [ "$$MAGIC" = "4e42454e" ]; then \
+			echo "  Skipping: nebuloader.efi (already encrypted)"; \
+		else \
+			echo "  Encrypting: nebuloader.efi"; \
+			sudo "$(ENCRYPT_TOOL)" --key "$(ENCRYPT_KEY)" "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi" "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi.tmp"; \
 			if [ $$? -eq 0 ]; then \
-				mv "$$f.enc" "$$f"; \
+				sudo mv "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi.tmp" "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi"; \
 				FOUND=$$((FOUND + 1)); \
+			else \
+				rm -f "$(MOUNT_POINT)/EFI/NEBULON/nebuloader.efi.tmp"; \
+				echo "    FAILED — skipping nebuloader.efi"; \
 			fi; \
 		fi; \
-	done; \
-	if [ -f "$(ROOT)/boot/nebuloader/build/nebuloader.efi" ]; then \
-		echo "  Encrypting nebuloader.efi"; \
-		"$(TOOL_DIR)" encrypt "$(ROOT)/boot/nebuloader/build/nebuloader.efi" "$(ROOT)/boot/nebuloader/build/nebuloader.efi.enc"; \
-		if [ $$? -eq 0 ]; then \
-			mv "$(ROOT)/boot/nebuloader/build/nebuloader.efi.enc" "$(ROOT)/boot/nebuloader/build/nebuloader.efi"; \
-			FOUND=$$((FOUND + 1)); \
-		fi; \
 	fi; \
-	echo "Encrypted $$FOUND file(s)"
+	for f in $$(sudo find "$(MOUNT_POINT)" -name '*.nbm' -type f 2>/dev/null); do \
+		MAGIC=$$(sudo xxd -l 4 -p "$$f"); \
+		if [ "$$MAGIC" = "4e42454e" ]; then \
+			echo "  Skipping: $$(basename $$f) (already encrypted)"; \
+			continue; \
+		fi; \
+		echo "  Encrypting: $$(basename $$f)"; \
+		sudo "$(ENCRYPT_TOOL)" --key "$(ENCRYPT_KEY)" "$$f" "$${f}.tmp"; \
+		if [ $$? -eq 0 ]; then \
+			sudo mv "$${f}.tmp" "$$f"; \
+			FOUND=$$((FOUND + 1)); \
+		else \
+			rm -f "$${f}.tmp"; \
+			echo "    FAILED — skipping $$(basename $$f)"; \
+		fi; \
+	done; \
+	echo "Encrypted $$FOUND file(s) total"; \
+	sync; \
+	sudo umount "$(MOUNT_POINT)"; \
+	sudo losetup -d "$${LOOP}"; \
+	echo "Done."
 
 # ============================================================
 # Clean
@@ -126,3 +161,10 @@ encrypt: $(TOOL_DIR)/encrypt
 clean:
 	rm -rf $(BUILD_DIR)
 	@echo "Cleaned build/"
+
+install: build
+	@echo "Installing encryption tools..."
+	cp $(TOOL_DIR)/encrypt $(INSTALL_TOOLS)/encrypt
+	cp $(TOOL_DIR)/decrypt $(INSTALL_TOOLS)/decrypt
+	cp $(TOOL_DIR)/test_encryption $(INSTALL_TESTS)/test_encryption
+	@echo "Encryption tools installed."

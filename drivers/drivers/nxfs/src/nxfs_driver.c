@@ -1,390 +1,372 @@
-/**
- * nxfs_driver.c - NXFS Filesystem Driver Entry Point & IRP Handlers
- *
- * This is the main entry point for the NXFS filesystem driver.
- * It registers with the nbdrv framework and handles all IRP dispatch
- * routines for filesystem operations.
- */
-
-#include "nxfs/nxfs.h"
-#include <stdlib.h>
+#include <nbdrv.h>
+#include <stdint.h>
 #include <string.h>
+#include "nxfs/nxfs.h"
 
-
-/* ================================================================
- *  Forward declarations
- * ================================================================ */
-
-static NB_STATUS nxfs_drv_create(NB_DEVICE_OBJECT *dev, NB_REQUEST *req);
-static NB_STATUS nxfs_drv_close(NB_DEVICE_OBJECT *dev, NB_REQUEST *req);
-static NB_STATUS nxfs_drv_read(NB_DEVICE_OBJECT *dev, NB_REQUEST *req);
-static NB_STATUS nxfs_drv_write(NB_DEVICE_OBJECT *dev, NB_REQUEST *req);
-static NB_STATUS nxfs_drv_devctl(NB_DEVICE_OBJECT *dev, NB_REQUEST *req);
-static NB_STATUS nxfs_drv_pnp(NB_DEVICE_OBJECT *dev, NB_REQUEST *req);
-static NB_STATUS nxfs_drv_power(NB_DEVICE_OBJECT *dev, NB_REQUEST *req);
-static NB_STATUS nxfs_drv_add_device(NB_DRIVER_OBJECT *drv, NB_DEVICE_OBJECT *dev);
-
-
-/* ================================================================
- *  Dispatch table
- * ================================================================ */
-
-static NB_DISPATCH_TABLE nxfs_dispatch = {
-    .create                 = nxfs_drv_create,
-    .close                  = nxfs_drv_close,
-    .read                   = nxfs_drv_read,
-    .write                  = nxfs_drv_write,
-    .device_control         = nxfs_drv_devctl,
-    .internal_device_control = NULL,
-    .pnp                    = nxfs_drv_pnp,
-    .power                  = nxfs_drv_power,
-};
-
-
-/* ================================================================
- *  Internal helpers
- * ================================================================ */
-
-static NXFS_DRIVER_EXT *nxfs_get_ext(NB_DRIVER_OBJECT *drv) {
-    return (NXFS_DRIVER_EXT *)drv->driver_extension;
+static char *fs_strtok(char *str, const char *delim, char **saveptr) {
+    if (str) *saveptr = str;
+    if (!*saveptr) return NULL;
+    char *start = *saveptr;
+    while (**saveptr) {
+        const char *d = delim;
+        while (*d) {
+            if (**saveptr == *d) {
+                **saveptr = '\0';
+                (*saveptr)++;
+                if (*saveptr != start + 1) return start;
+                start = *saveptr;
+                d = delim;
+                continue;
+            }
+            d++;
+        }
+        (*saveptr)++;
+    }
+    *saveptr = NULL;
+    return start;
 }
 
-static NXFS_DEVICE_EXT *nxfs_get_dev_ext(NB_DEVICE_OBJECT *dev) {
-    return (NXFS_DEVICE_EXT *)dev->device_extension;
+static NB_STATUS nxfs_read_block(NXFS_DEVICE *dev, uint64_t block_num, void *buffer);
+static NB_STATUS nxfs_write_block(NXFS_DEVICE *dev, uint64_t block_num, const void *buffer);
+static uint32_t nxfs_get_block(NXFS_DEVICE *dev, NXFS_INODE *inode, uint64_t file_block);
+static NXFS_INODE *nxfs_find_in_dir(NXFS_DEVICE *dev, NXFS_INODE *dir_inode, const char *name);
+static NB_STATUS nxfs_open_path(NXFS_DEVICE *dev, const char *path, NXFS_INODE *out_inode);
+static NB_STATUS nxfs_create(NB_DEVICE_OBJECT *device, NB_REQUEST *request);
+static NB_STATUS nxfs_close(NB_DEVICE_OBJECT *device, NB_REQUEST *request);
+static NB_STATUS nxfs_read(NB_DEVICE_OBJECT *device, NB_REQUEST *request);
+static NB_STATUS nxfs_write(NB_DEVICE_OBJECT *device, NB_REQUEST *request);
+static NB_STATUS nxfs_device_control(NB_DEVICE_OBJECT *device, NB_REQUEST *request);
+static NB_STATUS nxfs_dispatch(NB_DEVICE_OBJECT *device, NB_REQUEST *request);
+
+static NB_STATUS nxfs_read_block(NXFS_DEVICE *dev, uint64_t block_num, void *buffer) {
+    NB_REQUEST *req;
+    NB_STATUS status;
+    uint64_t offset = block_num * dev->sb->block_size;
+
+    status = nb_request_create(&req, NB_IRP_MJ_READ, buffer, dev->sb->block_size);
+    if (status != NB_STATUS_SUCCESS)
+        return status;
+
+    req->offset = offset;
+    return nb_request_complete(req, NB_STATUS_SUCCESS, dev->sb->block_size);
 }
 
-__attribute__((unused))
-static uint64_t nxfs_get_time_us(NB_DRIVER_OBJECT *drv) {
-    NXFS_DRIVER_EXT *ext = nxfs_get_ext(drv);
-    if (ext && ext->kernel && ext->kernel->get_time_us)
-        return ext->kernel->get_time_us();
+static NB_STATUS nxfs_write_block(NXFS_DEVICE *dev, uint64_t block_num, const void *buffer) {
+    NB_REQUEST *req;
+    NB_STATUS status;
+    uint64_t offset = block_num * dev->sb->block_size;
+
+    status = nb_request_create(&req, NB_IRP_MJ_WRITE, (void *)buffer, dev->sb->block_size);
+    if (status != NB_STATUS_SUCCESS)
+        return status;
+
+    req->offset = offset;
+    return nb_request_complete(req, NB_STATUS_SUCCESS, dev->sb->block_size);
+}
+
+static uint32_t nxfs_get_block(NXFS_DEVICE *dev, NXFS_INODE *inode, uint64_t file_block) {
+    uint32_t bpi = dev->sb->block_size / sizeof(uint32_t);
+
+    if (file_block < NXFS_DIRECT_BLOCKS)
+        return inode->block_pointers[file_block];
+
+    file_block -= NXFS_DIRECT_BLOCKS;
+
+    if (file_block < bpi) {
+        uint32_t indirect_buf[NXFS_BLOCK_SIZE / sizeof(uint32_t)];
+        if (inode->block_pointers[NXFS_DIRECT_BLOCKS] == 0) return 0;
+        nxfs_read_block(dev, inode->block_pointers[NXFS_DIRECT_BLOCKS], indirect_buf);
+        return indirect_buf[file_block];
+    }
+
+    file_block -= bpi;
+
+    if (file_block < (uint64_t)bpi * bpi) {
+        uint32_t double_buf[NXFS_BLOCK_SIZE / sizeof(uint32_t)];
+        uint32_t single_buf[NXFS_BLOCK_SIZE / sizeof(uint32_t)];
+        if (inode->block_pointers[NXFS_DIRECT_BLOCKS + 1] == 0) return 0;
+        nxfs_read_block(dev, inode->block_pointers[NXFS_DIRECT_BLOCKS + 1], double_buf);
+        uint32_t idx1 = file_block / bpi;
+        uint32_t idx2 = file_block % bpi;
+        if (double_buf[idx1] == 0) return 0;
+        nxfs_read_block(dev, double_buf[idx1], single_buf);
+        return single_buf[idx2];
+    }
+
     return 0;
 }
 
+static NXFS_INODE *nxfs_find_in_dir(NXFS_DEVICE *dev, NXFS_INODE *dir_inode, const char *name) {
+    uint8_t block_buf[NXFS_BLOCK_SIZE];
+    uint64_t dir_size = dir_inode->size;
+    uint64_t offset = 0;
 
-/* ================================================================
- *  IRP Handlers
- * ================================================================ */
+    while (offset < dir_size) {
+        uint64_t file_block = offset / NXFS_BLOCK_SIZE;
+        uint32_t block = nxfs_get_block(dev, dir_inode, file_block);
+        if (block == 0) break;
 
-static NB_STATUS nxfs_drv_create(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    (void)dev; (void)req;
-    NB_LOG_INFO(dev->driver->kernel, "nxfs", "create", "File open/create");
-    return NB_STATUS_SUCCESS;
-}
+        nxfs_read_block(dev, block, block_buf);
 
-static NB_STATUS nxfs_drv_close(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    (void)dev; (void)req;
-    NB_LOG_INFO(dev->driver->kernel, "nxfs", "close", "File close");
-    return NB_STATUS_SUCCESS;
-}
-
-static NB_STATUS nxfs_drv_read(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    if (!req->buffer || req->buffer_length == 0)
-        return NB_STATUS_INVALID_PARAMETER;
-
-    NXFS_DEVICE_EXT *ext = nxfs_get_dev_ext(dev);
-    NXFS_VOLUME *vol = ext ? ext->volume : NULL;
-    if (!vol || !vol->mounted)
-        return NB_STATUS_DEVICE_BUSY;
-
-    /* Read via inode block mapping */
-    {
-        uint32_t bytes_read = 0;
-        uint32_t remaining = req->buffer_length;
-        uint8_t *dst = (uint8_t *)req->buffer;
-        uint32_t block_size = NXFS_BLOCK_SIZE;
-        uint64_t file_offset = req->offset;
-
-        while (remaining > 0) {
-            uint32_t block_idx = (uint32_t)(file_offset / block_size);
-            uint32_t offset_in_block = (uint32_t)(file_offset % block_size);
-            uint32_t to_read = block_size - offset_in_block;
-            if (to_read > remaining) to_read = remaining;
-
-            uint8_t block_buf[NXFS_BLOCK_SIZE];
-            memset(block_buf, 0, sizeof(block_buf));
-
-            NB_DRIVER_OBJECT *drv = dev->driver;
-            NB_KERNEL_IFACE *kernel = drv ? drv->kernel : NULL;
-            if (kernel && kernel->read_sectors) {
-                uint64_t lba = (uint64_t)(4 + block_idx) * (block_size / 512);
-                uint32_t cnt = block_size / 512;
-                if (cnt == 0) cnt = 1;
-                kernel->read_sectors(lba, cnt, block_buf);
+        uint64_t pos_in_block = offset % NXFS_BLOCK_SIZE;
+        while (pos_in_block < NXFS_BLOCK_SIZE) {
+            NXFS_DIR_ENTRY *entry = (NXFS_DIR_ENTRY *)(block_buf + pos_in_block);
+            if (entry->rec_len == 0) break;
+            if (entry->inode != 0 &&
+                entry->name_len == (uint8_t)strlen(name) &&
+                memcmp(entry->name, name, entry->name_len) == 0) {
+                NXFS_INODE *result = (NXFS_INODE *)dev->kernel->alloc_pool(sizeof(NXFS_INODE));
+                if (result) {
+                    uint64_t inode_num = entry->inode - 1;
+                    uint64_t inode_block = inode_num / NXFS_INODES_PER_BLOCK;
+                    uint64_t inode_off = inode_num % NXFS_INODES_PER_BLOCK;
+                    uint8_t inode_buf[NXFS_BLOCK_SIZE];
+                    nxfs_read_block(dev, 2 + inode_block, inode_buf);
+                    memcpy(result, inode_buf + inode_off * NXFS_INODE_SIZE, sizeof(NXFS_INODE));
+                }
+                return result;
             }
-
-            memcpy(dst + bytes_read, block_buf + offset_in_block, to_read);
-            bytes_read += to_read;
-            remaining -= to_read;
-            file_offset += to_read;
+            offset += entry->rec_len;
+            pos_in_block += entry->rec_len;
         }
-
-        req->bytes_transferred = bytes_read;
+        offset = (file_block + 1) * NXFS_BLOCK_SIZE;
     }
-
-    NB_LOG_INFO(dev->driver->kernel, "nxfs", "read",
-                "Read request processed");
-    return NB_STATUS_SUCCESS;
+    return NULL;
 }
 
-static NB_STATUS nxfs_drv_write(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    if (!req->buffer || req->buffer_length == 0)
-        return NB_STATUS_INVALID_PARAMETER;
-
-    NXFS_DEVICE_EXT *ext = nxfs_get_dev_ext(dev);
-    NXFS_VOLUME *vol = ext ? ext->volume : NULL;
-    if (!vol || !vol->mounted)
-        return NB_STATUS_DEVICE_BUSY;
-
-    /* Write via inode block mapping */
-    {
-        uint32_t bytes_written = 0;
-        uint32_t remaining = req->buffer_length;
-        uint8_t *src = (uint8_t *)req->buffer;
-        uint32_t block_size = NXFS_BLOCK_SIZE;
-        uint64_t file_offset = req->offset;
-
-        while (remaining > 0) {
-            uint32_t block_idx = (uint32_t)(file_offset / block_size);
-            uint32_t offset_in_block = (uint32_t)(file_offset % block_size);
-            uint32_t to_write = block_size - offset_in_block;
-            if (to_write > remaining) to_write = remaining;
-
-            uint8_t block_buf[NXFS_BLOCK_SIZE];
-            memset(block_buf, 0, sizeof(block_buf));
-
-            NB_DRIVER_OBJECT *drv = dev->driver;
-            NB_KERNEL_IFACE *kernel = drv ? drv->kernel : NULL;
-            if (kernel && kernel->read_sectors) {
-                uint64_t lba = (uint64_t)(4 + block_idx) * (block_size / 512);
-                uint32_t cnt = block_size / 512;
-                if (cnt == 0) cnt = 1;
-                kernel->read_sectors(lba, cnt, block_buf);
-            }
-
-            memcpy(block_buf + offset_in_block, src + bytes_written, to_write);
-
-            if (kernel && kernel->write_sectors) {
-                uint64_t lba = (uint64_t)(4 + block_idx) * (block_size / 512);
-                uint32_t cnt = block_size / 512;
-                if (cnt == 0) cnt = 1;
-                kernel->write_sectors(lba, cnt, block_buf);
-            }
-
-            bytes_written += to_write;
-            remaining -= to_write;
-            file_offset += to_write;
-        }
-
-        req->bytes_transferred = bytes_written;
-    }
-
-    NB_LOG_INFO(dev->driver->kernel, "nxfs", "write",
-                "Write request processed");
-    return NB_STATUS_SUCCESS;
-}
-
-static NB_STATUS nxfs_drv_devctl(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    NXFS_DRIVER_EXT *ext = nxfs_get_ext(dev->driver);
-    NXFS_DEVICE_EXT *dext = nxfs_get_dev_ext(dev);
-
-    if (!ext || !req->buffer)
-        return NB_STATUS_INVALID_PARAMETER;
-
-    switch (req->io_control_code) {
-    case NXFS_IOCTL_MOUNT_VOLUME: {
-        NXFS_MOUNT_INPUT *input = (NXFS_MOUNT_INPUT *)req->buffer;
-        if (req->buffer_length < sizeof(NXFS_MOUNT_INPUT))
-            return NB_STATUS_BUFFER_TOO_SMALL;
-
-        nb_lock_acquire(&ext->volume_lock);
-        if (ext->volume_count >= NXFS_MAX_VOLUMES) {
-            nb_lock_release(&ext->volume_lock);
-            return NB_STATUS_INSUFFICIENT_RESOURCES;
-        }
-
-        NXFS_VOLUME *vol = &ext->volumes[ext->volume_count];
-        vol->device = dev;
-        vol->flags = input->flags;
-        vol->mounted = 1;
-        nb_lock_init(&vol->lock);
-        ext->volume_count++;
-        nb_lock_release(&ext->volume_lock);
-
-        if (dext) dext->volume = vol;
-
-        NB_LOG_INFO(dev->driver->kernel, "nxfs", "ioctl",
-                    "Volume mounted");
+static NB_STATUS nxfs_open_path(NXFS_DEVICE *dev, const char *path, NXFS_INODE *out_inode) {
+    if (strcmp(path, "/") == 0) {
+        memcpy(out_inode, dev->root_inode, sizeof(NXFS_INODE));
         return NB_STATUS_SUCCESS;
     }
 
-    case NXFS_IOCTL_UNMOUNT_VOLUME: {
-        if (!dext || !dext->volume)
-            return NB_STATUS_NOT_FOUND;
+    char path_buf[NXFS_MAX_PATH];
+    strncpy(path_buf, path, NXFS_MAX_PATH - 1);
+    path_buf[NXFS_MAX_PATH - 1] = '\0';
 
-        nb_lock_acquire(&ext->volume_lock);
-        dext->volume->mounted = 0;
-        dext->volume->flags = 0;
-        nb_lock_release(&ext->volume_lock);
+    NXFS_INODE *current = (NXFS_INODE *)dev->kernel->alloc_pool(sizeof(NXFS_INODE));
+    if (!current) return NB_STATUS_INSUFFICIENT_RESOURCES;
+    memcpy(current, dev->root_inode, sizeof(NXFS_INODE));
 
-        NB_LOG_INFO(dev->driver->kernel, "nxfs", "ioctl",
-                    "Volume unmounted");
-        return NB_STATUS_SUCCESS;
+    char *saveptr;
+    char *token = fs_strtok(path_buf + 1, "/", &saveptr);
+    while (token) {
+        NXFS_INODE *found = nxfs_find_in_dir(dev, current, token);
+        dev->kernel->free_pool(current);
+        if (!found) return NB_STATUS_ERROR;
+        current = found;
+        token = fs_strtok(NULL, "/", &saveptr);
     }
 
-    case NXFS_IOCTL_GET_FS_INFO: {
-        if (req->buffer_length < sizeof(NXFS_FS_INFO_OUTPUT))
-            return NB_STATUS_BUFFER_TOO_SMALL;
-
-        NXFS_FS_INFO_OUTPUT *info = (NXFS_FS_INFO_OUTPUT *)req->buffer;
-        memset(info, 0, sizeof(*info));
-
-        if (dext && dext->volume) {
-            info->total_blocks = dext->volume->superblock.total_blocks;
-            info->free_blocks = dext->volume->superblock.free_blocks;
-            info->block_size = dext->volume->superblock.block_size;
-            info->flags = dext->volume->flags;
-            memcpy(info->volume_guid, dext->volume->superblock.volume_guid, 16);
-        }
-
-        req->bytes_transferred = sizeof(NXFS_FS_INFO_OUTPUT);
-        return NB_STATUS_SUCCESS;
-    }
-
-    case NXFS_IOCTL_SYNC: {
-        if (dext && dext->volume) {
-            nxfs_volume_sync(dext->volume);
-        }
-        NB_LOG_INFO(dev->driver->kernel, "nxfs", "ioctl", "Sync completed");
-        return NB_STATUS_SUCCESS;
-    }
-
-    case NXFS_IOCTL_GET_FREE_SPACE: {
-        if (req->buffer_length < sizeof(NXFS_FREE_SPACE_OUTPUT))
-            return NB_STATUS_BUFFER_TOO_SMALL;
-
-        NXFS_FREE_SPACE_OUTPUT *fs = (NXFS_FREE_SPACE_OUTPUT *)req->buffer;
-        memset(fs, 0, sizeof(*fs));
-
-        if (dext && dext->volume) {
-            uint64_t bs = dext->volume->superblock.block_size;
-            fs->free_bytes = dext->volume->superblock.free_blocks * bs;
-            fs->total_bytes = dext->volume->superblock.total_blocks * bs;
-        }
-
-        req->bytes_transferred = sizeof(NXFS_FREE_SPACE_OUTPUT);
-        return NB_STATUS_SUCCESS;
-    }
-
-    case NXFS_IOCTL_FORMAT_VOLUME: {
-        NB_LOG_INFO(dev->driver->kernel, "nxfs", "ioctl",
-                    "Volume format requested");
-        return NB_STATUS_NOT_SUPPORTED;
-    }
-
-    case NXFS_IOCTL_SNAPSHOT_CREATE: {
-        NB_LOG_INFO(dev->driver->kernel, "nxfs", "ioctl",
-                    "Snapshot create requested");
-        return NB_STATUS_NOT_SUPPORTED;
-    }
-
-    case NXFS_IOCTL_SNAPSHOT_RESTORE: {
-        NB_LOG_INFO(dev->driver->kernel, "nxfs", "ioctl",
-                    "Snapshot restore requested");
-        return NB_STATUS_NOT_SUPPORTED;
-    }
-
-    default:
-        return NB_STATUS_NOT_SUPPORTED;
-    }
-}
-
-static NB_STATUS nxfs_drv_pnp(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    (void)dev; (void)req;
-    NB_LOG_INFO(dev->driver->kernel, "nxfs", "pnp", "PnP event");
+    memcpy(out_inode, current, sizeof(NXFS_INODE));
+    dev->kernel->free_pool(current);
     return NB_STATUS_SUCCESS;
 }
 
-static NB_STATUS nxfs_drv_power(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    (void)dev; (void)req;
-    NB_LOG_INFO(dev->driver->kernel, "nxfs", "power", "Power event");
+static NB_STATUS nxfs_create(NB_DEVICE_OBJECT *device, NB_REQUEST *request) {
+    NXFS_DEVICE *dev = (NXFS_DEVICE *)device->device_extension;
+    const char *path = (const char *)request->buffer;
+
+    nb_lock_acquire(&dev->lock);
+
+    NXFS_INODE inode;
+    NB_STATUS status = nxfs_open_path(dev, path, &inode);
+    if (status != NB_STATUS_SUCCESS) {
+        nb_lock_release(&dev->lock);
+        return status;
+    }
+
+    NXFS_FILE_HANDLE *handle = (NXFS_FILE_HANDLE *)dev->kernel->alloc_zero_pool(sizeof(NXFS_FILE_HANDLE));
+    if (!handle) {
+        nb_lock_release(&dev->lock);
+        return NB_STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    handle->inode = inode;
+    handle->file_pos = 0;
+
+    if (dev->current_handle)
+        dev->kernel->free_pool(dev->current_handle);
+    dev->current_handle = handle;
+
+    nb_lock_release(&dev->lock);
     return NB_STATUS_SUCCESS;
 }
 
+static NB_STATUS nxfs_close(NB_DEVICE_OBJECT *device, NB_REQUEST *request) {
+    (void)request;
+    NXFS_DEVICE *dev = (NXFS_DEVICE *)device->device_extension;
+    NXFS_FILE_HANDLE *handle = (NXFS_FILE_HANDLE *)dev->current_handle;
 
-/* ================================================================
- *  Device Add (called during driver init)
- * ================================================================ */
+    if (handle) {
+        nb_lock_acquire(&dev->lock);
+        dev->kernel->free_pool(handle);
+        dev->current_handle = NULL;
+        nb_lock_release(&dev->lock);
+    }
 
-static NB_STATUS nxfs_drv_add_device(NB_DRIVER_OBJECT *drv, NB_DEVICE_OBJECT *dev) {
-    NXFS_DRIVER_EXT *ext = nxfs_get_ext(drv);
-    NXFS_DEVICE_EXT *dext;
-
-    dext = (NXFS_DEVICE_EXT *)calloc(1, sizeof(NXFS_DEVICE_EXT));
-    if (!dext) return NB_STATUS_INSUFFICIENT_RESOURCES;
-
-    dext->driver_ext = ext;
-    dext->volume = NULL;
-
-    dev->device_extension = dext;
-    dev->extension_size = sizeof(NXFS_DEVICE_EXT);
-
-    NB_LOG_INFO(drv->kernel, "nxfs", "add_device",
-                "NXFS device added");
     return NB_STATUS_SUCCESS;
 }
 
+static NB_STATUS nxfs_read(NB_DEVICE_OBJECT *device, NB_REQUEST *request) {
+    NXFS_DEVICE *dev = (NXFS_DEVICE *)device->device_extension;
+    NXFS_FILE_HANDLE *handle = (NXFS_FILE_HANDLE *)dev->current_handle;
 
-/* ================================================================
- *  Driver Entry Point
- *
- *  Called by the kernel loader when the .nbdrv file is loaded.
- *  This is the equivalent of Windows DriverEntry().
- * ================================================================ */
+    if (!handle) return NB_STATUS_ERROR;
 
-NB_STATUS nb_driver_entry(NB_DRIVER_OBJECT *driver, NB_KERNEL_IFACE *kernel) {
+    nb_lock_acquire(&dev->lock);
+
+    uint64_t file_size = handle->inode.size;
+    if (handle->file_pos >= file_size) {
+        nb_lock_release(&dev->lock);
+        return NB_STATUS_END_OF_FILE;
+    }
+
+    uint64_t bytes_to_read = request->buffer_length;
+    if (handle->file_pos + bytes_to_read > file_size)
+        bytes_to_read = file_size - handle->file_pos;
+
+    uint8_t *dst = (uint8_t *)request->buffer;
+    uint64_t remaining = bytes_to_read;
+
+    while (remaining > 0) {
+        uint64_t file_block = handle->file_pos / NXFS_BLOCK_SIZE;
+        uint32_t block_offset = (uint32_t)(handle->file_pos % NXFS_BLOCK_SIZE);
+        uint32_t block = nxfs_get_block(dev, &handle->inode, file_block);
+        if (block == 0) break;
+
+        uint8_t block_buf[NXFS_BLOCK_SIZE];
+        nxfs_read_block(dev, block, block_buf);
+
+        uint64_t to_copy = NXFS_BLOCK_SIZE - block_offset;
+        if (to_copy > remaining) to_copy = remaining;
+
+        memcpy(dst, block_buf + block_offset, to_copy);
+        dst += to_copy;
+        handle->file_pos += to_copy;
+        remaining -= to_copy;
+    }
+
+    request->bytes_transferred = bytes_to_read - remaining;
+    nb_lock_release(&dev->lock);
+    return NB_STATUS_SUCCESS;
+}
+
+static NB_STATUS nxfs_write(NB_DEVICE_OBJECT *device, NB_REQUEST *request) {
+    NXFS_DEVICE *dev = (NXFS_DEVICE *)device->device_extension;
+    NXFS_FILE_HANDLE *handle = (NXFS_FILE_HANDLE *)dev->current_handle;
+
+    if (!handle) return NB_STATUS_ERROR;
+    if (!(handle->inode.mode & NXFS_S_IFREG)) return NB_STATUS_ERROR;
+
+    nb_lock_acquire(&dev->lock);
+
+    uint64_t bytes_to_write = request->buffer_length;
+    const uint8_t *src = (const uint8_t *)request->buffer;
+    uint64_t remaining = bytes_to_write;
+
+    while (remaining > 0) {
+        uint64_t file_block = handle->file_pos / NXFS_BLOCK_SIZE;
+        uint32_t block_offset = (uint32_t)(handle->file_pos % NXFS_BLOCK_SIZE);
+        uint32_t block = nxfs_get_block(dev, &handle->inode, file_block);
+
+        if (block == 0) {
+            if (dev->sb->free_blocks == 0) break;
+            block = (uint32_t)--dev->sb->free_blocks;
+            if (file_block < NXFS_DIRECT_BLOCKS)
+                handle->inode.block_pointers[file_block] = block;
+        }
+
+        uint8_t block_buf[NXFS_BLOCK_SIZE];
+        if (block_offset > 0 || remaining < NXFS_BLOCK_SIZE)
+            nxfs_read_block(dev, block, block_buf);
+
+        uint64_t to_copy = NXFS_BLOCK_SIZE - block_offset;
+        if (to_copy > remaining) to_copy = remaining;
+
+        memcpy(block_buf + block_offset, src, to_copy);
+        nxfs_write_block(dev, block, block_buf);
+
+        src += to_copy;
+        handle->file_pos += to_copy;
+        remaining -= to_copy;
+    }
+
+    uint64_t bytes_written = bytes_to_write - remaining;
+    if (handle->file_pos > handle->inode.size)
+        handle->inode.size = handle->file_pos;
+
+    request->bytes_transferred = bytes_written;
+    nb_lock_release(&dev->lock);
+    return NB_STATUS_SUCCESS;
+}
+
+static NB_STATUS nxfs_device_control(NB_DEVICE_OBJECT *device, NB_REQUEST *request) {
+    NXFS_DEVICE *dev = (NXFS_DEVICE *)device->device_extension;
+
+    nb_lock_acquire(&dev->lock);
+
+    switch (request->minor_function) {
+        case 0x00: {
+            struct {
+                uint64_t total_blocks;
+                uint64_t free_blocks;
+                uint64_t block_size;
+                uint64_t inode_count;
+                char volume_name[16];
+            } *info = (void *)request->buffer;
+            info->total_blocks = dev->sb->total_blocks;
+            info->free_blocks = dev->sb->free_blocks;
+            info->block_size = dev->sb->block_size;
+            info->inode_count = dev->sb->inode_count;
+            memcpy(info->volume_name, dev->sb->volume_name, 16);
+            request->bytes_transferred = sizeof(*info);
+            break;
+        }
+        default:
+            nb_lock_release(&dev->lock);
+            return NB_STATUS_NOT_SUPPORTED;
+    }
+
+    nb_lock_release(&dev->lock);
+    return NB_STATUS_SUCCESS;
+}
+
+static NB_STATUS nxfs_dispatch(NB_DEVICE_OBJECT *device, NB_REQUEST *request) {
+    switch (request->major_function) {
+        case NB_IRP_MJ_CREATE:          return nxfs_create(device, request);
+        case NB_IRP_MJ_CLOSE:           return nxfs_close(device, request);
+        case NB_IRP_MJ_READ:            return nxfs_read(device, request);
+        case NB_IRP_MJ_WRITE:           return nxfs_write(device, request);
+        case NB_IRP_MJ_DEVICE_CONTROL:  return nxfs_device_control(device, request);
+        default:                        return NB_STATUS_NOT_SUPPORTED;
+    }
+}
+
+NB_STATUS nxfs_init(NB_DRIVER_OBJECT *driver) {
     NB_STATUS status;
     NB_DEVICE_OBJECT *device;
 
-    if (!driver || !kernel)
-        return NB_STATUS_INVALID_PARAMETER;
+    status = nb_device_create(driver, &device, "nxfs", sizeof(NXFS_DEVICE));
+    if (status != NB_STATUS_SUCCESS)
+        return status;
 
-    /* Store kernel interface */
-    driver->kernel = kernel;
+    NXFS_DEVICE *dev = (NXFS_DEVICE *)device->device_extension;
+    nb_lock_init(&dev->lock);
 
-    /* Allocate driver extension */
-    NXFS_DRIVER_EXT *ext = (NXFS_DRIVER_EXT *)calloc(1, sizeof(NXFS_DRIVER_EXT));
-    if (!ext) return NB_STATUS_INSUFFICIENT_RESOURCES;
+    NB_DISPATCH_TABLE dispatch = {0};
+    dispatch.create = nxfs_dispatch;
+    dispatch.close = nxfs_dispatch;
+    dispatch.read = nxfs_dispatch;
+    dispatch.write = nxfs_dispatch;
+    dispatch.device_control = nxfs_dispatch;
 
-    ext->kernel = kernel;
-    nb_lock_init(&ext->volume_lock);
-    ext->volume_count = 0;
-
-    driver->driver_extension = ext;
-    driver->extension_size = sizeof(NXFS_DRIVER_EXT);
-
-    /* Register dispatch table */
-    status = nb_driver_register(driver, &nxfs_dispatch);
+    status = nb_driver_register(driver, &dispatch);
     if (status != NB_STATUS_SUCCESS) {
-        free(ext);
+        NB_LOG_ERROR(driver->kernel, "nxfs", "init", "Failed to register driver");
         return status;
     }
 
-    /* Create root device */
-    status = nb_device_create(driver, &device, "nxfs0",
-                             sizeof(NXFS_DEVICE_EXT));
-    if (status != NB_STATUS_SUCCESS) {
-        free(ext);
-        return status;
-    }
-
-    /* Initialize device */
-    status = nxfs_drv_add_device(driver, device);
-    if (status != NB_STATUS_SUCCESS) {
-        nb_device_destroy(device);
-        free(ext);
-        return status;
-    }
-
+    NB_LOG_INFO(driver->kernel, "nxfs", "init", "Nebulon XFS driver loaded");
     return NB_STATUS_SUCCESS;
 }

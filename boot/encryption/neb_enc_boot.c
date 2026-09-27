@@ -8,6 +8,7 @@
  */
 
 #include "neb_enc_boot.h"
+#include "neb_enc_key.h"
 #include "gcm.h"
 #include "hkdf.h"
 #include <string.h>
@@ -70,32 +71,27 @@ void neb_enc_boot_derive_key(
     uint16_t file_type,
     uint8_t file_key_out[NEB_ENC_BOOT_KEY_SIZE])
 {
-    const uint8_t *info;
-    size_t info_len;
+    /* Match host-side key derivation (neb_encryption.c):
+     *   HKDF(salt=ctx->salt, ikm=ctx->master_key, info=file_id, okm=file_key)
+     *
+     * file_id = key_id(8) || file_type(2) || flags(2) = 12 bytes
+     * salt = 32-byte HKDF salt from keyfile
+     */
+    uint8_t file_id[12];
+    int i;
 
-    switch(file_type)
-    {
-        case NEB_ENC_FILE_NBM:
-            info = (const uint8_t *)NEB_ENC_HKDF_INFO_NBM;
-            info_len = sizeof(NEB_ENC_HKDF_INFO_NBM) - 1;
-            break;
-        case NEB_ENC_FILE_EFI:
-            info = (const uint8_t *)NEB_ENC_HKDF_INFO_EFI;
-            info_len = sizeof(NEB_ENC_HKDF_INFO_EFI) - 1;
-            break;
-        case NEB_ENC_FILE_KERNEL:
-            info = (const uint8_t *)NEB_ENC_HKDF_INFO_KERNEL;
-            info_len = sizeof(NEB_ENC_HKDF_INFO_KERNEL) - 1;
-            break;
-        default:
-            info = (const uint8_t *)NEB_ENC_HKDF_INFO_NBM;
-            info_len = sizeof(NEB_ENC_HKDF_INFO_NBM) - 1;
-            break;
-    }
+    /* salt here is the 32-byte HKDF salt from the keyfile */
+    /* file_id: first 8 bytes from header key_id, then file_type, then flags=0 */
+    for(i = 0; i < 8; i++)
+        file_id[i] = salt[i];
+    file_id[8] = (uint8_t)(file_type & 0xFF);
+    file_id[9] = (uint8_t)((file_type >> 8) & 0xFF);
+    file_id[10] = 0;  /* flags: not signed, not compressed */
+    file_id[11] = 0;
 
-    /* HKDF-SHA256: file_key = Expand(Extract(salt, master_key), info, 32) */
+    /* HKDF-SHA256: file_key = HKDF(salt=salt, ikm=master_key, info=file_id) */
     hkdf_sha256(salt, 32, master_key, NEB_ENC_BOOT_KEY_SIZE,
-                info, info_len, file_key_out, NEB_ENC_BOOT_KEY_SIZE);
+                file_id, 12, file_key_out, NEB_ENC_BOOT_KEY_SIZE);
 }
 
 /* ============================================================
@@ -110,7 +106,6 @@ int neb_enc_boot_decrypt(
 {
     const NEB_ENC_BOOT_HEADER *header;
     uint8_t file_key[NEB_ENC_BOOT_KEY_SIZE];
-    uint8_t salt[32];  /* Will be derived from header key_id */
     int rc;
     size_t i;
 
@@ -132,12 +127,21 @@ int neb_enc_boot_decrypt(
     if(out_size < header->plaintext_size)
         return NEB_ENC_ALLOC_FAILED;
 
-    /* Derive file key from master key + key_id as salt */
-    memset(salt, 0, 32);
-    for(i = 0; i < 8; i++)
-        salt[i] = header->key_id[i];
+    /* Derive file key: HKDF(salt=keyfile_salt, ikm=master_key, info=file_id)
+     * file_id = header->key_id(8) || file_type(2) || flags(2) = 12 bytes
+     * This matches the host-side neb_encryption.c key derivation. */
+    {
+        uint8_t file_id[12];
+        for(i = 0; i < 8; i++)
+            file_id[i] = header->key_id[i];
+        file_id[8] = (uint8_t)(header->file_type & 0xFF);
+        file_id[9] = (uint8_t)((header->file_type >> 8) & 0xFF);
+        file_id[10] = (uint8_t)(header->flags & 0xFF);
+        file_id[11] = (uint8_t)((header->flags >> 8) & 0xFF);
 
-    neb_enc_boot_derive_key(master_key, salt, header->file_type, file_key);
+        hkdf_sha256(neb_enc_salt, 32, master_key, NEB_ENC_BOOT_KEY_SIZE,
+                    file_id, 12, file_key, NEB_ENC_BOOT_KEY_SIZE);
+    }
 
     /* Decrypt: AES-256-GCM */
     {

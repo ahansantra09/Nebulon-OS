@@ -1,7 +1,0 @@
-security/ed25519.c:79:4:car25519	8	static
-security/ed25519.c:101:4:pack25519	304	static
-security/ed25519.c:160:4:M	272	static
-security/ed25519.c:203:4:add	1264	static
-security/ed25519.c:245:4:scalarmult	80	static
-security/ed25519.c:362:12:ed25519_verify_internal	2512	static
-security/ed25519.c:412:5:neb_ed25519_verify	8	static

@@ -7,43 +7,11 @@
 
 #include "nbm.h"
 #include "neb_verify.h"
+#include "neb_enc_boot.h"
+#include "neb_enc_key.h"
 
 
 #define NBM_PATH_PREFIX L"\\EFI\\NEBULON\\"
-
-#ifdef NEBULON_DEBUG
-
-#define NBM_DBG_INIT()  nbm_sinit()
-#define NBM_DBG_PUTC(c) NBM_DBG_PUTC(c)
-#define NBM_DBG_PUTS(s) NBM_DBG_PUTS(s)
-
-#define SERIAL_PORT 0x3F8
-static uint8_t nbm_inb(uint16_t p) { uint8_t v; asm volatile("inb %1,%0":"=a"(v):"Nd"(p)); return v; }
-static void nbm_outb(uint8_t v, uint16_t p) { asm volatile("outb %0,%1"::"a"(v),"Nd"(p)); }
-static void nbm_sinit(void) { nbm_outb(0,SERIAL_PORT+1); nbm_outb(0x80,SERIAL_PORT+3); nbm_outb(0x03,SERIAL_PORT+0); nbm_outb(0,SERIAL_PORT+1); nbm_outb(0x03,SERIAL_PORT+3); nbm_outb(0xC7,SERIAL_PORT+2); nbm_outb(0x0B,SERIAL_PORT+4); }
-static void NBM_DBG_PUTC(char c) { while(!(nbm_inb(SERIAL_PORT+5)&0x20)); nbm_outb((uint8_t)c,SERIAL_PORT); }
-static void NBM_DBG_PUTS(const char *s) { while(*s) NBM_DBG_PUTC(*s++); }
-static void NBM_DBG_PUTC(uint32_t v) {
-    const char h[] = "0123456789ABCDEF";
-    int i;
-    NBM_DBG_PUTS("0x");
-    for(i = 28; i >= 0; i -= 4) NBM_DBG_PUTC(h[(v >> i) & 0xF]);
-}
-static void nbm_sdec(int v) {
-    char buf[12]; int i = 0;
-    if(v < 0) { NBM_DBG_PUTC('-'); v = -v; }
-    if(v == 0) { NBM_DBG_PUTC('0'); return; }
-    while(v > 0) { buf[i++] = '0' + (v % 10); v /= 10; }
-    while(i > 0) NBM_DBG_PUTC(buf[--i]);
-}
-
-#else
-
-#define NBM_DBG_INIT()  ((void)0)
-#define NBM_DBG_PUTC(c) ((void)0)
-#define NBM_DBG_PUTS(s) ((void)0)
-
-#endif /* NEBULON_DEBUG */
 
 
 static
@@ -156,17 +124,6 @@ nbm_read_file(
         return Status;
     }
 
-    Status =
-        nbm_get_file_size(
-            File,
-            Size
-        );
-
-    if(EFI_ERROR(Status))
-    {
-        return Status;
-    }
-
     *Buffer =
         AllocatePool(
             *Size
@@ -223,13 +180,6 @@ NbmLoadModule(
         return EFI_INVALID_PARAMETER;
     }
 
-    NBM_DBG_PUTS("[NBM] Loading: ");
-    {
-        const char *p = RelativePath;
-        while(*p) NBM_DBG_PUTC(*p++);
-    }
-    NBM_DBG_PUTC('\n');
-
     StrCpy(
         FullPath,
         NBM_PATH_PREFIX
@@ -255,7 +205,6 @@ NbmLoadModule(
         FullPath[Length] = L'\0';
     }
 
-
     Status =
         nbm_open_file(
             Root,
@@ -265,10 +214,8 @@ NbmLoadModule(
 
     if(EFI_ERROR(Status))
     {
-        NBM_DBG_PUTS("[NBM] File open FAILED\n");
         return Status;
     }
-    NBM_DBG_PUTS("[NBM] File opened, reading...\n");
 
     Status =
         nbm_read_file(
@@ -285,40 +232,111 @@ NbmLoadModule(
 
     if(EFI_ERROR(Status))
     {
-        NBM_DBG_PUTS("[NBM] File read FAILED\n");
         return Status;
     }
-    NBM_DBG_PUTS("[NBM] File read OK\n");
 
+    /* Check if NBM is encrypted (NBEN magic at start) */
+    if(ImageSize >= NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE)
+    {
+        const NEB_ENC_BOOT_HEADER *ench = (const NEB_ENC_BOOT_HEADER *)ImageBuffer;
+        uint8_t nben_magic[4] = { 'N', 'B', 'E', 'N' };
+        int is_encrypted = 1;
+        for(int m = 0; m < 4; m++)
+        {
+            if(ench->magic[m] != nben_magic[m])
+            {
+                is_encrypted = 0;
+                break;
+            }
+        }
+
+        if(is_encrypted)
+        {
+            uint32_t plain_size = ench->plaintext_size;
+
+            VOID *plain_buf = AllocatePool(plain_size);
+            if(plain_buf == NULL)
+            {
+                FreePool(ImageBuffer);
+                return EFI_OUT_OF_RESOURCES;
+            }
+
+            uint32_t bytes_written = 0;
+            int drc = neb_enc_boot_decrypt(
+                neb_master_key,
+                (const uint8_t *)ImageBuffer, (uint32_t)ImageSize,
+                (uint8_t *)plain_buf, plain_size,
+                &bytes_written
+            );
+
+            if(drc != NEB_ENC_OK)
+            {
+                FreePool(plain_buf);
+                FreePool(ImageBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
+
+            FreePool(ImageBuffer);
+            ImageBuffer = plain_buf;
+            ImageSize = (UINTN)bytes_written;
+        }
+    }
 
     /* Verify NBM signature before loading into executable pages */
     {
-        NBM_DBG_PUTS("[NBM] Verifying signature...\n");
         NEB_VERIFY_RESULT vrc = neb_verify_nbm(
             (const uint8_t *)ImageBuffer, ImageSize
         );
         if(vrc != NEB_VERIFY_OK)
         {
-            NBM_DBG_PUTS("[NBM] Signature FAILED\n");
             FreePool(ImageBuffer);
             return EFI_SECURITY_VIOLATION;
         }
-        NBM_DBG_PUTS("[NBM] Signature OK\n");
     }
 
 
-    NBM_DBG_PUTS("[NBM] Allocating pages...\n");
-    Pages =
-        EFI_SIZE_TO_PAGES(
-            ImageSize
-        );
+    /* Compute total memory needed from NBM sections (includes BSS) */
+    {
+        NBM_HEADER *nbm_hdr = (NBM_HEADER *)ImageBuffer;
+        UINTN alloc_size = (UINTN)nbm_hdr->image_size;
+        if(alloc_size < ImageSize)
+            alloc_size = ImageSize;
+
+        /* Iterate sections to find total virtual footprint including BSS */
+        if(nbm_hdr->section_count > 0 && nbm_hdr->section_table_offset > 0)
+        {
+            uint8_t *sec_base = (uint8_t *)ImageBuffer + nbm_hdr->section_table_offset;
+            uint64_t min_va = UINT64_MAX;
+            uint64_t max_end = 0;
+            for(uint32_t i = 0; i < nbm_hdr->section_count; i++)
+            {
+                NBM_SECTION *sec = (NBM_SECTION *)(sec_base + i * sizeof(NBM_SECTION));
+                if(sec->virtual_address < min_va)
+                    min_va = sec->virtual_address;
+                uint64_t end = sec->virtual_address + sec->memory_size;
+                if(end > max_end)
+                    max_end = end;
+            }
+            if(max_end > min_va)
+            {
+                UINTN total = (UINTN)(max_end - min_va);
+                if(total > alloc_size)
+                    alloc_size = total;
+            }
+        }
+
+        Pages =
+            EFI_SIZE_TO_PAGES(
+                alloc_size
+            );
+    }
 
     Status =
         uefi_call_wrapper(
             BS->AllocatePages,
             4,
             AllocateAnyPages,
-            EfiLoaderCode,
+            EfiLoaderData,
             Pages,
             &ImageAddress
         );
@@ -329,7 +347,6 @@ NbmLoadModule(
         return Status;
     }
 
-
     for(UINTN i = 0; i < ImageSize; i++)
     {
         ((UINT8 *)ImageAddress)[i] = ((UINT8 *)ImageBuffer)[i];
@@ -338,7 +355,6 @@ NbmLoadModule(
     FreePool(
         ImageBuffer
     );
-
 
     Result =
         nbm_open(
@@ -349,7 +365,6 @@ NbmLoadModule(
 
     if(Result != NBM_SUCCESS)
     {
-        NBM_DBG_PUTS("[NBM] nbm_open FAILED\n");
         uefi_call_wrapper(
                 BS->FreePages,
                 2,
@@ -358,8 +373,6 @@ NbmLoadModule(
             );
         return EFI_LOAD_ERROR;
     }
-    NBM_DBG_PUTS("[NBM] nbm_open OK\n");
-
 
     Result =
         nbm_load(
@@ -368,9 +381,6 @@ NbmLoadModule(
 
     if(Result != NBM_SUCCESS)
     {
-        NBM_DBG_PUTS("[NBM] nbm_load FAILED err=");
-        NBM_DBG_PUTC(Result);
-        NBM_DBG_PUTS("\n");
         nbm_close(Handle);
         uefi_call_wrapper(
                 BS->FreePages,
@@ -382,11 +392,7 @@ NbmLoadModule(
         return EFI_LOAD_ERROR;
     }
 
-
-    NBM_DBG_PUTS("[NBM] nbm_load OK, executing...\n");
-
     Handle->flags = Pages;
-
 
     return EFI_SUCCESS;
 }

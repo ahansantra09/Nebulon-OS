@@ -1,457 +1,409 @@
-#include "nnvme/nnvme.h"
-#include "nbdrv.h"
-#include <stdlib.h>
+#include <nnvme/nnvme.h>
+#include <stdint.h>
 #include <string.h>
 
-#define NVME_REG_CAP      0x00
-#define NVME_REG_VS       0x08
-#define NVME_REG_CC       0x14
-#define NVME_REG_CSTS     0x1C
-#define NVME_REG_AQA      0x24
-#define NVME_REG_ASQ      0x28
-#define NVME_REG_ACQ      0x30
-#define NVME_REG_NSSR     0x20
+static void nvme_mmio_write32(NVMe_CONTROLLER *ctrl, uint32_t offset, uint32_t value);
+static uint32_t nvme_mmio_read32(NVMe_CONTROLLER *ctrl, uint32_t offset);
+static void nvme_ring_doorbell_admin_sq(NVMe_CONTROLLER *ctrl);
+static void nvme_ring_doorbell_cq(NVMe_CONTROLLER *ctrl, uint32_t cq_offset, uint16_t tail);
+static uint16_t nvme_alloc_cid(NVMe_CONTROLLER *ctrl);
+static NB_STATUS nvme_submit_admin_command(NVMe_CONTROLLER *ctrl, NB_KERNEL_IFACE *kernel, NVMe_SUBMISSION_QUEUE_ENTRY *cmd, NVMe_COMPLETION_QUEUE_ENTRY *completion);
+static NB_STATUS nvme_send_identify(NVMe_CONTROLLER *ctrl, NB_KERNEL_IFACE *kernel, void *buffer);
+static NB_STATUS nvme_create_io_queues(NVMe_CONTROLLER *ctrl, NB_KERNEL_IFACE *kernel);
+static NB_STATUS nvme_submit_io_command(NVMe_CONTROLLER *ctrl, NB_KERNEL_IFACE *kernel, NVMe_SUBMISSION_QUEUE_ENTRY *cmd, NVMe_COMPLETION_QUEUE_ENTRY *completion);
+static NB_STATUS nnvme_read(NB_DEVICE_OBJECT *device, NB_REQUEST *request);
+static NB_STATUS nnvme_write(NB_DEVICE_OBJECT *device, NB_REQUEST *request);
+static NB_STATUS nnvme_device_control(NB_DEVICE_OBJECT *device, NB_REQUEST *request);
+static NB_STATUS nnvme_pnp(NB_DEVICE_OBJECT *device, NB_REQUEST *request);
 
-#define NVME_CC_ENABLE    (1u << 0)
-#define NVME_CC_CSS_NVM   (0u << 4)
-#define NVME_CC_EN_CMSS   (0u << 11)
-#define NVME_CC_IOCQES(n) (((n) & 0xFu) << 20)
-#define NVME_CC_IOSQES(n) (((n) & 0xFu) << 16)
-
-#define NVME_CSTS_RDY     (1u << 0)
-#define NVME_CSTS_CFS     (1u << 1)
-#define NVME_CSTS_SHST(n) (((n) >> 2) & 0x3u)
-
-#define NVME_ADMIN_CMD_CREATE_IO_SQ 0x01
-#define NVME_ADMIN_CMD_CREATE_IO_CQ 0x05
-#define NVME_ADMIN_CMD_IDENTIFY      0x06
-#define NVME_ADMIN_CMD_ABORT         0x08
-#define NVME_ADMIN_CMD_SET_FEATURES  0x09
-
-#define NVME_IO_CMD_READ   0x02
-#define NVME_IO_CMD_WRITE  0x01
-#define NVME_IO_CMD_FLUSH  0x00
-
-#define NVME_ID_NS_CSI_NVM 0x00
-
-typedef struct {
-    NNVME_DEVICE_EXT *ext;
-    NNVME_SUBMISSION_QUEUE_ENTRY entries[NNVME_IO_QUEUE_DEPTH];
-} NNVME_CMD_CONTEXT;
-
-static inline void nvme_mmio_write32(NNVME_DEVICE_EXT *ext, uint32_t off, uint32_t val) {
-    if (ext->regs_virt && ext->kernel && ext->kernel->mmio_write32)
-        ext->kernel->mmio_write32((uint8_t *)ext->regs_virt + off, val);
+static void nvme_mmio_write32(NVMe_CONTROLLER *ctrl, uint32_t offset, uint32_t value)
+{
+    ctrl->regs[offset / 4] = value;
 }
 
-static inline uint32_t nvme_mmio_read32(NNVME_DEVICE_EXT *ext, uint32_t off) {
-    if (ext->regs_virt && ext->kernel && ext->kernel->mmio_read32)
-        return ext->kernel->mmio_read32((uint8_t *)ext->regs_virt + off);
-    return 0;
+static uint32_t nvme_mmio_read32(NVMe_CONTROLLER *ctrl, uint32_t offset)
+{
+    return ctrl->regs[offset / 4];
 }
 
-static inline void nvme_mmio_write64(NNVME_DEVICE_EXT *ext, uint32_t off, uint64_t val) {
-    if (ext->regs_virt && ext->kernel && ext->kernel->mmio_write64)
-        ext->kernel->mmio_write64((uint8_t *)ext->regs_virt + off, val);
+static void nvme_ring_doorbell_admin_sq(NVMe_CONTROLLER *ctrl)
+{
+    uint32_t offset = NVMe_REG_CSTS + 4 * ctrl->doorbell_stride + 4;
+    nvme_mmio_write32(ctrl, offset, ctrl->admin_sq_head);
 }
 
-static NB_STATUS nvme_queue_init(NNVME_DEVICE_EXT *ext, NNVME_QUEUE *q,
-                                  uint32_t depth, uint32_t queue_id) {
-    uint32_t sq_size = depth * sizeof(NNVME_SUBMISSION_QUEUE_ENTRY);
-    uint32_t cq_size = depth * sizeof(NNVME_COMPLETION_QUEUE_ENTRY);
-    if (ext->kernel->alloc_zero_pool) {
-        q->submission_virt = ext->kernel->alloc_zero_pool(NNVME_PAGE_SIZE);
-        q->completion_virt = ext->kernel->alloc_zero_pool(NNVME_PAGE_SIZE);
-    }
-    if (!q->submission_virt || !q->completion_virt)
-        return NB_STATUS_INSUFFICIENT_RESOURCES;
-    q->submission_phys = (uint64_t)(uintptr_t)q->submission_virt;
-    q->completion_phys = (uint64_t)(uintptr_t)q->completion_virt;
-    q->depth = depth;
-    q->head = 0;
-    q->tail = 0;
-    q->phase = 1;
-    q->queue_id = queue_id;
-    (void)sq_size; (void)cq_size;
-    return NB_STATUS_SUCCESS;
+static void nvme_ring_doorbell_cq(NVMe_CONTROLLER *ctrl, uint32_t cq_offset, uint16_t tail)
+{
+    uint32_t offset = NVMe_REG_CSTS + 4 * ctrl->doorbell_stride * cq_offset;
+    nvme_mmio_write32(ctrl, offset, tail);
 }
 
-
-static uint16_t nvme_next_cid(NNVME_DEVICE_EXT *ext) {
-    uint16_t cid = ext->next_command_id++;
-    if (ext->next_command_id == 0) ext->next_command_id = 1;
+static uint16_t nvme_alloc_cid(NVMe_CONTROLLER *ctrl)
+{
+    uint16_t cid = ctrl->next_cid++;
+    if (ctrl->next_cid == 0)
+        ctrl->next_cid = 1;
     return cid;
 }
 
-static NB_STATUS nvme_submit_admin_cmd(NNVME_DEVICE_EXT *ext,
-                                        NNVME_SUBMISSION_QUEUE_ENTRY *cmd,
-                                        NNVME_COMPLETION_QUEUE_ENTRY *cqe_out) {
-    if (!ext->admin_sq.submission_virt) return NB_STATUS_DEVICE_ERROR;
-    nb_lock_acquire(&ext->lock);
-    NNVME_SUBMISSION_QUEUE_ENTRY *sq = (NNVME_SUBMISSION_QUEUE_ENTRY *)ext->admin_sq.submission_virt;
-    uint32_t tail = ext->admin_sq.tail;
-    memcpy(&sq[tail], cmd, sizeof(NNVME_SUBMISSION_QUEUE_ENTRY));
-    ext->admin_sq.tail = (tail + 1) % ext->admin_sq.depth;
-    nvme_mmio_write32(ext, 0x1000, ext->admin_sq.tail);
-    nb_lock_release(&ext->lock);
-    uint32_t wait_count = 0;
-    while (wait_count < 100000) {
-        NNVME_COMPLETION_QUEUE_ENTRY *cq = (NNVME_COMPLETION_QUEUE_ENTRY *)ext->admin_cq.completion_virt;
-        NNVME_COMPLETION_QUEUE_ENTRY *entry = &cq[ext->admin_cq.head];
-        if (entry->phase_tag == ext->admin_cq.phase) {
-            if (cqe_out) memcpy(cqe_out, entry, sizeof(NNVME_COMPLETION_QUEUE_ENTRY));
-            ext->admin_cq.head = (ext->admin_cq.head + 1) % ext->admin_cq.depth;
-            if (ext->admin_cq.head == 0) ext->admin_cq.phase ^= 1;
-            nvme_mmio_write32(ext, 0x1000 + 0x1000, ext->admin_cq.head);
-            ext->completed_commands++;
+static NB_STATUS nvme_submit_admin_command(NVMe_CONTROLLER *ctrl, NB_KERNEL_IFACE *kernel,
+                                           NVMe_SUBMISSION_QUEUE_ENTRY *cmd,
+                                           NVMe_COMPLETION_QUEUE_ENTRY *completion)
+{
+    uint16_t cid = nvme_alloc_cid(ctrl);
+    cmd->cdw0 = (cmd->cdw0 & 0xFFFF0000) | cid;
+
+    uint16_t tail = ctrl->admin_sq_head;
+    memcpy(&ctrl->admin_sq[tail], cmd, sizeof(NVMe_SUBMISSION_QUEUE_ENTRY));
+    tail = (tail + 1) % (ctrl->max_queue_entries + 1);
+    ctrl->admin_sq_head = tail;
+
+    nvme_ring_doorbell_admin_sq(ctrl);
+
+    for (int i = 0; i < 100000; i++) {
+        uint16_t status = ctrl->admin_cq[ctrl->admin_cq_tail].status;
+        if ((status & 1) == ctrl->admin_phase) {
+            memcpy(completion, &ctrl->admin_cq[ctrl->admin_cq_tail], sizeof(NVMe_COMPLETION_QUEUE_ENTRY));
+            ctrl->admin_cq_tail = (ctrl->admin_cq_tail + 1) % (ctrl->max_queue_entries + 1);
+            if (ctrl->admin_cq_tail == 0)
+                ctrl->admin_phase ^= 1;
+            nvme_ring_doorbell_cq(ctrl, 0, ctrl->admin_cq_tail);
             return NB_STATUS_SUCCESS;
         }
-        wait_count++;
-        __asm__ __volatile__("pause");
     }
-    ext->failed_commands++;
-    return NB_STATUS_IO_TIMEOUT;
+
+    NB_LOG_ERROR(kernel, "NVMe", "nnvme", "Admin command timed out");
+    return NB_STATUS_ERROR;
 }
 
-static NB_STATUS nvme_enable_controller(NNVME_DEVICE_EXT *ext) {
-    uint32_t cc = NVME_CC_CSS_NVM | NVME_CC_EN_CMSS |
-                  NVME_CC_IOSQES(6) | NVME_CC_IOCQES(4) | NVME_CC_ENABLE;
-    nvme_mmio_write32(ext, NVME_REG_CC, cc);
-    uint32_t wait_count = 0;
-    while (wait_count < 100000) {
-        uint32_t csts = nvme_mmio_read32(ext, NVME_REG_CSTS);
-        if (csts & NVME_CSTS_RDY) return NB_STATUS_SUCCESS;
-        wait_count++;
-        __asm__ __volatile__("pause");
-    }
-    return NB_STATUS_IO_TIMEOUT;
-}
+static NB_STATUS nvme_send_identify(NVMe_CONTROLLER *ctrl, NB_KERNEL_IFACE *kernel, void *buffer)
+{
+    (void)buffer;
+    uint32_t buf_phys = 0;
 
-static NB_STATUS nvme_disable_controller(NNVME_DEVICE_EXT *ext) {
-    uint32_t cc = nvme_mmio_read32(ext, NVME_REG_CC) & ~NVME_CC_ENABLE;
-    nvme_mmio_write32(ext, NVME_REG_CC, cc);
-    uint32_t wait_count = 0;
-    while (wait_count < 100000) {
-        uint32_t csts = nvme_mmio_read32(ext, NVME_REG_CSTS);
-        if (!(csts & NVME_CSTS_RDY)) return NB_STATUS_SUCCESS;
-        wait_count++;
-        __asm__ __volatile__("pause");
-    }
-    return NB_STATUS_IO_TIMEOUT;
-}
-
-static NB_STATUS nvme_create_io_queues(NNVME_DEVICE_EXT *ext) {
-    {
-        NNVME_SUBMISSION_QUEUE_ENTRY cmd;
-        memset(&cmd, 0, sizeof(cmd));
-        cmd.opcode = NVME_ADMIN_CMD_CREATE_IO_CQ;
-        cmd.prp1 = ext->io_cq.completion_phys;
-        cmd.cdw10 = ((ext->io_cq.depth - 1) << 16) | ext->io_cq.queue_id;
-        cmd.cdw11 = 0x01;
-        NNVME_COMPLETION_QUEUE_ENTRY cqe;
-        memset(&cqe, 0, sizeof(cqe));
-        NB_STATUS st = nvme_submit_admin_cmd(ext, &cmd, &cqe);
-        if (st != NB_STATUS_SUCCESS) return st;
-    }
-    {
-        NNVME_SUBMISSION_QUEUE_ENTRY cmd;
-        memset(&cmd, 0, sizeof(cmd));
-        cmd.opcode = NVME_ADMIN_CMD_CREATE_IO_SQ;
-        cmd.prp1 = ext->io_sq.submission_phys;
-        cmd.cdw10 = ((ext->io_sq.depth - 1) << 16) | ext->io_sq.queue_id;
-        cmd.cdw11 = (ext->io_cq.queue_id << 16) | 0x01;
-        NNVME_COMPLETION_QUEUE_ENTRY cqe;
-        memset(&cqe, 0, sizeof(cqe));
-        NB_STATUS st = nvme_submit_admin_cmd(ext, &cmd, &cqe);
-        if (st != NB_STATUS_SUCCESS) return st;
-    }
-    return NB_STATUS_SUCCESS;
-}
-
-static NB_STATUS nvme_identify_namespaces(NNVME_DEVICE_EXT *ext) {
-    if (!ext->kernel->alloc_zero_pool) return NB_STATUS_INSUFFICIENT_RESOURCES;
-    void *buf = ext->kernel->alloc_zero_pool(NNVME_PAGE_SIZE);
-    if (!buf) return NB_STATUS_INSUFFICIENT_RESOURCES;
-    NNVME_SUBMISSION_QUEUE_ENTRY cmd;
+    NVMe_SUBMISSION_QUEUE_ENTRY cmd;
     memset(&cmd, 0, sizeof(cmd));
-    cmd.opcode = NVME_ADMIN_CMD_IDENTIFY;
+    cmd.cdw0 = (NVMe_CMD_IDENTIFY << 0);
     cmd.nsid = 0;
-    cmd.prp1 = (uint64_t)(uintptr_t)buf;
-    cmd.cdw10 = 0;
-    NNVME_COMPLETION_QUEUE_ENTRY cqe;
-    memset(&cqe, 0, sizeof(cqe));
-    NB_STATUS st = nvme_submit_admin_cmd(ext, &cmd, &cqe);
-    if (st != NB_STATUS_SUCCESS) {
-        if (ext->kernel->free_pool) ext->kernel->free_pool(buf);
-        return st;
-    }
-    uint32_t nn = 0;
-    nn = ((uint32_t *)buf)[0];
-    if (nn > NNVME_MAX_NAMESPACES) nn = NNVME_MAX_NAMESPACES;
-    ext->namespace_count = nn;
-    if (ext->kernel->free_pool) ext->kernel->free_pool(buf);
-    for (uint32_t i = 0; i < nn; i++) {
-        void *ns_buf = ext->kernel->alloc_zero_pool(NNVME_PAGE_SIZE);
-        if (!ns_buf) continue;
-        memset(&cmd, 0, sizeof(cmd));
-        cmd.opcode = NVME_ADMIN_CMD_IDENTIFY;
-        cmd.nsid = i + 1;
-        cmd.prp1 = (uint64_t)(uintptr_t)ns_buf;
-        cmd.cdw10 = 0;
-        memset(&cqe, 0, sizeof(cqe));
-        st = nvme_submit_admin_cmd(ext, &cmd, &cqe);
-        if (st == NB_STATUS_SUCCESS) {
-            NNVME_IDENTIFY_NAMESPACE *ns_id = (NNVME_IDENTIFY_NAMESPACE *)ns_buf;
-            ext->namespaces[i].namespace_id = i + 1;
-            ext->namespaces[i].identify = *ns_id;
-            ext->namespaces[i].active = 1;
-            uint32_t lba_shift = ns_id->flbas & 0x0F;
-            ext->namespaces[i].info.block_size = 1u << lba_shift;
-            ext->namespaces[i].info.total_blocks = (uint32_t)ns_id->nsze;
-            ext->namespaces[i].info.capacity_bytes = ns_id->nsze * (1u << lba_shift);
-            ext->namespaces[i].info.namespace_id = i + 1;
-        }
-        if (ext->kernel->free_pool) ext->kernel->free_pool(ns_buf);
-    }
-    return NB_STATUS_SUCCESS;
+    cmd.prp1 = buf_phys;
+    cmd.cdw10 = NVMe_IDENTIFY_CNS_NS;
+    cmd.cdw11 = 1;
+
+    NVMe_COMPLETION_QUEUE_ENTRY comp;
+    return nvme_submit_admin_command(ctrl, kernel, &cmd, &comp);
 }
 
-static NB_STATUS nvme_init_controller(NNVME_DEVICE_EXT *ext) {
-    NB_STATUS st = nvme_disable_controller(ext);
-    if (st != NB_STATUS_SUCCESS && st != NB_STATUS_IO_TIMEOUT) return st;
-    nvme_mmio_write32(ext, NVME_REG_NSSR, 0);
-    uint32_t aqa = (ext->admin_sq.depth - 1) | ((ext->admin_cq.depth - 1) << 16);
-    nvme_mmio_write32(ext, NVME_REG_AQA, aqa);
-    nvme_mmio_write64(ext, NVME_REG_ASQ, ext->admin_sq.submission_phys);
-    nvme_mmio_write64(ext, NVME_REG_ACQ, ext->admin_cq.completion_phys);
-    st = nvme_enable_controller(ext);
-    if (st != NB_STATUS_SUCCESS) return st;
-    st = nvme_create_io_queues(ext);
-    if (st != NB_STATUS_SUCCESS) return st;
-    st = nvme_identify_namespaces(ext);
-    return st;
-}
+static NB_STATUS nvme_create_io_queues(NVMe_CONTROLLER *ctrl, NB_KERNEL_IFACE *kernel)
+{
+    uint32_t cq_phys = 0;
 
-static NB_STATUS nvme_io_command(NNVME_DEVICE_EXT *ext, uint8_t opcode,
-                                  uint32_t nsid, uint64_t lba, uint32_t count,
-                                  void *buffer) {
-    if (!ext->io_sq.submission_virt) return NB_STATUS_DEVICE_ERROR;
-    nb_lock_acquire(&ext->lock);
-    NNVME_SUBMISSION_QUEUE_ENTRY *sq = (NNVME_SUBMISSION_QUEUE_ENTRY *)ext->io_sq.submission_virt;
-    NNVME_SUBMISSION_QUEUE_ENTRY cmd;
+    NVMe_SUBMISSION_QUEUE_ENTRY cmd;
     memset(&cmd, 0, sizeof(cmd));
-    cmd.opcode = opcode;
-    cmd.nsid = nsid;
-    cmd.prp1 = (uint64_t)(uintptr_t)buffer;
+    cmd.cdw0 = (NVMe_CMD_CREATE_IO_CQ << 0);
+    cmd.prp1 = cq_phys;
+    cmd.cdw10 = ctrl->queue_size;
+    cmd.cdw11 = (1 << 0) | (1 << 1);
+
+    NVMe_COMPLETION_QUEUE_ENTRY comp;
+    NB_STATUS status = nvme_submit_admin_command(ctrl, kernel, &cmd, &comp);
+    if (status != NB_STATUS_SUCCESS)
+        return status;
+
+    uint32_t sq_phys = 0;
+
+    memset(&cmd, 0, sizeof(cmd));
+    cmd.cdw0 = (NVMe_CMD_CREATE_IO_SQ << 0);
+    cmd.prp1 = sq_phys;
+    cmd.cdw10 = ctrl->queue_size;
+    cmd.cdw11 = (1 << 0) | (0 << 2);
+    cmd.cdw11 |= (0 << 16);
+
+    status = nvme_submit_admin_command(ctrl, kernel, &cmd, &comp);
+    return status;
+}
+
+static NB_STATUS nvme_submit_io_command(NVMe_CONTROLLER *ctrl, NB_KERNEL_IFACE *kernel,
+                                        NVMe_SUBMISSION_QUEUE_ENTRY *cmd,
+                                        NVMe_COMPLETION_QUEUE_ENTRY *completion)
+{
+    uint16_t cid = nvme_alloc_cid(ctrl);
+    cmd->cdw0 = (cmd->cdw0 & 0xFFFF0000) | cid;
+
+    uint16_t tail = ctrl->io_sq_head;
+    memcpy(&ctrl->io_sq[tail], cmd, sizeof(NVMe_SUBMISSION_QUEUE_ENTRY));
+    tail = (tail + 1) % (ctrl->queue_size + 1);
+    ctrl->io_sq_head = tail;
+
+    nvme_mmio_write32(ctrl, NVMe_REG_CSTS + 4, ctrl->io_sq_head);
+
+    for (int i = 0; i < 1000000; i++) {
+        uint16_t status = ctrl->io_cq[ctrl->io_cq_tail].status;
+        if ((status & 1) == ctrl->io_phase) {
+            memcpy(completion, &ctrl->io_cq[ctrl->io_cq_tail], sizeof(NVMe_COMPLETION_QUEUE_ENTRY));
+            ctrl->io_cq_tail = (ctrl->io_cq_tail + 1) % (ctrl->queue_size + 1);
+            if (ctrl->io_cq_tail == 0)
+                ctrl->io_phase ^= 1;
+            nvme_mmio_write32(ctrl, NVMe_REG_CSTS, ctrl->io_cq_tail);
+            return NB_STATUS_SUCCESS;
+        }
+    }
+
+    NB_LOG_ERROR(kernel, "NVMe", "nnvme", "I/O command timed out");
+    return NB_STATUS_ERROR;
+}
+
+static NB_STATUS nnvme_read(NB_DEVICE_OBJECT *device, NB_REQUEST *request)
+{
+    NVMe_CONTROLLER *ctrl = (NVMe_CONTROLLER *)device->device_extension;
+    NB_KERNEL_IFACE *kernel = device->driver->kernel;
+
+    nb_lock_acquire(&ctrl->lock);
+
+    uint64_t lba = request->offset / ctrl->sector_size;
+    uint32_t count = request->buffer_length / ctrl->sector_size;
+    if (count == 0) count = 1;
+
+    uint32_t buf_phys = 0;
+
+    NVMe_SUBMISSION_QUEUE_ENTRY cmd;
+    memset(&cmd, 0, sizeof(cmd));
+    cmd.cdw0 = (NVMe_CMD_READ << 0);
+    cmd.nsid = 1;
+    cmd.prp1 = buf_phys;
+    if (request->buffer_length > NVMe_PRP_PAGE_SIZE) {
+        uint32_t offset = (request->offset & (NVMe_PRP_PAGE_SIZE - 1));
+        uint32_t remaining = NVMe_PRP_PAGE_SIZE - offset;
+        if (request->buffer_length > remaining)
+            cmd.prp2 = buf_phys + remaining;
+    }
     cmd.cdw10 = (uint32_t)(lba & 0xFFFFFFFF);
     cmd.cdw11 = (uint32_t)(lba >> 32);
     cmd.cdw12 = count - 1;
-    cmd.cid = nvme_next_cid(ext);
-    uint32_t tail = ext->io_sq.tail;
-    memcpy(&sq[tail], &cmd, sizeof(NNVME_SUBMISSION_QUEUE_ENTRY));
-    ext->io_sq.tail = (tail + 1) % ext->io_sq.depth;
-    uint32_t db_off = 0x1000;
-    nvme_mmio_write32(ext, db_off, ext->io_sq.tail);
-    nb_lock_release(&ext->lock);
-    uint32_t wait_count = 0;
-    while (wait_count < 1000000) {
-        NNVME_COMPLETION_QUEUE_ENTRY *cq = (NNVME_COMPLETION_QUEUE_ENTRY *)ext->io_cq.completion_virt;
-        NNVME_COMPLETION_QUEUE_ENTRY *entry = &cq[ext->io_cq.head];
-        if (entry->phase_tag == ext->io_cq.phase) {
-            ext->io_cq.head = (ext->io_cq.head + 1) % ext->io_cq.depth;
-            if (ext->io_cq.head == 0) ext->io_cq.phase ^= 1;
-            nvme_mmio_write32(ext, db_off + 0x1000, ext->io_cq.head);
-            ext->completed_commands++;
-            return NB_STATUS_SUCCESS;
+
+    NVMe_COMPLETION_QUEUE_ENTRY comp;
+    NB_STATUS status = nvme_submit_io_command(ctrl, kernel, &cmd, &comp);
+
+    nb_lock_release(&ctrl->lock);
+
+    if (status == NB_STATUS_SUCCESS) {
+        uint16_t sc = (comp.status >> 1) & 0xFF;
+        if (sc != 0) {
+            NB_LOG_ERROR(kernel, "NVMe", "nnvme", "Read command failed");
+            request->status = NB_STATUS_ERROR;
+        } else {
+            request->status = NB_STATUS_SUCCESS;
+            request->bytes_transferred = request->buffer_length;
         }
-        wait_count++;
-        __asm__ __volatile__("pause");
+    } else {
+        request->status = NB_STATUS_ERROR;
     }
-    ext->failed_commands++;
-    return NB_STATUS_IO_TIMEOUT;
+
+    nb_request_complete(request, request->status, request->bytes_transferred);
+    return request->status;
 }
 
-static NB_STATUS nvme_drv_create(NB_DEVICE_OBJECT *d, NB_REQUEST *r) {
-    (void)d; (void)r;
-    return NB_STATUS_SUCCESS;
-}
+static NB_STATUS nnvme_write(NB_DEVICE_OBJECT *device, NB_REQUEST *request)
+{
+    NVMe_CONTROLLER *ctrl = (NVMe_CONTROLLER *)device->device_extension;
+    NB_KERNEL_IFACE *kernel = device->driver->kernel;
 
-static NB_STATUS nvme_drv_close(NB_DEVICE_OBJECT *d, NB_REQUEST *r) {
-    (void)d; (void)r;
-    return NB_STATUS_SUCCESS;
-}
+    nb_lock_acquire(&ctrl->lock);
 
-static NB_STATUS nvme_drv_read(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    NNVME_DEVICE_EXT *ext = (NNVME_DEVICE_EXT *)dev->device_extension;
-    if (!ext || !ext->running) return NB_STATUS_DEVICE_ERROR;
-    if (!req->buffer || req->buffer_length == 0) return NB_STATUS_INVALID_PARAMETER;
-    if (ext->namespace_count == 0) return NB_STATUS_NO_MEDIA;
-    NNVME_NAMESPACE *ns = &ext->namespaces[0];
-    if (!ns->active) return NB_STATUS_NO_MEDIA;
-    uint32_t block_size = ns->info.block_size;
-    if (block_size == 0) block_size = 512;
-    uint64_t lba = req->offset / block_size;
-    uint32_t count = (req->buffer_length + block_size - 1) / block_size;
-    NB_STATUS st = nvme_io_command(ext, NVME_IO_CMD_READ, ns->namespace_id,
-                                    lba, count, req->buffer);
-    if (st == NB_STATUS_SUCCESS)
-        req->bytes_transferred = req->buffer_length;
-    return st;
-}
+    uint64_t lba = request->offset / ctrl->sector_size;
+    uint32_t count = request->buffer_length / ctrl->sector_size;
+    if (count == 0) count = 1;
 
-static NB_STATUS nvme_drv_write(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    NNVME_DEVICE_EXT *ext = (NNVME_DEVICE_EXT *)dev->device_extension;
-    if (!ext || !ext->running) return NB_STATUS_DEVICE_ERROR;
-    if (!req->buffer || req->buffer_length == 0) return NB_STATUS_INVALID_PARAMETER;
-    if (ext->namespace_count == 0) return NB_STATUS_NO_MEDIA;
-    NNVME_NAMESPACE *ns = &ext->namespaces[0];
-    if (!ns->active) return NB_STATUS_NO_MEDIA;
-    uint32_t block_size = ns->info.block_size;
-    if (block_size == 0) block_size = 512;
-    uint64_t lba = req->offset / block_size;
-    uint32_t count = (req->buffer_length + block_size - 1) / block_size;
-    NB_STATUS st = nvme_io_command(ext, NVME_IO_CMD_WRITE, ns->namespace_id,
-                                    lba, count, req->buffer);
-    if (st == NB_STATUS_SUCCESS)
-        req->bytes_transferred = req->buffer_length;
-    return st;
-}
+    uint32_t buf_phys = 0;
 
-static NB_STATUS nvme_drv_devctl(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    NNVME_DEVICE_EXT *ext = (NNVME_DEVICE_EXT *)dev->device_extension;
-    if (!ext || !req) return NB_STATUS_INVALID_PARAMETER;
-    switch (req->io_control_code) {
-    case NNVME_IOCTL_QUERY: {
-        if (!req->buffer || req->buffer_length < sizeof(NNVME_CTRL_INFO))
-            return NB_STATUS_BUFFER_TOO_SMALL;
-        NNVME_CTRL_INFO *info = (NNVME_CTRL_INFO *)req->buffer;
-        memset(info, 0, sizeof(*info));
-        info->cap = nvme_mmio_read32(ext, 0x00) | ((uint64_t)nvme_mmio_read32(ext, 0x04) << 32);
-        info->vs = nvme_mmio_read32(ext, NVME_REG_VS);
-        info->cc = nvme_mmio_read32(ext, NVME_REG_CC);
-        info->csts = nvme_mmio_read32(ext, NVME_REG_CSTS);
-        info->nn = ext->namespace_count;
-        memcpy(info->serial, ext->controller_id.serial_number, 20);
-        memcpy(info->model, ext->controller_id.model_number, 40);
-        memcpy(info->firmware, ext->controller_id.firmware_revision, 8);
-        req->bytes_transferred = sizeof(NNVME_CTRL_INFO);
-        return NB_STATUS_SUCCESS;
+    NVMe_SUBMISSION_QUEUE_ENTRY cmd;
+    memset(&cmd, 0, sizeof(cmd));
+    cmd.cdw0 = (NVMe_CMD_WRITE << 0);
+    cmd.nsid = 1;
+    cmd.prp1 = buf_phys;
+    if (request->buffer_length > NVMe_PRP_PAGE_SIZE) {
+        uint32_t offset = (request->offset & (NVMe_PRP_PAGE_SIZE - 1));
+        uint32_t remaining = NVMe_PRP_PAGE_SIZE - offset;
+        if (request->buffer_length > remaining)
+            cmd.prp2 = buf_phys + remaining;
     }
-    case NNVME_IOCTL_START: {
-        NB_STATUS st = nvme_init_controller(ext);
-        if (st == NB_STATUS_SUCCESS) ext->running = 1;
-        return st;
-    }
-    case NNVME_IOCTL_STOP: {
-        NB_STATUS st = nvme_disable_controller(ext);
-        ext->running = 0;
-        return st;
-    }
-    case NNVME_IOCTL_IDENTIFY: {
-        if (!req->buffer || req->buffer_length < sizeof(NNVME_IDENTIFY_CONTROLLER))
-            return NB_STATUS_BUFFER_TOO_SMALL;
-        memcpy(req->buffer, &ext->controller_id, sizeof(NNVME_IDENTIFY_CONTROLLER));
-        req->bytes_transferred = sizeof(NNVME_IDENTIFY_CONTROLLER);
-        return NB_STATUS_SUCCESS;
-    }
-    case NNVME_IOCTL_GET_NS_INFO: {
-        if (!req->buffer || req->buffer_length < sizeof(NNVME_NS_INFO) * NNVME_MAX_NAMESPACES)
-            return NB_STATUS_BUFFER_TOO_SMALL;
-        for (uint32_t i = 0; i < ext->namespace_count; i++)
-            memcpy((char *)req->buffer + i * sizeof(NNVME_NS_INFO),
-                   &ext->namespaces[i].info, sizeof(NNVME_NS_INFO));
-        req->bytes_transferred = sizeof(NNVME_NS_INFO) * ext->namespace_count;
-        return NB_STATUS_SUCCESS;
-    }
-    case NNVME_IOCTL_FLUSH: {
-        if (ext->namespace_count == 0) return NB_STATUS_SUCCESS;
-        return nvme_io_command(ext, NVME_IO_CMD_FLUSH, ext->namespaces[0].namespace_id, 0, 0, NULL);
-    }
-    case NNVME_IOCTL_READ:
-    case NNVME_IOCTL_WRITE: {
-        if (!req->buffer || req->buffer_length < sizeof(NNVME_IO_INPUT))
-            return NB_STATUS_BUFFER_TOO_SMALL;
-        NNVME_IO_INPUT *io = (NNVME_IO_INPUT *)req->buffer;
-        uint8_t opcode = (req->io_control_code == NNVME_IOCTL_READ) ?
-                          NVME_IO_CMD_READ : NVME_IO_CMD_WRITE;
-        NB_STATUS st = nvme_io_command(ext, opcode, io->nsid, io->lba,
-                                        io->count, io->buffer);
-        if (st == NB_STATUS_SUCCESS)
-            req->bytes_transferred = io->count * 512;
-        return st;
-    }
-    default:
-        return NB_STATUS_NOT_SUPPORTED;
-    }
-}
+    cmd.cdw10 = (uint32_t)(lba & 0xFFFFFFFF);
+    cmd.cdw11 = (uint32_t)(lba >> 32);
+    cmd.cdw12 = count - 1;
 
-static NB_STATUS nvme_drv_pnp(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    (void)dev; (void)req;
-    return NB_STATUS_SUCCESS;
-}
+    NVMe_COMPLETION_QUEUE_ENTRY comp;
+    NB_STATUS status = nvme_submit_io_command(ctrl, kernel, &cmd, &comp);
 
-static NB_STATUS nvme_drv_power(NB_DEVICE_OBJECT *dev, NB_REQUEST *req) {
-    NNVME_DEVICE_EXT *ext = (NNVME_DEVICE_EXT *)dev->device_extension;
-    if (!ext) return NB_STATUS_INVALID_PARAMETER;
-    if (req->minor_function == NB_POWER_MN_SET_POWER_STATE) {
-        NB_POWER_STATE *state = (NB_POWER_STATE *)req->buffer;
-        if (state && *state == NB_POWER_D3 && ext->running) {
-            nvme_disable_controller(ext);
-            ext->running = 0;
+    nb_lock_release(&ctrl->lock);
+
+    if (status == NB_STATUS_SUCCESS) {
+        uint16_t sc = (comp.status >> 1) & 0xFF;
+        if (sc != 0) {
+            NB_LOG_ERROR(kernel, "NVMe", "nnvme", "Write command failed");
+            request->status = NB_STATUS_ERROR;
+        } else {
+            request->status = NB_STATUS_SUCCESS;
+            request->bytes_transferred = request->buffer_length;
         }
-        if (state) dev->power_state = *state;
+    } else {
+        request->status = NB_STATUS_ERROR;
     }
-    return NB_STATUS_SUCCESS;
+
+    nb_request_complete(request, request->status, request->bytes_transferred);
+    return request->status;
 }
 
-NB_STATUS nb_driver_entry(NB_DRIVER_OBJECT *driver, NB_KERNEL_IFACE *kernel) {
-    if (!driver || !kernel) return NB_STATUS_INVALID_PARAMETER;
-    driver->kernel = kernel;
-    NB_DISPATCH_TABLE dt;
-    memset(&dt, 0, sizeof(dt));
-    dt.create = nvme_drv_create;
-    dt.close = nvme_drv_close;
-    dt.pnp = nvme_drv_pnp;
-    dt.power = nvme_drv_power;
-    dt.device_control = nvme_drv_devctl;
-    dt.read = nvme_drv_read;
-    dt.write = nvme_drv_write;
-    NB_STATUS st = nb_driver_register(driver, &dt);
-    if (st != NB_STATUS_SUCCESS) return st;
-    NB_DEVICE_OBJECT *dev = NULL;
-    st = nb_device_create(driver, &dev, "nnvme0", sizeof(NNVME_DEVICE_EXT));
-    if (st != NB_STATUS_SUCCESS) return st;
-    NNVME_DEVICE_EXT *ext = (NNVME_DEVICE_EXT *)dev->device_extension;
-    memset(ext, 0, sizeof(*ext));
-    ext->kernel = kernel;
-    ext->device = dev;
-    nb_lock_init(&ext->lock);
-    ext->next_command_id = 1;
-    if (kernel->alloc_zero_pool) {
-        ext->regs_virt = kernel->alloc_zero_pool(0x2000);
-        if (ext->regs_virt) ext->regs_phys = (uint64_t)(uintptr_t)ext->regs_virt;
+static NB_STATUS nnvme_device_control(NB_DEVICE_OBJECT *device, NB_REQUEST *request)
+{
+    NVMe_CONTROLLER *ctrl = (NVMe_CONTROLLER *)device->device_extension;
+
+    nb_lock_acquire(&ctrl->lock);
+    request->status = NB_STATUS_SUCCESS;
+    request->bytes_transferred = 0;
+    nb_lock_release(&ctrl->lock);
+
+    nb_request_complete(request, request->status, request->bytes_transferred);
+    return request->status;
+}
+
+static NB_STATUS nnvme_pnp(NB_DEVICE_OBJECT *device, NB_REQUEST *request)
+{
+    NVMe_CONTROLLER *ctrl = (NVMe_CONTROLLER *)device->device_extension;
+    NB_KERNEL_IFACE *kernel = device->driver->kernel;
+
+    uint32_t major_function = (request->minor_function >> 0) & 0xFF;
+
+    if (major_function == 0) {
+        nb_lock_init(&ctrl->lock);
+        ctrl->next_cid = 1;
+        ctrl->admin_phase = 1;
+        ctrl->io_phase = 1;
+        ctrl->admin_sq_head = 0;
+        ctrl->admin_cq_tail = 0;
+        ctrl->io_sq_head = 0;
+        ctrl->io_cq_tail = 0;
+
+        uint32_t cap_lo = nvme_mmio_read32(ctrl, NVMe_REG_CAP);
+        uint32_t cap_hi = nvme_mmio_read32(ctrl, NVMe_REG_CAP + 4);
+        uint64_t cap = ((uint64_t)cap_hi << 32) | cap_lo;
+
+        ctrl->doorbell_stride = 1;
+        uint32_t dstrd = (cap >> 32) & 0xF;
+        for (uint32_t i = 0; i < dstrd; i++)
+            ctrl->doorbell_stride *= 2;
+        ctrl->doorbell_stride /= 4;
+
+        ctrl->max_queue_entries = (uint32_t)(cap & 0xFFFF);
+        ctrl->queue_size = NVMe_IO_QUEUE_SIZE;
+
+        ctrl->admin_sq = kernel->alloc_zero_pool(
+            (NVMe_ADMIN_QUEUE_SIZE + 1) * sizeof(NVMe_SUBMISSION_QUEUE_ENTRY));
+        ctrl->admin_cq = kernel->alloc_zero_pool(
+            (NVMe_ADMIN_QUEUE_SIZE + 1) * sizeof(NVMe_COMPLETION_QUEUE_ENTRY));
+        ctrl->io_sq = kernel->alloc_zero_pool(
+            (NVMe_IO_QUEUE_SIZE + 1) * sizeof(NVMe_SUBMISSION_QUEUE_ENTRY));
+        ctrl->io_cq = kernel->alloc_zero_pool(
+            (NVMe_IO_QUEUE_SIZE + 1) * sizeof(NVMe_COMPLETION_QUEUE_ENTRY));
+
+        if (!ctrl->admin_sq || !ctrl->admin_cq || !ctrl->io_sq || !ctrl->io_cq) {
+            NB_LOG_ERROR(kernel, "NVMe", "nnvme", "Failed to allocate queues");
+            return NB_STATUS_ERROR;
+        }
+
+        uint32_t cc = nvme_mmio_read32(ctrl, NVMe_REG_CC);
+        cc |= NVMe_CC_EN | NVMe_CC_CSS_NVM;
+        cc &= ~(0xF << NVMe_CC_IOQES_SHFT);
+        cc |= (4 << NVMe_CC_IOQES_SHFT);
+        cc &= ~(0xF << NVMe_CC_ADMINQES_SHFT);
+        cc |= (4 << NVMe_CC_ADMINQES_SHFT);
+        nvme_mmio_write32(ctrl, NVMe_REG_CC, cc);
+
+        for (int i = 0; i < 100000; i++) {
+            if (nvme_mmio_read32(ctrl, NVMe_REG_CSTS) & NVMe_CSTS_RDY)
+                break;
+        }
+
+        if (!(nvme_mmio_read32(ctrl, NVMe_REG_CSTS) & NVMe_CSTS_RDY)) {
+            NB_LOG_ERROR(kernel, "NVMe", "nnvme", "Controller not ready");
+            return NB_STATUS_ERROR;
+        }
+
+        uint32_t aqa = ((NVMe_ADMIN_QUEUE_SIZE - 1) & NVMe_AQA_AQS_MASK) |
+                       (((NVMe_ADMIN_QUEUE_SIZE - 1) & NVMe_AQA_AQS_MASK) << 16);
+        nvme_mmio_write32(ctrl, NVMe_REG_AQA, aqa);
+
+        ctrl->admin_sq_phys = 0;
+        ctrl->admin_cq_phys = 0;
+
+        nvme_mmio_write32(ctrl, NVMe_REG_ASQ, ctrl->admin_sq_phys);
+        nvme_mmio_write32(ctrl, NVMe_REG_ACQ, ctrl->admin_cq_phys);
+
+        void *identify_buf = kernel->alloc_zero_pool(4096);
+        if (identify_buf) {
+            NB_STATUS id_status = nvme_send_identify(ctrl, kernel, identify_buf);
+            if (id_status == NB_STATUS_SUCCESS) {
+                uint32_t *ns_data = (uint32_t *)identify_buf;
+                ctrl->total_sectors = ((uint64_t)ns_data[2] << 32) | ns_data[0];
+                ctrl->sector_size = ns_data[4];
+                if (ctrl->sector_size == 0)
+                    ctrl->sector_size = 512;
+            }
+            kernel->free_pool(identify_buf);
+        }
+
+        ctrl->io_sq_phys = 0;
+        ctrl->io_cq_phys = 0;
+
+        NB_STATUS io_status = nvme_create_io_queues(ctrl, kernel);
+        if (io_status != NB_STATUS_SUCCESS) {
+            NB_LOG_ERROR(kernel, "NVMe", "nnvme", "Failed to create I/O queues");
+            return NB_STATUS_ERROR;
+        }
+
+        NB_DEVICE_OBJECT *child_device;
+        nb_device_create(device->driver, &child_device, "nnvme_disk", sizeof(NVMe_CONTROLLER));
+        if (child_device) {
+            NVMe_CONTROLLER *child_ctrl = (NVMe_CONTROLLER *)child_device->device_extension;
+            memcpy(child_ctrl, ctrl, sizeof(NVMe_CONTROLLER));
+        }
+
+        NB_LOG_INFO(kernel, "NVMe", "nnvme", "Controller initialized");
+        request->status = NB_STATUS_SUCCESS;
+    } else if (major_function == 1) {
+        if (ctrl->io_sq) kernel->free_pool(ctrl->io_sq);
+        if (ctrl->io_cq) kernel->free_pool(ctrl->io_cq);
+        if (ctrl->admin_sq) kernel->free_pool(ctrl->admin_sq);
+        if (ctrl->admin_cq) kernel->free_pool(ctrl->admin_cq);
+
+        uint32_t cc = nvme_mmio_read32(ctrl, NVMe_REG_CC);
+        cc &= ~NVMe_CC_EN;
+        nvme_mmio_write32(ctrl, NVMe_REG_CC, cc);
+
+        request->status = NB_STATUS_SUCCESS;
+    } else {
+        request->status = NB_STATUS_NOT_SUPPORTED;
     }
-    st = nvme_queue_init(ext, &ext->admin_sq, NNVME_ADMIN_QUEUE_DEPTH, 0);
-    if (st != NB_STATUS_SUCCESS) {
-        NB_LOG_ERROR(kernel, "nnvme", "entry", "Admin SQ init failed");
-        return st;
+
+    nb_request_complete(request, request->status, 0);
+    return request->status;
+}
+
+static NB_DISPATCH_TABLE nnvme_dispatch = {
+    .create = NULL,
+    .close = NULL,
+    .read = nnvme_read,
+    .write = nnvme_write,
+    .device_control = nnvme_device_control,
+    .internal_device_control = NULL,
+    .pnp = nnvme_pnp,
+    .power = NULL
+};
+
+void nnvme_init(NB_KERNEL_IFACE *kernel)
+{
+    NB_DRIVER_OBJECT *driver;
+    nb_driver_create(&driver, "nnvme", kernel, sizeof(NVMe_CONTROLLER));
+    if (driver) {
+        nb_driver_register(driver, &nnvme_dispatch);
+        NB_LOG_INFO(kernel, "NVMe", "nnvme", "Driver registered");
     }
-    st = nvme_queue_init(ext, &ext->admin_cq, NNVME_ADMIN_QUEUE_DEPTH, 0);
-    if (st != NB_STATUS_SUCCESS) {
-        NB_LOG_ERROR(kernel, "nnvme", "entry", "Admin CQ init failed");
-        return st;
-    }
-    st = nvme_queue_init(ext, &ext->io_sq, NNVME_IO_QUEUE_DEPTH, 1);
-    if (st != NB_STATUS_SUCCESS) {
-        NB_LOG_ERROR(kernel, "nnvme", "entry", "IO SQ init failed");
-        return st;
-    }
-    st = nvme_queue_init(ext, &ext->io_cq, NNVME_IO_QUEUE_DEPTH, 1);
-    if (st != NB_STATUS_SUCCESS) {
-        NB_LOG_ERROR(kernel, "nnvme", "entry", "IO CQ init failed");
-        return st;
-    }
-    ext->initialized = 1;
-    NB_LOG_INFO(kernel, "nnvme", "entry", "NVMe driver initialized");
-    return NB_STATUS_SUCCESS;
 }

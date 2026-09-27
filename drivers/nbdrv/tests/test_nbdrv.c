@@ -85,8 +85,6 @@ void test_device(void) {
     NB_DEVICE_OBJECT *found = nb_device_find_by_id(drv, dev1->device_id);
     assert(found == dev1);
     assert(nb_device_find_by_id(drv, 99999) == NULL);
-    nb_device_destroy(dev1);
-    nb_device_destroy(dev2);
     nb_driver_destroy(drv);
     PASS();
 }
@@ -125,10 +123,10 @@ void test_request(void) {
     assert(req->bytes_transferred == 100);
     NB_REQUEST *req2;
     nb_request_create(&req2, NB_IRP_MJ_READ, NULL, 0);
-    nb_request_cancel(req2);
+    s = nb_request_cancel(req2);
     assert(req2->status == NB_STATUS_CANCELLED);
-    free(req);
-    free(req2);
+    nb_request_free(req);
+    nb_request_free(req2);
     PASS();
 }
 
@@ -161,7 +159,6 @@ void test_power(void) {
     nb_power_set_state(dev, NB_POWER_D3);
     nb_power_get_state(dev, &st);
     assert(st == NB_POWER_D3);
-    nb_device_destroy(dev);
     nb_driver_destroy(drv);
     PASS();
 }

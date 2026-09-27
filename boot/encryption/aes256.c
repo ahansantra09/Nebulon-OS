@@ -123,25 +123,25 @@ void aes256_encrypt_block(uint8_t block[AES256_BLOCK_SIZE],
         for(i = 0; i < 16; i++)
             block[i] = sbox[block[i]];
 
-        /* ShiftRows */
+        /* ShiftRows (column-major state) */
         /* Row 0: no shift */
         /* Row 1: shift left by 1 */
-        temp[0]  = block[1];
+        temp[0]  = block[0];
         temp[1]  = block[5];
-        temp[2]  = block[9];
-        temp[3]  = block[13];
-        temp[4]  = block[2];
-        temp[5]  = block[6];
-        temp[6]  = block[10];
-        temp[7]  = block[14];
-        temp[8]  = block[3];
-        temp[9]  = block[7];
-        temp[10] = block[11];
-        temp[11] = block[15];
-        temp[12] = block[0];
-        temp[13] = block[4];
-        temp[14] = block[8];
-        temp[15] = block[12];
+        temp[2]  = block[10];
+        temp[3]  = block[15];
+        temp[4]  = block[4];
+        temp[5]  = block[9];
+        temp[6]  = block[14];
+        temp[7]  = block[3];
+        temp[8]  = block[8];
+        temp[9]  = block[13];
+        temp[10] = block[2];
+        temp[11] = block[7];
+        temp[12] = block[12];
+        temp[13] = block[1];
+        temp[14] = block[6];
+        temp[15] = block[11];
 
         for(i = 0; i < 16; i++)
             block[i] = temp[i];
@@ -218,23 +218,25 @@ void aes256_decrypt_block(uint8_t block[AES256_BLOCK_SIZE],
 
     for(round = AES256_ROUNDS - 1; round >= 0; round--)
     {
-        /* InvShiftRows */
-        temp[0]  = block[12];
-        temp[1]  = block[1];
-        temp[2]  = block[6];
-        temp[3]  = block[11];
+        /* InvShiftRows (column-major state) */
+        /* Row 0: no shift */
+        /* Row 1: shift right by 1 */
+        temp[0]  = block[0];
+        temp[1]  = block[13];
+        temp[2]  = block[10];
+        temp[3]  = block[7];
         temp[4]  = block[4];
-        temp[5]  = block[9];
+        temp[5]  = block[1];
         temp[6]  = block[14];
-        temp[7]  = block[3];
+        temp[7]  = block[11];
         temp[8]  = block[8];
-        temp[9]  = block[13];
+        temp[9]  = block[5];
         temp[10] = block[2];
-        temp[11] = block[7];
-        temp[12] = block[0];
-        temp[13] = block[5];
-        temp[14] = block[10];
-        temp[15] = block[15];
+        temp[11] = block[15];
+        temp[12] = block[12];
+        temp[13] = block[9];
+        temp[14] = block[6];
+        temp[15] = block[3];
 
         for(i = 0; i < 16; i++)
             block[i] = temp[i];

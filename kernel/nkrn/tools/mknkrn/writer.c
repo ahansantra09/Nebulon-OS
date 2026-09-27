@@ -14,6 +14,8 @@
 #include "internal.h"
 #include "memory.h"
 
+#define NKRN_PREFERRED_BASE    0x100000
+
 
 MKNKRN_ERROR
 mknkrn_write_output(
@@ -44,8 +46,10 @@ mknkrn_write_output(
     header->module_type = NKRN_MODULE_KERNEL;
     header->flags = 0;
     header->image_size = Context->image.size;
-    header->entry_point = Context->image.section_offset;
-    header->preferred_base = 0x100000;
+    header->entry_point = Context->image.entry_offset ?
+                          Context->image.entry_offset :
+                          Context->image.section_offset;
+    header->preferred_base = NKRN_PREFERRED_BASE;
     header->section_count = Context->image.section_count;
     header->relocation_count = Context->elf.relocation_count;
     header->section_table_offset = Context->image.section_table_offset;

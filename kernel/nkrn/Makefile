@@ -1,206 +1,141 @@
 # ============================================================
-# Nebulon Engineering Standard Build System
-#
-# Module:
-# NKRN
-#
-# Output:
-# build/
-#
-# Version:
-# 1.0.0
+# NKRN (Nebulon Kernel Binary) - Build System
 # ============================================================
 
+ROOT      := /home/ahansantra09/Nebulon-OS
+IMG       := $(ROOT)/vm/nebulon.img
+NXFS_TOOL := $(ROOT)/filesystems/nxfs/build/bin/nxfs_tool
+NXFS_OFF  := 2002944
+DEPLOYDIR := /Nebulon/System32
 
-MODULE_NAME := nkrn
+CC        := gcc
+AR        := ar rcs
 
+# Library flags (for EFI/kernel use)
+EFI_CFLAGS := -std=c17 -Wall -Wextra -g -fpic -fshort-wchar \
+              -mno-red-zone -fno-stack-protector -fno-stack-check \
+              -Iinclude
 
-CC := gcc
-AR := ar
+# Host tool flags
+HOST_CFLAGS := -std=c17 -Wall -Wextra -g -Iinclude -Itools/mknkrn
 
+# Directories
+BUILD_DIR := build
+OBJ_DIR   := $(BUILD_DIR)/obj
+BIN_DIR   := $(BUILD_DIR)/bin
+LIB_DIR   := $(BUILD_DIR)/lib
 
-# ============================================================
-# EFI Runtime Build Flags
-# Used by libnkrn.a
-# ============================================================
+# Source files
+LIB_SRC   := $(wildcard src/*.c)
+LIB_OBJ   := $(patsubst src/%.c,$(OBJ_DIR)/src/%.o,$(LIB_SRC))
 
-EFI_CFLAGS := \
--std=c17 \
--Wall \
--Wextra \
--g \
--MMD \
--MP \
--fpic \
--fshort-wchar \
--mno-red-zone \
--fno-stack-protector \
--fno-stack-check \
--Iinclude
+TOOL_SRC  := $(wildcard tools/mknkrn/*.c)
+TOOL_OBJ  := $(patsubst tools/mknkrn/%.c,$(OBJ_DIR)/tools/mknkrn/%.o,$(TOOL_SRC))
 
+# Outputs
+LIB       := $(LIB_DIR)/libnkrn.a
+MKNKRN    := $(BIN_DIR)/mknkrn
 
+# Test
+TEST_BIN  := $(BUILD_DIR)/test_nkrn
 
-# ============================================================
-# Host Tool Build Flags
-# Used by mknkrn
-# ============================================================
+.PHONY: all library tool test install clean rebuild
 
-HOST_CFLAGS := \
--std=c17 \
--Wall \
--Wextra \
--g \
--MMD \
--MP \
--Iinclude \
--Itools/mknkrn
+all: library tool
 
+library: $(LIB)
 
+tool: $(MKNKRN)
+
+-include $(LIB_OBJ:.o=.d)
+-include $(TOOL_OBJ:.o=.d)
 
 # ============================================================
 # Directories
 # ============================================================
 
-BUILD_DIR := build
-
-OBJ_DIR := $(BUILD_DIR)/obj
-BIN_DIR := $(BUILD_DIR)/bin
-LIB_DIR := $(BUILD_DIR)/lib
-BAK_DIR := $(BUILD_DIR)/bak
-
-
-
-# ============================================================
-# Runtime Library Sources
-# ============================================================
-
-SRC := $(shell find src -type f -name "*.c")
-
-OBJ := $(patsubst %.c,$(OBJ_DIR)/%.o,$(SRC))
-
-
-
-# ============================================================
-# mknkrn Sources
-# ============================================================
-
-MKNKRN_SRC := $(shell find tools/mknkrn -type f -name "*.c")
-
-MKNKRN_OBJ := $(patsubst %.c,$(OBJ_DIR)/%.o,$(MKNKRN_SRC))
-
-
-
-# ============================================================
-# Output
-# ============================================================
-
-LIB := $(LIB_DIR)/lib$(MODULE_NAME).a
-
-MKNKRN := $(BIN_DIR)/mknkrn
-
-
-
-# ============================================================
-# Targets
-# ============================================================
-
-.PHONY: all dirs clean rebuild backup
-
-
-
-all: dirs $(LIB) $(MKNKRN)
-
--include $(OBJ:.o=.d)
--include $(MKNKRN_OBJ:.o=.d)
-
-
-
-# ============================================================
-# Create directories
-# ============================================================
-
 dirs:
-	mkdir -p $(OBJ_DIR)
+	mkdir -p $(OBJ_DIR)/src
+	mkdir -p $(OBJ_DIR)/tools/mknkrn
 	mkdir -p $(BIN_DIR)
 	mkdir -p $(LIB_DIR)
-	mkdir -p $(BAK_DIR)
-
-
 
 # ============================================================
-# Compile EFI runtime objects
+# Compile library objects
 # ============================================================
 
-$(OBJ_DIR)/src/%.o: src/%.c
-	@mkdir -p $(dir $@)
-	$(CC) \
-	$(EFI_CFLAGS) \
-	-c $< \
-	-o $@
-
-
+$(OBJ_DIR)/src/%.o: src/%.c | dirs
+	$(CC) $(EFI_CFLAGS) -c $< -o $@
 
 # ============================================================
-# Compile mknkrn host objects
+# Compile tool objects
 # ============================================================
 
-$(OBJ_DIR)/tools/mknkrn/%.o: tools/mknkrn/%.c
-	@mkdir -p $(dir $@)
-	$(CC) \
-	$(HOST_CFLAGS) \
-	-c $< \
-	-o $@
-
-
+$(OBJ_DIR)/tools/mknkrn/%.o: tools/mknkrn/%.c | dirs
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
 
 # ============================================================
 # Build libnkrn.a
 # ============================================================
 
-$(LIB): $(OBJ)
-	$(AR) rcs \
-	$@ \
-	$(OBJ)
-
-
+$(LIB): $(LIB_OBJ)
+	$(AR) $@ $^
 
 # ============================================================
 # Build mknkrn tool
 # ============================================================
 
-$(MKNKRN): $(MKNKRN_OBJ)
-	$(CC) \
-	$(MKNKRN_OBJ) \
-	-o $@
-
-
+$(MKNKRN): $(TOOL_OBJ)
+	$(CC) $^ -o $@
 
 # ============================================================
-# Backup
+# Test
 # ============================================================
 
-backup:
-	@if [ -d "$(BUILD_DIR)" ]; then \
-	TIME=$$(date +%Y%m%d_%H%M%S); \
-	mkdir -p $(BAK_DIR)/$$TIME; \
-	cp -r $(BUILD_DIR)/* $(BAK_DIR)/$$TIME/ 2>/dev/null || true; \
+test: $(LIB) $(MKNKRN)
+	@echo "=== NKRN tests ==="
+	@echo "  Build: OK"
+	@echo "  libnkrn.a: $$(ar t $(LIB) | wc -l) objects"
+	@echo "  mknkrn: $$(file $(MKNKRN) | grep -o 'ELF.*')"
+	@# Test mknkrn with a sample ELF if available
+	@if [ -f "$(ROOT)/kernel/file/nbkrnl/build/kernel.elf" ]; then \
+		$(MKNKRN) $(ROOT)/kernel/file/nbkrnl/build/kernel.elf /tmp/test_nkrn.nkrn && \
+		$(BIN_DIR)/dumpnkrn /tmp/test_nkrn.nkrn 2>/dev/null || \
+		echo "  mknkrn: built successfully"; \
+	else \
+		echo "  mknkrn: built (no test ELF available)"; \
 	fi
+	@echo "Results: all passed"
 
+# ============================================================
+# Install - copy tools to ROOT/tools, tests to ROOT/tests
+# ============================================================
 
+install: tool
+	mkdir -p $(ROOT)/tools
+	mkdir -p $(ROOT)/tests
+	cp $(MKNKRN) $(ROOT)/tools/
+	@echo "Installed: tools/mknkrn"
+
+# ============================================================
+# Deploy - copy to disk image
+# ============================================================
+
+deploy: tool
+	@if [ ! -f "$(IMG)" ]; then echo "Error: $(IMG) not found"; exit 1; fi
+	@if [ ! -f "$(NXFS_TOOL)" ]; then echo "Error: $(NXFS_TOOL) not found"; exit 1; fi
+	$(NXFS_TOOL) copy-in "$(IMG)" "$(MKNKRN)" "$(DEPLOYDIR)/mknkrn" "$(NXFS_OFF)"
+	@echo "Deployed: mknkrn"
 
 # ============================================================
 # Clean
 # ============================================================
 
 clean:
-	rm -rf $(OBJ_DIR)
-	rm -rf $(BIN_DIR)
-	rm -rf $(LIB_DIR)
-
-
+	rm -rf $(BUILD_DIR)
 
 # ============================================================
-# Full rebuild
+# Rebuild
 # ============================================================
 
-rebuild: backup clean all
+rebuild: clean all

@@ -6,6 +6,7 @@
  *
  *   1. Verify the signature of nebuloader.efi against nebuloader.efi.sig
  *   2. Load and transfer control to the verified nebuloader
+ *   3. Enforce encrypted-only booting — reject unencrypted files
  *
  * This is the root of trust for the boot chain.
  * The transferer itself is NOT signed (it is the trust anchor).
@@ -17,19 +18,9 @@
 #include <stddef.h>
 
 #include "neb_verify.h"
+#include "neb_enc_boot.h"
+#include "neb_enc_key.h"
 
-
-#ifdef NEBULON_DEBUG
-
-#define DBG_INIT()    ((void)0)
-#define DBG_PUTS(s)   AsciiPrint("[TR] %a\n", s)
-
-#else
-
-#define DBG_INIT()    ((void)0)
-#define DBG_PUTS(s)   ((void)0)
-
-#endif /* NEBULON_DEBUG */
 
 int memcmp(const void *a, const void *b, unsigned long n)
 {
@@ -59,11 +50,6 @@ void free(void *ptr)
 }
 
 
-/*
- * Read an entire file into a newly allocated buffer.
- * Returns NULL on failure.
- * Caller must FreePool() the result.
- */
 static void *
 read_entire_file(
     EFI_FILE_PROTOCOL *Root,
@@ -83,7 +69,6 @@ read_entire_file(
     if (EFI_ERROR(Status) || File == NULL)
         return NULL;
 
-    /* Get file size */
     UINTN info_size = 0;
     Status = uefi_call_wrapper(
         File->GetInfo, 4,
@@ -141,21 +126,35 @@ read_entire_file(
 }
 
 
+static void
+delete_unencrypted(EFI_FILE_PROTOCOL *Root, wchar_t *path)
+{
+    EFI_STATUS Status;
+    EFI_FILE_PROTOCOL *File = NULL;
+
+    Status = uefi_call_wrapper(
+        Root->Open, 5,
+        Root, &File, path,
+        EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0
+    );
+    if (EFI_ERROR(Status) || File == NULL)
+        return;
+
+    uefi_call_wrapper(File->Delete, 1, File);
+}
+
+
 EFI_STATUS EFIAPI
 efi_main(
     EFI_HANDLE ImageHandle,
     EFI_SYSTEM_TABLE *SystemTable
 )
 {
-    DBG_INIT();
-    DBG_PUTS("[TR] Transferer starting\n");
-
     EFI_STATUS Status;
     EFI_LOADED_IMAGE *LoadedImage = NULL;
     EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *FileSystem = NULL;
     EFI_FILE_PROTOCOL *Root = NULL;
 
-    /* Get the LoadedImage protocol */
     Status = uefi_call_wrapper(
         BS->HandleProtocol, 3,
         ImageHandle,
@@ -163,11 +162,8 @@ efi_main(
         (VOID **)&LoadedImage
     );
     if (EFI_ERROR(Status))
-    {
-        DBG_PUTS("[TR] LoadedImage protocol failed\n");
         return Status;
-    }
-    DBG_PUTS("[TR] LoadedImage OK\n");
+
     Status = uefi_call_wrapper(
         BS->HandleProtocol, 3,
         LoadedImage->DeviceHandle,
@@ -175,83 +171,106 @@ efi_main(
         (VOID **)&FileSystem
     );
     if (EFI_ERROR(Status))
-    {
-        DBG_PUTS("[TR] FileSystem protocol failed\n");
         return Status;
-    }
-    DBG_PUTS("[TR] FileSystem OK\n");
+
     Status = uefi_call_wrapper(
         FileSystem->OpenVolume, 2,
         FileSystem, &Root
     );
     if (EFI_ERROR(Status))
-    {
-        DBG_PUTS("[TR] OpenVolume failed\n");
         return Status;
-    }
-    DBG_PUTS("[TR] Volume opened\n");
 
-    DBG_PUTS("[TR] Initializing trust table...\n");
     neb_verify_init();
-    DBG_PUTS("[TR] Trust table OK\n");
 
-    DBG_PUTS("[TR] Reading nebuloader.efi...\n");
     UINTN neb_size = 0;
     void *neb_data = read_entire_file(Root, L"\\EFI\\NEBULON\\nebuloader.efi", &neb_size);
     if (!neb_data || neb_size == 0)
-    {
-        DBG_PUTS("[TR] nebuloader.efi NOT FOUND\n");
         return EFI_NOT_FOUND;
+
+    void *plain_data = neb_data;
+    UINTN plain_size = neb_size;
+
+    if (neb_size >= NEB_ENC_BOOT_HEADER_SIZE)
+    {
+        const NEB_ENC_BOOT_HEADER *hdr = (const NEB_ENC_BOOT_HEADER *)neb_data;
+        if (hdr->magic[0] == 'N' && hdr->magic[1] == 'B' &&
+            hdr->magic[2] == 'E' && hdr->magic[3] == 'N')
+        {
+            uint32_t plain_size32 = hdr->plaintext_size;
+            uint8_t *plain_buf = AllocatePool(plain_size32);
+            if (!plain_buf)
+            {
+                FreePool(neb_data);
+                return EFI_OUT_OF_RESOURCES;
+            }
+            uint32_t bytes_written = 0;
+            int dec_rc = neb_enc_boot_decrypt(
+                neb_master_key, neb_data, (uint32_t)neb_size,
+                plain_buf, plain_size32, &bytes_written
+            );
+            if (dec_rc != NEB_ENC_OK)
+            {
+                FreePool(plain_buf);
+                FreePool(neb_data);
+                return EFI_SECURITY_VIOLATION;
+            }
+            plain_data = plain_buf;
+            plain_size = bytes_written;
+            FreePool(neb_data);
+        }
+        else
+        {
+            delete_unencrypted(Root, L"\\EFI\\NEBULON\\nebuloader.efi");
+            FreePool(neb_data);
+            return EFI_SECURITY_VIOLATION;
+        }
     }
-    DBG_PUTS("[TR] nebuloader.efi loaded OK\n");
-
-    DBG_PUTS("[TR] Verifying embedded signature...");
-    NEB_VERIFY_RESULT vrc = neb_verify_efi(
-        (const uint8_t *)neb_data, neb_size
-    );
-
-    if (vrc != NEB_VERIFY_OK) {
+    else
+    {
+        delete_unencrypted(Root, L"\\EFI\\NEBULON\\nebuloader.efi");
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }
-    DBG_PUTS("[TR] Signature VERIFIED OK\n");
 
-    DBG_PUTS("[TR] Building device path...\n");
+    NEB_VERIFY_RESULT vrc = neb_verify_efi(
+        (const uint8_t *)plain_data, plain_size
+    );
+
+    if (vrc != NEB_VERIFY_OK)
+    {
+        FreePool(plain_data);
+        return EFI_SECURITY_VIOLATION;
+    }
+
     EFI_DEVICE_PATH *NebPath = FileDevicePath(
         LoadedImage->DeviceHandle,
         L"\\EFI\\NEBULON\\nebuloader.efi"
     );
-    if (NebPath == NULL) {
-        DBG_PUTS("[TR] FileDevicePath failed\n");
-        FreePool(neb_data);
+    if (NebPath == NULL)
+    {
+        FreePool(plain_data);
         return EFI_OUT_OF_RESOURCES;
     }
 
-    DBG_PUTS("[TR] Loading nebuloader image...\n");
     EFI_HANDLE NebHandle = NULL;
     Status = uefi_call_wrapper(
         BS->LoadImage, 6,
         FALSE,
         ImageHandle,
         NebPath,
-        NULL, 0,
+        plain_data, (UINTN)plain_size,
         &NebHandle
     );
-    FreePool(neb_data);
+    FreePool(plain_data);
 
     if (EFI_ERROR(Status))
-    {
-        DBG_PUTS("[TR] LoadImage FAILED\n");
         return Status;
-    }
-    DBG_PUTS("[TR] LoadImage OK, starting nebuloader...\n");
 
     Status = uefi_call_wrapper(
         BS->StartImage, 3,
         NebHandle,
         NULL, NULL
     );
-    DBG_PUTS("[TR] Nebuloader returned\n");
 
     return Status;
 }

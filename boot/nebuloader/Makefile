@@ -14,11 +14,7 @@
 #   Signed by the build system after compilation.
 #   Signature block appended to end of PE binary.
 #
-# Artifacts signed during build:
-#   - nebuloader.efi  → in-place (appended sig block)
-#   - nebulon.nbt     → in-place
-#   - boot.ncfg       → in-place
-#   - nbm/*.nbm       → in-place (including recovery)
+# Artifacts signed by security/Makefile (make sign), not here.
 #
 # Output:
 # build/
@@ -50,6 +46,8 @@ BIN_DIR   := $(BUILD_DIR)/bin
 
 SRC_DIR    := $(ROOT)/boot/nebuloader/core
 WRAPPER_SRC := $(ROOT)/boot/nebuloader/src
+INSTALL_TOOLS := $(ROOT)/tools
+INSTALL_TESTS := $(ROOT)/tests
 
 NBT_INC    := $(ROOT)/boot/nbt/include
 NBM_INC    := $(ROOT)/boot/nbm/include
@@ -86,6 +84,7 @@ CFLAGS := \
     -fcf-protection=none \
     -fno-pie \
     -fpic \
+    -fvisibility=default \
     -Wall \
     -Wextra
 
@@ -93,7 +92,7 @@ ifeq ($(BUILD_MODE),debug)
   CFLAGS += -DNEBULON_DEBUG=1
   CFLAGS += -g -O0
 else
-  CFLAGS += -O2
+  CFLAGS += -O0
 endif
 
 
@@ -157,8 +156,6 @@ ENC_OBJ := $(OBJ_DIR)/aes256.o \
 
 SEC_DIR      := $(ROOT)/security
 SEC_LIB      := $(SEC_DIR)/build/lib/libnebcrypto.a
-NEB_SIGN     := $(SEC_DIR)/build/neb_sign
-DEV_KEY      := $(ROOT)/security/keys/signing.priv.pem
 
 NBT_FILE     := $(ROOT)/boot/nbt/nebulon.nbt
 NCFG_FILE    := $(ROOT)/boot/ncfg/build/boot.ncfg
@@ -179,16 +176,6 @@ all: dirs $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi
 dirs:
 	mkdir -p $(OBJ_DIR)
 	mkdir -p $(BIN_DIR)
-	mkdir -p $(SEC_DIR)/build
-
-
-# ============================================================
-# Build neb_sign (host tool)
-# ============================================================
-
-$(NEB_SIGN): $(SEC_DIR)/tools/neb_sign_tool.c $(SEC_LIB)
-	@echo "  HOSTCC  neb_sign"
-	gcc -O2 -o $@ $(SEC_DIR)/tools/neb_sign_tool.c -I$(SEC_DIR)/include -L$(SEC_DIR)/build/lib -lnebcrypto -lssl -lcrypto
 
 
 # ============================================================
@@ -211,10 +198,10 @@ $(TRANSFERER_OBJ): $(TRANSFERER_SRC)
 $(OBJ_DIR)/t_ed25519.o: $(ROOT)/security/ed25519.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/t_sha256.o: $(ROOT)/security/sha256.c
+$(OBJ_DIR)/t_sha256.o: $(ROOT)/boot/security/sha256.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/t_sha512.o: $(ROOT)/security/sha512.c
+$(OBJ_DIR)/t_sha512.o: $(ROOT)/boot/security/sha512.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(OBJ_DIR)/t_neb_verify.o: $(ROOT)/boot/security/neb_verify.c
@@ -339,17 +326,15 @@ $(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB)
 # Signing — Sign all boot artifacts
 # ============================================================
 
-$(BUILD_DIR)/nebuloader.efi: $(BUILD_DIR)/nebuloader.so $(NEB_SIGN)
+$(BUILD_DIR)/nebuloader.efi: $(BUILD_DIR)/nebuloader.so
 	$(OBJCOPY) \
 		-j .text -j .sdata -j .data -j .data.* \
 		-j .rodata -j .dynamic -j .dynsym \
 		-j .rel -j .rela -j .rel.* -j .rela.* -j .reloc \
 		--output-target efi-app-x86_64 \
 		--subsystem=10 \
-		$< $(BUILD_DIR)/nebuloader_unsigned.efi
-	@echo "  SIGN    nebuloader.efi"
-	$(NEB_SIGN) -key $(DEV_KEY) -in $(BUILD_DIR)/nebuloader_unsigned.efi -out $@ -raw -verify -secver 1
-	@rm -f $(BUILD_DIR)/nebuloader_unsigned.efi
+		$< $@
+	@echo "  Built: nebuloader.efi (sign via: make -C security sign)"
 
 
 # ============================================================
@@ -362,8 +347,7 @@ deploy: all scan-keys
 		echo "No VM image found at $(IMG), skipping deploy."; \
 		exit 0; \
 	fi
-	@echo "Deploying to $(IMG)..."
-	@# Find existing loop with partitions, or create new one
+	@echo "Deploying nebuloader to $(IMG)..."
 	LOOP_DEV=$$(sudo losetup -j "$(IMG)" | grep -m1 "p1:" | cut -d: -f1); \
 	if [ -z "$$LOOP_DEV" ]; then \
 		LOOP_DEV=$$(sudo losetup -fP --show "$(IMG)"); \
@@ -371,26 +355,22 @@ deploy: all scan-keys
 	fi; \
 	echo "Using loop: $${LOOP_DEV}"; \
 	PARTITION="$${LOOP_DEV}p1"; \
-	mkdir -p $(ROOT)/boot/build/mnt_efi; \
-	sudo mount "$${PARTITION}" $(ROOT)/boot/build/mnt_efi; \
 	MNT=$(ROOT)/boot/build/mnt_efi; \
+	mkdir -p "$$MNT"; \
+	sudo mount "$${PARTITION}" "$$MNT"; \
 	sudo mkdir -p "$$MNT/EFI/BOOT"; \
 	sudo cp -f $(BUILD_DIR)/BOOTX64.EFI "$$MNT/EFI/BOOT/BOOTX64.EFI"; \
-	echo "Deployed: EFI/BOOT/BOOTX64.EFI"; \
+	echo "  Deployed: EFI/BOOT/BOOTX64.EFI"; \
 	sudo mkdir -p "$$MNT/EFI/NEBULON/log"; \
 	sudo cp -f $(BUILD_DIR)/nebuloader.efi "$$MNT/EFI/NEBULON/nebuloader.efi"; \
-	echo "Deployed: EFI/NEBULON/nebuloader.efi"; \
+	echo "  Deployed: EFI/NEBULON/nebuloader.efi"; \
 	sudo cp -f $(NBT_FILE) "$$MNT/EFI/NEBULON/nebulon.nbt"; \
-	echo "Deployed: EFI/NEBULON/nebulon.nbt"; \
-	if [ -d "$(NBM_DIR)" ]; then \
-		for f in $(NBM_DIR)/*.nbm; do \
-			sudo cp -f "$$f" "$$MNT/EFI/NEBULON/" 2>/dev/null; \
-		done; \
-		echo "Deployed: NBM modules"; \
-	fi; \
+	echo "  Deployed: EFI/NEBULON/nebulon.nbt"; \
+	sudo mkdir -p "$$MNT/EFI/NEBULON/manifest"; \
 	sudo mkdir -p "$$MNT/EFI/NEBULON/Configuration"; \
 	sync; \
-	sudo umount "$$MNT"
+	sudo umount "$$MNT"; \
+	sudo losetup -d "$${LOOP_DEV}"
 
 
 # ============================================================
@@ -400,13 +380,12 @@ deploy: all scan-keys
 
 clean:
 	rm -rf $(BUILD_DIR)
-	rm -f $(NEB_SIGN)
 
-
-# ============================================================
-# Full Rebuild
-# ============================================================
-
+install: all
+	@echo "Installing nebuloader tools..."
+	mkdir -p $(INSTALL_TOOLS)/EFI/BOOT
+	cp $(BUILD_DIR)/BOOTX64.EFI $(INSTALL_TOOLS)/EFI/BOOT/BOOTX64.EFI
+	@echo "BOOTX64.EFI installed."
 
 rebuild:
 	$(MAKE) clean

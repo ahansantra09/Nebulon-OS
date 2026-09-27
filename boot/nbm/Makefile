@@ -320,15 +320,13 @@ rebuild: backup clean all
 
 IMG ?= $(ROOT)/vm/nebulon.img
 
-NBT_TOOL := $(ROOT)/tools/mknbt
+NBT_TOOL := $(ROOT)/boot/nbt/build/bin/mknbt
 NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
 
 
 deploy: modules
-
-	@echo "Deploying NBM modules..."
-
-	@echo "  Auto-detecting partition GUID from NBT..."
+	@echo "Deploying NBM modules to $(IMG)..."
+	@# Auto-detect partition GUID from NBT
 	GUID=$$($(NBT_TOOL) list "$(NBT_FILE)" 2>/dev/null | \
 	 awk '/^ID/ { gsub(/[[:space:]]/, "", $$3); print $$3; exit }'); \
 	if [ -z "$$GUID" ]; then \
@@ -338,17 +336,18 @@ deploy: modules
 	echo "  GUID: $$GUID"; \
 	LOOP_DEV=$$(sudo losetup -Pf --show "$(IMG)"); \
 	PARTITION="$${LOOP_DEV}p1"; \
-	mkdir -p $(ROOT)/boot/build/mnt_efi; \
-	sudo mount "$${PARTITION}" $(ROOT)/boot/build/mnt_efi; \
-	sudo mkdir -p $(ROOT)/boot/build/mnt_efi/EFI/NEBULON/manifest; \
-	sudo cp -f $(BIN_DIR)/Nebulon_OS.nbm "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/manifest/{$${GUID}}.nbm"; \
-	sudo cp -f $(BIN_DIR)/Recovery.nbm "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/manifest/Recovery.nbm"; \
-	echo "  Deployed: EFI/NEBULON/manifest/{$${GUID}}.nbm"; \
-	echo "  Deployed: EFI/NEBULON/manifest/Recovery.nbm"; \
-	sudo find $(ROOT)/boot/build/mnt_efi/EFI/NEBULON/manifest/ -name "*.nbm" ! -name "{$${GUID}}.nbm" ! -name "Recovery.nbm" -exec sudo rm -f {} +; \
-	sudo find $(ROOT)/boot/build/mnt_efi/EFI/NEBULON/Configuration/ -name "*.ncfg" ! -name "{$${GUID}}.ncfg" -exec sudo rm -f {} +; \
+	MNT=$(ROOT)/boot/build/mnt_efi; \
+	mkdir -p "$$MNT"; \
+	sudo mount "$${PARTITION}" "$$MNT"; \
+	sudo mkdir -p "$$MNT/EFI/NEBULON/manifest"; \
+	sudo cp -f $(BIN_DIR)/Nebulon_OS.nbm "$$MNT/EFI/NEBULON/manifest/{$${GUID}}.nbm"; \
+	sudo cp -f $(BIN_DIR)/Recovery.nbm "$$MNT/EFI/NEBULON/manifest/Recovery.nbm"; \
+	sudo find "$$MNT/EFI/NEBULON/manifest/" -name "*.nbm" ! -name "{$${GUID}}.nbm" ! -name "Recovery.nbm" -exec sudo rm -f {} +; \
+	echo "  Deployed: manifest/{$${GUID}}.nbm <- Nebulon_OS.nbm"; \
+	echo "  Deployed: manifest/Recovery.nbm <- Recovery.nbm"; \
+	sudo ls -la "$$MNT/EFI/NEBULON/manifest/"; \
 	sync; \
-	sudo umount $(ROOT)/boot/build/mnt_efi; \
+	sudo umount "$$MNT"; \
 	sudo losetup -d "$${LOOP_DEV}"; \
 	rm -f $(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/Nebulon_OS.elf $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/Recovery.elf $(OBJ_DIR)/uefi_wrap.o; \
-	echo "All NBM modules built and deployed."
+	echo "NBM deploy complete."
