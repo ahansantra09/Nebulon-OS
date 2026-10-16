@@ -39,11 +39,14 @@ extern int  ed25519_verify(
  *
  * One anchor PER FILE FORMAT - formats never share keys:
  *
- *   TRUSTED_PUBKEY      .nbm modules (and .ncfg / .efi)
- *                       from boot/key-management/security/nbm/keys/
- *                       signing.pub.pem
- *   NBT_TRUSTED_PUBKEY  .nbt boot tables
- *                       from boot/key-management/security/nbt/keys/
+ *   TRUSTED_PUBKEY       .nbm modules (and .efi)
+ *                        from boot/key-management/security/nbm/keys/
+ *                        signing.pub.pem
+ *   NBT_TRUSTED_PUBKEY   .nbt boot tables
+ *                        from boot/key-management/security/nbt/keys/
+ *                        signing.pub.pem
+ *   NCFG_TRUSTED_PUBKEY  .ncfg configurations
+ *                       from boot/key-management/security/ncfg/keys/
  *                       signing.pub.pem
  *
  * SHA-256(pubkey)[0..7] = key_id in signature blocks
@@ -61,6 +64,13 @@ static const uint8_t NBT_TRUSTED_PUBKEY[32] = {
     0xfa, 0xc0, 0xba, 0xfc, 0x33, 0xf0, 0xd5, 0x54,
     0xcb, 0xac, 0xd7, 0xb9, 0x05, 0xfc, 0x25, 0xf9,
     0x3e, 0xaf, 0x36, 0xa1, 0x34, 0x1e, 0x40, 0xd3
+};
+
+static const uint8_t NCFG_TRUSTED_PUBKEY[32] = {
+    0xdf, 0x80, 0xc3, 0xcd, 0x96, 0xe6, 0xd5, 0x6f,
+    0x8e, 0xed, 0xa0, 0x4f, 0x71, 0x50, 0x24, 0xe9,
+    0x6a, 0xc6, 0x08, 0x20, 0x25, 0x7b, 0x7a, 0x9f,
+    0xb9, 0xae, 0x08, 0x97, 0x21, 0x1b, 0x27, 0x96
 };
 
 /* ============================================================
@@ -86,6 +96,13 @@ const uint8_t *
 neb_verify_nbt_trusted_pubkey(void)
 {
     return NBT_TRUSTED_PUBKEY;
+}
+
+
+const uint8_t *
+neb_verify_ncfg_trusted_pubkey(void)
+{
+    return NCFG_TRUSTED_PUBKEY;
 }
 
 
@@ -238,22 +255,34 @@ neb_verify_nbm(const uint8_t *data, size_t size)
 NEB_VERIFY_RESULT
 neb_verify_ncfg(const uint8_t *data, size_t size)
 {
-    if(size < 64)
+    uint32_t mutable_off = 0;
+    uint32_t security_off = 0;
+    size_t signed_len = 0;
+    const NEB_VERIFY_SIG_BLOCK *sig = NULL;
+
+    if(size < 64 + NEB_VERIFY_SIG_BLOCK_SIZE)
         return NEB_VERIFY_NOT_SIGNED;
 
-    /* Read mutable_offset from NCFG header */
-    uint32_t mutable_off = 0;
-    memcpy(&mutable_off, data + 0x28, 4);
+    /*
+     * NCFG_HEADER: security_offset @0x24, mutable_offset @0x28.
+     *
+     * Signed region: [0..mutable_offset) when a mutable region
+     * exists.  mutable_offset == 0 means "no mutable region" - the
+     * whole file up to the security block is signed (the header
+     * contract), so the region ends at security_offset.
+     */
+    memcpy(&security_off, data + 0x24, 4);
+    memcpy(&mutable_off,  data + 0x28, 4);
 
-    if(mutable_off == 0 || mutable_off > size)
+    signed_len = (mutable_off != 0) ? (size_t)mutable_off
+                                    : (size_t)security_off;
+
+    if(signed_len == 0 || signed_len + NEB_VERIFY_SIG_BLOCK_SIZE > size)
         return NEB_VERIFY_ERROR;
 
-    /* Verify signature over immutable region [0..mutable_offset) */
-    size_t sig_offset = size - NEB_VERIFY_SIG_BLOCK_SIZE;
-    const NEB_VERIFY_SIG_BLOCK *sig =
-        (const NEB_VERIFY_SIG_BLOCK *)(data + sig_offset);
+    sig = (const NEB_VERIFY_SIG_BLOCK *)(data + size - NEB_VERIFY_SIG_BLOCK_SIZE);
 
-    return verify_sig_block(data, (size_t)mutable_off, sig, TRUSTED_PUBKEY);
+    return verify_sig_block(data, signed_len, sig, NCFG_TRUSTED_PUBKEY);
 }
 
 

@@ -389,15 +389,48 @@ NcfgSetFailCount(
                     if(key->value_offset + key->value_length > hdr->string_size)
                         break;
 
+                    /*
+                     * The fail counter lives in the MUTABLE region:
+                     * the signature covers [0..mutable_offset), so a
+                     * key flagged NCFG_KEY_MUTABLE whose value sits
+                     * inside that region is the only thing this
+                     * routine may patch.  Anything else would break
+                     * the signature on the next boot - refuse.
+                     */
+                    if(!(key->flags & NCFG_KEY_MUTABLE) ||
+                       hdr->mutable_offset == 0 ||
+                       (const uint8_t *)(strings + key->value_offset)
+                           < buf + hdr->mutable_offset)
+                    {
+                        return EFI_ACCESS_DENIED;
+                    }
+
                     char *dst = strings + key->value_offset;
+                    uint32_t width = key->value_length;
 
-                    for(i = 0; i < len; i++)
-                        dst[i] = fail_str[i];
+                    if(width == 0)
+                        return EFI_NOT_FOUND;
 
-                    for(i = len; i < key->value_length; i++)
-                        dst[i] = '\0';
+                    if(len > width)
+                    {
+                        /* Wider than the reserved width: saturate at
+                         * the largest value the build left room for
+                         * (the counter must never decrease). */
+                        for(i = 0; i < width; i++)
+                            dst[i] = '9';
+                    }
+                    else
+                    {
+                        for(i = 0; i < len; i++)
+                            dst[i] = fail_str[i];
 
-                    key->value_length = (uint16_t)len;
+                        /* NUL-pad to the reserved width: the length
+                         * field itself lives in the SIGNED key table
+                         * and must not change. */
+                        for(i = len; i < width; i++)
+                            dst[i] = '\0';
+                    }
+
                     found = 1;
                     break;
                 }

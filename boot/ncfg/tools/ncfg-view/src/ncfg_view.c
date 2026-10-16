@@ -1,44 +1,24 @@
 /*
- * ncfg_view.c - NCFG Viewer Tool
+ * ncfg_view.c - NCFG Viewer implementation.
  *
- * Displays .ncfg binary configuration files in human-readable format.
+ * Displays .ncfg configuration files in human-readable format.
+ * The command-line surface (usage, option parsing) lives in cli.c;
+ * this file owns the view formats and main().
  *
- * Usage: ncfg_view <file.ncfg> [options]
- *
- * Options:
- *   --raw       Show raw binary layout
- *   --strings   Show string blob contents
- *   --crc       Verify CRC32 checksum
- *   --json      Output in JSON format
- *
- * Nebulon Engineering Standard - Phase 1.60
+ * Views: default (layout + signature status), --raw, --strings,
+ * --crc, --json.
  */
+
+#include "ncfg_view.h"
+#include "toolver.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "../include/ncfg.h"
-#include "../include/ncfg_loader.h"
-
-
-/* ================================================================
- * HELP
- * ================================================================ */
-
-static void
-print_usage(const char *prog)
-{
-    printf("Nebulon Configuration Viewer (ncfg_view)\n");
-    printf("Phase 1.60\n\n");
-    printf("Usage: %s <file.ncfg> [options]\n\n", prog);
-    printf("Options:\n");
-    printf("  --raw       Show raw binary layout\n");
-    printf("  --strings   Show string blob contents\n");
-    printf("  --crc       Verify CRC32 checksum\n");
-    printf("  --json      Output in JSON format\n");
-    printf("  --help      Show this help message\n");
-}
+#include "ncfg.h"
+#include "ncfg_loader.h"
+#include "neb_sign.h"     /* NEB_SIG_BLOCK trailer constants only */
 
 
 /* ================================================================
@@ -112,9 +92,49 @@ view_default(NCFG_LOADER_HANDLE *loader)
     printf("Keys:       %u\n", loader->header->key_count);
     printf("Strings:    %u bytes\n", loader->header->string_size);
     printf("File Size:  %u bytes\n", loader->header->file_size);
+    printf("Mutable:    %s\n",
+           loader->header->mutable_offset != 0
+               ? "yes (tail of the string blob is CRC32-only)"
+               : "no (whole file before the security block)");
 
     if(loader->header->flags & NCFG_FLAG_READONLY)
         printf("Flags:      READONLY\n");
+
+    /* Signature status: a NEB_SIG_BLOCK trailer rides on the file. */
+    {
+        int trailer = 0;
+
+        if(loader->size >= (uint32_t)loader->header->file_size +
+                           NEB_SIG_BLOCK_SIZE)
+        {
+            const NEB_SIG_BLOCK *blk =
+                (const NEB_SIG_BLOCK *)((const uint8_t *)loader->data +
+                                        loader->size - NEB_SIG_BLOCK_SIZE);
+
+            if(blk->commit_marker == NEB_SIG_COMMIT_MARKER)
+            {
+                int b;
+
+                printf("Signed:     NEB_SIG_BLOCK key_id=");
+                for(b = 0; b < 8; b++)
+                {
+                    printf("%02x", blk->key_id[b]);
+                }
+                printf("%s\n",
+                       (loader->header->flags & NCFG_FLAG_SIGNED)
+                           ? "" : " (header SIGNED flag NOT set!)");
+                trailer = 1;
+            }
+        }
+
+        if(!trailer)
+        {
+            printf("Signed:     no - run ncfg-sign before deploying%s\n",
+                   (loader->header->flags & NCFG_FLAG_SIGNED)
+                       ? " (header SIGNED flag set but no trailer!)"
+                       : "");
+        }
+    }
 
     printf("\n");
 
@@ -174,7 +194,10 @@ view_raw(NCFG_LOADER_HANDLE *loader)
     printf("  string_offset:  0x%08X\n", loader->header->string_offset);
     printf("  string_size:    %u\n", loader->header->string_size);
     printf("  security_offset:0x%08X\n", loader->header->security_offset);
-    printf("  flags:          0x%08X\n", loader->header->flags);
+    printf("  mutable_offset: 0x%08X\n", loader->header->mutable_offset);
+    printf("  flags:          0x%08X%s%s\n", loader->header->flags,
+           (loader->header->flags & NCFG_FLAG_SIGNED) ? " SIGNED" : "",
+           (loader->header->flags & NCFG_FLAG_READONLY) ? " READONLY" : "");
 
     printf("\nSECTIONS (offset 0x%08X, %u entries)\n",
            loader->header->section_offset,
@@ -207,9 +230,11 @@ view_raw(NCFG_LOADER_HANDLE *loader)
             loader, key->value_offset, key->value_length
         );
 
-        printf("  [%u] key_off=%u key_len=%u val_type=%u val_off=%u val_len=%u key=\"%s\" val=\"%s\"\n",
+        printf("  [%u] key_off=%u key_len=%u val_type=%u val_off=%u val_len=%u flags=0x%04X%s key=\"%s\" val=\"%s\"\n",
                i, key->key_offset, key->key_length,
                key->value_type, key->value_offset, key->value_length,
+               key->flags,
+               (key->flags & NCFG_KEY_MUTABLE) ? " MUTABLE" : "",
                kname ? kname : "?",
                value ? value : "?");
     }
@@ -342,55 +367,29 @@ view_json(NCFG_LOADER_HANDLE *loader)
 int
 main(int argc, char *argv[])
 {
-    const char *file_path = NULL;
-    int do_raw = 0;
-    int do_strings = 0;
-    int do_crc = 0;
-    int do_json = 0;
-    int do_help = 0;
+    NCFGVIEW_ARGS args;
     void *buffer = NULL;
     size_t file_size = 0;
     NCFG_LOADER_HANDLE loader;
     NCFG_ERROR_CODE result;
-    int i = 0;
+    int parsed = 0;
 
-    /* Parse arguments */
-    for(i = 1; i < argc; i++)
+    parsed = ncfgview_parse(argc, argv, &args);
+
+    if(parsed == 1)
     {
-        if(strcmp(argv[i], "--help") == 0)
-        {
-            do_help = 1;
-        }
-        else if(strcmp(argv[i], "--raw") == 0)
-        {
-            do_raw = 1;
-        }
-        else if(strcmp(argv[i], "--strings") == 0)
-        {
-            do_strings = 1;
-        }
-        else if(strcmp(argv[i], "--crc") == 0)
-        {
-            do_crc = 1;
-        }
-        else if(strcmp(argv[i], "--json") == 0)
-        {
-            do_json = 1;
-        }
-        else if(file_path == NULL)
-        {
-            file_path = argv[i];
-        }
+        ncfgview_usage(argv[0]);
+        return 0;
     }
 
-    if(do_help || file_path == NULL)
+    if(parsed != 0)
     {
-        print_usage(argv[0]);
-        return do_help ? 0 : 1;
+        ncfgview_usage(argv[0]);
+        return 1;
     }
 
     /* Read file */
-    buffer = read_file(file_path, &file_size);
+    buffer = read_file(args.file, &file_size);
     if(buffer == NULL)
     {
         return 1;
@@ -406,19 +405,19 @@ main(int argc, char *argv[])
     }
 
     /* Display */
-    if(do_raw)
+    if(args.raw)
     {
         view_raw(&loader);
     }
-    else if(do_strings)
+    else if(args.strings)
     {
         view_strings(&loader);
     }
-    else if(do_crc)
+    else if(args.crc)
     {
         view_crc(&loader);
     }
-    else if(do_json)
+    else if(args.json)
     {
         view_json(&loader);
     }

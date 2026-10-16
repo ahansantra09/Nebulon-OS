@@ -1,37 +1,24 @@
 /*
- * mkncfg.c - NCFG Builder Tool
+ * mkncfg.c - NCFG Builder implementation.
  *
- * Converts .ini files to .ncfg binary format.
+ * Converts .ini configuration files to .ncfg binary format.
+ * The command-line surface (usage, argument parsing, --mutable
+ * marks) lives in cli.c; this file owns the conversion, the
+ * info/verify modes and main().
  *
- * Usage: mkncfg <input.ini> <output.ncfg>
- *
- * Nebulon Engineering Standard - Phase 1.60
+ * Output is UNSIGNED: ncfg-sign appends the NEB_SIG_BLOCK before
+ * the file is deployed (see boot/ncfg/Makefile).
  */
+
+#include "mkncfg.h"
+#include "toolver.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "../include/ncfg.h"
-#include "../include/ncfg_loader.h"
-
-
-/* ================================================================
- * HELP
- * ================================================================ */
-
-static void
-print_usage(const char *prog)
-{
-    printf("Nebulon Configuration Builder (mkncfg)\n");
-    printf("Phase 1.60\n\n");
-    printf("Usage: %s <input.ini> <output.ncfg>\n\n", prog);
-    printf("Converts a .ini configuration file to binary .ncfg format.\n\n");
-    printf("Options:\n");
-    printf("  --verify    Verify the output file after writing\n");
-    printf("  --info      Show information about the output file\n");
-    printf("  --help      Show this help message\n");
-}
+#include "ncfg.h"
+#include "ncfg_loader.h"
 
 
 static void
@@ -249,17 +236,89 @@ verify_file(const char *path)
 
 
 /* ================================================================
+ * MUTABLE MARKS
+ * ================================================================ */
+
+/*
+ * Flag "<section>.<key>" specs (from --mutable) as NCFG_KEY_MUTABLE.
+ * The writer then emits those keys' strings at the tail of the
+ * string blob - the mutable region [mutable_offset..security_offset)
+ * - which ncfg-sign leaves to the CRC32 only, so the loader can
+ * rewrite the values (Boot.fail) without breaking the signature.
+ *
+ * Returns 0 on success, -1 when a spec names no such key (message on
+ * stderr).
+ */
+static int
+apply_mutable(NCFG_HANDLE *handle, const MKNCFG_ARGS *args)
+{
+    int n = 0;
+
+    for(n = 0; n < args->mutable_count; n++)
+    {
+        const char *spec = args->mutable_keys[n];
+        const char *dot = strchr(spec, '.');
+        const char *key_name;
+        size_t section_len;
+        uint32_t s = 0;
+        int found = 0;
+
+        if(dot == NULL || dot == spec || dot[1] == '\0')
+        {
+            fprintf(stderr,
+                    "error: --mutable expects <section>.<key>, got '%s'\n",
+                    spec);
+            return -1;
+        }
+
+        section_len = (size_t)(dot - spec);
+        key_name = dot + 1;
+
+        for(s = 0; s < handle->table->section_count && !found; s++)
+        {
+            NCFG_SECTION_DATA *section = &handle->table->sections[s];
+            uint32_t e = 0;
+
+            if(section->name_length != section_len ||
+               memcmp(section->name, spec, section_len) != 0)
+            {
+                continue;
+            }
+
+            for(e = 0; e < section->entry_count; e++)
+            {
+                NCFG_ENTRY *entry = &section->entries[e];
+
+                if(strcmp(entry->key, key_name) == 0)
+                {
+                    entry->flags |= NCFG_KEY_MUTABLE;
+                    found = 1;
+                    break;
+                }
+            }
+        }
+
+        if(!found)
+        {
+            fprintf(stderr,
+                    "error: --mutable: no key '%s' in section '%.*s'\n",
+                    key_name, (int)section_len, spec);
+            return -1;
+        }
+    }
+
+    return 0;
+}
+
+
+/* ================================================================
  * MAIN
  * ================================================================ */
 
 int
 main(int argc, char *argv[])
 {
-    const char *input_path = NULL;
-    const char *output_path = NULL;
-    int do_verify = 0;
-    int do_info = 0;
-    int do_help = 0;
+    MKNCFG_ARGS args;
     char *ini_content = NULL;
     size_t ini_size = 0;
     NCFG_HANDLE *handle = NULL;
@@ -267,68 +326,39 @@ main(int argc, char *argv[])
     uint32_t ncfg_size = 0;
     void *ncfg_buffer = NULL;
     size_t bytes_written = 0;
-    int i = 0;
+    int parsed = 0;
 
-    /* Parse arguments */
-    for(i = 1; i < argc; i++)
-    {
-        if(strcmp(argv[i], "--help") == 0)
-        {
-            do_help = 1;
-        }
-        else if(strcmp(argv[i], "--verify") == 0)
-        {
-            do_verify = 1;
-        }
-        else if(strcmp(argv[i], "--info") == 0)
-        {
-            do_info = 1;
-        }
-        else if(input_path == NULL)
-        {
-            input_path = argv[i];
-        }
-        else if(output_path == NULL)
-        {
-            output_path = argv[i];
-        }
-    }
+    parsed = mkncfg_parse(argc, argv, &args);
 
-    /* Show help */
-    if(do_help)
+    if(parsed == 1)
     {
-        print_usage(argv[0]);
+        mkncfg_usage(argv[0]);
         return 0;
     }
 
-    /* Info mode */
-    if(do_info && output_path != NULL)
+    if(parsed != 0)
     {
-        print_info(output_path);
-        return 0;
-    }
-
-    if(do_info && input_path != NULL)
-    {
-        print_info(input_path);
-        return 0;
-    }
-
-    /* Require input and output */
-    if(input_path == NULL || output_path == NULL)
-    {
-        print_usage(argv[0]);
+        mkncfg_usage(argv[0]);
         return 1;
     }
 
+    /* Info mode: --info <file.ncfg> (output wins if both given) */
+    if(args.info)
+    {
+        const char *path = (args.output != NULL) ? args.output : args.input;
+
+        print_info(path);
+        return 0;
+    }
+
     /* Read input file */
-    ini_content = read_file(input_path, &ini_size);
+    ini_content = read_file(args.input, &ini_size);
     if(ini_content == NULL)
     {
         return 1;
     }
 
-    printf("Read %zu bytes from %s\n", ini_size, input_path);
+    printf("Read %zu bytes from %s\n", ini_size, args.input);
 
     /* Parse INI */
     result = ncfg_from_ini(&handle, ini_content, ini_size);
@@ -343,6 +373,19 @@ main(int argc, char *argv[])
     printf("Parsed INI: %u sections, %u keys\n",
            handle->table->section_count,
            handle->table->key_count);
+
+    /* Mark runtime-writable keys before the layout is computed */
+    if(args.mutable_count > 0)
+    {
+        if(apply_mutable(handle, &args) != 0)
+        {
+            ncfg_close(handle);
+            return 1;
+        }
+
+        printf("Marked %d mutable key(s) -> mutable region at the tail "
+               "of the string blob\n", args.mutable_count);
+    }
 
     /* Calculate size */
     ncfg_size = ncfg_calculate_size(handle);
@@ -368,10 +411,10 @@ main(int argc, char *argv[])
         return 1;
     }
 
-    printf("Written %zu bytes to %s\n", bytes_written, output_path);
+    printf("Written %zu bytes to %s\n", bytes_written, args.output);
 
     /* Write to file */
-    if(!write_file(output_path, ncfg_buffer, bytes_written))
+    if(!write_file(args.output, ncfg_buffer, bytes_written))
     {
         free(ncfg_buffer);
         ncfg_close(handle);
@@ -382,9 +425,9 @@ main(int argc, char *argv[])
     ncfg_close(handle);
 
     /* Verify if requested */
-    if(do_verify)
+    if(args.verify)
     {
-        verify_file(output_path);
+        verify_file(args.output);
     }
 
     return 0;

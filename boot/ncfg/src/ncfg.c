@@ -191,8 +191,7 @@ ncfg_open(
         }
 
         if(header->mutable_offset != 0 &&
-           (header->mutable_offset < header->string_offset +
-            header->string_size ||
+           (header->mutable_offset < header->string_offset ||
             header->mutable_offset > header->security_offset))
         {
             free(table);
@@ -303,6 +302,7 @@ ncfg_open(
                     entry->value[bin_key->value_length] = '\0';
 
                     entry->value_type = bin_key->value_type;
+                    entry->flags = bin_key->flags;
                 }
             }
         }
@@ -762,6 +762,10 @@ ncfg_set_value(
     section->entries[section->entry_count].value[val_len] = '\0';
     section->entries[section->entry_count].value_length = val_len;
     section->entries[section->entry_count].value_type = NCFG_VALUE_STRING;
+
+    /* New keys are immutable unless explicitly marked later; the
+     * realloc'd slot may hold stale bytes from a removed key. */
+    section->entries[section->entry_count].flags = 0;
 
     section->entry_count++;
     handle->table->key_count++;

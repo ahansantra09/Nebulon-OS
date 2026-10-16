@@ -242,7 +242,7 @@ typedef struct {
     uint32_t ncfg_size;
 } NCFG_BOOT_INFO;
 
-static void
+static EFI_STATUS
 ncfg_read_and_parse(
     EFI_FILE_PROTOCOL *Root,
     const uint8_t *guid,
@@ -259,12 +259,13 @@ ncfg_read_and_parse(
     info->ncfg_buf = NULL;
     info->ncfg_size = 0;
 
+    /* Config is optional: a missing file is not a security event. */
     if(EFI_ERROR(NcfgReadFromFile(Root, guid, &info->ncfg_buf, &info->ncfg_size)))
-        return;
+        return EFI_SUCCESS;
 
     info->has_ncfg = 1;
 
-    /* Verify NCFG signature (Ed25519) */
+    /* Verify NCFG signature (Ed25519) - fail closed */
     {
         NEB_VERIFY_RESULT vrc = neb_verify_ncfg(
             (const uint8_t *)info->ncfg_buf, info->ncfg_size
@@ -277,7 +278,7 @@ ncfg_read_and_parse(
             info->ncfg_buf = NULL;
             info->ncfg_size = 0;
             info->has_ncfg = 0;
-            return;
+            return EFI_SECURITY_VIOLATION;
         }
         NvtxLog("BOOT0018", NVTX_SEVERITY_INFO, "NBLD", "boot", "ncfg_verify",
                 "NCFG signature verified");
@@ -290,7 +291,7 @@ ncfg_read_and_parse(
         FreePool(info->ncfg_buf);
         info->ncfg_buf = NULL;
         info->has_ncfg = 0;
-        return;
+        return EFI_SUCCESS;
     }
 
     {
@@ -308,7 +309,7 @@ ncfg_read_and_parse(
             if(EFI_ERROR(NcfgReadFromFile(Root, guid, &info->ncfg_buf, &info->ncfg_size)))
             {
                 info->has_ncfg = 0;
-                return;
+                return EFI_SUCCESS;
             }
         }
     }
@@ -320,7 +321,7 @@ ncfg_read_and_parse(
         FreePool(info->ncfg_buf);
         info->ncfg_buf = NULL;
         info->has_ncfg = 0;
-        return;
+        return EFI_SUCCESS;
     }
 
     ncfg_loader_get_key(&ncfg_handle, "Boot", "fail", &fail_str);
@@ -334,6 +335,8 @@ ncfg_read_and_parse(
     ncfg_loader_get_key(&ncfg_handle, "Boot", "special", &info->special_str);
 
     ncfg_loader_close(&ncfg_handle);
+
+    return EFI_SUCCESS;
 }
 
 
@@ -485,8 +488,13 @@ execute_boot_entry(
             "Preparing boot entry");
     DBG_PUTS("[NBLD] Parsing NCFG...\n");
 
-    /* Read and parse NCFG */
-    ncfg_read_and_parse(Root, Entry->id.data, &ncfg);
+    /* Read, verify and parse NCFG (unsigned / tampered / foreign-key
+     * configurations are refused here: EFI_SECURITY_VIOLATION) */
+    Status = ncfg_read_and_parse(Root, Entry->id.data, &ncfg);
+    if(EFI_ERROR(Status))
+    {
+        return Status;
+    }
     DBG_PUTS("[NBLD] NCFG parsed\n");
 
     /* Check fail threshold */

@@ -1,19 +1,35 @@
 # ============================================================
 # Nebulon Engineering Standard Build System
-# Module Makefile
 #
 # Module:
-# NCFG Manager
+# NCFG
 #
 # Output:
-# ./build/
+# build/
 #
 # Version:
-# 1.0.1.0
+# 1.2.0
 # ============================================================
+#
+# The loader side of NCFG (freestanding parse of a loaded file) is
+# compiled by boot/nebuloader's Makefile directly - ncfg_loader.c and
+# boot/nebuloader/src/ncfg.c - so everything built HERE is host-only:
+# libncfg.a (the full in-memory library) and the host tools.  There is
+# deliberately no EFI_CFLAGS section: the bootloader never links
+# libncfg.a.
 
 
+# Repository root, derived from this Makefile's location so the
+# build works from any checkout path.
+#
+#   <root>/boot/ncfg/Makefile  ->  <root>
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
+
+
+# The recursion rule for boot/nbm's libnbmcrypto.a lives between the
+# variable blocks below, so name the default goal explicitly instead
+# of relying on rule order.
+.DEFAULT_GOAL := all
 
 
 MODULE_NAME := ncfg
@@ -21,7 +37,36 @@ MODULE_NAME := ncfg
 
 CC := gcc
 AR := ar
-HOST_CFLAGS := -std=c17 -Wall -Wextra -Werror -g -MMD -MP
+
+
+# ============================================================
+# Host Tool Build Flags
+# Used by libncfg.a, the NCFG host tools (mkncfg, ncfg-edit,
+# ncfg-view, ncfg-sign, ncfg-verify) and the master test.
+#
+# Host crypto (Ed25519 signing, PEM keys, file helpers) lives once
+# in boot/nbm/tools/common/ - the same sources nbm-sign links - and
+# is compiled straight into the NCFG binaries here.  Single
+# implementation, no copies in boot/ncfg/tools/ (mirrors how
+# boot/nbm/Makefile compiles boot/key-management sources).
+# ============================================================
+
+NBM_COMMON_DIR := $(ROOT)/boot/nbm/tools/common
+
+HOST_CFLAGS := \
+-std=c17 \
+-Wall \
+-Wextra \
+-Werror \
+-g \
+-MMD \
+-MP \
+-I$(ROOT)/boot/ncfg/include \
+-I$(ROOT)/boot/ncfg/tools/common/include \
+-I$(ROOT)/boot/nbm/security/include \
+-I$(NBM_COMMON_DIR)/include/security \
+-I$(NBM_COMMON_DIR)/include/host
+
 
 
 # ============================================================
@@ -41,70 +86,151 @@ INSTALL_TOOLS := $(ROOT)/tools
 INSTALL_TESTS := $(ROOT)/tests
 
 
+
 # ============================================================
-# Source Discovery
+# Library Sources
 # ============================================================
 
-SRC_SOURCES := $(wildcard $(SRC_DIR)/*.c)
+SRC := $(shell find $(SRC_DIR) -type f -name "*.c")
 
-TOOL_SRC := \
-	$(TOOLS_DIR)/mkncfg.c \
-	$(TOOLS_DIR)/ncfg_edit.c \
-	$(TOOLS_DIR)/ncfg_view.c
+OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 
-TEST_SRC := $(TOOLS_DIR)/test_ncfg.c
 
 
 # ============================================================
-# Object Files
+# NCFG host tools (boot/ncfg/tools/<tool>)
+# ============================================================
+#
+# Each tool is a real, multi-file folder split into include/ (its
+# private headers) + src/:
+#
+#   mkncfg      build .ncfg from .ini (cli.c + mkncfg.c)
+#   ncfg-edit   edit .ncfg          (cli.c + ncfg_edit.c)
+#   ncfg-view   inspect .ncfg        (cli.c + ncfg_view.c)
+#   ncfg-sign   sign .ncfg           (Ed25519, appends NEB_SIG_BLOCK)
+#   ncfg-verify verify .ncfg         (boot trust anchor, or explicit key)
+#
+# Shared support (tool version string) lives in tools/common;
+# shared host crypto is compiled from boot/nbm/tools/common (above).
+
+MKNCFG_SRC     := $(wildcard $(TOOLS_DIR)/mkncfg/src/*.c)
+NCFG_EDIT_SRC  := $(wildcard $(TOOLS_DIR)/ncfg-edit/src/*.c)
+NCFG_VIEW_SRC  := $(wildcard $(TOOLS_DIR)/ncfg-view/src/*.c)
+NCFG_SIGN_SRC  := $(wildcard $(TOOLS_DIR)/ncfg-sign/src/*.c)
+NCFG_VERIFY_SRC := $(wildcard $(TOOLS_DIR)/ncfg-verify/src/*.c)
+
+MKNCFG_OBJ     := $(patsubst $(TOOLS_DIR)/mkncfg/src/%.c,$(OBJ_DIR)/tools/mkncfg/src/%.o,$(MKNCFG_SRC))
+NCFG_EDIT_OBJ  := $(patsubst $(TOOLS_DIR)/ncfg-edit/src/%.c,$(OBJ_DIR)/tools/ncfg-edit/src/%.o,$(NCFG_EDIT_SRC))
+NCFG_VIEW_OBJ  := $(patsubst $(TOOLS_DIR)/ncfg-view/src/%.c,$(OBJ_DIR)/tools/ncfg-view/src/%.o,$(NCFG_VIEW_SRC))
+NCFG_SIGN_OBJ  := $(patsubst $(TOOLS_DIR)/ncfg-sign/src/%.c,$(OBJ_DIR)/tools/ncfg-sign/src/%.o,$(NCFG_SIGN_SRC))
+NCFG_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/ncfg-verify/src/%.c,$(OBJ_DIR)/tools/ncfg-verify/src/%.o,$(NCFG_VERIFY_SRC))
+
+
+
+# ============================================================
+# Shared host tool support objects (from boot/nbm/tools/common)
+# ============================================================
+#
+# The exact subset each tool links - nothing unused in any binary.
+# No intermediate archive anywhere in the link.
+
+NCFGSIGN_COMMON := \
+$(OBJ_DIR)/tools/common/security/neb_sign.o \
+$(OBJ_DIR)/tools/common/security/pemkey.o \
+$(OBJ_DIR)/tools/common/host/hostfile.o
+
+NCFGVERIFY_COMMON := \
+$(OBJ_DIR)/tools/common/security/neb_sign.o \
+$(OBJ_DIR)/tools/common/security/pemkey.o \
+$(OBJ_DIR)/tools/common/host/hostfile.o
+
+
+
+# ============================================================
+# Key management (boot/key-management)
+# ============================================================
+#
+# Keys are organised by FILE FORMAT: every .ncfg is signed with the
+# one Ed25519 pair under security/ncfg/keys/, and the code that
+# generates it lives beside the key.  boot/ncfg/tools therefore holds
+# no key material and no key-generation code - ncfg-sign links these
+# objects and exposes them as `-keygen`.
+#
+# security/common/tools/ is the format-agnostic PEM pair writer
+# shared by every per-format keygen (compiled as a bare object).
+
+KEYMGMT_DIR       := $(ROOT)/boot/key-management
+KEYSEC_COMMON_DIR := $(KEYMGMT_DIR)/security/common
+KEYSEC_NCFG_DIR   := $(KEYMGMT_DIR)/security/ncfg
+
+KEYSEC_NCFG_SRC := \
+$(wildcard $(KEYSEC_NCFG_DIR)/tools/*.c) \
+$(wildcard $(KEYSEC_COMMON_DIR)/tools/*.c)
+
+KEYSEC_NCFG_OBJ := \
+$(patsubst $(KEYSEC_NCFG_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/ncfg/%.o,\
+           $(filter $(KEYSEC_NCFG_DIR)/tools/%,$(KEYSEC_NCFG_SRC))) \
+$(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o,\
+           $(filter $(KEYSEC_COMMON_DIR)/tools/%,$(KEYSEC_NCFG_SRC)))
+
+
+
+# ============================================================
+# Freestanding boot-chain crypto (libnbmcrypto.a, from boot/nbm)
+# ============================================================
+#
+# The bootloader's verifier neb_verify_ncfg() - including the embedded
+# NCFG_TRUSTED_PUBKEY - lives in the one archive boot/nbm builds.
+# ncfg-verify links it so its default check IS the routine
+# nebuloader runs; the master test links it for the same reason.
+# Recurse only when a crypto source/header or the nbm Makefile
+# actually changes.
+
+CRYPTO_SRC_DIR := $(ROOT)/boot/nbm
+CRYPTO_LIB     := $(CRYPTO_SRC_DIR)/build/lib/libnbmcrypto.a
+
+CRYPTO_DEPS := \
+$(wildcard $(CRYPTO_SRC_DIR)/security/src/*.c) \
+$(wildcard $(CRYPTO_SRC_DIR)/security/src/*.h) \
+$(wildcard $(CRYPTO_SRC_DIR)/security/include/*.h) \
+$(CRYPTO_SRC_DIR)/Makefile
+
+$(CRYPTO_LIB): $(CRYPTO_DEPS)
+	$(MAKE) -C $(CRYPTO_SRC_DIR) libnbmcrypto
+
+
+
+# ============================================================
+# Output
 # ============================================================
 
-SRC_OBJS := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(SRC_SOURCES))
+LIB := $(LIB_DIR)/lib$(MODULE_NAME).a
 
+MKNCFG     := $(BIN_DIR)/mkncfg
+NCFG_EDIT  := $(BIN_DIR)/ncfg-edit
+NCFG_VIEW  := $(BIN_DIR)/ncfg-view
+NCFG_SIGN  := $(BIN_DIR)/ncfg-sign
+NCFG_VERIFY := $(BIN_DIR)/ncfg-verify
 
-# ============================================================
-# Output Files
-# ============================================================
+NCFG_TOOL_BINS := $(MKNCFG) $(NCFG_EDIT) $(NCFG_VIEW) $(NCFG_SIGN) $(NCFG_VERIFY)
 
-LIB_NCFG     := $(LIB_DIR)/libncfg.a
-MKNCFG_BIN   := $(BIN_DIR)/mkncfg
-NCFG_EDIT    := $(BIN_DIR)/ncfg_edit
-NCFG_VIEW    := $(BIN_DIR)/ncfg_view
-TEST_BIN     := $(BIN_DIR)/test_ncfg
-
-
-# ============================================================
-# Include Paths
-# ============================================================
-
-INCLUDES := -I$(ROOT)/boot/ncfg/include
-
-
-# ============================================================
-# Dependency Files
-# ============================================================
-
-DEPS := $(SRC_OBJS:.o=.d)
 
 
 # ============================================================
 # Targets
 # ============================================================
 
-.PHONY: all clean rebuild dirs install test deploy
+.PHONY: all dirs clean rebuild test install config sign verify deploy
 
-all: dirs $(LIB_NCFG) $(MKNCFG_BIN) $(NCFG_EDIT) $(NCFG_VIEW) $(TEST_BIN)
-	@echo ""
-	@echo "============================================"
-	@echo "Nebulon Configuration Library & Tools"
-	@echo "============================================"
-	@echo "Library: $(LIB_NCFG)"
-	@echo "Builder: $(MKNCFG_BIN)"
-	@echo "Editor:  $(NCFG_EDIT)"
-	@echo "Viewer:  $(NCFG_VIEW)"
-	@echo "Tests:   $(TEST_BIN)"
-	@echo "============================================"
-	@echo ""
+all: dirs $(LIB) $(NCFG_TOOL_BINS)
+
+-include $(OBJ:.o=.d)
+-include $(MKNCFG_OBJ:.o=.d)
+-include $(NCFG_EDIT_OBJ:.o=.d)
+-include $(NCFG_VIEW_OBJ:.o=.d)
+-include $(NCFG_SIGN_OBJ:.o=.d)
+-include $(NCFG_VERIFY_OBJ:.o=.d)
+
 
 
 # ============================================================
@@ -112,69 +238,222 @@ all: dirs $(LIB_NCFG) $(MKNCFG_BIN) $(NCFG_EDIT) $(NCFG_VIEW) $(TEST_BIN)
 # ============================================================
 
 dirs:
-	@mkdir -p $(OBJ_DIR) $(BIN_DIR) $(LIB_DIR)
-	@mkdir -p $(INSTALL_TOOLS) $(INSTALL_TESTS)
+	mkdir -p $(OBJ_DIR)
+	mkdir -p $(BIN_DIR)
+	mkdir -p $(LIB_DIR)
+	mkdir -p $(INSTALL_TOOLS)
+	mkdir -p $(INSTALL_TESTS)
 
-
-# ============================================================
-# Library
-# ============================================================
-
-$(OBJ_DIR)/%.o: $(SRC_DIR)/%.c
-	@echo "  CC    $<"
-	@$(CC) $(HOST_CFLAGS) $(INCLUDES) -c $< -o $@
-
-$(LIB_NCFG): $(SRC_OBJS)
-	@echo "  AR    $@"
-	@$(AR) rcs $@ $^
 
 
 # ============================================================
-# Tools
+# Compile library objects (libncfg.a, host)
 # ============================================================
 
-$(MKNCFG_BIN): $(TOOLS_DIR)/mkncfg.c $(LIB_NCFG)
-	@echo "  LINK  $@"
-	@$(CC) $(HOST_CFLAGS) $(INCLUDES) $< -L$(LIB_DIR) -lncfg -o $@
+$(OBJ_DIR)/src/%.o: $(SRC_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) \
+	-c $< \
+	-o $@
 
-$(NCFG_EDIT): $(TOOLS_DIR)/ncfg_edit.c $(LIB_NCFG)
-	@echo "  LINK  $@"
-	@$(CC) $(HOST_CFLAGS) $(INCLUDES) $< -L$(LIB_DIR) -lncfg -o $@
-
-$(NCFG_VIEW): $(TOOLS_DIR)/ncfg_view.c $(LIB_NCFG)
-	@echo "  LINK  $@"
-	@$(CC) $(HOST_CFLAGS) $(INCLUDES) $< -L$(LIB_DIR) -lncfg -o $@
-
-$(TEST_BIN): $(TOOLS_DIR)/test_ncfg.c $(LIB_NCFG)
-	@echo "  LINK  $@"
-	@$(CC) $(HOST_CFLAGS) $(INCLUDES) $< -L$(LIB_DIR) -lncfg -o $@
 
 
 # ============================================================
-# Test
+# Build libncfg.a
 # ============================================================
 
-test: all
-	@echo ""
-	@echo "============================================"
-	@echo "Nebulon NCFG Test Suite"
-	@echo "============================================"
-	@echo ""
-	$(TEST_BIN)
+$(LIB): $(OBJ)
+	$(AR) rcs \
+	$@ \
+	$(OBJ)
+
 
 
 # ============================================================
-# Install tools and tests to Nebulon-OS root
+# Compile NCFG host tool objects
 # ============================================================
+#
+# One rule per tool, each adding ONLY that tool's private include
+# directory (plus the boot/key-management keygen header for the tool
+# that can generate keys).  Every tool has its own header with
+# distinct names, so a shared include path on HOST_CFLAGS would
+# cross-wire them silently.
+
+$(OBJ_DIR)/tools/mkncfg/src/%.o: $(TOOLS_DIR)/mkncfg/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/mkncfg/include \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/tools/ncfg-edit/src/%.o: $(TOOLS_DIR)/ncfg-edit/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/ncfg-edit/include \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/tools/ncfg-view/src/%.o: $(TOOLS_DIR)/ncfg-view/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/ncfg-view/include \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/tools/ncfg-sign/src/%.o: $(TOOLS_DIR)/ncfg-sign/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/ncfg-sign/include \
+	-I$(KEYSEC_NCFG_DIR)/tools \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/tools/ncfg-verify/src/%.o: $(TOOLS_DIR)/ncfg-verify/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/ncfg-verify/include \
+	-c $< \
+	-o $@
+
+
+
+# ============================================================
+# Compile shared host tool objects (boot/nbm/tools/common)
+# ============================================================
+
+$(OBJ_DIR)/tools/common/%.o: $(NBM_COMMON_DIR)/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-c $< \
+	-o $@
+
+
+
+# ============================================================
+# Compile key-management objects (boot/key-management)
+# ============================================================
+#
+# The keygen objects live under boot/key-management/<side>/<fmt>/tools
+# and are compiled straight into the tool that exposes them - no
+# archive, no copy into boot/ncfg.
+
+$(OBJ_DIR)/keymgmt/security/ncfg/%.o: $(KEYSEC_NCFG_DIR)/tools/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(KEYSEC_NCFG_DIR)/tools \
+	-I$(KEYSEC_COMMON_DIR)/tools \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/keymgmt/security/common/%.o: $(KEYSEC_COMMON_DIR)/tools/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(KEYSEC_COMMON_DIR)/tools \
+	-c $< \
+	-o $@
+
+
+
+# ============================================================
+# Build NCFG host tools
+# ============================================================
+#
+# mkncfg / ncfg-edit / ncfg-view link libncfg.a so the editor and
+# the loader share one implementation of the parser/validator.
+# ncfg-sign additionally links libncfg.a (structural gate + CRC
+# refresh before signing) plus the keygen objects; ncfg-verify links
+# libnbmcrypto.a so its default check IS the bootloader's verifier.
+
+$(MKNCFG): $(MKNCFG_OBJ) $(LIB)
+	$(CC) \
+	$^ \
+	-o $@
+
+$(NCFG_EDIT): $(NCFG_EDIT_OBJ) $(LIB)
+	$(CC) \
+	$^ \
+	-o $@
+
+$(NCFG_VIEW): $(NCFG_VIEW_OBJ) $(LIB)
+	$(CC) \
+	$^ \
+	-o $@
+
+$(NCFG_SIGN): $(NCFG_SIGN_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB)
+	$(CC) \
+	$(NCFG_SIGN_OBJ) \
+	$(KEYSEC_NCFG_OBJ) \
+	$(NCFGSIGN_COMMON) \
+	$(LIB) \
+	-lcrypto \
+	-o $@
+
+$(NCFG_VERIFY): $(NCFG_VERIFY_OBJ) $(NCFGVERIFY_COMMON) $(CRYPTO_LIB)
+	$(CC) \
+	$(NCFG_VERIFY_OBJ) \
+	$(NCFGVERIFY_COMMON) \
+	$(CRYPTO_LIB) \
+	-lcrypto \
+	-o $@
+
+
+
+# ============================================================
+# Master test suite (single compiled C binary)
+# ============================================================
+#
+# boot/ncfg/tests/test_ncfg.c is the one NCFG test entry point.  It runs
+# the libncfg/libnbmcrypto checks in-process and then exercises the real
+# tool binaries in boot/ncfg/build/bin (mkncfg, ncfg-sign, ncfg-verify,
+# ncfg-edit, ncfg-view) as child processes, with positive and negative
+# cases for each.
+
+MASTER_TEST_SRC := $(ROOT)/boot/ncfg/tests/test_ncfg.c
+MASTER_TEST_BIN := $(INSTALL_TESTS)/test_ncfg
+
+$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NCFGSIGN_COMMON) $(LIB) $(CRYPTO_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(filter-out -MMD -MP,$(HOST_CFLAGS)) \
+	-I$(SRC_DIR) \
+	-DNCFG_BINDIR=\"$(BIN_DIR)\" \
+	-DNCFG_SECKEYDIR=\"$(KEYSEC_NCFG_DIR)/keys\" \
+	$< \
+	$(NCFGSIGN_COMMON) \
+	$(LIB) \
+	$(CRYPTO_LIB) \
+	-lcrypto \
+	-o $@
+
+test: all $(MASTER_TEST_BIN)
+	$(MASTER_TEST_BIN)
+
+
+
+# ============================================================
+# Install tools to Nebulon-OS root
+# ============================================================
+#
+# The master test is built directly into tests/, so it is not
+# copied here.
 
 install: all
 	@echo "Installing NCFG tools..."
-	cp $(MKNCFG_BIN) $(INSTALL_TOOLS)/mkncfg
-	cp $(NCFG_EDIT)  $(INSTALL_TOOLS)/ncfg_edit
-	cp $(NCFG_VIEW)  $(INSTALL_TOOLS)/ncfg_view
-	@echo "Installing NCFG tests..."
-	cp $(TEST_BIN) $(INSTALL_TESTS)/test_ncfg
+	cp $(MKNCFG) $(INSTALL_TOOLS)/mkncfg
+	cp $(NCFG_EDIT) $(INSTALL_TOOLS)/ncfg-edit
+	cp $(NCFG_VIEW) $(INSTALL_TOOLS)/ncfg-view
+	cp $(NCFG_SIGN) $(INSTALL_TOOLS)/ncfg-sign
+	cp $(NCFG_VERIFY) $(INSTALL_TOOLS)/ncfg-verify
 	@echo "NCFG install complete."
+
 
 
 # ============================================================
@@ -182,30 +461,91 @@ install: all
 # ============================================================
 
 clean:
-	@echo "Cleaning build..."
-	rm -rf $(BUILD_DIR)
-	@echo "Clean complete."
+	rm -rf $(OBJ_DIR)
+	rm -rf $(BIN_DIR)
+	rm -rf $(LIB_DIR)
+
 
 
 # ============================================================
-# Rebuild
+# Full Rebuild
 # ============================================================
 
 rebuild: clean all
 
 
+
+# ============================================================
+# Signing key (per format - security/ncfg/keys/)
+# ============================================================
+
+NCFG_KEY ?= $(KEYSEC_NCFG_DIR)/keys/signing.priv.pem
+
+
+
+# ============================================================
+# Configuration generation (boot.ini -> boot.ncfg)
+# ============================================================
+#
+# boot.ini is only written when it does not exist, so hand edits
+# survive `make config`.  Boot.fail is marked MUTABLE: the loader
+# increments it in place on every failed boot, and that key's strings
+# live in the mutable region that ncfg-sign leaves CRC32-only.
+
+NCFG_INI  := $(BUILD_DIR)/boot.ini
+NCFG_FILE := $(BUILD_DIR)/boot.ncfg
+
+$(NCFG_INI):
+	@mkdir -p $(BUILD_DIR)
+	printf '[Boot]\nfail = 0\nboot = normal\nspecial = \n' > $@
+
+$(NCFG_FILE): $(NCFG_INI) $(MKNCFG)
+	$(MKNCFG) $(NCFG_INI) $(NCFG_FILE) --mutable Boot.fail
+
+config: $(NCFG_FILE)
+
+
+
+# ============================================================
+# Sign boot.ncfg (appends NEB_SIG_BLOCK, idempotent)
+# ============================================================
+#
+# Any mkncfg rebuild or ncfg-edit save rewrites the file without a
+# signature block, so the configuration must be (re)signed after the
+# last edit and before deployment.  `all` is a prerequisite so the
+# signer (and, through verify, the verifier that links
+# libnbmcrypto.a) is always rebuilt when the boot-chain verifier or
+# the keys change.
+
+sign: all config
+	$(NCFG_SIGN) -in $(NCFG_FILE) -key $(NCFG_KEY)
+
+
+
+# ============================================================
+# Verify boot.ncfg (structure + signature)
+# ============================================================
+
+verify: sign
+	$(MKNCFG) --info $(NCFG_FILE)
+	$(NCFG_VIEW) --crc $(NCFG_FILE)
+	$(NCFG_VERIFY) $(NCFG_FILE)
+
+
+
 # ============================================================
 # Deploy NCFG to EFI partition
 #
-# Auto-detects GUID from nebulon.nbt (priority-1 entry).
-# Creates default NCFG with Boot.fail=0, Boot.boot=normal.
+# Auto-detects GUID from nebulon.nbt (priority-1 entry), generates +
+# signs + verifies the configuration, then copies it to
+# EFI/NEBULON/Configuration/{GUID}.ncfg.
 # ============================================================
 
 NBT_TOOL  := $(ROOT)/tools/mknbt
 NBT_FILE  := $(ROOT)/boot/nbt/nebulon.nbt
 IMG      ?= $(ROOT)/vm/nebulon.img
 
-deploy: all
+deploy: verify
 	@echo "Deploying NCFG..."
 	@if [ ! -f $(NBT_FILE) ]; then \
 		echo "Error: $(NBT_FILE) not found. Build NBT first."; \
@@ -218,22 +558,13 @@ deploy: all
 		exit 1; \
 	fi; \
 	echo "  GUID: $$GUID"; \
-	echo "[Boot]" > $(BUILD_DIR)/boot.ini; \
-	echo "fail = 0" >> $(BUILD_DIR)/boot.ini; \
-	echo "boot = normal" >> $(BUILD_DIR)/boot.ini; \
-	echo "special = " >> $(BUILD_DIR)/boot.ini; \
-	$(MKNCFG_BIN) $(BUILD_DIR)/boot.ini $(BUILD_DIR)/boot.ncfg; \
-	echo "  NCFG: $$(wc -c < $(BUILD_DIR)/boot.ncfg) bytes"; \
 	LOOP_DEV=$$(sudo losetup -Pf --show "$(IMG)"); \
 	PARTITION="$${LOOP_DEV}p1"; \
 	mkdir -p $(ROOT)/boot/build/mnt_efi; \
 	sudo mount "$${PARTITION}" $(ROOT)/boot/build/mnt_efi; \
 	sudo mkdir -p $(ROOT)/boot/build/mnt_efi/EFI/NEBULON/Configuration; \
-	sudo cp -f $(BUILD_DIR)/boot.ncfg "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/Configuration/{$${GUID}}.ncfg"; \
+	sudo cp -f $(NCFG_FILE) "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/Configuration/{$${GUID}}.ncfg"; \
 	echo "  Deployed: EFI/NEBULON/Configuration/{$${GUID}}.ncfg"; \
 	sync; \
 	sudo umount $(ROOT)/boot/build/mnt_efi; \
 	sudo losetup -d "$${LOOP_DEV}"
-
-
--include $(DEPS)

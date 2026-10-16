@@ -482,7 +482,7 @@ by entries via `(offset, length)` pairs.
 ## 5. NCFG — Nebulon Configuration
 
 **Purpose:** Key-value configuration with sections, mutable regions, and anti-rollback.  
-**Versions:** v1.0  
+**Versions:** v1.1  
 **Magic:** `0x4647434E` ("NCFG")
 
 ### 5.1 File Layout
@@ -517,7 +517,7 @@ in the mutable region.
 |--------|------|-------|-------------|
 | 0x00 | 4 | magic | `0x4647434E` |
 | 0x04 | 2 | version_major | `1` |
-| 0x06 | 2 | version_minor | `0` |
+| 0x06 | 2 | version_minor | `1` |
 | 0x08 | 4 | file_size | Total file size in bytes |
 | 0x0C | 4 | section_count | ≤ 64 |
 | 0x10 | 4 | key_count | Total keys across all sections |
@@ -556,8 +556,8 @@ in the mutable region.
 | Bit | Name | Description |
 |-----|------|-------------|
 | 0 | READONLY | File is read-only |
-| 1 | ENCRYPTED | File content is encrypted |
-| 2 | SIGNED | File has valid signature |
+| 1 | ENCRYPTED | Reserved (NCFG is sign-only, never encrypted) |
+| 2 | SIGNED | Set by `ncfg-sign` together with the `NEB_SIG_BLOCK` trailer |
 | 3 | DEFAULT | Factory default configuration |
 
 ### 5.7 Value Types
@@ -573,20 +573,24 @@ in the mutable region.
 
 ### 5.8 Key Flags
 
-| Bit | Name | Description |
-|-----|------|-------------|
-| 0 | REQUIRED | Key must be present |
-| 1 | MUTABLE | Key can be changed at runtime |
-| 2 | ENCRYPTED | Value is encrypted |
+| Bit | Mask | Name | Description |
+|-----|------|------|-------------|
+| 0 | 0x0001 | REQUIRED | Key must be present |
+| 1 | 0x0002 | MUTABLE | Key can be changed at runtime (`mkncfg --mutable`, enforced by `NcfgSetFailCount`) |
+| 2 | 0x0004 | ENCRYPTED | Reserved (NCFG has no encryption) |
 
 ### 5.9 NCFG_SECURITY (256 bytes)
 
+Reserved in-file signature fields (never populated - the external
+`NEB_SIG_BLOCK` trailer at EOF is authoritative); its first 4 bytes
+hold the file CRC-32.
+
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 4 | checksum | CRC-32 over entire file minus this block |
-| 0x04 | 4 | signature_algorithm | `3` = Ed25519 |
-| 0x08 | 64 | signature | Ed25519 signature |
-| 0x48 | 8 | key_id | `SHA-256(pubkey)[0..7]` |
+| 0x00 | 4 | checksum | CRC-32 over `[0 .. security_offset)` |
+| 0x04 | 4 | signature_algorithm | Reserved |
+| 0x08 | 64 | signature | Reserved |
+| 0x48 | 8 | key_id | Reserved |
 | 0x50 | 2 | security_version | Anti-rollback counter |
 | 0x52 | 174 | reserved | Zero-filled |
 
@@ -1084,7 +1088,11 @@ For each file loaded during boot:
 |------|----------|-------------|
 | `mknbm` | `boot/nbm/tools/mknbm/` | ELF → NBM converter |
 | `mknbt` | `boot/nbt/tools/mknbt/` | NBT creation/management |
-| `ncfg_tool` | `boot/ncfg/tools/ncfg_tool/` | NCFG key-value editor |
+| `mkncfg` | `boot/ncfg/tools/mkncfg/` | INI → NCFG converter (`--mutable` marks runtime-writable keys) |
+| `ncfg-edit` | `boot/ncfg/tools/ncfg-edit/` | NCFG key-value editor (save drops the trailer → re-sign) |
+| `ncfg-view` | `boot/ncfg/tools/ncfg-view/` | NCFG inspector (default view shows signature status) |
+| `ncfg-sign` | `boot/ncfg/tools/ncfg-sign/` | Ed25519 signing of `.ncfg` (`-keygen` for the format's pair) |
+| `ncfg-verify` | `boot/ncfg/tools/ncfg-verify/` | `NEB_SIG_BLOCK` verification of `.ncfg` |
 | `nbm-sign` | `boot/nbm/tools/nbm-sign/` | Ed25519 signing of `.nbm` |
 | `nbm-verify` | `boot/nbm/tools/nbm-verify/` | `NEB_SIG_BLOCK` / internal-seal verification |
 | `nbm-encrypt` | `boot/nbm/tools/nbm-encrypt/` | AES-256-GCM encryption of `.nbm` |
@@ -1094,20 +1102,25 @@ For each file loaded during boot:
 
 > Every NBM tool is built by `make -C boot/nbm` into
 > `boot/nbm/build/bin/`; the NBT tools by `make -C boot/nbt` into
-> `boot/nbt/build/bin/`. Shared NBM host code lives in
-> `boot/nbm/tools/common/` (compiled into the NBT tools too — one
-> signing implementation); keys and their generation live under
-> `boot/key-management/` (per file format — `security/nbm/` and
-> `security/nbt/` for the signing pairs, `encryption/nbm/` for the
-> master key).
-> `nbm-verify` and `nbt-verify` are the standalone verify CLIs (by
-> default each runs the bootloader's own verifier against the
-> embedded `TRUSTED_PUBKEY` / `NBT_TRUSTED_PUBKEY`);
+> `boot/nbt/build/bin/`; the NCFG tools by `make -C boot/ncfg` into
+> `boot/ncfg/build/bin/` (host-only — nebuloader compiles
+> `ncfg_loader.c` itself). Shared NBM host code lives in
+> `boot/nbm/tools/common/` (compiled into the NBT and NCFG tools too
+> — one signing implementation); keys and their generation live under
+> `boot/key-management/` (per file format — `security/nbm/`,
+> `security/nbt/` and `security/ncfg/` for the signing pairs,
+> `encryption/nbm/` for the master key).
+> `nbm-verify`, `nbt-verify` and `ncfg-verify` are the standalone
+> verify CLIs (by default each runs the bootloader's own verifier
+> against the embedded `TRUSTED_PUBKEY` / `NBT_TRUSTED_PUBKEY` /
+> `NCFG_TRUSTED_PUBKEY`);
 > key generation is built in (`nbm-sign -keygen`,
-> `nbt-sign -keygen`,
+> `nbt-sign -keygen`, `ncfg-sign -keygen`,
 > `nbm-encrypt -keygen`). Signing and encryption are host-only —
-> `nebuloader.efi` can neither sign nor encrypt. The complete NBM
-> specification is `boot/nbm/spec.md`, the NBT one `boot/nbt/spec.md`.
+> `nebuloader.efi` can neither sign nor encrypt; `.ncfg` is signed
+> only (no encryption). The complete NBM
+> specification is `boot/nbm/spec.md`, the NBT one `boot/nbt/spec.md`,
+> the NCFG one `boot/ncfg/spec.md`.
 
 ### Build Commands
 
@@ -1118,11 +1131,15 @@ make -C boot/nbm clean && make -C boot/nbm
 # NBT library + mknbt
 make -C boot/nbt clean && make -C boot/nbt
 
-# NCFG library + tool
+# NCFG library + all host tools
 make -C boot/ncfg clean && make -C boot/ncfg
 
 # Run the NBM master test suite (library checks + every tool binary)
 make -C boot/nbm test
+
+# Run the NBT / NCFG master test suites the same way
+make -C boot/nbt test
+make -C boot/ncfg test
 ```
 
 ---

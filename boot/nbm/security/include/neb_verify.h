@@ -71,7 +71,8 @@ neb_verify_nbt(const uint8_t *data, size_t size);
 NEB_VERIFY_RESULT
 neb_verify_nbm(const uint8_t *data, size_t size);
 
-/* Verify NCFG (mutable region only: [0..mutable_offset)) */
+/* Verify NCFG (signed region [0..mutable_offset), or [0..security_offset)
+ * when mutable_offset == 0; checked against NCFG_TRUSTED_PUBKEY) */
 NEB_VERIFY_RESULT
 neb_verify_ncfg(const uint8_t *data, size_t size);
 
@@ -92,5 +93,11 @@ const uint8_t *neb_verify_trusted_pubkey(void);
  * tools can be checked against one another.  One anchor per file
  * format - this one is NOT the .nbm key. */
 const uint8_t *neb_verify_nbt_trusted_pubkey(void);
+
+/* The .ncfg configuration anchor (32 bytes): the key ncfg-sign
+ * signs configurations with, embedded here so neb_verify_ncfg() and
+ * ncfg-verify can be checked against one another.  One anchor per
+ * file format - this one is NOT the .nbm or .nbt key. */
+const uint8_t *neb_verify_ncfg_trusted_pubkey(void);
 
 #endif /* NEB_VERIFY_H */

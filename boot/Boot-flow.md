@@ -37,8 +37,11 @@ Full boot manager (~145 KB). Responsibilities:
    (`\EFI\NEBULON\log\Boot.nvtx`).
 2. Reads and parses the Nebulon Boot Table (`\EFI\NEBULON\nebulon.nbt`).
 3. Finds the boot entry with `priority == 1` (the default boot target).
-4. Reads the NCFG configuration file for that entry
-   (`\EFI\NEBULON\Configuration\{GUID}.ncfg`).
+4. Reads and verifies the NCFG configuration file for that entry
+   (`\EFI\NEBULON\Configuration\{GUID}.ncfg`). The `NEB_SIG_BLOCK`
+   trailer is checked with `neb_verify_ncfg` against the embedded
+   `NCFG_TRUSTED_PUBKEY` — a signature failure halts the boot
+   (fail-closed); a missing or unparseable file stays soft.
 5. Evaluates the boot decision (see below).
 6. Loads and executes the NBM module specified by the NBT entry.
 7. Calls `NvtxShutdown()` to flush remaining log events.
@@ -194,6 +197,9 @@ Each entry (72 bytes) contains:
 ## Recovery Mechanism
 
 The NCFG file tracks a `fail` counter. Each boot attempt increments
-it before loading the NBM. If the NBM succeeds, the counter resets
+it before loading the NBM — the counter lives in the mutable region
+of the signed configuration (`Boot.fail`, flagged `NCFG_KEY_MUTABLE`),
+so the in-place patch plus a CRC refresh leaves the `NEB_SIG_BLOCK`
+signature valid. If the NBM succeeds, the counter resets
 to 0. If the counter reaches 3, the nebuloader loads `Recovery.nbm`
 instead of the normal boot module.

@@ -47,18 +47,18 @@ is missing, the firmware handles the error.
 ### Purpose
 
 Full Nebulon boot manager. Verifies and reads NBT (Ed25519,
-fail-closed), resolves NCFG, validates
-boot configuration, loads and executes NBM modules. Provides
-NVTX logging and NBA splash support.
+fail-closed), resolves and verifies NCFG (`neb_verify_ncfg`,
+fail-closed), validates boot configuration, loads and executes NBM
+modules. Provides NVTX logging and NBA splash support.
 
 ### Source Files
 
 | File | Description |
 |---|---|
-| `core/boot.c` | Main `efi_main` entry, NBT/NCFG/NBM orchestration |
+| `core/boot.c` | Main `efi_main` entry, NBT/NCFG/NBM orchestration (an NCFG signature failure halts with `EFI_SECURITY_VIOLATION`; a missing/unparseable config stays soft) |
 | `src/nbt.c` | NBT UEFI file I/O wrapper (verifies the `NEB_SIG_BLOCK` via `neb_verify_nbt` before parsing) |
 | `src/nbm.c` | NBM load/execute wrapper |
-| `src/ncfg.c` | NCFG read/write wrapper |
+| `src/ncfg.c` | NCFG read/write wrapper (`NcfgSetFailCount` increments `Boot.fail` in the mutable region only — never breaks the signature) |
 | `src/nvtx_wrapper.c` | NVTX logging shim (`calloc`/`malloc`/`free`/`realloc` → `AllocatePool`) |
 | `src/nba.c` | NBA splash display |
 | `src/inflate.c` | Decompressor for compressed assets |

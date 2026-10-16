@@ -95,12 +95,14 @@ ncfg_write(
     size_t *bytes_written
 )
 {
-    uint8_t *ptr = NULL;
+    uint8_t *base = NULL;
     uint32_t i = 0;
     uint32_t j = 0;
     uint32_t key_index = 0;
     uint32_t string_offset = 0;
     uint32_t total_size = 0;
+    uint32_t mutable_start = 0;
+    uint32_t mutable_count = 0;
 
     if(handle == NULL || handle->table == NULL ||
        buffer == NULL || buffer_size == 0 || bytes_written == NULL)
@@ -116,20 +118,27 @@ ncfg_write(
         return NCFG_ERROR_BUFFER_TOO_SMALL;
     }
 
-    ptr = (uint8_t *)buffer;
+    base = (uint8_t *)buffer;
+
+    /*
+     * ---- String layout + descriptors ----
+     *
+     * Blob order: section names, then the strings of immutable
+     * keys, then - at the tail - the strings of keys flagged
+     * NCFG_KEY_MUTABLE.  The tail is exactly the mutable region
+     * [mutable_offset..security_offset): the loader rewrites
+     * mutable values (Boot.fail) in place and recomputes the CRC
+     * without breaking the signature over [0..mutable_offset).
+     *
+     * Every record lives at a fixed position in the file, so each
+     * descriptor and string is emitted the moment its offset is
+     * known; the header goes in last because mutable_offset is only
+     * settled once the walk finishes.
+     */
+
+    /* ---- Section descriptors (section names precede the cut) ---- */
+    string_offset = 0;
     key_index = 0;
-    string_offset = 0;
-
-    /* ---- Write Header ---- */
-    handle->table->header.magic = NCFG_MAGIC;
-    handle->table->header.version_major = NCFG_VERSION_MAJOR;
-    handle->table->header.version_minor = NCFG_VERSION_MINOR;
-
-    memcpy(ptr, &handle->table->header, NCFG_HEADER_SIZE);
-    ptr += NCFG_HEADER_SIZE;
-
-    /* ---- Write Sections ---- */
-    string_offset = 0;
     for(i = 0; i < handle->table->section_count; i++)
     {
         NCFG_SECTION_DATA *section = &handle->table->sections[i];
@@ -142,25 +151,28 @@ ncfg_write(
         sec.key_count = (uint16_t)section->entry_count;
         sec.key_start_index = key_index;
 
-        memcpy(ptr, &sec, NCFG_SECTION_SIZE);
-        ptr += NCFG_SECTION_SIZE;
+        memcpy(base + handle->table->header.section_offset +
+               i * NCFG_SECTION_SIZE, &sec, NCFG_SECTION_SIZE);
 
-        /* Advance string offset for this section name */
+        /* Section name strings follow, in order */
+        memcpy(base + handle->table->header.string_offset + string_offset,
+               section->name, section->name_length);
+        base[handle->table->header.string_offset + string_offset +
+             section->name_length] = '\0';
+
         string_offset += section->name_length + 1;
 
         key_index += section->entry_count;
     }
 
-    /* ---- Write Keys ---- */
+    /* ---- Key descriptors, pass 1: immutable keys ----
+     *
+     * key_index is the GLOBAL table index (slots keep section
+     * order), so it advances for every entry - immutable and
+     * mutable alike - while the strings of mutable keys are left
+     * for pass 2 to place at the tail.
+     */
     key_index = 0;
-    string_offset = 0;
-
-    /* Precompute offset past all section names */
-    for(i = 0; i < handle->table->section_count; i++)
-    {
-        string_offset += handle->table->sections[i].name_length + 1;
-    }
-
     for(i = 0; i < handle->table->section_count; i++)
     {
         NCFG_SECTION_DATA *section = &handle->table->sections[i];
@@ -170,39 +182,42 @@ ncfg_write(
             NCFG_ENTRY *entry = &section->entries[j];
             NCFG_KEY key;
 
-            memset(&key, 0, sizeof(NCFG_KEY));
+            if(!(entry->flags & NCFG_KEY_MUTABLE))
+            {
+                memset(&key, 0, sizeof(NCFG_KEY));
 
-            key.key_offset = string_offset;
-            key.key_length = entry->key_length;
-            key.value_type = entry->value_type;
-            key.value_offset = string_offset + entry->key_length + 1;
-            key.value_length = entry->value_length;
+                key.key_offset = string_offset;
+                key.key_length = entry->key_length;
+                key.value_type = entry->value_type;
+                key.value_offset = string_offset + entry->key_length + 1;
+                key.value_length = entry->value_length;
+                key.flags = entry->flags;
 
-            memcpy(ptr, &key, NCFG_KEY_SIZE);
-            ptr += NCFG_KEY_SIZE;
+                memcpy(base + handle->table->header.key_offset +
+                       key_index * NCFG_KEY_SIZE, &key, NCFG_KEY_SIZE);
 
-            /* Advance string offset for key + value */
-            string_offset += entry->key_length + 1 + entry->value_length + 1;
+                memcpy(base + handle->table->header.string_offset + string_offset,
+                       entry->key, entry->key_length);
+                memcpy(base + handle->table->header.string_offset +
+                       string_offset + entry->key_length + 1,
+                       entry->value, entry->value_length);
+                base[handle->table->header.string_offset + string_offset +
+                     entry->key_length] = '\0';
+                base[handle->table->header.string_offset + string_offset +
+                     entry->key_length + 1 + entry->value_length] = '\0';
+
+                string_offset += entry->key_length + 1 + entry->value_length + 1;
+            }
 
             key_index++;
         }
     }
 
-    /* ---- Write String Blob ---- */
-    string_offset = 0;
+    /* The cut: everything from here on is mutable, CRC32-only */
+    mutable_start = string_offset;
+    key_index = 0;
 
-    /* Write section names */
-    for(i = 0; i < handle->table->section_count; i++)
-    {
-        NCFG_SECTION_DATA *section = &handle->table->sections[i];
-
-        memcpy(ptr + string_offset, section->name, section->name_length);
-        string_offset += section->name_length;
-        ptr[string_offset] = '\0';
-        string_offset++;
-    }
-
-    /* Write key names and values */
+    /* ---- Key descriptors, pass 2: mutable keys (string tail) ---- */
     for(i = 0; i < handle->table->section_count; i++)
     {
         NCFG_SECTION_DATA *section = &handle->table->sections[i];
@@ -210,23 +225,60 @@ ncfg_write(
         for(j = 0; j < section->entry_count; j++)
         {
             NCFG_ENTRY *entry = &section->entries[j];
+            NCFG_KEY key;
 
-            /* Key name */
-            memcpy(ptr + string_offset, entry->key, entry->key_length);
-            string_offset += entry->key_length;
-            ptr[string_offset] = '\0';
-            string_offset++;
+            if(!(entry->flags & NCFG_KEY_MUTABLE))
+            {
+                key_index++;
+                continue;
+            }
 
-            /* Value */
-            memcpy(ptr + string_offset, entry->value, entry->value_length);
-            string_offset += entry->value_length;
-            ptr[string_offset] = '\0';
-            string_offset++;
+            memset(&key, 0, sizeof(NCFG_KEY));
+
+            key.key_offset = string_offset;
+            key.key_length = entry->key_length;
+            key.value_type = entry->value_type;
+            key.value_offset = string_offset + entry->key_length + 1;
+            key.value_length = entry->value_length;
+            key.flags = entry->flags;
+
+            memcpy(base + handle->table->header.key_offset +
+                   key_index * NCFG_KEY_SIZE, &key, NCFG_KEY_SIZE);
+
+            memcpy(base + handle->table->header.string_offset + string_offset,
+                   entry->key, entry->key_length);
+            memcpy(base + handle->table->header.string_offset +
+                   string_offset + entry->key_length + 1,
+                   entry->value, entry->value_length);
+            base[handle->table->header.string_offset + string_offset +
+                 entry->key_length] = '\0';
+            base[handle->table->header.string_offset + string_offset +
+                 entry->key_length + 1 + entry->value_length] = '\0';
+
+            string_offset += entry->key_length + 1 + entry->value_length + 1;
+
+            mutable_count++;
+            key_index++;
         }
     }
 
-    /* Advance pointer past string blob */
-    ptr += handle->table->header.string_size;
+    /* Zero the alignment padding at the end of the string blob */
+    memset(base + handle->table->header.string_offset + string_offset, 0,
+           handle->table->header.string_size - string_offset);
+
+    /* ---- Write Header (last: mutable_offset is now known) ---- */
+    handle->table->header.magic = NCFG_MAGIC;
+    handle->table->header.version_major = NCFG_VERSION_MAJOR;
+    handle->table->header.version_minor = NCFG_VERSION_MINOR;
+    handle->table->header.mutable_offset = (mutable_count > 0)
+        ? handle->table->header.string_offset + mutable_start
+        : 0;
+
+    /* A fresh write is never signed - ncfg-sign sets the flag when
+     * it appends the trailer. */
+    handle->table->header.flags &= ~NCFG_FLAG_SIGNED;
+
+    memcpy(base, &handle->table->header, NCFG_HEADER_SIZE);
 
     /* ---- Write Security Block ---- */
     {
@@ -244,11 +296,11 @@ ncfg_write(
         security.checksum = checksum;
         security.signature_algorithm = 0;
 
-        memcpy(ptr, &security, NCFG_SECURITY_SIZE);
-        ptr += NCFG_SECURITY_SIZE;
+        memcpy(base + handle->table->header.security_offset,
+               &security, NCFG_SECURITY_SIZE);
     }
 
-    *bytes_written = (size_t)(ptr - (uint8_t *)buffer);
+    *bytes_written = total_size;
 
     return NCFG_SUCCESS;
 }

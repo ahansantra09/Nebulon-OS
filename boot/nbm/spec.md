@@ -1314,8 +1314,8 @@ generates it live under `boot/key-management/` (§2.10), keyed by file
 format.
 
 Plus the in-tree builders and format tools: `mknbm`, `mknbt`, `mkncfg`,
-`mknkrn`, `mknbdrv`, `nvtx_builder`, `nvtx_extractor`, `ncfg_edit`,
-`ncfg_view`, `nxfs_tool`. The old `test_signing`, `test_gov` and
+`mknkrn`, `mknbdrv`, `nvtx_builder`, `nvtx_extractor`, `ncfg-edit`,
+`ncfg-view`, `ncfg-sign`, `ncfg-verify`, `nxfs_tool`. The old `test_signing`, `test_gov` and
 `test_encryption` binaries are gone — their checks run inside the single
 master suite `tests/test_nbm` (source: `boot/nbm/tests/test_nbm.c`).
 

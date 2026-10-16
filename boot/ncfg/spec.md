@@ -6,6 +6,10 @@ Nebulon Configuration (NCFG) defines the binary `.ncfg` file format
 for storing key-value configuration data. Converts from human-readable
 `.ini` format to a compact binary layout.
 
+`.ncfg` files are **signed, not encrypted**: a detached 160-byte
+Ed25519 `NEB_SIG_BLOCK` trailer authenticates the signed region while
+the configuration stays readable. See [Signing](#signing).
+
 ## File Format
 
 ```
@@ -17,10 +21,19 @@ for storing key-value configuration data. Converts from human-readable
 | NCFG_KEY[key_count]       |  16 bytes each
 +---------------------------+
 | String Blob               |  variable
+|   [0 .. mutable_offset)   |    signed region (covered by NEB_SIG_BLOCK)
+|   [mutable_offset ..      |    mutable region: keys flagged
+|    security_offset)       |    NCFG_KEY_MUTABLE (CRC32-only)
 +---------------------------+
-| NCFG_SECURITY             |  256 bytes
+| NCFG_SECURITY             |  256 bytes  (reserved; CRC32 lives at its
++---------------------------+              start)
+| NEB_SIG_BLOCK (optional)  |  160 bytes  (appended by ncfg-sign)
 +---------------------------+
 ```
+
+`file_size` in the header covers everything up to (but excluding) a
+`NEB_SIG_BLOCK` trailer; the file on disk may be `file_size + 160`
+bytes after signing.
 
 ## NCFG_HEADER
 
@@ -28,7 +41,7 @@ for storing key-value configuration data. Converts from human-readable
 |--------|------|-------|-------------|
 | 0x00 | 4 | magic | `0x4647434E` ("NCFG") |
 | 0x04 | 2 | version_major | Format major (1) |
-| 0x06 | 2 | version_minor | Format minor (0) |
+| 0x06 | 2 | version_minor | Format minor (1) |
 | 0x08 | 4 | file_size | Total file size |
 | 0x0C | 4 | section_count | Number of sections |
 | 0x10 | 4 | key_count | Total keys across all sections |
@@ -46,8 +59,8 @@ for storing key-value configuration data. Converts from human-readable
 | Bit | Name | Description |
 |-----|------|-------------|
 | 0 | READONLY | File is read-only |
-| 1 | ENCRYPTED | File is encrypted |
-| 2 | SIGNED | File has valid signature |
+| 1 | ENCRYPTED | Reserved (NCFG has no encryption) |
+| 2 | SIGNED | Set by ncfg-sign when the NEB_SIG_BLOCK trailer is appended |
 | 3 | DEFAULT | Default configuration |
 
 ## NCFG_SECTION
@@ -69,7 +82,25 @@ for storing key-value configuration data. Converts from human-readable
 | 0x06 | 2 | value_type | Value type (see below) |
 | 0x08 | 4 | value_offset | Value offset into string blob |
 | 0x0C | 2 | value_length | Value length |
-| 0x0E | 2 | reserved | Reserved |
+| 0x0E | 2 | flags | Key flags (see below) |
+
+### Key Flags
+
+| Bit | Name | Description |
+|-----|------|-------------|
+| 0x0001 | NCFG_KEY_REQUIRED | Key must be present (reserved for validators) |
+| 0x0002 | NCFG_KEY_MUTABLE | Key is runtime-writable: its strings live in the mutable region |
+| 0x0004 | NCFG_KEY_ENCRYPTED | Reserved (NCFG has no encryption) |
+
+`NCFG_KEY_MUTABLE` is the only flag the tooling sets today. `mkncfg
+--mutable <section>.<key>` flags a key; the writer then emits that
+key's strings at the tail of the string blob (the mutable region),
+and `NcfgSetFailCount` refuses to patch any key that does not carry
+the flag.
+
+The in-memory `NCFG_ENTRY.flags` mirrors this field across
+write -> open round trips; `ncfg_set_value` assigns `0` when it
+creates a brand-new key slot.
 
 ### Value Types
 
@@ -85,23 +116,114 @@ for storing key-value configuration data. Converts from human-readable
 ## String Blob
 
 All strings stored contiguously. Sections and keys reference strings
-by `(offset, length)` pairs. Strings are NOT null-terminated in the
-blob; the length field determines the string boundary.
+by `(offset, length)` pairs. Every string is written
+NUL-terminated in the blob (the length excludes the terminator), so a
+`const char *` handed out by the loader reads as a plain C string
+even though offsets are range-checked against `string_size`.
+
+Blob order (written by the two-pass writer):
+
+1. section names,
+2. strings of immutable keys,
+3. at the tail - strings of keys flagged `NCFG_KEY_MUTABLE`.
+
+Everything from `mutable_offset` up to `security_offset` is the
+**mutable region**. The boot loader rewrites mutable values in place
+(e.g. increments `Boot.fail` after a failed boot attempt) and
+recomputes the CRC32; the region is deliberately outside the signed
+region, so such patches never break the signature. Files without
+mutable keys have `mutable_offset == 0` and are signed from the
+start of the file to the security block.
 
 Maximum string length: 1024 bytes.
 
 ## NCFG_SECURITY
 
-Total size: 256 bytes.
+Total size: 256 bytes. Reserved for in-file signature fields (never
+populated - the external `NEB_SIG_BLOCK` trailer is authoritative);
+its first 4 bytes hold the file CRC32.
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
-| 0x00 | 4 | checksum | CRC32 of entire file (excluding this block) |
-| 0x04 | 4 | signature_algorithm | Signature algorithm (3=Ed25519) |
-| 0x08 | 64 | signature | Ed25519 signature |
-| 0x48 | 8 | key_id | First 8 bytes of SHA-256(pubkey) |
+| 0x00 | 4 | checksum | CRC32 over `[0 .. security_offset)` |
+| 0x04 | 4 | signature_algorithm | Reserved (3=Ed25519) |
+| 0x08 | 64 | signature | Reserved |
+| 0x48 | 8 | key_id | Reserved |
 | 0x50 | 2 | security_version | Anti-rollback version |
 | 0x52 | 174 | reserved | Reserved |
+
+The CRC32 is an integrity check only; it authenticates nothing.
+`ncfg-sign` refreshes it (over `[0 .. security_offset)`, which
+includes `NCFG_FLAG_SIGNED`) immediately before hashing the signed
+region.
+
+## Signing
+
+`.ncfg` files are signed with the one Ed25519 key pair that belongs
+to the NCFG format:
+
+```
+boot/key-management/security/ncfg/keys/signing.priv.pem   (0600)
+boot/key-management/security/ncfg/keys/signing.pub.pem
+```
+
+The matching raw public key is embedded in the bootloader as
+`NCFG_TRUSTED_PUBKEY` (`boot/nbm/security/src/neb_verify.c`),
+accessed through `neb_verify_ncfg_trusted_pubkey()` - distinct from
+the `.nbm` and `.nbt` anchors, so a signature for one format is
+never accepted for another.
+
+### NEB_SIG_BLOCK (160 bytes, appended at EOF)
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 4 | algorithm | 3 = Ed25519 |
+| 0x04 | 2 | key_version | Key version (1) |
+| 0x06 | 2 | security_version | Security version (1) |
+| 0x08 | 8 | key_id | First 8 bytes of SHA-256(raw public key) |
+| 0x10 | 8 | timestamp | Signing time (UTC) |
+| 0x18 | 8 | expiration | 0 = never expires |
+| 0x20 | 32 | data_hash | SHA-256 of the signed region |
+| 0x40 | 64 | signature | Ed25519 over (metadata hash ‖ data hash) |
+| 0x80 | 2 | flags | Block flags |
+| 0x82 | 30 | reserved | Reserved |
+| 0x9C | 4 | commit_marker | `0x4E454253` ("NEBS") |
+
+### Signed region
+
+```
+signed_len = mutable_offset ? mutable_offset : security_offset
+```
+
+Both `ncfg-sign` and `neb_verify_ncfg()` derive the region from the
+header fields (string 0x1C, security 0x24, mutable 0x28) - the
+region length is never stored in the block itself.
+
+### Boot-time verification (fail-closed)
+
+`nebuloader` runs `neb_verify_ncfg()` while loading a boot entry:
+
+- structurally sound but unsigned / tampered / foreign-key config ->
+  `EFI_SECURITY_VIOLATION`, the boot stops (BOOT0017/BOOT0018 in the
+  log);
+- a missing or unparseable configuration stays soft
+  (`EFI_SUCCESS`) so firmware paths without a config still boot.
+
+`NcfgSetFailCount` increments `Boot.fail` in place - only inside the
+mutable region, only on `NCFG_KEY_MUTABLE` keys, never changing
+`value_length` (the key table is signed). The patch plus a CRC
+refresh leaves the signature valid.
+
+### Re-signing rules
+
+- editing a signed file with `ncfg-edit` rewrites it without the
+  trailer (the save prints a reminder) -> run `ncfg-sign` again;
+- `ncfg-sign` is idempotent: an existing valid trailer is replaced
+  silently (`re-sign: replacing`);
+- a trailer whose `data_hash` no longer matches the file is refused
+  with `modified after signing` - fix the edit, don't bypass it;
+- a fresh `mkncfg` output is always unsigned (`NCFG_FLAG_SIGNED`
+  cleared).
 
 ## In-Memory Representation
 
@@ -230,10 +352,50 @@ NCFG_ERROR_CODE ncfg_get_value_type(const char *value, uint16_t *type);
 | 19 | NCFG_ERROR_INVALID_KEY | Invalid key |
 | 20 | NCFG_ERROR_INVALID_VALUE | Invalid value |
 
+## Tools
+
+Every tool lives in `boot/ncfg/tools/<tool>/{include,src}` (private
+headers + sources), shares `tools/common/include/toolver.h` for its
+version string, and is installed into the repository root `tools/`:
+
+| Tool | Purpose |
+|------|---------|
+| `mkncfg` | Build a `.ncfg` from `.ini`. `--mutable <section>.<key>` flags runtime-writable keys; `--info` inspects an existing file. Output is always unsigned. |
+| `ncfg-edit` | Edit a `.ncfg` (`list`, `get`, `set`, `add-section`, `remove-section`, `remove-key`, `export`, `info`, `save`) interactively or as argv commands. Saving drops any `NEB_SIG_BLOCK` and says so - re-sign afterwards. |
+| `ncfg-view` | Inspect a `.ncfg`: default view (layout + signature status), `--raw`, `--strings`, `--crc`, `--json`. |
+| `ncfg-sign` | Append the `NEB_SIG_BLOCK` (Ed25519). `-in <file> -key <priv.pem>`, `-keygen <basename>` generates the format's key pair. Refuses non-`.ncfg` input, structurally broken files and files whose trailer hash no longer matches. |
+| `ncfg-verify` | Check a signature. By default it runs `neb_verify_ncfg()` - the very routine nebuloader runs - so `PASS` means the boot will accept the file. `-key <pub.pem>` verifies against an explicit key instead. Exit 0 = pass, 1 = fail, 2 = usage/I-O error. |
+
+`ncfg-sign` and `ncfg-verify` also accept `-keygen`/`-key` with keys
+from `boot/key-management/security/ncfg/keys/`; the key generation
+code itself lives in `boot/key-management/security/ncfg/tools/`.
+
 ## Build
 
 ```bash
-make          # Build libncfg.a + mkncfg (INI-to-NCFG converter)
+make          # libncfg.a + all five host tools (host-only: the
+              # loader compiles ncfg_loader.c itself, so there is
+              # no EFI flavour of libncfg.a)
+make test     # build + run boot/ncfg/tests/test_ncfg.c against the
+              # real tool binaries in build/bin
+make install  # copy the tools into <root>/tools
+make config   # build/boot.ini -> build/boot.ncfg (Boot.fail mutable)
+make sign     # append the NEB_SIG_BLOCK to build/boot.ncfg
+make verify   # structure + CRC + signature of build/boot.ncfg
+make deploy   # generate, sign, verify, copy to the EFI partition
 make clean    # Clean build artifacts
 make rebuild  # Full rebuild
 ```
+
+`sign` depends on `all`, so the signer - and, through `verify`, the
+verifier that links `libnbmcrypto.a` - is rebuilt whenever the
+boot-chain verifier or the keys change.
+
+## Tests
+
+`boot/ncfg/tests/test_ncfg.c` is the single master suite (root
+`tests/test_ncfg` holds the binary only). Part A exercises the
+library in-process - format constants, CRC32 known-answer, lifecycle,
+round trips, mutable-region layout, anchors, sign/verify and its
+rejection cases; Part B runs the five real tool binaries as child
+processes with positive and negative cases for each.

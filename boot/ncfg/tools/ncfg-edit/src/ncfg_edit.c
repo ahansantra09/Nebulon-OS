@@ -1,56 +1,26 @@
 /*
- * ncfg_edit.c - NCFG Editor Tool
+ * ncfg_edit.c - NCFG Editor implementation.
  *
- * Interactive editor for .ncfg binary configuration files.
+ * Interactive / scripted editor for .ncfg configuration files.
+ * The command-line surface (usage, argv splitting) lives in cli.c;
+ * this file owns the command implementations, the interactive loop
+ * and main().
  *
- * Usage: ncfg_edit <file.ncfg> [commands...]
- *
- * Commands:
- *   list                          List all sections and keys
- *   get <section> <key>           Get a value
- *   set <section> <key> <value>   Set a value
- *   add-section <name>            Add a new section
- *   remove-section <name>         Remove a section
- *   remove-key <section> <key>    Remove a key
- *   export <output.ini>           Export to .ini format
- *   info                          Show file information
- *   save                          Save changes
- *   quit                          Exit
- *
- * Nebulon Engineering Standard - Phase 1.60
+ * Saving rewrites the file WITHOUT a signature (the trailer is
+ * dropped by construction), so the save path reminds the operator to
+ * run ncfg-sign before deploying.
  */
+
+#include "ncfg_edit.h"
+#include "toolver.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "../include/ncfg.h"
-#include "../include/ncfg_loader.h"
-
-
-/* ================================================================
- * HELP
- * ================================================================ */
-
-static void
-print_usage(const char *prog)
-{
-    printf("Nebulon Configuration Editor (ncfg_edit)\n");
-    printf("Phase 1.60\n\n");
-    printf("Usage: %s <file.ncfg> [commands...]\n\n", prog);
-    printf("Commands:\n");
-    printf("  list                              List all sections and keys\n");
-    printf("  get <section> <key>               Get a value\n");
-    printf("  set <section> <key> <value>       Set a value\n");
-    printf("  add-section <name>                Add a new section\n");
-    printf("  remove-section <name>             Remove a section\n");
-    printf("  remove-key <section> <key>        Remove a key\n");
-    printf("  export <output.ini>               Export to .ini format\n");
-    printf("  info                              Show file information\n");
-    printf("  save                              Save changes\n");
-    printf("  help                              Show this help\n");
-    printf("  quit                              Exit\n");
-}
+/* Set once main() sees that the file on disk carried a
+ * NEB_SIG_BLOCK trailer: save then warns that it was dropped. */
+static int g_had_signature = 0;
 
 
 static void
@@ -396,6 +366,13 @@ cmd_save(NCFG_HANDLE *handle, const char *file_path)
 
     printf("Saved %zu bytes to %s\n", bytes_written, file_path);
 
+    if(g_had_signature)
+    {
+        printf("note: the previous NEB_SIG_BLOCK was dropped by this "
+               "save - run ncfg-sign before deploying\n");
+        g_had_signature = 0;
+    }
+
     free(ncfg_buffer);
 }
 
@@ -473,7 +450,7 @@ interactive_loop(NCFG_HANDLE *handle, const char *file_path)
 
         if(strcmp(cmd, "help") == 0 || strcmp(cmd, "?") == 0)
         {
-            print_usage("ncfg_edit");
+            ncfgedit_usage("ncfg-edit");
         }
         else if(strcmp(cmd, "list") == 0 || strcmp(cmd, "ls") == 0)
         {
@@ -573,27 +550,30 @@ interactive_loop(NCFG_HANDLE *handle, const char *file_path)
 int
 main(int argc, char *argv[])
 {
+    NCFGEDIT_ARGS args;
     const char *file_path = NULL;
+    int parsed = 0;
     int i = 0;
     char *file_content = NULL;
     size_t file_size = 0;
     NCFG_HANDLE *handle = NULL;
     NCFG_ERROR_CODE result = NCFG_SUCCESS;
 
-    if(argc < 2)
+    parsed = ncfgedit_parse(argc, argv, &args);
+
+    if(parsed == 1)
     {
-        print_usage(argv[0]);
+        ncfgedit_usage(argv[0]);
+        return 0;
+    }
+
+    if(parsed != 0)
+    {
+        ncfgedit_usage(argv[0]);
         return 1;
     }
 
-    file_path = argv[1];
-
-    /* Check for --help */
-    if(strcmp(file_path, "--help") == 0)
-    {
-        print_usage(argv[0]);
-        return 0;
-    }
+    file_path = args.file;
 
     /* Try to read existing file */
     file_content = read_file(file_path, &file_size);
@@ -624,6 +604,14 @@ main(int argc, char *argv[])
         /* Allow modifications */
         handle->readonly = 0;
 
+        /* On-disk file larger than the format's own file_size means a
+         * NEB_SIG_BLOCK trailer rides on the file: the next save
+         * rewrites without it (see cmd_save's warning). */
+        if(file_size > (size_t)handle->table->header.file_size)
+        {
+            g_had_signature = 1;
+        }
+
         printf("Loaded %s (%u sections, %u keys)\n",
                file_path,
                handle->table->section_count,
@@ -644,41 +632,65 @@ main(int argc, char *argv[])
     }
 
     /* Execute commands or enter interactive mode */
-    if(argc > 2)
+    if(args.cmdc > 0)
     {
-        /* Execute command-line commands */
-        for(i = 2; i < argc; i++)
+        /* Execute command-line commands - same command set as the
+         * interactive loop. */
+        for(i = 0; i < args.cmdc; i++)
         {
-            if(strcmp(argv[i], "list") == 0)
+            if(strcmp(args.cmdv[i], "list") == 0)
             {
                 cmd_list(handle);
             }
-            else if(strcmp(argv[i], "info") == 0)
+            else if(strcmp(args.cmdv[i], "info") == 0)
             {
                 cmd_info(handle);
             }
-            else if(strcmp(argv[i], "save") == 0)
+            else if(strcmp(args.cmdv[i], "save") == 0)
             {
                 cmd_save(handle, file_path);
             }
-            else if(strcmp(argv[i], "get") == 0 && i + 2 < argc)
+            else if(strcmp(args.cmdv[i], "help") == 0)
             {
-                cmd_get(handle, argv[i + 1], argv[i + 2]);
+                ncfgedit_usage(argv[0]);
+            }
+            else if(strcmp(args.cmdv[i], "get") == 0 && i + 2 < args.cmdc)
+            {
+                cmd_get(handle, args.cmdv[i + 1], args.cmdv[i + 2]);
                 i += 2;
             }
-            else if(strcmp(argv[i], "set") == 0 && i + 3 < argc)
+            else if(strcmp(args.cmdv[i], "set") == 0 && i + 3 < args.cmdc)
             {
-                cmd_set(handle, argv[i + 1], argv[i + 2], argv[i + 3]);
+                cmd_set(handle, args.cmdv[i + 1], args.cmdv[i + 2],
+                        args.cmdv[i + 3]);
                 i += 3;
             }
-            else if(strcmp(argv[i], "add-section") == 0 && i + 1 < argc)
+            else if(strcmp(args.cmdv[i], "add-section") == 0 &&
+                    i + 1 < args.cmdc)
             {
-                cmd_add_section(handle, argv[i + 1]);
+                cmd_add_section(handle, args.cmdv[i + 1]);
+                i += 1;
+            }
+            else if(strcmp(args.cmdv[i], "remove-section") == 0 &&
+                    i + 1 < args.cmdc)
+            {
+                cmd_remove_section(handle, args.cmdv[i + 1]);
+                i += 1;
+            }
+            else if(strcmp(args.cmdv[i], "remove-key") == 0 &&
+                    i + 2 < args.cmdc)
+            {
+                cmd_remove_key(handle, args.cmdv[i + 1], args.cmdv[i + 2]);
+                i += 2;
+            }
+            else if(strcmp(args.cmdv[i], "export") == 0 && i + 1 < args.cmdc)
+            {
+                cmd_export(handle, args.cmdv[i + 1]);
                 i += 1;
             }
             else
             {
-                printf("Unknown command: %s\n", argv[i]);
+                printf("Unknown command: %s\n", args.cmdv[i]);
             }
         }
     }

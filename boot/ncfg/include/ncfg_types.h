@@ -51,6 +51,11 @@ typedef enum NCFG_VALUE_TYPE
 #define NCFG_FLAG_SIGNED       0x00000004
 #define NCFG_FLAG_DEFAULT      0x00000008
 
+/* Key flags (NCFG_KEY.flags) */
+#define NCFG_KEY_REQUIRED      0x0001  /* key must be present       */
+#define NCFG_KEY_MUTABLE       0x0002  /* runtime-writable key      */
+#define NCFG_KEY_ENCRYPTED     0x0004  /* value is encrypted        */
+
 /* ================================================================
  * BINARY FILE LAYOUT
  *
@@ -60,6 +65,13 @@ typedef enum NCFG_VALUE_TYPE
  *   NCFG_KEY[M]           (16 bytes each, across all sections)
  *   String Blob           (variable, all referenced strings)
  *   NCFG_SECURITY         (256 bytes)
+ *   NEB_SIG_BLOCK         (160 bytes, appended by ncfg-sign)
+ *
+ * The signature block is external (appended at EOF); it signs
+ * [0..mutable_offset), or [0..security_offset) when
+ * mutable_offset == 0.  Strings of NCFG_KEY_MUTABLE keys are
+ * emitted at the tail of the string blob so the mutable region
+ * [mutable_offset..security_offset) is CRC32-only.
  * ================================================================ */
 
 #pragma pack(push, 1)
@@ -164,8 +176,10 @@ typedef struct NCFG_KEY
     /* Value length in bytes (excluding null) */
     uint16_t value_length;
 
-    /* Reserved for future use */
-    uint8_t reserved[2];
+    /* Key flags: NCFG_KEY_REQUIRED / NCFG_KEY_MUTABLE /
+     * NCFG_KEY_ENCRYPTED.  NCFG_KEY_MUTABLE keys must have their
+     * strings inside the mutable region (see NCFG_HEADER.mutable_offset) */
+    uint16_t flags;
 
 } NCFG_KEY;
 
@@ -242,8 +256,9 @@ typedef struct NCFG_ENTRY
     /* Value length */
     uint16_t value_length;
 
-    /* Reserved */
-    uint8_t reserved[2];
+    /* Key flags (same bits as NCFG_KEY.flags; NCFG_KEY_MUTABLE keys
+     * are emitted at the tail of the string blob) */
+    uint16_t flags;
 
 } NCFG_ENTRY;
 
