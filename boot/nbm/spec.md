@@ -879,7 +879,7 @@ signing). Exit status: 0 = pass, 1 = fail, 2 = usage/I-O error.
 
 ```bash
 make -C boot/nbm all       # libnbm.a + libnbmcrypto.a + mknbm + nbm-* tools
-make -C boot/nbm test      # single master test binary (tests/test_nbm_tools.c)
+make -C boot/nbm test      # single master test binary (boot/nbm/tests/test_nbm.c)
 make -C boot/nbm install   # copy mknbm into the project tools/ directory
 ```
 
@@ -1317,14 +1317,14 @@ Plus the in-tree builders and format tools: `mknbm`, `mknbt`, `mkncfg`,
 `mknkrn`, `mknbdrv`, `nvtx_builder`, `nvtx_extractor`, `ncfg_edit`,
 `ncfg_view`, `nxfs_tool`. The old `test_signing`, `test_gov` and
 `test_encryption` binaries are gone — their checks run inside the single
-master suite `tests/test_nbm_tools`.
+master suite `tests/test_nbm` (source: `boot/nbm/tests/test_nbm.c`).
 
 ## 4.11 Test Suites
 
 | Suite | Command | Result |
 |-------|---------|--------|
-| NBM master (format + loader + signing + encryption + all tool binaries) | `make -C boot/nbm test` | 107/107 |
-| NBT | `make -C boot/nbt test` | all pass |
+| NBM master (format + loader + signing + encryption + all tool binaries), source `boot/nbm/tests/test_nbm.c` → binary `tests/test_nbm` | `make -C boot/nbm test` | 107/107 |
+| NBT master (format + signing + all tool binaries), source `boot/nbt/tests/test_nbt.c` → binary `tests/test_nbt` | `make -C boot/nbt test` | 79/79 |
 | NCFG | `make -C boot/ncfg test` | 69/69 |
 
 ---

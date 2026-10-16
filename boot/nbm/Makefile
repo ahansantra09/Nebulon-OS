@@ -663,15 +663,15 @@ $(BIN_DIR)/nbm-decrypt: $(NBM_DEC_OBJ) $(NBMDEC_COMMON)
 # Master test suite (single compiled C binary)
 # ============================================================
 #
-# tests/test_nbm_tools.c is the one NBM test entry point. It runs the
+# boot/nbm/tests/test_nbm.c is the one NBM test entry point. It runs the
 # libnbm/libnbmcrypto unit checks in-process and then exercises the
 # real tool binaries in boot/nbm/build/bin (mknbm, nbm-sign,
 # nbm-verify, nbm-encrypt, nbm-decrypt) as child processes, with
 # positive and negative cases for each. It replaces the old
 # test_nbm / test_signing / test_encryption binaries.
 
-MASTER_TEST_SRC := $(ROOT)/tests/test_nbm_tools.c
-MASTER_TEST_BIN := $(INSTALL_TESTS)/test_nbm_tools
+MASTER_TEST_SRC := $(ROOT)/boot/nbm/tests/test_nbm.c
+MASTER_TEST_BIN := $(INSTALL_TESTS)/test_nbm
 
 $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(CRYPTO_LIB)
 	@mkdir -p $(dir $@)

@@ -273,7 +273,9 @@ NBT has no internal in-file seal, so there is no `-internal` mode.
 
 ## Tests
 
-One master suite, `tests/test_nbt.c`, compiled and run by
+One master suite, `boot/nbt/tests/test_nbt.c` (its compiled binary
+lands in `tests/test_nbt`, alongside the other modules' binaries),
+compiled and run by
 `make -C boot/nbt test`. Part A runs in-process against the
 libraries: format constants pinned to this spec, the freestanding
 memory primitives, a CRC-32 known-answer, parse/validate

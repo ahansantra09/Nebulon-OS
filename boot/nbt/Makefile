@@ -392,13 +392,13 @@ $(NBT_VERIFY): $(NBT_VERIFY_OBJ) $(NBTVERIFY_COMMON) $(CRYPTO_LIB)
 # Master test suite (single compiled C binary)
 # ============================================================
 #
-# tests/test_nbt.c is the one NBT test entry point.  It runs the
+# boot/nbt/tests/test_nbt.c is the one NBT test entry point.  It runs the
 # libnbt/libnbmcrypto checks in-process and then exercises the real
 # tool binaries in boot/nbt/build/bin (mknbt, nbt-sign, nbt-verify)
 # as child processes, with positive and negative cases for each.
 # It replaces the old tools/test*.c runners.
 
-MASTER_TEST_SRC := $(ROOT)/tests/test_nbt.c
+MASTER_TEST_SRC := $(ROOT)/boot/nbt/tests/test_nbt.c
 MASTER_TEST_BIN := $(INSTALL_TESTS)/test_nbt
 
 $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB)

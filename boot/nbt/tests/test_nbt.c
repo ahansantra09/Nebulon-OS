@@ -3,7 +3,7 @@
  * Nebulon Boot Table
  *
  * File:
- * tests/test_nbt.c
+ * boot/nbt/tests/test_nbt.c
  *
  * Purpose:
  * The single master NBT test suite. One compiled C binary, built

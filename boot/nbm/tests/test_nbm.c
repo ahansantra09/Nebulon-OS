@@ -3,7 +3,7 @@
  * Nebulon Boot Module
  *
  * File:
- * tests/test_nbm_tools.c
+ * boot/nbm/tests/test_nbm.c
  *
  * Purpose:
  * The single master NBM test suite. One compiled C binary, built by
