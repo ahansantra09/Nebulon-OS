@@ -34,6 +34,11 @@ boot/key-management/
   folder (`security/ncfg/`, `encryption/ncfg/`, …) so formats never
   share keys. Only `nbm` exists today — empty folders for other
   formats are deliberately not created yet.
+* **NBT has no keys.** The boot table carries a 512-byte security
+  region whose signature field is reserved but not yet produced or
+  verified, so there is deliberately no `security/nbt/` folder. If
+  `.nbt` signing is ever wired up, its Ed25519 pair gets a
+  `security/nbt/keys/` sibling — never the `nbm` key.
 * **Keys beside their generators.** A key file never moves without the
   code that understands its format, and vice versa.
 * **No key material under `boot/nbm/tools/`.** The NBM tools consume

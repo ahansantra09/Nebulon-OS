@@ -70,39 +70,6 @@ typedef struct
 
 
 /*
- * NBT Security Context
- *
- * Passed to security subsystem.
- */
-typedef struct
-{
-
-    uint8_t signature_required;
-
-
-    uint8_t verified;
-
-
-    uint8_t reserved[6];
-
-
-} NBT_SECURITY_CONTEXT;
-
-
-
-
-/*
- * Create empty NBT instance
- */
-NBT_ERROR_CODE
-nbt_create(
-    NBT_HANDLE *handle
-);
-
-
-
-
-/*
  * Open existing NBT data
  */
 NBT_ERROR_CODE
@@ -199,38 +166,6 @@ nbt_write(
 
 
 /*
- * Close NBT instance
- *
- * Does not release memory.
- */
-void
-nbt_close(
-    NBT_HANDLE *handle);
-
-
-
-
-/*
- * Security initialization
- */
-NBT_ERROR_CODE
-nbt_security_initialize(
-    NBT_SECURITY_CONTEXT *context
-);
-
-
-
-
-/*
- * Security verification
- */
-NBT_ERROR_CODE
-nbt_security_verify(
-    NBT_HANDLE *handle,
-    NBT_SECURITY_CONTEXT *context
-);
-
-/*
  * Change Edit
  */
 NBT_ERROR_CODE
@@ -252,72 +187,6 @@ nbt_open_rw(
 );
 
 
-/*
- * Lookup entry by display name.
- *
- * Returns NBT_ERROR_ENTRY_NOT_FOUND
- * if no entry matches.
- */
-NBT_ERROR_CODE
-nbt_find_entry_by_name(
-    NBT_HANDLE *handle,
-    const char *name,
-    uint32_t *index,
-    NBT_ENTRY *entry
-);
-
-
-/*
- * Lookup entry by NBM path.
- *
- * Returns NBT_ERROR_ENTRY_NOT_FOUND
- * if no entry matches.
- */
-NBT_ERROR_CODE
-nbt_find_entry_by_path(
-    NBT_HANDLE *handle,
-    const char *path,
-    uint32_t *index,
-    NBT_ENTRY *entry
-);
-
-
-/*
- * Lookup entry by GUID.
- *
- * Returns NBT_ERROR_ENTRY_NOT_FOUND
- * if no entry matches.
- */
-NBT_ERROR_CODE
-nbt_find_entry_by_guid(
-    NBT_HANDLE *handle,
-    const NBT_GUID *guid,
-    uint32_t *index,
-    NBT_ENTRY *entry
-);
-
-
-/*
- * Get number of entries.
- */
-uint32_t
-nbt_get_entry_count(
-    NBT_HANDLE *handle
-);
-
-
-/*
- * Get default boot entry.
- *
- * Returns the entry with the DEFAULT flag,
- * or NBT_ERROR_ENTRY_NOT_FOUND.
- */
-NBT_ERROR_CODE
-nbt_get_default_entry(
-    NBT_HANDLE *handle,
-    uint32_t *index,
-    NBT_ENTRY *entry
-);
 
 
 #endif

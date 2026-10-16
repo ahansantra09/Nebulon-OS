@@ -9,7 +9,7 @@
 # ./build/
 #
 # Version:
-# 1.0.1.0
+# 2.1.1
 # ============================================================
 
 
@@ -53,7 +53,6 @@ BUILD_DIR := $(ROOT)/boot/nbt/build
 OBJ_DIR := $(BUILD_DIR)/obj
 BIN_DIR := $(BUILD_DIR)/bin
 LIB_DIR := $(BUILD_DIR)/lib
-BAK_DIR := $(BUILD_DIR)/bak
 
 INSTALL_TOOLS := $(ROOT)/tools
 INSTALL_TESTS := $(ROOT)/tests
@@ -91,13 +90,10 @@ TOOL_OBJ := $(patsubst $(TOOLS_DIR)/%.c,$(OBJ_DIR)/tools/%.o,$(TOOL_SRC))
 
 # Tests
 
-TEST_SRC := $(shell find $(TOOLS_DIR) \
-	-type f \
-	-name "*.c" \
-	\( -name "test*.c" -o -name "test.c" \))
+TEST_SRC := $(ROOT)/tests/test_nbt.c
 
 
-TEST_OBJ := $(patsubst $(TOOLS_DIR)/%.c,$(OBJ_DIR)/tools/%.o,$(TEST_SRC))
+TEST_OBJ := $(OBJ_DIR)/test_nbt.o
 
 
 
@@ -109,7 +105,7 @@ TEST_OBJ := $(patsubst $(TOOLS_DIR)/%.c,$(OBJ_DIR)/tools/%.o,$(TEST_SRC))
 LIB := $(LIB_DIR)/lib$(MODULE_NAME).a
 
 
-NBT_TEST := $(BIN_DIR)/nbt_test
+NBT_TEST := $(BIN_DIR)/test_nbt
 
 
 BINARIES := \
@@ -123,7 +119,7 @@ BINARIES := \
 # ============================================================
 
 
-.PHONY: all clean rebuild backup test dirs deploy verify install
+.PHONY: all clean rebuild test dirs deploy verify install
 
 
 
@@ -164,6 +160,16 @@ $(OBJ_DIR)/tools/%.o: $(TOOLS_DIR)/%.c
 	mkdir -p $(dir $@)
 
 	$(CC) $(CFLAGS) \
+	-c $< \
+	-o $@
+
+
+$(TEST_OBJ): $(TEST_SRC)
+
+	mkdir -p $(dir $@)
+
+	$(CC) $(CFLAGS) \
+	-I$(SRC_DIR) \
 	-c $< \
 	-o $@
 
@@ -239,24 +245,10 @@ install: all
 	cp $(BIN_DIR)/mknbt $(INSTALL_TOOLS)/mknbt
 
 	@echo "Installing NBT tests..."
-	cp $(NBT_TEST) $(INSTALL_TESTS)/nbt_test
+	cp $(NBT_TEST) $(INSTALL_TESTS)/test_nbt
 
 	@echo "NBT install complete."
 
-
-
-# ============================================================
-# Backup
-# ============================================================
-
-
-backup:
-
-	@if [ -d "$(BUILD_DIR)" ]; then \
-		TIME=$$(date +%Y%m%d_%H%M%S); \
-		mkdir -p $(BAK_DIR)/$$TIME; \
-		mv $(BUILD_DIR)/* $(BAK_DIR)/$$TIME/ 2>/dev/null || true; \
-	fi
 
 
 
@@ -278,13 +270,7 @@ clean:
 # ============================================================
 
 
-rebuild:
-
-	$(MAKE) backup
-
-	$(MAKE) clean
-
-	$(MAKE) all
+rebuild: clean all
 
 
 

@@ -7,7 +7,7 @@ This document describes how to build, test, deploy, sign, encrypt, and run the N
 ```
 Transferer (BOOTX64.EFI)
   └─→ nebuloader.efi (Ed25519 verified)
-        └─→ NBT (boot table, signature verified)
+        └─→ NBT (boot table, parsed)
               └─→ NCFG (boot config, parsed)
                     └─→ NBM modules (each verified + loaded + executed)
                           └─→ NVTX logging (all events recorded)
@@ -78,9 +78,9 @@ make BUILD_MODE=debug   # Debug (serial debug output enabled)
 ## Testing
 
 ```bash
-cd boot/nbt && make test       # NBT tests (6 tests)
+cd boot/nbt && make test       # NBT master test suite
 cd boot/ncfg && make test      # NCFG tests (69 tests)
-cd security && make test       # Security + signing tests (36 tests)
+cd boot/nbm && make test       # NBM master suite incl. security (107 checks)
 ```
 
 ### QEMU Testing

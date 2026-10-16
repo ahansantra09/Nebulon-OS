@@ -30,7 +30,7 @@ Total size: 72 bytes.
 |--------|------|-------|-------------|
 | 0x00 | 4 | magic | `0x5454424E` ("NBTT") |
 | 0x04 | 2 | version_major | Format major (2) |
-| 0x06 | 2 | version_minor | Format minor (0) |
+| 0x06 | 2 | version_minor | Format minor (1) |
 | 0x08 | 4 | header_size | Size of this header (72) |
 | 0x0C | 4 | entry_count | Number of boot entries |
 | 0x10 | 8 | table_size | Total serialized file size |
@@ -103,7 +103,7 @@ Maximum string size: 4096 bytes.
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | checksum | CRC32 over header+metadata+entries+strings |
-| 0x04 | 256 | signature | Digital signature (NXCRYPT) |
+| 0x04 | 256 | signature | Reserved for a future signature (not yet produced or verified) |
 | 0x104 | 252 | reserved | Reserved |
 
 ## Constraints
@@ -117,10 +117,8 @@ Maximum string size: 4096 bytes.
 ### Lifecycle
 
 ```c
-NBT_ERROR_CODE nbt_create(NBT_HANDLE *handle);
 NBT_ERROR_CODE nbt_open(NBT_HANDLE *handle, void *buffer, size_t size);
 NBT_ERROR_CODE nbt_open_rw(NBT_HANDLE *handle, void *buffer, size_t size);
-void           nbt_close(NBT_HANDLE *handle);
 ```
 
 ### Parsing and Validation
@@ -144,13 +142,6 @@ NBT_ERROR_CODE nbt_update_entry(NBT_HANDLE *handle, uint32_t index, const NBT_EN
 ```c
 size_t         nbt_calculate_size(uint32_t entries);
 NBT_ERROR_CODE nbt_write(NBT_HANDLE *handle, void *buffer, size_t size);
-```
-
-### Security
-
-```c
-NBT_ERROR_CODE nbt_security_initialize(NBT_SECURITY_CONTEXT *context);
-NBT_ERROR_CODE nbt_security_verify(NBT_HANDLE *handle, NBT_SECURITY_CONTEXT *context);
 ```
 
 ### String Table
@@ -196,10 +187,20 @@ NBT_ERROR_CODE string_table_load(STRING_TABLE *table, const void *buffer, uint32
 
 Command-line utility for creating and manipulating `.nbt` files.
 
+## Tests
+
+One master suite, `tests/test_nbt.c`, compiled and run by
+`make -C boot/nbt test`: format constants pinned to this spec, the
+freestanding memory primitives, a CRC-32 known-answer, parse/validate
+accept-and-reject cases, and a full write -> open -> parse -> validate
+-> get_entry round-trip. It replaces the old scattered
+`tools/test*.c` runners.
+
 ## Build
 
 ```bash
 make          # Build libnbt.a + mknbt
+make test     # Build and run the master test suite
 make clean    # Clean build artifacts
 make rebuild  # Full rebuild
 ```
