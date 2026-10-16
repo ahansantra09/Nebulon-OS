@@ -13,7 +13,7 @@
  * Passed to every NBM module.
  *
  * Specification:
- * NBM v1.0
+ * NBM v2.3.1.2
  * ============================================================
  */
 

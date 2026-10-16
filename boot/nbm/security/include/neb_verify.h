@@ -1,0 +1,90 @@
+/*
+ * neb_verify.h - Boot-Time Signature Verification API
+ *
+ * Freestanding verification for UEFI boot environment.
+ * No OpenSSL dependency — uses embedded Ed25519 and SHA-256/512.
+ *
+ * Nebulon Security Module v3.0
+ */
+
+#ifndef NEB_VERIFY_H
+#define NEB_VERIFY_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+/* ============================================================
+ * Result Codes
+ * ============================================================ */
+
+typedef enum {
+    NEB_VERIFY_OK               =  0,
+    NEB_VERIFY_ERROR            = -1,
+    NEB_VERIFY_BAD_COMMIT      = -2,
+    NEB_VERIFY_BAD_ALGORITHM   = -3,
+    NEB_VERIFY_BAD_CHECKSUM    = -4,
+    NEB_VERIFY_KEY_UNTRUSTED   = -6,
+    NEB_VERIFY_SIG_EXPIRED     = -7,
+    NEB_VERIFY_ROLLBACK        = -8,
+    NEB_VERIFY_BAD_SIGNATURE   = -10,
+    NEB_VERIFY_NOT_SIGNED      = -11,
+    NEB_VERIFY_TAMPERED        = -12
+} NEB_VERIFY_RESULT;
+
+/* ============================================================
+ * Signature Block Layout (160 bytes, on-disk)
+ * ============================================================ */
+
+#define NEB_VERIFY_SIG_BLOCK_SIZE    160
+#define NEB_VERIFY_COMMIT_MARKER     0x4E454253  /* "NEBS" */
+#define NEB_VERIFY_ALG_ED25519       3
+#define NEB_VERIFY_ALG_ECDSA_P384    4
+
+#pragma pack(push, 1)
+typedef struct {
+    uint32_t algorithm;
+    uint16_t key_version;
+    uint16_t security_version;
+    uint8_t  key_id[8];
+    uint64_t timestamp;
+    uint64_t expiration;
+    uint8_t  data_hash[32];
+    uint8_t  signature[64];
+    uint16_t flags;
+    uint16_t reserved;
+    uint8_t  reserved2[24];
+    uint32_t commit_marker;
+} NEB_VERIFY_SIG_BLOCK;
+#pragma pack(pop)
+
+/* ============================================================
+ * API
+ * ============================================================ */
+
+/* Initialize trust table (loads embedded public key) */
+void neb_verify_init(void);
+
+/* Verify full file (for NBT, NBM) */
+NEB_VERIFY_RESULT
+neb_verify_nbt(const uint8_t *data, size_t size);
+
+NEB_VERIFY_RESULT
+neb_verify_nbm(const uint8_t *data, size_t size);
+
+/* Verify NCFG (mutable region only: [0..mutable_offset)) */
+NEB_VERIFY_RESULT
+neb_verify_ncfg(const uint8_t *data, size_t size);
+
+/* Verify EFI binary (embedded signature in last 160 bytes) */
+NEB_VERIFY_RESULT
+neb_verify_efi(const uint8_t *data, size_t size);
+
+/* Result to string */
+const char *neb_verify_result_str(NEB_VERIFY_RESULT result);
+
+/* Trusted Ed25519 public key embedded in the boot chain (32 bytes).
+ * Lets libnbm verify a module's INTERNAL NBM_SIGNATURE block against
+ * the same anchor used for the external NEB_SIG_BLOCK. */
+const uint8_t *neb_verify_trusted_pubkey(void);
+
+#endif /* NEB_VERIFY_H */

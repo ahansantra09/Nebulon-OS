@@ -155,6 +155,12 @@ efi_main(
     EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *FileSystem = NULL;
     EFI_FILE_PROTOCOL *Root = NULL;
 
+    /* SystemTable is required by the UEFI entry-point ABI but the
+     * protocols below are all reached through the global BootServices
+     * handle, so it is never referenced directly. */
+    (void)SystemTable;
+    (void)ImageHandle;
+
     Status = uefi_call_wrapper(
         BS->HandleProtocol, 3,
         ImageHandle,

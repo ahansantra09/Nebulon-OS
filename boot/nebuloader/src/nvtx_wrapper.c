@@ -84,8 +84,11 @@ void free(void *ptr)
 
 size_t strlen(const char *s)
 {
+    /* No NULL guard: strlen's prototype is marked nonnull, so the
+     * compiler is entitled to assume s is valid and would optimize
+     * the check away anyway. */
     size_t n = 0;
-    while(s && s[n]) n++;
+    while(s[n]) n++;
     return n;
 }
 

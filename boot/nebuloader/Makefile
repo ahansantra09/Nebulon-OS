@@ -14,7 +14,8 @@
 #   Signed by the build system after compilation.
 #   Signature block appended to end of PE binary.
 #
-# Artifacts signed by security/Makefile (make sign), not here.
+# Artifacts signed by boot/nbm/security-host/Makefile (make sign),
+# not here.
 #
 # Output:
 # build/
@@ -24,10 +25,18 @@
 # ============================================================
 
 
-ROOT ?= /home/ahansantra09/Nebulon-OS
+# Repository root, derived from this Makefile location so the build
+# works from any checkout path.
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 
 # Build mode: debug or release (default: release)
 BUILD_MODE ?= release
+
+
+# The libnbmcrypto rule below is defined before `all:` so that the
+# shared archive exists ahead of every link step. That would
+# otherwise make it make's implicit default goal, so pin `all`.
+.DEFAULT_GOAL := all
 
 
 MODULE_NAME := nebuloader
@@ -54,8 +63,8 @@ NBM_INC    := $(ROOT)/boot/nbm/include
 NCFG_INC   := $(ROOT)/boot/ncfg/include
 NVTX_INC   := $(ROOT)/log/include
 NBA_INC    := $(ROOT)/boot/.nba/include
-SECURITY_INC := $(ROOT)/boot/security
-BOOT_ENC_INC := $(ROOT)/boot/encryption
+SECURITY_INC := $(ROOT)/boot/nbm/security/include
+BOOT_ENC_INC := $(ROOT)/boot/nbm/encryption/include
 
 
 CFLAGS := \
@@ -103,16 +112,6 @@ endif
 TRANSFERER_SRC := $(SRC_DIR)/transferer.c
 TRANSFERER_OBJ := $(OBJ_DIR)/transferer.o
 
-TRANSFERER_SEC_OBJ := $(OBJ_DIR)/t_ed25519.o \
-                      $(OBJ_DIR)/t_sha256.o \
-                      $(OBJ_DIR)/t_sha512.o \
-                      $(OBJ_DIR)/t_neb_verify.o
-
-TRANSFERER_ENC_OBJ := $(OBJ_DIR)/t_aes256.o \
-                      $(OBJ_DIR)/t_gcm.o \
-                      $(OBJ_DIR)/t_hkdf.o \
-                      $(OBJ_DIR)/t_neb_enc_boot.o
-
 
 # ============================================================
 # Source Files — Nebuloader (Stage 2)
@@ -139,23 +138,47 @@ NCFG_LDR_OBJ := $(OBJ_DIR)/ncfg_loader.o
 NVTX_OBJ     := $(OBJ_DIR)/nvtx_wrapper.o
 NBA_OBJ      := $(OBJ_DIR)/nba.o
 INFLATE_OBJ  := $(OBJ_DIR)/inflate.o
-SECURITY_OBJ := $(OBJ_DIR)/ed25519.o \
-                $(OBJ_DIR)/sha256.o \
-                $(OBJ_DIR)/sha512.o \
-                $(OBJ_DIR)/neb_verify.o
 
-ENC_OBJ := $(OBJ_DIR)/aes256.o \
-           $(OBJ_DIR)/gcm.o \
-           $(OBJ_DIR)/hkdf.o \
-           $(OBJ_DIR)/neb_enc_boot.o
+
+# ============================================================
+# Shared crypto — libnbmcrypto.a
+# ============================================================
+#
+# All boot-time crypto (ed25519, sha256/512, neb_verify, aes256,
+# gcm, hkdf, neb_enc_boot) now lives under boot/nbm/ and is
+# compiled once into libnbmcrypto.a by boot/nbm's Makefile.
+#
+# This replaces four things this Makefile used to do: compile a
+# private t_*.o copy for the transferer, compile a second private
+# copy for stage 2, and (indirectly) make boot/nbm borrow objects
+# back out of this build directory for Recovery.elf. One archive,
+# one build rule, no duplicate symbols.
+
+CRYPTO_SRC_DIR := $(ROOT)/boot/nbm
+CRYPTO_LIB     := $(CRYPTO_SRC_DIR)/build/lib/libnbmcrypto.a
+
+CRYPTO_DEPS := \
+$(wildcard $(CRYPTO_SRC_DIR)/security/src/*.c) \
+$(wildcard $(CRYPTO_SRC_DIR)/security/src/*.h) \
+$(wildcard $(CRYPTO_SRC_DIR)/security/include/*.h) \
+$(wildcard $(CRYPTO_SRC_DIR)/encryption/*.c) \
+$(wildcard $(CRYPTO_SRC_DIR)/encryption/*.h) \
+$(CRYPTO_SRC_DIR)/Makefile
+
+# Recurse only when a crypto source/header actually changes; the
+# sub-make then applies its own fine-grained dependency tracking.
+$(CRYPTO_LIB): $(CRYPTO_DEPS)
+	$(MAKE) -C $(CRYPTO_SRC_DIR) libnbmcrypto
 
 
 # ============================================================
 # Signing
 # ============================================================
+#
+# Host-side signing tooling and the build-time key scan moved into
+# the NBM folder along with everything else cryptographic.
 
-SEC_DIR      := $(ROOT)/security
-SEC_LIB      := $(SEC_DIR)/build/lib/libnebcrypto.a
+SEC_DIR      := $(ROOT)/tools
 
 NBT_FILE     := $(ROOT)/boot/nbt/nebulon.nbt
 NCFG_FILE    := $(ROOT)/boot/ncfg/build/boot.ncfg
@@ -195,39 +218,14 @@ scan-keys:
 $(TRANSFERER_OBJ): $(TRANSFERER_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/t_ed25519.o: $(ROOT)/security/ed25519.c
-	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/t_sha256.o: $(ROOT)/boot/security/sha256.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/t_sha512.o: $(ROOT)/boot/security/sha512.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/t_neb_verify.o: $(ROOT)/boot/security/neb_verify.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-# Transferer encryption objects
-$(OBJ_DIR)/t_aes256.o: $(ROOT)/boot/encryption/aes256.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/t_gcm.o: $(ROOT)/boot/encryption/gcm.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/t_hkdf.o: $(ROOT)/boot/encryption/hkdf.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/t_neb_enc_boot.o: $(ROOT)/boot/encryption/neb_enc_boot.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-
-$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TRANSFERER_SEC_OBJ) $(TRANSFERER_ENC_OBJ)
+$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
 		-T$(GNU_EFI_DIR)/gnuefi/elf_x86_64_efi.lds \
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
-		$(TRANSFERER_OBJ) $(TRANSFERER_SEC_OBJ) $(TRANSFERER_ENC_OBJ) \
+		$(TRANSFERER_OBJ) $(CRYPTO_LIB) \
 		-o $@ -lgnuefi -lefi
 
 
@@ -270,31 +268,6 @@ $(NBA_OBJ): $(NBA_SRC)
 $(INFLATE_OBJ): $(INFLATE_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR)/ed25519.o: $(ROOT)/boot/security/ed25519.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/sha256.o: $(ROOT)/boot/security/sha256.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/sha512.o: $(ROOT)/boot/security/sha512.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/neb_verify.o: $(ROOT)/boot/security/neb_verify.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-# Nebuloader encryption objects
-$(OBJ_DIR)/aes256.o: $(ROOT)/boot/encryption/aes256.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/gcm.o: $(ROOT)/boot/encryption/gcm.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/hkdf.o: $(ROOT)/boot/encryption/hkdf.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(OBJ_DIR)/neb_enc_boot.o: $(ROOT)/boot/encryption/neb_enc_boot.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
 
 NVTX_LIB    := $(ROOT)/log/build/lib/libnvtx.a
 NBT_LIB     := $(ROOT)/boot/nbt/build/lib/libnbt.a
@@ -308,10 +281,12 @@ NBA_LINK    := $(ROOT)/boot/.nba/build/lib/libnba.a
 
 
 NEBULOADER_OBJS := $(BOOT_OBJ) $(NBT_OBJ) $(NBM_OBJ) $(NCFG_OBJ) \
-                   $(NCFG_LDR_OBJ) $(NVTX_OBJ) $(NBA_OBJ) $(INFLATE_OBJ) \
-                   $(SECURITY_OBJ) $(ENC_OBJ)
+                   $(NCFG_LDR_OBJ) $(NVTX_OBJ) $(NBA_OBJ) $(INFLATE_OBJ)
 
-$(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK)
+# $(CRYPTO_LIB) is listed last on purpose: libnbm.a references the
+# ed25519/SHA symbols, so an archive providing them must be scanned
+# after libnbm.a or those members will not be pulled in.
+$(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
@@ -319,6 +294,7 @@ $(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB)
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
 		$(NEBULOADER_OBJS) \
 		$(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK) \
+		$(CRYPTO_LIB) \
 		-o $@ -lgnuefi -lefi
 
 
@@ -334,7 +310,7 @@ $(BUILD_DIR)/nebuloader.efi: $(BUILD_DIR)/nebuloader.so
 		--output-target efi-app-x86_64 \
 		--subsystem=10 \
 		$< $@
-	@echo "  Built: nebuloader.efi (sign via: make -C security sign)"
+	@echo "  Built: nebuloader.efi (sign via: make -C boot/nbm sign)"
 
 
 # ============================================================

@@ -487,9 +487,23 @@ nbm_main(
 
         if(!efi_error(Status) && HandleCount > 0)
         {
+            /*
+             * F-004 fix: resolve the filesystem protocol from the
+             * first handle BEFORE releasing the handle array.
+             *
+             * Previously FileSystem was never populated, so the
+             * OpenVolume call below dereferenced a NULL pointer and
+             * crashed recovery mode on the very path meant to save
+             * a failing boot. Matches the working pattern above.
+             */
+            Status = (EFI_STATUS)nebuloader_call_efi(
+                (void *)ST->BootServices->HandleProtocol,
+                3, Handles[0], &SimpleFsGuid, (void **)&FileSystem
+            );
+
             nebuloader_call_efi((void *)ST->BootServices->FreePool, 1, Handles);
 
-            if(!efi_error(Status))
+            if(!efi_error(Status) && FileSystem != NULL)
             {
                 Status = (EFI_STATUS)nebuloader_call_efi(
                     (void *)FileSystem->OpenVolume, 2, FileSystem, &Root

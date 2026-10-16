@@ -9,9 +9,38 @@
 #include "neb_verify.h"
 #include "neb_enc_boot.h"
 #include "neb_enc_key.h"
+#include "debug.h"
 
 
 #define NBM_PATH_PREFIX L"\\EFI\\NEBULON\\"
+
+
+/*
+ * Report why an NBM operation failed.
+ *
+ * A fail-closed security rejection (untrusted key, bad signature,
+ * checksum mismatch) is otherwise invisible: NbmLoadModule only
+ * returns EFI_LOAD_ERROR, so the operator would see a generic
+ * load failure with no way to tell "corrupt file" from "tampered
+ * signature". The strings from nbm_error_string() are static
+ * literals, so this is safe to call from any failure path.
+ */
+static
+void
+nbm_report_failure(
+    const char *Stage,
+    NBM_ERROR_CODE Code
+)
+{
+    (void)Stage;
+    (void)Code;
+
+    DBG_PUTS("[NBLD] NBM ");
+    DBG_PUTS(Stage);
+    DBG_PUTS(" failed: ");
+    DBG_PUTS(nbm_error_string(Code));
+    DBG_PUTS("\n");
+}
 
 
 static
@@ -144,6 +173,41 @@ nbm_read_file(
         );
 
     return Status;
+}
+
+
+/*
+ * ------------------------------------------------------------
+ * Import resolver
+ * ------------------------------------------------------------
+ *
+ * Maps (library, symbol) -> absolute address for a module's
+ * import table.
+ *
+ * The boot chain currently exposes no dynamic export table: NBM
+ * modules are statically linked against uefi_wrap, so a well
+ * formed module has an empty import table and never reaches this.
+ *
+ * It is deliberately fail-closed. Returning 0 makes
+ * nbm_resolve_imports() abort the load with
+ * NBM_ERROR_IMPORT_NOT_FOUND rather than leaving a call site
+ * pointing at address 0 or at whatever happened to be in the
+ * word. Extend the table below when a kernel export surface is
+ * introduced.
+ */
+static
+uint64_t
+NbmLoaderResolveSymbol(
+    const char *Library,
+    const char *Symbol,
+    void *Context
+)
+{
+    (void)Library;
+    (void)Symbol;
+    (void)Context;
+
+    return 0;
 }
 
 
@@ -365,6 +429,8 @@ NbmLoadModule(
 
     if(Result != NBM_SUCCESS)
     {
+        nbm_report_failure("open", Result);
+
         uefi_call_wrapper(
                 BS->FreePages,
                 2,
@@ -374,6 +440,51 @@ NbmLoadModule(
         return EFI_LOAD_ERROR;
     }
 
+    /*
+     * Install the boot chain's Ed25519 anchor so libnbm can
+     * verify the module's INTERNAL NBM_SIGNATURE block.
+     *
+     * Without this, any module that sets NBM_FLAG_SIGNED is
+     * rejected (nbm_verify_signature fails closed), and a module
+     * that does not set it is still protected by the external
+     * NEB_SIG_BLOCK checked above.
+     */
+    nbm_set_trusted_key(
+        Handle,
+        neb_verify_trusted_pubkey()
+    );
+
+    /*
+     * Resolve imports (kernel/boot-service exports) before the
+     * image is relocated, so patched words land at their final
+     * values. Modules with no imports skip this entirely.
+     */
+    if(Handle->header != NULL &&
+       Handle->header->import_count != 0)
+    {
+        Result =
+            nbm_resolve_imports(
+                Handle,
+                NbmLoaderResolveSymbol,
+                NULL
+            );
+
+        if(Result != NBM_SUCCESS)
+        {
+            nbm_report_failure("import resolve", Result);
+
+            nbm_close(Handle);
+            uefi_call_wrapper(
+                    BS->FreePages,
+                    2,
+                    ImageAddress,
+                    Pages
+                );
+
+            return EFI_LOAD_ERROR;
+        }
+    }
+
     Result =
         nbm_load(
             Handle
@@ -381,6 +492,8 @@ NbmLoadModule(
 
     if(Result != NBM_SUCCESS)
     {
+        nbm_report_failure("load", Result);
+
         nbm_close(Handle);
         uefi_call_wrapper(
                 BS->FreePages,

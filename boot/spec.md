@@ -83,16 +83,13 @@ where h = SHA-512(R ‖ pubkey ‖ metadata_hash)
 
 | Bit | Name | Description |
 |-----|------|-------------|
-| 0 | FORWARD_SECURE | Forward-secure signing used |
 | 1 | REVOKED | Key has been revoked |
-| 2 | KEY_ROTATED | Key was rotated |
-| 3 | KEY_COMPROMISED | Key is compromised |
 
 ### 2.3 Anti-Rollback
 
 `security_version` is a monotonic 16-bit counter. Verification rejects
-any file whose `security_version < min_security_version` configured
-in `NEB_VERIFY_CTX`.
+any file whose `security_version` is below the `min_security_version`
+passed to `neb_verify_signature()`.
 
 ### 2.4 Encryption
 
@@ -105,8 +102,12 @@ is inside the encrypted payload.
 ## 3. NBM — Nebulon Boot Module
 
 **Purpose:** Self-contained executable binary loaded during UEFI boot.  
-**Versions:** v1.0  
+**Versions:** v1.0 – v1.1 (this document)  
 **Magic:** `0x304D424E` ("NBM0")
+
+> **v1.1 changes:** the header grew to 256 B, `NBM_SECTION` is
+> 112 B, every image carries a strict CRC-64, and `NBM_FLAG_SIGNED`
+> now requires a real Ed25519 internal signature. See §3.12 and §3.15.
 
 ### 3.1 File Layout
 
@@ -114,7 +115,7 @@ is inside the encrypted payload.
 Offset    Structure
 ────────  ──────────────────────────────────
 0x0000    NBM_HEADER                    (256 B)
-          Section Table                (N×104 B)
+          Section Table                (N×112 B)
           Relocation Table             (M×24 B)
           Import Table (optional)      (I×144 B)
           Export Table (optional)      (E×72 B)
@@ -126,15 +127,21 @@ Offset    Structure
           NEB_SIG_BLOCK                 (160 B, appended by sign tool)
 ```
 
+The **Metadata** and **Signature** blocks are each described by a
+section-table entry of type `NBM_SECTION_METADATA` /
+`NBM_SECTION_SIGNATURE` whose `file_offset` points at the block.
+The loader locates the signature through that entry rather than
+recomputing an offset.
+
 ### 3.2 NBM_HEADER (256 bytes)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | magic | `0x304D424E` |
-| 0x04 | 2 | version_major | `1` |
-| 0x06 | 2 | version_minor | `0` |
+| 0x04 | 2 | version_major | `2` |
+| 0x06 | 2 | version_minor | `3` |
 | 0x08 | 2 | architecture | `1` = x86_64 |
-| 0x0A | 2 | module_type | 1=KERNEL 2=DRIVER 3=BOOT 4=LIBRARY |
+| 0x0A | 2 | module_type | 1=BOOT 2=DRIVER 3=LIBRARY |
 | 0x0C | 4 | flags | Module flags (§3.7) |
 | 0x10 | 8 | image_size | Total file size in bytes |
 | 0x18 | 8 | entry_point | Offset to `nbm_main()` |
@@ -147,7 +154,7 @@ Offset    Structure
 | 0x48 | 8 | export_table_offset | 0 if no exports |
 | 0x50 | 4 | import_count | Number of import entries |
 | 0x54 | 4 | export_count | Number of export entries |
-| 0x58 | 8 | checksum | CRC-64 over header+tables+data |
+| 0x58 | 8 | checksum | CRC-64 over the canonical region (§3.15) |
 | 0x60 | 16 | module_id | UUID (NBM_UUID) |
 | 0x70 | 64 | reserved | Zero-filled |
 | 0xB0 | 64 | reserved2 | Zero-filled |
@@ -155,7 +162,13 @@ Offset    Structure
 
 **Total header: 256 bytes** (aligned to 0x100)
 
-### 3.3 NBM_SECTION (104 bytes each)
+> **`module_type` values** are `1=BOOT`, `2=DRIVER`, `3=LIBRARY`, with `1`
+> (BOOT) as the `mknbm` default. There is deliberately **no `kernel` value**:
+> NBM is the *boot loader* module format, while the kernel is the separate
+> `nbkrnl.nkrn` format built by `mknkrn`. `mknbm --module-type kernel` is
+> rejected. See `boot/nbm/spec.md` (§1.13).
+
+### 3.3 NBM_SECTION (112 bytes each)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -258,6 +271,13 @@ Offset    Structure
 | 0x04 | 4 | signature_size | Bytes used in signature[] |
 | 0x08 | 512 | signature | Raw signature data |
 
+For `algorithm = 3` (Ed25519) — the only algorithm the loader
+accepts — `signature_size` is 64 and `signature[0..63]` holds
+`R ‖ S`. The remaining 448 bytes are zero.
+
+The signed message is the **SHA-256 of the canonical region**
+(§3.15), not the raw region. See §3.15 for why.
+
 ### 3.13 Constraints
 
 | Parameter | Limit |
@@ -287,6 +307,52 @@ Entry point signature:
 ```c
 typedef EFI_STATUS (*NBM_ENTRY_POINT)(NBM_CONTEXT *Context);
 ```
+
+### 3.15 Checksum & Internal Signature (v1.1)
+
+**Signed region.** Both integrity values cover the image described
+by `NBM_HEADER.image_size`, i.e. everything **except** an
+externally appended 160-byte `NEB_SIG_BLOCK`. The two mechanisms
+are therefore independent: neither depends on the other's bytes.
+
+**Canonical region.** The signature block lives *inside* that
+region, and so does the checksum field. Hashing the signature into
+the checksum would invalidate the checksum the instant the
+signature is written. Both values are therefore computed over one
+*canonical form* of the image, in which two fields read as zero:
+
+```
+[0, 0x58)  ‖ 8 zero bytes ‖ [0x60, SigOff+8)
+          ‖ 512 zero bytes ‖ [SigOff+520, Region)
+```
+
+- the 8-byte checksum field at `0x58`, and
+- `NBM_SIGNATURE.signature[]` (512 bytes at `SigOff+8`)
+
+`algorithm` and `signature_size` at `SigOff..SigOff+8` stay
+**covered**, so the algorithm cannot be swapped after signing.
+
+**CRC-64** (polynomial `0x95AC3B5BC4724A02`, reflected,
+init/final XOR `0xFFFFFFFFFFFFFFFF`) of the canonical region is
+stored in `NBM_HEADER.checksum`. It is **always verified**; a zero
+checksum field is corruption, never a bypass.
+
+**Ed25519 signature.** `signature[0..63]` is
+`Ed25519_sign(seed, SHA-256(canonical region))`, verified against
+the boot chain's embedded public key.
+
+**Sealing order** (mknbm):
+
+1. set `NBM_FLAG_SIGNED`
+2. initialise the `NBM_SIGNATURE` block
+3. compute + store the CRC-64
+4. sign the digest
+5. *(host `sign` tool)* append the external `NEB_SIG_BLOCK`
+
+**Fail-closed rule.** If `NBM_FLAG_SIGNED` is set and no trusted
+public key has been installed on the handle, the loader rejects the
+module (`NBM_ERROR_SIGNATURE`). A module that claims to be signed
+must always be checkable.
 
 ---
 
@@ -1018,22 +1084,27 @@ For each file loaded during boot:
 | `mknbm` | `boot/nbm/tools/mknbm/` | ELF → NBM converter |
 | `mknbt` | `boot/nbt/tools/mknbt/` | NBT creation/management |
 | `ncfg_tool` | `boot/ncfg/tools/ncfg_tool/` | NCFG key-value editor |
-| `sign` | `security/build/tools/sign` | Ed25519/ECDSA signing |
-| `verify` | `security/build/tools/verify` | Signature verification |
-| `keygen` | `security/build/tools/keygen` | Key pair generation |
-| `encrypt` | `encryption/build/tools/encrypt` | AES-256-GCM encryption |
-| `decrypt` | `encryption/build/tools/decrypt` | AES-256-GCM decryption |
+| `nbm-sign` | `boot/nbm/tools/nbm-sign/` | Ed25519 signing of `.nbm` |
+| `nbm-verify` | `boot/nbm/tools/nbm-verify/` | `NEB_SIG_BLOCK` / internal-seal verification |
+| `nbm-encrypt` | `boot/nbm/tools/nbm-encrypt/` | AES-256-GCM encryption of `.nbm` |
+| `nbm-decrypt` | `boot/nbm/tools/nbm-decrypt/` | AES-256-GCM decryption of `.nbm.enc` |
+
+> Every NBM tool is built by `make -C boot/nbm` into
+> `boot/nbm/build/bin/`. Shared host code lives in
+> `boot/nbm/tools/common/`; keys and their generation live under
+> `boot/key-management/` (per file format — `security/nbm/` for the
+> signing pair, `encryption/nbm/` for the master key).
+> `nbm-verify` is the standalone verify CLI (by default it runs the
+> bootloader's own verifier against the embedded `TRUSTED_PUBKEY`);
+> key generation is built in (`nbm-sign -keygen`,
+> `nbm-encrypt -keygen`). Signing and encryption are host-only —
+> `nebuloader.efi` can neither sign nor encrypt. The complete NBM
+> specification is `boot/nbm/spec.md`.
 
 ### Build Commands
 
 ```bash
-# Security module
-make -C security clean && make -C security
-
-# Encryption module
-make -C encryption clean && make -C encryption
-
-# NBM library + mknbm
+# NBM library + mknbm + all NBM host tools
 make -C boot/nbm clean && make -C boot/nbm
 
 # NBT library + mknbt
@@ -1042,9 +1113,8 @@ make -C boot/nbt clean && make -C boot/nbt
 # NCFG library + tool
 make -C boot/ncfg clean && make -C boot/ncfg
 
-# Run all tests
-make -C security test
-make -C encryption test
+# Run the NBM master test suite (library checks + every tool binary)
+make -C boot/nbm test
 ```
 
 ---

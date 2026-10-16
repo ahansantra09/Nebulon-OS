@@ -10,7 +10,6 @@ boot/nbm/build/
 boot/ncfg/build/
 boot/.nba/build/
 log/build/
-security/build/
 drivers/nbdrv/build/
 
 # Editor files

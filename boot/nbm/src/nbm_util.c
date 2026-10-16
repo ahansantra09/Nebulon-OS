@@ -54,17 +54,44 @@ nbm_resolve_imports(
 
         Imp->address = (void *)Addr;
 
-        if(Imp->patch_offset < Handle->header->image_size)
+        /*
+         * patch_offset 0 means "no in-image patch site was found"
+         * (image offset 0 is the header, never a valid target).
+         * Treat it as resolve-only rather than stomping the
+         * header with the resolved address.
+         */
+        if(Imp->patch_offset == 0)
         {
+            continue;
+        }
+
+        /*
+         * Patch the resolved address into the image. A x86_64
+         * patch is 8 bytes; patch_offset must leave room for it
+         * inside the image or the import is malformed.
+         */
+        {
+            uint64_t PatchSize =
+                (Handle->header->architecture == NBM_ARCH_X86_64)
+                ? sizeof(uint64_t) : sizeof(uint32_t);
+
+            if(!nbm_fits(Imp->patch_offset, PatchSize,
+                         Handle->header->image_size))
+            {
+                return NBM_ERROR_CORRUPTED;
+            }
+
             uint8_t *Patch = Base + Imp->patch_offset;
 
             if(Handle->header->architecture == NBM_ARCH_X86_64)
             {
-                *(uint64_t *)Patch = Addr;
+                memcpy(Patch, &Addr, sizeof(uint64_t));
             }
             else
             {
-                *(uint32_t *)(uintptr_t)Patch = (uint32_t)(Addr & 0xFFFFFFFF);
+                uint32_t Truncated = (uint32_t)(Addr & 0xFFFFFFFF);
+
+                memcpy(Patch, &Truncated, sizeof(uint32_t));
             }
         }
     }
@@ -133,7 +160,19 @@ nbm_get_module_info(
             if(Handle->sections[i].type == NBM_SECTION_METADATA)
             {
                 uint8_t *Base = (uint8_t *)Handle->image;
-                Meta = (NBM_METADATA *)(Base + Handle->sections[i].file_offset);
+                NBM_SECTION *Sec = &Handle->sections[i];
+
+                /*
+                 * The whole metadata block must be present in the
+                 * image before we read from it.
+                 */
+                if(!nbm_fits(Sec->file_offset, sizeof(NBM_METADATA),
+                             Handle->header->image_size))
+                {
+                    break;
+                }
+
+                Meta = (NBM_METADATA *)(Base + Sec->file_offset);
                 break;
             }
         }

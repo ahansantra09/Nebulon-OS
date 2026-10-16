@@ -28,5 +28,11 @@ nbm_open(
     Handle->entry = NULL;
     Handle->flags = 0;
 
+    /*
+     * Do not carry a trust anchor over from a previous image —
+     * the caller must install one explicitly for each handle.
+     */
+    Handle->trusted_key = NULL;
+
     return NBM_SUCCESS;
 }

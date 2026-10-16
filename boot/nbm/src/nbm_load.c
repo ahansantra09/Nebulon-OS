@@ -94,10 +94,11 @@ nbm_load(
 
     /*
      * Verify signature.
-     * External signature is verified by the nebuloader before calling
-     * nbm_load. The internal NBM_SECTION_SIGNATURE check is for the
-     * legacy mknbm signing and is not compatible with neb_sign's
-     * external signature format.
+     *
+     * The external NEB_SIG_BLOCK is verified by the nebuloader
+     * before nbm_load() is ever called. This checks the internal
+     * NBM_SIGNATURE block (Ed25519) — fail-closed if the image
+     * claims NBM_FLAG_SIGNED but no trusted key was installed.
      */
 
     Result =
@@ -107,12 +108,7 @@ nbm_load(
 
     if(Result != NBM_SUCCESS)
     {
-        /* Tolerate missing internal signature only if NBM_FLAG_SIGNED
-         * is not set. If SIGNED flag is set, signature is required. */
-        if(Handle->header->flags & NBM_FLAG_SIGNED)
-        {
-            return Result;
-        }
+        return Result;
     }
 
     /*
@@ -135,27 +131,32 @@ nbm_load(
 
     /*
      * Zero BSS sections (memory_size > file_size).
+     *
+     * nbm_validate() already proved that file_offset +
+     * memory_size stays inside the image, so the memset below
+     * cannot run off the end of the buffer.
      */
-    for(uint32_t i = 0;
-        i < Handle->header->section_count;
-        i++)
+    if(Handle->sections != NULL)
     {
-        NBM_SECTION *Sec =
-            (NBM_SECTION *)((uint8_t *)Handle->image +
-             Handle->header->section_table_offset) + i;
-
-        if(Sec->type == NBM_SECTION_BSS &&
-           Sec->memory_size > Sec->file_size)
+        for(uint32_t i = 0;
+            i < Handle->header->section_count;
+            i++)
         {
-            uint8_t *BssStart =
-                (uint8_t *)Handle->image +
-                Sec->file_offset +
-                Sec->file_size;
+            NBM_SECTION *Sec = &Handle->sections[i];
 
-            uint64_t ZeroSize =
-                Sec->memory_size - Sec->file_size;
+            if(Sec->type == NBM_SECTION_BSS &&
+               Sec->memory_size > Sec->file_size)
+            {
+                uint8_t *BssStart =
+                    (uint8_t *)Handle->image +
+                    Sec->file_offset +
+                    Sec->file_size;
 
-            memset(BssStart, 0, (size_t)ZeroSize);
+                uint64_t ZeroSize =
+                    Sec->memory_size - Sec->file_size;
+
+                memset(BssStart, 0, (size_t)ZeroSize);
+            }
         }
     }
 

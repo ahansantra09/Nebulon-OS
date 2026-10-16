@@ -11,7 +11,7 @@
  * nbm_types.h
  *
  * Specification:
- * NBM v1.0
+ * NBM v2.3.1.2
  * ============================================================
  */
 
@@ -26,13 +26,34 @@
 
 #define NBM_MAGIC              0x304D424E      /* "NBM0" */
 
-#define NBM_VERSION_MAJOR      1
-#define NBM_VERSION_MINOR      1
+/*
+ * On-disk format version.
+ *
+ * NBM is the Nebulon *Boot* Module format: every .nbm is an image
+ * that nebuloader (the bootloader) loads and runs before the kernel
+ * exists.  It is never a kernel image -- the kernel is nbkrnl.nkrn,
+ * produced by mknkrn, and lives outside this format entirely.
+ */
+#define NBM_VERSION_MAJOR      2
+#define NBM_VERSION_MINOR      3
 
 #define NBM_MAX_SECTIONS       64
 #define NBM_MAX_RELOCATIONS    65535
 
 #define NBM_NAME_LENGTH        64
+
+/*
+ * ------------------------------------------------------------
+ * On-Disk Struct Packing
+ * ------------------------------------------------------------
+ *
+ * All NBM structures are serialized verbatim to disk, so they
+ * must be packed (no compiler-inserted padding). This guarantees
+ * the exact offsets documented in boot/nbm/spec.md Part 1 regardless of
+ * the compiler's default alignment rules.
+ */
+
+#pragma pack(push, 1)
 
 /*
  * ------------------------------------------------------------
@@ -69,14 +90,19 @@ typedef enum
  * ------------------------------------------------------------
  */
 
+/*
+ * Module classification, stamped by mknbm --module-type.
+ *
+ * These describe what a boot module DOES for the bootloader, not
+ * what it runs on top of.  There is no "kernel" value: the kernel
+ * is a separate format (nbkrnl.nkrn) and is never an NBM.
+ */
 typedef enum
 {
 
-    NBM_MODULE_KERNEL = 1,
+    NBM_MODULE_BOOT = 1,
 
     NBM_MODULE_DRIVER,
-
-    NBM_MODULE_BOOT,
 
     NBM_MODULE_LIBRARY
 
@@ -276,8 +302,42 @@ typedef struct
 
     NBM_UUID module_id;
 
-    uint8_t reserved[64];
+    uint8_t reserved[64];    /* 0x70 */
+
+    uint8_t reserved2[64];   /* 0xB0 */
+
+    uint8_t reserved3[16];   /* 0xF0 */
 
 } NBM_HEADER;
+
+#pragma pack(pop)
+
+
+/*
+ * ------------------------------------------------------------
+ * Compile-Time Layout Guards
+ * ------------------------------------------------------------
+ *
+ * The on-disk format must match boot/nbm/spec.md Part 1 exactly.
+ * These fire at compile time if a field is added/removed and
+ * silently shifts an offset.
+ *
+ * NBM_HEADER            256 B  (§3.2)
+ * NBM_SECTION           112 B  (§3.3 — offsets 0x00..0x68+8)
+ * NBM_RELOCATION         24 B  (§3.4)
+ * NBM_IMPORT            144 B  (§3.5)
+ * NBM_EXPORT             72 B  (§3.6)
+ * NBM_METADATA          512 B  (§3.11)
+ * NBM_SIGNATURE         520 B  (§3.12)
+ */
+
+#define NBM_STATIC_ASSERT(cond, name) \
+    typedef char nbm_static_assert_##name[(cond) ? 1 : -1]
+
+NBM_STATIC_ASSERT(sizeof(NBM_HEADER)    == 256, header_size);
+NBM_STATIC_ASSERT(sizeof(NBM_SECTION)   == 112, section_size);
+NBM_STATIC_ASSERT(sizeof(NBM_RELOCATION)== 24,  relocation_size);
+/* NBM_IMPORT / NBM_EXPORT / NBM_METADATA / NBM_SIGNATURE are
+ * asserted in nbm_format.h, where those types are defined. */
 
 #endif

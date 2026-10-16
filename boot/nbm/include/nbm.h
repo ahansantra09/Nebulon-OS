@@ -11,7 +11,7 @@
  * nbm.h
  *
  * Specification:
- * NBM v1.0
+ * NBM v2.3.1.2
  * ============================================================
  */
 
@@ -80,7 +80,85 @@ typedef struct
      */
     uint32_t flags;
 
+    /*
+     * Trusted Ed25519 public key used to verify the internal
+     * NBM_SIGNATURE block (32 bytes).
+     *
+     * Set by the caller via nbm_set_trusted_key(). If this is NULL
+     * while NBM_FLAG_SIGNED is set, nbm_verify_signature() fails
+     * closed — an unsigned-trust-anchor image is never loaded.
+     */
+    const uint8_t *trusted_key;
+
 } NBM_HANDLE;
+
+
+/*
+ * ------------------------------------------------------------
+ * Overflow-Safe Range Check
+ * ------------------------------------------------------------
+ *
+ * Returns 1 if the byte range [Offset, Offset + Count*Size) lies
+ * entirely within Limit.
+ *
+ * Written with subtraction rather than addition so that a
+ * maliciously large Offset cannot wrap around and pass the test.
+ * Every table bound check in the library routes through this.
+ */
+static inline int
+nbm_range_ok(
+    uint64_t Offset,
+    uint64_t Count,
+    uint64_t Size,
+    uint64_t Limit
+)
+{
+    if(Size == 0)
+    {
+        return 0;
+    }
+
+    if(Offset > Limit)
+    {
+        return 0;
+    }
+
+    if(Count > (Limit - Offset) / Size)
+    {
+        return 0;
+    }
+
+    return 1;
+}
+
+
+/*
+ * Zero-Size-Tolerant Range Check
+ * ------------------------------
+ *
+ * Returns 1 if [Offset, Offset+Size) lies within Limit. Unlike
+ * nbm_range_ok(), a Size of 0 is legal — a BSS section has
+ * file_size == 0 but a real memory_size.
+ */
+static inline int
+nbm_fits(
+    uint64_t Offset,
+    uint64_t Size,
+    uint64_t Limit
+)
+{
+    if(Offset > Limit)
+    {
+        return 0;
+    }
+
+    if(Size > Limit - Offset)
+    {
+        return 0;
+    }
+
+    return 1;
+}
 
 
 /*
@@ -173,9 +251,68 @@ nbm_write(
  * ------------------------------------------------------------
  */
 
+/*
+ * Verify the strict CRC-64 stored in the header.
+ *
+ * Always checked — a zero checksum field is an error, never a
+ * bypass. Covers the whole signed region with the checksum field
+ * itself treated as zero (see nbm_image_checksum).
+ */
 NBM_ERROR_CODE
 nbm_checksum(
     NBM_HANDLE *Handle
+);
+
+
+/*
+ * Size of the region covered by the internal checksum and the
+ * internal signature: the image minus the external 160-byte
+ * NEB_SIG_BLOCK trailer, if one is attached.
+ *
+ * Returns 0 if Size is too small to hold a header.
+ */
+uint64_t
+nbm_image_region_size(
+    const void *Image,
+    size_t Size
+);
+
+
+/*
+ * Compute the CRC-64 over the canonical form of [0, Region): the
+ * header checksum field and the NBM_SIGNATURE.signature[] bytes
+ * both contribute as zero. This is the value that must be stored
+ * in NBM_HEADER.checksum.
+ */
+uint64_t
+nbm_image_checksum(
+    const void *Image,
+    uint64_t Region
+);
+
+
+/*
+ * File offset of the internal NBM_SIGNATURE block, or 0 if the
+ * image has none (or its section table is malformed).
+ *
+ * Shared by the checksum, the digest and the signing tool so they
+ * can never disagree about where the signature lives.
+ */
+uint64_t
+nbm_signature_offset(
+    const void *Image,
+    uint64_t Region
+);
+
+
+/*
+ * Recompute and store the header checksum in place.
+ * Returns NBM_ERROR_CHECKSUM if the image is too small.
+ */
+NBM_ERROR_CODE
+nbm_update_checksum(
+    void *Image,
+    size_t Size
 );
 
 
@@ -185,9 +322,88 @@ nbm_checksum(
  * ------------------------------------------------------------
  */
 
+/*
+ * Install the trusted Ed25519 public key (32 bytes) used to
+ * verify the internal NBM_SIGNATURE block.
+ *
+ * Pass NULL to clear it.
+ */
+NBM_ERROR_CODE
+nbm_set_trusted_key(
+    NBM_HANDLE *Handle,
+    const uint8_t PublicKey[32]
+);
+
+
+/*
+ * Verify the internal NBM_SIGNATURE block.
+ *
+ * If NBM_FLAG_SIGNED is not set there is no internal signature,
+ * so this returns NBM_SUCCESS.
+ *
+ * If NBM_FLAG_SIGNED is set, a trusted key MUST have been
+ * installed with nbm_set_trusted_key() or this fails closed.
+ */
 NBM_ERROR_CODE
 nbm_verify_signature(
     NBM_HANDLE *Handle
+);
+
+
+/*
+ * ------------------------------------------------------------
+ * Image Signing (host-side tooling)
+ * ------------------------------------------------------------
+ */
+
+/*
+ * Seal an image for transport:
+ *
+ *   1. recompute and store the strict CRC-64 checksum,
+ *   2. set NBM_FLAG_SIGNED,
+ *   3. write the Ed25519 internal signature over the SHA-256 of
+ *      the signed region (with the signature bytes zeroed).
+ *
+ * The external NEB_SIG_BLOCK is appended separately, AFTER this
+ * call, by the host `nbm-sign` tool — so neither signature depends
+ * on the other's bytes.
+ *
+ * `Seed` is the raw 32-byte RFC 8032 private key seed.
+ *
+ * Returns NBM_ERROR_SIGNATURE if there is no signature section
+ * or the image is too small.
+ */
+NBM_ERROR_CODE
+nbm_sign_image(
+    void *Image,
+    size_t Size,
+    const uint8_t Seed[32]
+);
+
+
+/*
+ * Compute the SHA-256 digest that the internal signature covers:
+ *
+ *     SHA-256( image[0, 0x58)
+ *              || 8 zero bytes
+ *              || image[0x60, SigOffset+8)
+ *              || 512 zero bytes
+ *              || image[SigOffset+520, Region) )
+ *
+ * That is the same canonical form the CRC-64 uses: the checksum
+ * field and the signature[] bytes read as zero, while algorithm
+ * and signature_size stay covered so the algorithm cannot be
+ * swapped after signing.
+ *
+ * Both nbm_verify_signature() and nbm_sign_image() use this, so
+ * they can never disagree about what was signed.
+ */
+NBM_ERROR_CODE
+nbm_signature_digest(
+    const void *Image,
+    uint64_t Region,
+    uint64_t SigOffset,
+    uint8_t Digest[32]
 );
 
 

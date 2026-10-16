@@ -13,7 +13,7 @@
 # ============================================================
 
 
-ROOT := /home/ahansantra09/Nebulon-OS
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 
 
 MODULE_NAME := nbt

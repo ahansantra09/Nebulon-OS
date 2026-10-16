@@ -37,7 +37,16 @@ nbm_write(
 
     Required = Handle->header->image_size;
 
-    if(Size < Required)
+    /*
+     * Never claim to serialise more than we actually hold, even
+     * if the header says otherwise.
+     */
+    if(Required > (uint64_t)Handle->image_size)
+    {
+        return NBM_ERROR_CORRUPTED;
+    }
+
+    if((uint64_t)Size < Required)
     {
         return NBM_ERROR_BUFFER_TOO_SMALL;
     }

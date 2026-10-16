@@ -200,7 +200,6 @@ get_partition_guid(
     uint64_t entry_start = 0;
     uint32_t entry_size = 0;
     long offset = 0;
-    int i = 0;
 
     if(disk_path == NULL || guid == NULL || partition_num == 0)
     {
