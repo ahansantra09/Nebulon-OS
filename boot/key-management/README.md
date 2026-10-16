@@ -15,9 +15,12 @@ boot/key-management/
 │   ├── nbt/
 │   │   ├── keys/    signing.priv.pem (0600), signing.pub.pem
 │   │   └── tools/   keygen.c/h          (linked into nbt-sign)
-│   └── ncfg/
+│   ├── ncfg/
+│   │   ├── keys/    signing.priv.pem (0600), signing.pub.pem
+│   │   └── tools/   keygen.c/h          (linked into ncfg-sign)
+│   └── nba/
 │       ├── keys/    signing.priv.pem (0600), signing.pub.pem
-│       └── tools/   keygen.c/h          (linked into ncfg-sign)
+│       └── tools/   keygen.c/h          (linked into nba-sign)
 └── encryption/nbm/
     ├── keys/    encryption.key
     └── tools/   keygen.c/h, nbkm_keyfile.c/h   (linked into nbm-encrypt)
@@ -36,26 +39,32 @@ boot/key-management/
   The public half must equal the bootloader's embedded
   `NCFG_TRUSTED_PUBKEY` (same file);
   `make -C boot/ncfg test` asserts this on every run.
+- `security/nba/keys/` — the one Ed25519 pair every `.nba` boot
+  animation is signed with (sign-only — NBA has no encryption).
+  The public half must equal the bootloader's embedded
+  `NBA_TRUSTED_PUBKEY` (same file);
+  `make -C boot/nba test` asserts this on every run.
 - `security/common/tools/` — the format-agnostic PEM pair writer
   shared by every per-format keygen. Compiled as a bare object into
-  `nbm-sign`, `nbt-sign` and `ncfg-sign` by their Makefiles.
+  `nbm-sign`, `nbt-sign`, `ncfg-sign` and `nba-sign` by their
+  Makefiles.
 - `encryption/nbm/keys/` — the one AES-256 master key every `.nbm`
   is encrypted with. Mirrored into
   `boot/nbm/encryption/include/nbkm_key.h` for the loader's decrypt
-  path. **NBT and NCFG have no encryption.**
+  path. **NBT, NCFG and NBA have no encryption.**
 
 ## Rules
 
 1. **One key per format, one folder per format.** Formats never
    share keys: a `.nbm` key cannot sign a `.nbt` and vice versa (the
    boot anchors are separate, and the master tests assert both);
-   `.ncfg` behaves the same with its own anchor. New formats get
-   their own sibling folders the same way; `nbm`, `nbt` and `ncfg`
-   exist today.
+   `.ncfg` and `.nba` behave the same with their own anchors. New
+   formats get their own sibling folders the same way; `nbm`, `nbt`,
+   `ncfg` and `nba` exist today.
 2. **Nothing sensitive in the build.** The tools' `-keygen` modes
-   link the keygen objects; `boot/nbm/tools/`, `boot/nbt/tools/` and
-   `boot/ncfg/tools/` themselves contain neither keys nor
-   key-generation code.
+   link the keygen objects; `boot/nbm/tools/`, `boot/nbt/tools/`,
+   `boot/ncfg/tools/` and `boot/nba/tools/` themselves contain
+   neither keys nor key-generation code.
 3. **No stray keys.** Key material does not sit anywhere else —
    never in `boot/nbm/build/`, never at the repo root. Everything is
    under this directory. `make -C boot/nebuloader scan-keys` runs
@@ -69,4 +78,5 @@ boot/key-management/
 | `.nbm` signing pair | `security/nbm/keys/signing.{priv,pub}.pem` | `nbm-sign`, loader verify |
 | `.nbt` signing pair | `security/nbt/keys/signing.{priv,pub}.pem` | `nbt-sign`, loader verify |
 | `.ncfg` signing pair | `security/ncfg/keys/signing.{priv,pub}.pem` | `ncfg-sign`, loader verify |
+| `.nba` signing pair | `security/nba/keys/signing.{priv,pub}.pem` | `nba-sign`, loader verify |
 | `.nbm` master key | `encryption/nbm/keys/encryption.key` | `nbm-encrypt` / loader decrypt |

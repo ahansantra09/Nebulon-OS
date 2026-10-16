@@ -62,7 +62,7 @@ NBT_INC    := $(ROOT)/boot/nbt/include
 NBM_INC    := $(ROOT)/boot/nbm/include
 NCFG_INC   := $(ROOT)/boot/ncfg/include
 NVTX_INC   := $(ROOT)/log/include
-NBA_INC    := $(ROOT)/boot/.nba/include
+NBA_INC    := $(ROOT)/boot/nba/include
 SECURITY_INC := $(ROOT)/boot/nbm/security/include
 BOOT_ENC_INC := $(ROOT)/boot/nbm/encryption/include
 
@@ -272,7 +272,7 @@ $(INFLATE_OBJ): $(INFLATE_SRC)
 NVTX_LIB    := $(ROOT)/log/build/lib/libnvtx.a
 NBT_LIB     := $(ROOT)/boot/nbt/build/lib/libnbt.a
 NBM_LIB     := $(ROOT)/boot/nbm/build/lib/libnbm.a
-NBA_LINK    := $(ROOT)/boot/.nba/build/lib/libnba.a
+NBA_LINK    := $(ROOT)/boot/nba/build/lib/libnba.a
 
 
 # ============================================================

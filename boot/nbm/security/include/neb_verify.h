@@ -76,6 +76,12 @@ neb_verify_nbm(const uint8_t *data, size_t size);
 NEB_VERIFY_RESULT
 neb_verify_ncfg(const uint8_t *data, size_t size);
 
+/* Verify NBA (boot animation): whole image [0..total_size) - everything
+ * before the trailing NEB_SIG_BLOCK - checked against
+ * NBA_TRUSTED_PUBKEY */
+NEB_VERIFY_RESULT
+neb_verify_nba(const uint8_t *data, size_t size);
+
 /* Verify EFI binary (embedded signature in last 160 bytes) */
 NEB_VERIFY_RESULT
 neb_verify_efi(const uint8_t *data, size_t size);
@@ -99,5 +105,11 @@ const uint8_t *neb_verify_nbt_trusted_pubkey(void);
  * ncfg-verify can be checked against one another.  One anchor per
  * file format - this one is NOT the .nbm or .nbt key. */
 const uint8_t *neb_verify_ncfg_trusted_pubkey(void);
+
+/* The .nba boot-animation anchor (32 bytes): the key nba-sign signs
+ * animations with, embedded here so neb_verify_nba() and nba-verify
+ * can be checked against one another.  One anchor per file format -
+ * this one is NOT the .nbm, .nbt or .ncfg key. */
+const uint8_t *neb_verify_nba_trusted_pubkey(void);
 
 #endif /* NEB_VERIFY_H */

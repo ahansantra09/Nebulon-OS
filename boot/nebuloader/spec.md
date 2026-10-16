@@ -49,7 +49,10 @@ is missing, the firmware handles the error.
 Full Nebulon boot manager. Verifies and reads NBT (Ed25519,
 fail-closed), resolves and verifies NCFG (`neb_verify_ncfg`,
 fail-closed), validates boot configuration, loads and executes NBM
-modules. Provides NVTX logging and NBA splash support.
+modules. Provides NVTX logging and NBA splash support: the `.nba`
+animation is verified against `NBA_TRUSTED_PUBKEY` before a single
+frame is decoded, and a bad or missing signature halts display with
+`EFI_SECURITY_VIOLATION` (fail closed).
 
 ### Source Files
 
@@ -60,7 +63,7 @@ modules. Provides NVTX logging and NBA splash support.
 | `src/nbm.c` | NBM load/execute wrapper |
 | `src/ncfg.c` | NCFG read/write wrapper (`NcfgSetFailCount` increments `Boot.fail` in the mutable region only — never breaks the signature) |
 | `src/nvtx_wrapper.c` | NVTX logging shim (`calloc`/`malloc`/`free`/`realloc` → `AllocatePool`) |
-| `src/nba.c` | NBA splash display |
+| `src/nba.c` | NBA splash display (reads `EFI/NEBULON/display` or the embedded blob, verifies the `NEB_SIG_BLOCK` via `neb_verify_nba` before decoding — fail closed) |
 | `src/inflate.c` | Decompressor for compressed assets |
 
 ### Linked Libraries
@@ -71,6 +74,7 @@ modules. Provides NVTX logging and NBA splash support.
 | `libnbm.a` | NBM parsing/relocation/execution |
 | `libnbmcrypto.a` | Freestanding Ed25519/SHA verification (`neb_verify_*`) |
 | `libnvtx.a` | NVTX boot log writer |
+| `libnba.a` | NBA parsing/validation (shared with the host tools) |
 
 ### NBM Context Setup
 

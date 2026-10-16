@@ -6,6 +6,7 @@ kernel/nbkrnl.nkrn
 # Build artifacts
 boot/nebuloader/build/
 boot/nbt/build/
+boot/nba/build/
 boot/nbm/build/
 boot/ncfg/build/
 boot/.nba/build/

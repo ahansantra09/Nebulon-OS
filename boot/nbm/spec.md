@@ -1315,7 +1315,8 @@ format.
 
 Plus the in-tree builders and format tools: `mknbm`, `mknbt`, `mkncfg`,
 `mknkrn`, `mknbdrv`, `nvtx_builder`, `nvtx_extractor`, `ncfg-edit`,
-`ncfg-view`, `ncfg-sign`, `ncfg-verify`, `nxfs_tool`. The old `test_signing`, `test_gov` and
+`ncfg-view`, `ncfg-sign`, `ncfg-verify`, `mknba`, `nba-gen`,
+`nba-view`, `nba-sign`, `nba-verify`, `nxfs_tool`. The old `test_signing`, `test_gov` and
 `test_encryption` binaries are gone — their checks run inside the single
 master suite `tests/test_nbm` (source: `boot/nbm/tests/test_nbm.c`).
 
@@ -1325,7 +1326,8 @@ master suite `tests/test_nbm` (source: `boot/nbm/tests/test_nbm.c`).
 |-------|---------|--------|
 | NBM master (format + loader + signing + encryption + all tool binaries), source `boot/nbm/tests/test_nbm.c` → binary `tests/test_nbm` | `make -C boot/nbm test` | 107/107 |
 | NBT master (format + signing + all tool binaries), source `boot/nbt/tests/test_nbt.c` → binary `tests/test_nbt` | `make -C boot/nbt test` | 79/79 |
-| NCFG | `make -C boot/ncfg test` | 69/69 |
+| NCFG master (format + signing + all tool binaries), source `boot/ncfg/tests/test_ncfg.c` → binary `tests/test_ncfg` | `make -C boot/ncfg test` | 198/198 |
+| NBA master (format + signing + all tool binaries), source `boot/nba/tests/test_nba.c` → binary `tests/test_nba` | `make -C boot/nba test` | 216/216 |
 
 ---
 

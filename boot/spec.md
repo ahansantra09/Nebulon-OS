@@ -1,13 +1,13 @@
-# Nebulon Binary File Formats — Full Specification v7.0
+# Nebulon Binary File Formats — Full Specification v7.1
 
 > **Nebulon Engineering Standard**  
 > **Classification: INTERNAL**  
-> **Version: 7.0**  
-> **Date: 2026-09-12**
+> **Version: 7.1**  
+> **Date: 2026-10-16**
 
-This document specifies the on-disk binary formats for all four Nebulon core
-file types: **NBM**, **NBT**, **NCFG**, and **NVTX**. It is the single source
-of truth for serialization, parsing, and security validation.
+This document specifies the on-disk binary formats for all five Nebulon core
+file types: **NBM**, **NBT**, **NCFG**, **NBA**, and **NVTX**. It is the single
+source of truth for serialization, parsing, and security validation.
 
 ---
 
@@ -18,11 +18,12 @@ of truth for serialization, parsing, and security validation.
 3. [NBM — Nebulon Boot Module](#3-nbm--nebulon-boot-module)
 4. [NBT — Nebulon Boot Table](#4-nbt--nebulon-boot-table)
 5. [NCFG — Nebulon Configuration](#5-ncfg--nebulon-configuration)
-6. [NVTX — Nebulon Event Log](#6-nvtx--nebulon-event-log)
-7. [Encryption Layer](#7-encryption-layer)
-8. [Boot Chain Integration](#8-boot-chain-integration)
-9. [Error Codes](#9-error-codes)
-10. [Tools](#10-tools)
+6. [NBA — Nebulon Boot Animation](#6-nba--nebulon-boot-animation)
+7. [NVTX — Nebulon Event Log](#7-nvtx--nebulon-event-log)
+8. [Encryption Layer](#8-encryption-layer)
+9. [Boot Chain Integration](#9-boot-chain-integration)
+10. [Error Codes](#10-error-codes)
+11. [Tools](#11-tools)
 
 ---
 
@@ -94,7 +95,7 @@ passed to `neb_verify_signature()`.
 ### 2.4 Encryption
 
 NBM and nebuloader.efi files can be encrypted with AES-256-GCM
-(§7). Encryption is applied **after** signing — the signature block
+(§8). Encryption is applied **after** signing — the signature block
 is inside the encrypted payload.
 
 ---
@@ -611,13 +612,139 @@ hold the file CRC-32.
 
 ---
 
-## 6. NVTX — Nebulon Event Log
+## 6. NBA — Nebulon Boot Animation
+
+**Purpose:** Fast UEFI boot-splash playback: versioned frame animations with
+dirty-rectangle updates, RLE/DEFLATE compression, and fail-closed signature
+verification.  
+**Versions:** v2.0  
+**Magic:** `0x3241424E` ("NBA2")
+
+### 6.1 File Layout
+
+```
+Offset    Structure
+────────  ──────────────────────────────────
+0x0000    NBA_HEADER                     (48 B)
+          NBA_INDEX_ENTRY[frame_count]   (N×16 B)
+          Frame payloads                 (variable)
+          NEB_SIG_BLOCK                  (160 B, appended by nba-sign)
+```
+
+Each frame payload:
+
+```
+uint16_t              rect_count
+NBA_RECT_HEADER[rect_count]              (12 B each)
+Pixel data                               (sum of data_size)
+```
+
+### 6.2 Signed Region
+
+```
+[0 ──────────────── total_size)          SIGNED (Ed25519)
+[total_size ─────── total_size + 160)    NEB_SIG_BLOCK (appended by nba-sign)
+```
+
+NBA has no mutable region, no in-file signature state and no CRC: the
+signed region is the whole image `[0..total_size)`. A signed file is
+exactly `total_size + 160` bytes on disk; an unsigned file is
+`total_size` bytes. `nba-sign` refuses images whose `header.total_size`
+does not match the image length (tamper guard — an edited file must be
+rebuilt, not re-signed), and `nebuloader.efi` verifies the trailer
+before decoding a single frame; a failed check halts display with
+`EFI_SECURITY_VIOLATION` (fail closed).
+
+### 6.3 NBA_HEADER (48 bytes)
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 4 | magic | `0x3241424E` ("NBA2") |
+| 0x04 | 2 | version_major | `2` |
+| 0x06 | 2 | version_minor | `0` |
+| 0x08 | 2 | width | Pixels, 1..8192 |
+| 0x0A | 2 | height | Pixels, 1..8192 |
+| 0x0C | 4 | frame_count | Number of index entries |
+| 0x10 | 2 | fps | Playback rate |
+| 0x12 | 1 | pixel_format | 0 = BGRA8888 (§6.6) |
+| 0x13 | 1 | compression | 0 / 1 / 2 (§6.7) |
+| 0x14 | 2 | keyframe_interval | Frames between keyframes |
+| 0x16 | 4 | index_offset | Frame index offset (usually 48) |
+| 0x1A | 4 | data_offset | Frame payload offset |
+| 0x1E | 4 | total_size | Image size, excludes the trailer |
+| 0x22 | 14 | reserved | Zero-filled |
+
+### 6.4 NBA_INDEX_ENTRY (16 bytes each)
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 4 | offset | Payload offset (≥ data_offset) |
+| 0x04 | 4 | size | Payload bytes (≥ 2) |
+| 0x08 | 2 | frame_type | 0 = keyframe, 1 = delta |
+| 0x0A | 2 | rect_count | ≤ 4096, must equal payload rect_count |
+| 0x0C | 4 | flags | Reserved, zero-filled |
+
+### 6.5 NBA_RECT_HEADER (12 bytes each)
+
+| Offset | Size | Field | Description |
+|--------|------|-------|-------------|
+| 0x00 | 2 | x | Left edge |
+| 0x02 | 2 | y | Top edge |
+| 0x04 | 2 | width | Rect width |
+| 0x06 | 2 | height | Rect height |
+| 0x08 | 4 | data_size | Compressed pixel bytes (§6.7) |
+
+### 6.6 Pixel Formats
+
+| Value | Name | Description |
+|-------|------|-------------|
+| 0 | BGRA8888 | 32-bit BGRA, little-endian, 4 bytes/pixel |
+
+### 6.7 Compression
+
+| Value | Name | Description |
+|-------|------|-------------|
+| 0 | NONE | Raw BGRA8888, `data_size = w × h × 4` |
+| 1 | RLE | Control-byte runs |
+| 2 | DEFLATE | Raw zlib stream, `windowBits = -15` |
+
+RLE control byte: `0x00..0x7F` is a literal run of `ctrl + 1` pixels
+followed by `count × 4` BGRA bytes; `0x80..0xFF` is a repeat run of
+`(ctrl - 0x80) + 1` pixels of the single BGRA value that follows.
+
+### 6.8 Frame Rules
+
+- Payloads are strictly `frame_count`, in index order, starting at `data_offset`.
+- The payload's first `uint16` (`rect_count`) must equal the index entry's `rect_count`.
+- Rectangles must lie inside `width × height`, and the rectangle walk must
+  fully consume `entry.size`.
+- A keyframe clears the target buffer before drawing; delta frames draw only
+  their rectangles on top of the previous state.
+- `nba_validate()` (`libnba.a`) checks every rule in a fixed order: magic →
+  version → dimensions → `total_size == image length` → offsets → per-entry
+  extent → rectangle walk. The loader re-checks bounds while decoding, and
+  `mknba --verify` runs the same validator after encoding.
+
+### 6.9 Constraints
+
+| Property | Value |
+|----------|-------|
+| Header size | 48 B |
+| Index entry size | 16 B |
+| Rect header size | 12 B |
+| Max width / height | 8192 px |
+| Max rects per frame | 4096 |
+| Signature trailer | 160 B (external, §2.1) |
+
+---
+
+## 7. NVTX — Nebulon Event Log
 
 **Purpose:** Crash-safe, tamper-evident structured event log (EVTX-grade).  
 **Versions:** v4.0  
 **Magic:** File=`"NVTX"`, Chunk=`"NvCk"`, Footer=`"NvFt"`, Commit=`"NvDn"`
 
-### 6.1 File Layout
+### 7.1 File Layout
 
 ```
 Offset      Structure
@@ -645,7 +772,7 @@ Offset      Structure
 +---------------------------+
 ```
 
-### 6.2 NVTX_FILE_HEADER (4096 bytes)
+### 7.2 NVTX_FILE_HEADER (4096 bytes)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -674,9 +801,9 @@ Offset      Structure
 | 0x074 | 12 | reserved_before | Zero |
 | 0x080 | 16 | os_code | `"NEBBOOT"`, `"NEB1PRO"`, etc. |
 | 0x090 | 108 | reserved_after | Zero |
-| 0x100 | 3840 | extended | String pool (§6.8) + future |
+| 0x100 | 3840 | extended | String pool (§7.8) + future |
 
-### 6.3 NVTX_CHUNK_HEADER (512 bytes)
+### 7.3 NVTX_CHUNK_HEADER (512 bytes)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -696,7 +823,7 @@ Offset      Structure
 | 0x048 | 200 | reserved1 | Zero |
 | 0x100 | 238 | reserved2 | Zero |
 
-### 6.4 NVTX_RECORD (72..576 bytes, variable)
+### 7.4 NVTX_RECORD (72..576 bytes, variable)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -727,7 +854,7 @@ Offset      Structure
 - Empty message: 72 B (header 63 + CRC32 4 + commit 4, aligned to 8)
 - Full message: 576 B (header 63 + message 500 + CRC32 4 + commit 4, aligned to 8)
 
-### 6.5 NVTX_FREE_RECORD (196 bytes)
+### 7.5 NVTX_FREE_RECORD (196 bytes)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -735,7 +862,7 @@ Offset      Structure
 | 0x004 | 4 | free_size | Total free block size |
 | 0x008 | 188 | padding | Zero-filled |
 
-### 6.6 NVTX_FILE_FOOTER (64 bytes)
+### 7.6 NVTX_FILE_FOOTER (64 bytes)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -750,7 +877,7 @@ Offset      Structure
 | 0x034 | 4 | commit_marker | `"NvFt"` |
 | 0x038 | 8 | reserved | Zero |
 
-### 6.7 Severity Levels
+### 7.7 Severity Levels
 
 | Value | Name | Description |
 |-------|------|-------------|
@@ -758,7 +885,7 @@ Offset      Structure
 | 1 | WARN | Warning event |
 | 2 | CRITICAL | Critical failure |
 
-### 6.8 String Pool (v4)
+### 7.8 String Pool (v4)
 
 The file header's `extended` region (offset `0x100`, 3840 bytes max)
 contains a string pool that maps 1-byte indices to strings.
@@ -781,7 +908,7 @@ contains a string pool that maps 1-byte indices to strings.
 Used for `component`, `source`, and `task` fields in records,
 replacing v3's inline fixed-size strings.
 
-### 6.9 Integrity Guarantees
+### 7.9 Integrity Guarantees
 
 | Level | Checksum | Scope |
 |-------|----------|-------|
@@ -791,7 +918,7 @@ replacing v3's inline fixed-size strings.
 | File header | CRC-32 | file header only |
 | File footer | CRC-32 | file footer only |
 
-### 6.10 Crash Recovery
+### 7.10 Crash Recovery
 
 1. On mount, check file header `dirty` flag
 2. If dirty, scan chunks for dirty flags
@@ -800,7 +927,7 @@ replacing v3's inline fixed-size strings.
 5. Records without valid commit marker are discarded
 6. Free records (`0xDEADDEAD`) allow space reclamation
 
-### 6.11 Constraints
+### 7.11 Constraints
 
 | Parameter | Limit |
 |-----------|-------|
@@ -817,15 +944,15 @@ replacing v3's inline fixed-size strings.
 
 ---
 
-## 7. Encryption Layer
+## 8. Encryption Layer
 
-### 7.1 Overview
+### 8.1 Overview
 
 NBM and nebuloader.efi files can be encrypted with AES-256-GCM
 authenticated encryption. Encryption is applied to the entire file
 content (including any internal signatures).
 
-### 7.2 Encrypted File Layout
+### 8.2 Encrypted File Layout
 
 ```
 +---------------------------+
@@ -837,7 +964,7 @@ content (including any internal signatures).
 +---------------------------+
 ```
 
-### 7.3 NEB_ENC_HEADER (64 bytes)
+### 8.3 NEB_ENC_HEADER (64 bytes)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -854,7 +981,7 @@ content (including any internal signatures).
 | 0x2A | 2 | reserved | Zero |
 | 0x2C | 16 | reserved2 | Zero |
 
-### 7.4 Key Hierarchy
+### 8.4 Key Hierarchy
 
 ```
 Master Key (32 bytes, stored in keyfile)
@@ -866,7 +993,7 @@ Master Key (32 bytes, stored in keyfile)
       = Ciphertext + 16-byte Tag
 ```
 
-### 7.5 Key File Layout
+### 8.5 Key File Layout
 
 ```
 +---------------------------+
@@ -886,7 +1013,7 @@ Master Key (32 bytes, stored in keyfile)
 | 0x52 | 16 | tag | GCM tag |
 | 0x62 | 16 | reserved | Zero |
 
-### 7.6 File Type Filtering
+### 8.6 File Type Filtering
 
 | Extension | Encrypted | Notes |
 |-----------|-----------|-------|
@@ -895,13 +1022,14 @@ Master Key (32 bytes, stored in keyfile)
 | `BOOTX64.EFI` | No | Root of trust — never encrypted |
 | `.nbt` | No | Configuration — signed only |
 | `.ncfg` | No | Configuration — signed only |
+| `.nba` | No | Boot animation — signed only |
 | `.nvtx` | No | Log — no encryption |
 
 ---
 
-## 8. Boot Chain Integration
+## 9. Boot Chain Integration
 
-### 8.1 Boot Sequence
+### 9.1 Boot Sequence
 
 ```
 POWER ON
@@ -911,6 +1039,7 @@ POWER ON
   │       └─ nebuloader.efi (Ed25519 verified, AES-256-GCM encrypted)
   │           ├─ Load nebulon.nbt (Ed25519 verified)
   │           ├─ Read {GUID}.ncfg (Ed25519 verified, anti-rollback)
+  │           ├─ Show splash: EFI/NEBULON/display (.nba, Ed25519 verified, fail closed)
   │           ├─ Load {GUID}.nbm (Ed25519 verified, AES-256-GCM encrypted)
   │           │   ├─ nbm_open → validate → parse → checksum → relocate
   │           │   └─ nbm_execute → nbm_main(NBM_CONTEXT)
@@ -923,7 +1052,7 @@ POWER ON
   └─ KERNEL
 ```
 
-### 8.2 Verification Order
+### 9.2 Verification Order
 
 For each file loaded during boot:
 
@@ -936,7 +1065,7 @@ For each file loaded during boot:
 7. **Check expiration** — `current_time <= expiration` (if set)
 8. **Load/execute** — format-specific operations
 
-### 8.3 File System Layout
+### 9.3 File System Layout
 
 ```
 \EFI\
@@ -952,13 +1081,14 @@ For each file loaded during boot:
       Recovery.nbm            ← Recovery module (signed + encrypted)
     Configuration\
       {GUID}.ncfg             ← Configuration (signed, mutable region)
+    display                   ← Boot animation (.nba, signed)
 ```
 
 ---
 
-## 9. Error Codes
+## 10. Error Codes
 
-### 9.1 NBM Errors
+### 10.1 NBM Errors
 
 | Code | Name | Description |
 |------|------|-------------|
@@ -985,7 +1115,7 @@ For each file loaded during boot:
 | 20 | NBM_ERROR_INTERNAL | Internal error |
 | 21 | NBM_ERROR_IMPORT_NOT_FOUND | Import not resolved |
 
-### 9.2 NBT Errors
+### 10.2 NBT Errors
 
 | Code | Name | Description |
 |------|------|-------------|
@@ -1010,7 +1140,7 @@ For each file loaded during boot:
 | 18 | NBT_ERROR_ALREADY_EXISTS | Entry already exists |
 | 19 | NBT_ERROR_INVALID_PRIORITY | Invalid priority value |
 
-### 9.3 NCFG Errors
+### 10.3 NCFG Errors
 
 | Code | Name | Description |
 |------|------|-------------|
@@ -1033,7 +1163,31 @@ For each file loaded during boot:
 | 16 | NCFG_ERROR_MAX_KEYS | Maximum keys reached |
 | 17 | NCFG_ERROR_INTERNAL | Internal error |
 
-### 9.4 NVTX Errors
+### 10.4 NBA Errors
+
+| Code | Name | Description |
+|------|------|-------------|
+| 0 | NBA_SUCCESS | Success |
+| 1 | NBA_ERROR_INVALID_PARAMETER | Invalid parameter |
+| 2 | NBA_ERROR_OUT_OF_MEMORY | Out of memory |
+| 3 | NBA_ERROR_FILE_NOT_FOUND | File not found |
+| 4 | NBA_ERROR_FILE_READ_FAILED | File read failed |
+| 5 | NBA_ERROR_FILE_WRITE_FAILED | File write failed |
+| 6 | NBA_ERROR_INVALID_MAGIC | Invalid NBA magic |
+| 7 | NBA_ERROR_INVALID_VERSION | Unsupported version |
+| 8 | NBA_ERROR_INVALID_DIMENSIONS | Invalid width/height |
+| 9 | NBA_ERROR_INVALID_OFFSET | Invalid file offset |
+| 10 | NBA_ERROR_INVALID_RECT | Invalid rectangle |
+| 11 | NBA_ERROR_INTEGER_OVERFLOW | Integer overflow |
+| 12 | NBA_ERROR_DATA_TRUNCATED | Data truncated |
+| 13 | NBA_ERROR_BUFFER_TOO_SMALL | Buffer too small |
+| 14 | NBA_ERROR_COMPRESSION_FAILED | Compression failed |
+| 15 | NBA_ERROR_DECOMPRESSION_FAILED | Decompression failed |
+| 16 | NBA_ERROR_INVALID_FRAME_TYPE | Invalid frame type |
+| 17 | NBA_ERROR_TOO_MANY_RECTS | Too many rectangles |
+| 18 | NBA_ERROR_SIZE_MISMATCH | Header total_size does not match image length |
+
+### 10.5 NVTX Errors
 
 | Code | Name | Description |
 |------|------|-------------|
@@ -1053,7 +1207,7 @@ For each file loaded during boot:
 | 13 | NVTX_ERROR_NOT_INITIALIZED | Log not initialized |
 | 14 | NVTX_ERROR_INTERNAL | Internal error |
 
-### 9.5 Encryption Errors
+### 10.6 Encryption Errors
 
 | Code | Name | Description |
 |------|------|-------------|
@@ -1064,7 +1218,7 @@ For each file loaded during boot:
 | -4 | NEB_ENC_AUTH_FAILED | GCM tag mismatch (tampered) |
 | -5 | NEB_ENC_ALLOC_FAILED | Memory allocation failed |
 
-### 9.6 Verification Errors (neb_verify)
+### 10.7 Verification Errors (neb_verify)
 
 | Code | Name | Description |
 |------|------|-------------|
@@ -1082,7 +1236,7 @@ For each file loaded during boot:
 
 ---
 
-## 10. Tools
+## 11. Tools
 
 | Tool | Location | Description |
 |------|----------|-------------|
@@ -1099,28 +1253,36 @@ For each file loaded during boot:
 | `nbm-decrypt` | `boot/nbm/tools/nbm-decrypt/` | AES-256-GCM decryption of `.nbm.enc` |
 | `nbt-sign` | `boot/nbt/tools/nbt-sign/` | Ed25519 signing of `.nbt` |
 | `nbt-verify` | `boot/nbt/tools/nbt-verify/` | `NEB_SIG_BLOCK` verification of `.nbt` |
+| `mknba` | `boot/nba/tools/mknba/` | PNG frames → NBA2 converter (`--verify` structural self-check) |
+| `nba-gen` | `boot/nba/tools/nba-gen/` | Synthetic NBA2 fixture generator (no libpng) |
+| `nba-view` | `boot/nba/tools/nba-view/` | NBA inspector (default / `--raw` / `--json`, shows trailer status) |
+| `nba-sign` | `boot/nba/tools/nba-sign/` | Ed25519 whole-image signing of `.nba` (`-keygen` for the format's pair) |
+| `nba-verify` | `boot/nba/tools/nba-verify/` | `NEB_SIG_BLOCK` verification of `.nba` |
 
 > Every NBM tool is built by `make -C boot/nbm` into
 > `boot/nbm/build/bin/`; the NBT tools by `make -C boot/nbt` into
 > `boot/nbt/build/bin/`; the NCFG tools by `make -C boot/ncfg` into
 > `boot/ncfg/build/bin/` (host-only — nebuloader compiles
-> `ncfg_loader.c` itself). Shared NBM host code lives in
-> `boot/nbm/tools/common/` (compiled into the NBT and NCFG tools too
-> — one signing implementation); keys and their generation live under
-> `boot/key-management/` (per file format — `security/nbm/`,
-> `security/nbt/` and `security/ncfg/` for the signing pairs,
-> `encryption/nbm/` for the master key).
-> `nbm-verify`, `nbt-verify` and `ncfg-verify` are the standalone
-> verify CLIs (by default each runs the bootloader's own verifier
-> against the embedded `TRUSTED_PUBKEY` / `NBT_TRUSTED_PUBKEY` /
-> `NCFG_TRUSTED_PUBKEY`);
+> `ncfg_loader.c` itself); the NBA tools by `make -C boot/nba` into
+> `boot/nba/build/bin/` (host-only — nebuloader links the verify
+> path, not the encoder). Shared NBM host code lives in
+> `boot/nbm/tools/common/` (compiled into the NBT, NCFG and NBA tools
+> too — one signing implementation); keys and their generation live
+> under `boot/key-management/` (per file format — `security/nbm/`,
+> `security/nbt/`, `security/ncfg/` and `security/nba/` for the
+> signing pairs, `encryption/nbm/` for the master key).
+> `nbm-verify`, `nbt-verify`, `ncfg-verify` and `nba-verify` are the
+> standalone verify CLIs (by default each runs the bootloader's own
+> verifier against the embedded `TRUSTED_PUBKEY` /
+> `NBT_TRUSTED_PUBKEY` / `NCFG_TRUSTED_PUBKEY` /
+> `NBA_TRUSTED_PUBKEY`);
 > key generation is built in (`nbm-sign -keygen`,
-> `nbt-sign -keygen`, `ncfg-sign -keygen`,
+> `nbt-sign -keygen`, `ncfg-sign -keygen`, `nba-sign -keygen`,
 > `nbm-encrypt -keygen`). Signing and encryption are host-only —
-> `nebuloader.efi` can neither sign nor encrypt; `.ncfg` is signed
-> only (no encryption). The complete NBM
+> `nebuloader.efi` can neither sign nor encrypt; `.ncfg` and `.nba`
+> are signed only (no encryption). The complete NBM
 > specification is `boot/nbm/spec.md`, the NBT one `boot/nbt/spec.md`,
-> the NCFG one `boot/ncfg/spec.md`.
+> the NCFG one `boot/ncfg/spec.md`, the NBA one `boot/nba/spec.md`.
 
 ### Build Commands
 
@@ -1134,12 +1296,16 @@ make -C boot/nbt clean && make -C boot/nbt
 # NCFG library + all host tools
 make -C boot/ncfg clean && make -C boot/ncfg
 
+# NBA library + all host tools
+make -C boot/nba clean && make -C boot/nba
+
 # Run the NBM master test suite (library checks + every tool binary)
 make -C boot/nbm test
 
-# Run the NBT / NCFG master test suites the same way
+# Run the NBT / NCFG / NBA master test suites the same way
 make -C boot/nbt test
 make -C boot/ncfg test
+make -C boot/nba test
 ```
 
 ---

@@ -48,6 +48,9 @@ extern int  ed25519_verify(
  *   NCFG_TRUSTED_PUBKEY  .ncfg configurations
  *                       from boot/key-management/security/ncfg/keys/
  *                       signing.pub.pem
+ *   NBA_TRUSTED_PUBKEY   .nba boot animations
+ *                       from boot/key-management/security/nba/keys/
+ *                       signing.pub.pem
  *
  * SHA-256(pubkey)[0..7] = key_id in signature blocks
  * ============================================================ */
@@ -71,6 +74,13 @@ static const uint8_t NCFG_TRUSTED_PUBKEY[32] = {
     0x8e, 0xed, 0xa0, 0x4f, 0x71, 0x50, 0x24, 0xe9,
     0x6a, 0xc6, 0x08, 0x20, 0x25, 0x7b, 0x7a, 0x9f,
     0xb9, 0xae, 0x08, 0x97, 0x21, 0x1b, 0x27, 0x96
+};
+
+static const uint8_t NBA_TRUSTED_PUBKEY[32] = {
+    0x63, 0x0b, 0xfc, 0x4c, 0x1f, 0x5e, 0x54, 0x3a,
+    0xec, 0x9f, 0x9c, 0x04, 0xf5, 0x25, 0xe1, 0x0c,
+    0x7c, 0x41, 0x5e, 0xb9, 0xb9, 0x39, 0x2b, 0x39,
+    0xbc, 0x48, 0x9d, 0xc1, 0x6d, 0xcd, 0x81, 0x0e
 };
 
 /* ============================================================
@@ -103,6 +113,13 @@ const uint8_t *
 neb_verify_ncfg_trusted_pubkey(void)
 {
     return NCFG_TRUSTED_PUBKEY;
+}
+
+
+const uint8_t *
+neb_verify_nba_trusted_pubkey(void)
+{
+    return NBA_TRUSTED_PUBKEY;
 }
 
 
@@ -283,6 +300,34 @@ neb_verify_ncfg(const uint8_t *data, size_t size)
     sig = (const NEB_VERIFY_SIG_BLOCK *)(data + size - NEB_VERIFY_SIG_BLOCK_SIZE);
 
     return verify_sig_block(data, signed_len, sig, NCFG_TRUSTED_PUBKEY);
+}
+
+
+NEB_VERIFY_RESULT
+neb_verify_nba(const uint8_t *data, size_t size)
+{
+    size_t data_size;
+    const NEB_VERIFY_SIG_BLOCK *sig;
+
+    /*
+     * NBA (boot animation) has no mutable region and no in-file
+     * signature state: the signed region is the whole image
+     * [0..total_size), precisely the bytes before the trailing
+     * 160-byte NEB_SIG_BLOCK - the same nbt-style rule, because the
+     * header's total_size lives INSIDE the signed bytes and cannot
+     * redirect the hash.
+     *
+     * nba-sign refuses anything where header.total_size does not
+     * match the image, so on a valid file size - 160 == total_size
+     * exactly.
+     */
+    if(size < 48 + NEB_VERIFY_SIG_BLOCK_SIZE)
+        return NEB_VERIFY_NOT_SIGNED;
+
+    data_size = size - NEB_VERIFY_SIG_BLOCK_SIZE;
+    sig = (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
+
+    return verify_sig_block(data, data_size, sig, NBA_TRUSTED_PUBKEY);
 }
 
 

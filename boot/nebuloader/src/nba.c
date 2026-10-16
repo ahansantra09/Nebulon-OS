@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "nba_wrapper.h"
+#include "neb_verify.h"
 #include "inflate.h"
 
 
@@ -1010,8 +1011,13 @@ NbaDisplayShow(
         return EFI_LOAD_ERROR;
     }
 
-    /* Read entire file into memory for random access */
-    uint8_t *blob = AllocatePool(hdr->total_size);
+    /*
+     * Read the whole file INCLUDING the trailing 160-byte
+     * NEB_SIG_BLOCK (a signed image is total_size + 160; an unsigned
+     * one simply reads back total_size bytes).
+     */
+    uint8_t *blob = AllocatePool((UINTN)hdr->total_size +
+                                 NEB_VERIFY_SIG_BLOCK_SIZE);
     if(blob == NULL)
     {
         uefi_call_wrapper(File->Close, 1, File);
@@ -1023,7 +1029,7 @@ NbaDisplayShow(
 
     /* Read rest of file */
     uefi_call_wrapper(File->SetPosition, 2, File, 0);
-    ReadSize = hdr->total_size;
+    ReadSize = (UINTN)hdr->total_size + NEB_VERIFY_SIG_BLOCK_SIZE;
     Status = uefi_call_wrapper(File->Read, 3, File, &ReadSize, blob);
 
     uefi_call_wrapper(File->Close, 1, File);
@@ -1032,6 +1038,21 @@ NbaDisplayShow(
     {
         FreePool(blob);
         return EFI_LOAD_ERROR;
+    }
+
+    /*
+     * Fail closed: the image must carry a valid NEB_SIG_BLOCK checked
+     * against the embedded NBA_TRUSTED_PUBKEY - the exact check
+     * nba-verify runs by default.  Unsigned, tampered or
+     * foreign-key-signed animations are refused here, before a single
+     * frame is decoded (same contract as .nbt in NbtOpenFromFile and
+     * .ncfg in core/boot.c).
+     */
+    if(neb_verify_nba((const uint8_t *)blob, (size_t)ReadSize)
+       != NEB_VERIFY_OK)
+    {
+        FreePool(blob);
+        return EFI_SECURITY_VIOLATION;
     }
 
     /* Detect refresh rate and play */
@@ -1058,14 +1079,36 @@ NbaDisplayEmbedded(void)
 {
     uint8_t *blob = _binary_splash_60_start;
     uint32_t blob_size = (uint32_t)(_binary_splash_60_end - _binary_splash_60_start);
+    const NBA_HEADER *hdr;
 
     if(!blob || blob_size < NBA_HEADER_SIZE)
     {
         return EFI_UNSUPPORTED;
     }
 
+    /*
+     * Fail closed: verify the embedded BYTES as they sit in the .efi,
+     * BEFORE deobfuscation - the signature covers the final byte
+     * form, so an embedded (obfuscated) splash is signed after
+     * mknba --obfuscate.  Unsigned, tampered or foreign-key-signed
+     * blobs are refused here, before playback (same contract as
+     * NbaDisplayShow and the .nbt/.ncfg paths).
+     */
+    if(neb_verify_nba((const uint8_t *)blob, (size_t)blob_size)
+       != NEB_VERIFY_OK)
+    {
+        return EFI_SECURITY_VIOLATION;
+    }
+
     /* Deobfuscate in-place */
     obfuscate_apply(blob, blob_size);
 
-    return play_nba_core(blob, blob_size, 60);
+    hdr = (const NBA_HEADER *)blob;
+    if(hdr->magic != NBA_MAGIC || hdr->total_size < NBA_HEADER_SIZE ||
+       (uint64_t)hdr->total_size > (uint64_t)blob_size)
+    {
+        return EFI_LOAD_ERROR;
+    }
+
+    return play_nba_core(blob, hdr->total_size, 60);
 }
