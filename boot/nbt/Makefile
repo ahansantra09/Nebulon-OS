@@ -1,19 +1,28 @@
 # ============================================================
 # Nebulon Engineering Standard Build System
-# Module Makefile
 #
 # Module:
-# NBT Manager
+# NBT
 #
 # Output:
-# ./build/
+# build/
 #
 # Version:
-# 2.1.1
+# 2.2.0
 # ============================================================
 
 
+# Repository root, derived from this Makefile's location so the
+# build works from any checkout path.
+#
+#   <root>/boot/nbt/Makefile  ->  <root>
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
+
+
+# The recursion rule for boot/nbm's libnbmcrypto.a lives between the
+# variable blocks below, so name the default goal explicitly instead
+# of relying on rule order.
+.DEFAULT_GOAL := all
 
 
 MODULE_NAME := nbt
@@ -23,22 +32,60 @@ CC := gcc
 AR := ar
 
 
-CFLAGS := \
-    -std=c17 \
-    -Wall \
-    -Wextra \
-    -ffreestanding \
-    -fno-stack-protector \
-    -fno-stack-check \
-    -fshort-wchar \
-    -fpic \
-    -mno-red-zone \
-    -maccumulate-outgoing-args \
-    -mno-mmx \
-    -mno-sse \
-    -mno-sse2 \
-    -I$(ROOT)/boot/nbt/include \
-    -I$(ROOT)/boot/gnu-efi/inc
+# ============================================================
+# EFI Runtime Build Flags
+# Used by libnbt.a
+# ============================================================
+
+EFI_CFLAGS := \
+-std=c17 \
+-Wall \
+-Wextra \
+-g \
+-MMD \
+-MP \
+-ffreestanding \
+-fno-stack-protector \
+-fno-stack-check \
+-fshort-wchar \
+-fpic \
+-mno-red-zone \
+-maccumulate-outgoing-args \
+-mno-mmx \
+-mno-sse \
+-mno-sse2 \
+-I$(ROOT)/boot/nbt/include \
+-I$(ROOT)/boot/gnu-efi/inc
+
+
+
+# ============================================================
+# Host Tool Build Flags
+# Used by mknbt and the NBT host tools (nbt-sign / nbt-verify)
+# and the master test.
+#
+# Host crypto (Ed25519 signing, PEM keys, file helpers) lives once
+# in boot/nbm/tools/common/ - the same sources nbm-sign links - and
+# are compiled straight into the NBT binaries here.  Single
+# implementation, no copies in boot/nbt/tools/ (mirrors how
+# boot/nbm/Makefile compiles boot/key-management sources).
+# ============================================================
+
+NBM_COMMON_DIR := $(ROOT)/boot/nbm/tools/common
+
+HOST_CFLAGS := \
+-std=c17 \
+-Wall \
+-Wextra \
+-g \
+-MMD \
+-MP \
+-I$(ROOT)/boot/nbt/include \
+-I$(ROOT)/boot/nbt/tools/common/include \
+-I$(ROOT)/boot/nbm/security/include \
+-I$(NBM_COMMON_DIR)/include/security \
+-I$(NBM_COMMON_DIR)/include/host
+
 
 
 # ============================================================
@@ -60,77 +107,144 @@ INSTALL_TESTS := $(ROOT)/tests
 
 
 # ============================================================
-# Source Discovery
+# Runtime Library Sources
 # ============================================================
 
+SRC := $(shell find $(SRC_DIR) -type f -name "*.c")
 
-# Library sources
-
-SRC := $(shell find $(SRC_DIR) \
-	-type f \
-	-name "*.c")
-
-
-OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(SRC))
-
-
-
-# Tools
-
-TOOL_SRC := $(shell find $(TOOLS_DIR) \
-	-type f \
-	-name "*.c" \
-	! -name "test*.c" \
-	! -name "test.c")
-
-
-TOOL_OBJ := $(patsubst $(TOOLS_DIR)/%.c,$(OBJ_DIR)/tools/%.o,$(TOOL_SRC))
-
-
-
-# Tests
-
-TEST_SRC := $(ROOT)/tests/test_nbt.c
-
-
-TEST_OBJ := $(OBJ_DIR)/test_nbt.o
+OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 
 
 
 # ============================================================
-# Output Files
+# NBT host tools (boot/nbt/tools/<tool>)
 # ============================================================
+#
+# Each tool is a real, multi-file folder split into include/ (its
+# private headers) + src/:
+#
+#   mknbt       create/edit .nbt boot tables (cli.c + mknbt.c)
+#   nbt-sign    sign a .nbt    (Ed25519, appends NEB_SIG_BLOCK)
+#   nbt-verify  verify a .nbt  (boot trust anchor, or explicit key)
+#
+# Shared support (tool version string) lives in tools/common;
+# shared host crypto is compiled from boot/nbm/tools/common (above).
 
+MKNBT_SRC    := $(wildcard $(TOOLS_DIR)/mknbt/src/*.c)
+NBT_SIGN_SRC := $(wildcard $(TOOLS_DIR)/nbt-sign/src/*.c)
+NBT_VERIFY_SRC := $(wildcard $(TOOLS_DIR)/nbt-verify/src/*.c)
+
+MKNBT_OBJ    := $(patsubst $(TOOLS_DIR)/mknbt/src/%.c,$(OBJ_DIR)/tools/mknbt/src/%.o,$(MKNBT_SRC))
+NBT_SIGN_OBJ := $(patsubst $(TOOLS_DIR)/nbt-sign/src/%.c,$(OBJ_DIR)/tools/nbt-sign/src/%.o,$(NBT_SIGN_SRC))
+NBT_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/nbt-verify/src/%.c,$(OBJ_DIR)/tools/nbt-verify/src/%.o,$(NBT_VERIFY_SRC))
+
+
+
+# ============================================================
+# Shared host tool support objects (from boot/nbm/tools/common)
+# ============================================================
+#
+# The exact subset each tool links - nothing unused in any binary.
+# No intermediate archive anywhere in the link.
+
+NBTSIGN_COMMON := \
+$(OBJ_DIR)/tools/common/security/neb_sign.o \
+$(OBJ_DIR)/tools/common/security/pemkey.o \
+$(OBJ_DIR)/tools/common/host/hostfile.o
+
+NBTVERIFY_COMMON := \
+$(OBJ_DIR)/tools/common/security/neb_sign.o \
+$(OBJ_DIR)/tools/common/security/pemkey.o \
+$(OBJ_DIR)/tools/common/host/hostfile.o
+
+
+
+# ============================================================
+# Key management (boot/key-management)
+# ============================================================
+#
+# Keys are organised by FILE FORMAT: every .nbt is signed with the
+# one Ed25519 pair under security/nbt/keys/, and the code that
+# generates it lives beside the key.  boot/nbt/tools therefore holds
+# no key material and no key-generation code - nbt-sign links these
+# objects and exposes them as `-keygen`.
+#
+# security/common/tools/ is the format-agnostic PEM pair writer
+# shared by every per-format keygen (compiled as a bare object).
+
+KEYMGMT_DIR       := $(ROOT)/boot/key-management
+KEYSEC_COMMON_DIR := $(KEYMGMT_DIR)/security/common
+KEYSEC_NBT_DIR    := $(KEYMGMT_DIR)/security/nbt
+
+KEYSEC_NBT_SRC := \
+$(wildcard $(KEYSEC_NBT_DIR)/tools/*.c) \
+$(wildcard $(KEYSEC_COMMON_DIR)/tools/*.c)
+
+KEYSEC_NBT_OBJ := \
+$(patsubst $(KEYSEC_NBT_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/nbt/%.o,\
+           $(filter $(KEYSEC_NBT_DIR)/tools/%,$(KEYSEC_NBT_SRC))) \
+$(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o,\
+           $(filter $(KEYSEC_COMMON_DIR)/tools/%,$(KEYSEC_NBT_SRC)))
+
+
+
+# ============================================================
+# Freestanding boot-chain crypto (libnbmcrypto.a, from boot/nbm)
+# ============================================================
+#
+# The bootloader's verifier neb_verify_nbt() - including the embedded
+# NBT_TRUSTED_PUBKEY - lives in the one archive boot/nbm builds.
+# nbt-verify links it so its default check IS the routine
+# nebuloader runs; the master test links it for the same reason.
+# Recurse only when a crypto source/header or the nbm Makefile
+# actually changes.
+
+CRYPTO_SRC_DIR := $(ROOT)/boot/nbm
+CRYPTO_LIB     := $(CRYPTO_SRC_DIR)/build/lib/libnbmcrypto.a
+
+CRYPTO_DEPS := \
+$(wildcard $(CRYPTO_SRC_DIR)/security/src/*.c) \
+$(wildcard $(CRYPTO_SRC_DIR)/security/src/*.h) \
+$(wildcard $(CRYPTO_SRC_DIR)/security/include/*.h) \
+$(CRYPTO_SRC_DIR)/Makefile
+
+$(CRYPTO_LIB): $(CRYPTO_DEPS)
+	$(MAKE) -C $(CRYPTO_SRC_DIR) libnbmcrypto
+
+
+
+# ============================================================
+# Output
+# ============================================================
 
 LIB := $(LIB_DIR)/lib$(MODULE_NAME).a
 
+MKNBT     := $(BIN_DIR)/mknbt
+NBT_SIGN  := $(BIN_DIR)/nbt-sign
+NBT_VERIFY := $(BIN_DIR)/nbt-verify
 
-NBT_TEST := $(BIN_DIR)/test_nbt
-
-
-BINARIES := \
-	$(BIN_DIR)/mknbt \
-	$(NBT_TEST)
+NBT_TOOL_BINS := $(MKNBT) $(NBT_SIGN) $(NBT_VERIFY)
 
 
 
 # ============================================================
-# Main Targets
+# Targets
 # ============================================================
 
+.PHONY: all dirs clean rebuild test install verify sign deploy
 
-.PHONY: all clean rebuild test dirs deploy verify install
+all: dirs $(LIB) $(NBT_TOOL_BINS)
 
-
-
-all: dirs $(LIB) $(BINARIES)
+-include $(OBJ:.o=.d)
+-include $(MKNBT_OBJ:.o=.d)
+-include $(NBT_SIGN_OBJ:.o=.d)
+-include $(NBT_VERIFY_OBJ:.o=.d)
 
 
 
 # ============================================================
 # Directory Creation
 # ============================================================
-
 
 dirs:
 	mkdir -p $(OBJ_DIR)
@@ -142,46 +256,22 @@ dirs:
 
 
 # ============================================================
-# Compile Rule
+# Compile EFI runtime objects
 # ============================================================
 
-
-$(OBJ_DIR)/%.o: $(SRC_DIR)/%.c
-
-	mkdir -p $(dir $@)
-
-	$(CC) $(CFLAGS) \
-	-c $< \
-	-o $@
-
-
-$(OBJ_DIR)/tools/%.o: $(TOOLS_DIR)/%.c
-
-	mkdir -p $(dir $@)
-
-	$(CC) $(CFLAGS) \
-	-c $< \
-	-o $@
-
-
-$(TEST_OBJ): $(TEST_SRC)
-
-	mkdir -p $(dir $@)
-
-	$(CC) $(CFLAGS) \
-	-I$(SRC_DIR) \
+$(OBJ_DIR)/src/%.o: $(SRC_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(EFI_CFLAGS) \
 	-c $< \
 	-o $@
 
 
 
 # ============================================================
-# Static Library
+# Build libnbt.a
 # ============================================================
-
 
 $(LIB): $(OBJ)
-
 	$(AR) rcs \
 	$@ \
 	$(OBJ)
@@ -189,66 +279,160 @@ $(LIB): $(OBJ)
 
 
 # ============================================================
-# Tools
+# Compile NBT host tool objects
+# ============================================================
+#
+# One rule per tool, each adding ONLY that tool's private include
+# directory (plus the boot/key-management keygen header for the tool
+# that can generate keys).  Every tool has its own cli.h, so a shared
+# include path on HOST_CFLAGS would cross-wire them silently.
+
+$(OBJ_DIR)/tools/mknbt/src/%.o: $(TOOLS_DIR)/mknbt/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/mknbt/include \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/tools/nbt-sign/src/%.o: $(TOOLS_DIR)/nbt-sign/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/nbt-sign/include \
+	-I$(KEYSEC_NBT_DIR)/tools \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/tools/nbt-verify/src/%.o: $(TOOLS_DIR)/nbt-verify/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/nbt-verify/include \
+	-c $< \
+	-o $@
+
+
+
+# ============================================================
+# Compile shared host tool objects (boot/nbm/tools/common)
 # ============================================================
 
+$(OBJ_DIR)/tools/common/%.o: $(NBM_COMMON_DIR)/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-c $< \
+	-o $@
 
-$(BIN_DIR)/mknbt: \
-	$(OBJ_DIR)/tools/mknbt.o \
-	$(LIB)
 
+
+# ============================================================
+# Compile key-management objects (boot/key-management)
+# ============================================================
+#
+# The keygen objects live under boot/key-management/<side>/<fmt>/tools
+# and are compiled straight into the tool that exposes them - no
+# archive, no copy into boot/nbt.
+
+$(OBJ_DIR)/keymgmt/security/nbt/%.o: $(KEYSEC_NBT_DIR)/tools/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(KEYSEC_NBT_DIR)/tools \
+	-I$(KEYSEC_COMMON_DIR)/tools \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/keymgmt/security/common/%.o: $(KEYSEC_COMMON_DIR)/tools/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(KEYSEC_COMMON_DIR)/tools \
+	-c $< \
+	-o $@
+
+
+
+# ============================================================
+# Build NBT host tools
+# ============================================================
+#
+# mknbt links libnbt.a so the editor and the loader share one
+# implementation of the parser/validator.  nbt-sign additionally
+# links libnbt.a (structural gate before signing) plus the keygen
+# objects; nbt-verify links libnbmcrypto.a so its default check IS
+# the bootloader's verifier.
+
+$(MKNBT): $(MKNBT_OBJ) $(LIB)
 	$(CC) \
 	$^ \
 	-o $@
 
-
-
-# ============================================================
-# Test Runner
-# ============================================================
-
-
-$(NBT_TEST): $(TEST_OBJ) $(LIB)
-
+$(NBT_SIGN): $(NBT_SIGN_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB)
 	$(CC) \
-	$(TEST_OBJ) \
+	$(NBT_SIGN_OBJ) \
+	$(KEYSEC_NBT_OBJ) \
+	$(NBTSIGN_COMMON) \
 	$(LIB) \
+	-lcrypto \
+	-o $@
+
+$(NBT_VERIFY): $(NBT_VERIFY_OBJ) $(NBTVERIFY_COMMON) $(CRYPTO_LIB)
+	$(CC) \
+	$(NBT_VERIFY_OBJ) \
+	$(NBTVERIFY_COMMON) \
+	$(CRYPTO_LIB) \
+	-lcrypto \
 	-o $@
 
 
 
 # ============================================================
-# Run Tests
+# Master test suite (single compiled C binary)
 # ============================================================
+#
+# tests/test_nbt.c is the one NBT test entry point.  It runs the
+# libnbt/libnbmcrypto checks in-process and then exercises the real
+# tool binaries in boot/nbt/build/bin (mknbt, nbt-sign, nbt-verify)
+# as child processes, with positive and negative cases for each.
+# It replaces the old tools/test*.c runners.
 
+MASTER_TEST_SRC := $(ROOT)/tests/test_nbt.c
+MASTER_TEST_BIN := $(INSTALL_TESTS)/test_nbt
 
-test: all
+$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(filter-out -MMD -MP,$(HOST_CFLAGS)) \
+	-I$(SRC_DIR) \
+	-DNBT_BINDIR=\"$(BIN_DIR)\" \
+	-DNBT_SECKEYDIR=\"$(KEYSEC_NBT_DIR)/keys\" \
+	$< \
+	$(NBTSIGN_COMMON) \
+	$(LIB) \
+	$(CRYPTO_LIB) \
+	-lcrypto \
+	-o $@
 
-	@echo ""
-	@echo "================================"
-	@echo " Nebulon NBT Test Suite"
-	@echo "================================"
-	@echo ""
-
-	$(NBT_TEST)
+test: all $(MASTER_TEST_BIN)
+	$(MASTER_TEST_BIN)
 
 
 
 # ============================================================
-# Install tools and tests to Nebulon-OS root
+# Install tools to Nebulon-OS root
 # ============================================================
-
+#
+# The master test is built directly into tests/, so it is not
+# copied here.
 
 install: all
-
 	@echo "Installing NBT tools..."
-	cp $(BIN_DIR)/mknbt $(INSTALL_TOOLS)/mknbt
-
-	@echo "Installing NBT tests..."
-	cp $(NBT_TEST) $(INSTALL_TESTS)/test_nbt
-
+	cp $(MKNBT) $(INSTALL_TOOLS)/mknbt
+	cp $(NBT_SIGN) $(INSTALL_TOOLS)/nbt-sign
+	cp $(NBT_VERIFY) $(INSTALL_TOOLS)/nbt-verify
 	@echo "NBT install complete."
-
 
 
 
@@ -256,9 +440,7 @@ install: all
 # Clean
 # ============================================================
 
-
 clean:
-
 	rm -rf $(OBJ_DIR)
 	rm -rf $(BIN_DIR)
 	rm -rf $(LIB_DIR)
@@ -269,19 +451,38 @@ clean:
 # Full Rebuild
 # ============================================================
 
-
 rebuild: clean all
 
 
 
 # ============================================================
-# Verify nebulon.nbt
+# Signing key (per format - security/nbt/keys/)
 # ============================================================
 
+NBT_KEY ?= $(KEYSEC_NBT_DIR)/keys/signing.priv.pem
+NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
+
+
+
+# ============================================================
+# Sign nebulon.nbt in place
+# ============================================================
+#
+# Any mknbt edit rewrites the table without a signature block, so
+# the boot table must be (re)signed before deployment.
+
+sign: all
+	$(NBT_SIGN) -in $(NBT_FILE) -key $(NBT_KEY)
+
+
+
+# ============================================================
+# Verify nebulon.nbt (structure + signature)
+# ============================================================
 
 verify: all
-
-	$(BIN_DIR)/mknbt list $(ROOT)/boot/nbt/nebulon.nbt
+	$(BIN_DIR)/mknbt list $(NBT_FILE)
+	$(NBT_VERIFY) $(NBT_FILE)
 
 
 
@@ -289,34 +490,41 @@ verify: all
 # Deploy nebulon.nbt to disk image
 #
 # Auto-detects partition 2 GUID from disk image and updates
-# the NBT entry ID to match before deploying.
+# the NBT entry ID to match before deploying.  The table is
+# signed after the edits (edits invalidate any signature) and
+# verified with the bootloader's own verifier before copying.
 # ============================================================
 
 
 IMG ?= $(ROOT)/vm/nebulon.img
 
 
-deploy: verify
+deploy: all
 
 	@echo "Deploying nebulon.nbt..."
 
-	@if [ ! -f $(ROOT)/boot/nbt/nebulon.nbt ]; then \
+	@if [ ! -f $(NBT_FILE) ]; then \
 		echo "Error: nebulon.nbt not found. Create it first with mknbt."; \
 		exit 1; \
 	fi
 
 	@echo "  Auto-detecting partition 2 GUID..."
-	GUID=$$($(BIN_DIR)/mknbt update $(ROOT)/boot/nbt/nebulon.nbt --index 0 --id 2 --disk "$(IMG)" 2>&1 | \
+	GUID=$$($(BIN_DIR)/mknbt update $(NBT_FILE) --index 0 --id 2 --disk "$(IMG)" 2>&1 | \
 	 awk '/Updated GUID/ { gsub(/.*: /, ""); gsub(/\n/, ""); print; exit }'); \
-	$(BIN_DIR)/mknbt update $(ROOT)/boot/nbt/nebulon.nbt --index 0 --nbm "manifest/{$${GUID}}.nbm"; \
-	echo "  NBM path: manifest/{$${GUID}}.nbm"; \
-	$(BIN_DIR)/mknbt list $(ROOT)/boot/nbt/nebulon.nbt
+	$(BIN_DIR)/mknbt update $(NBT_FILE) --index 0 --nbm "manifest/{$${GUID}}.nbm"; \
+	echo "  NBM path: manifest/{$${GUID}}.nbm"
+
+	@echo "  Signing nebulon.nbt (nbt-sign, security/nbt key)..."
+	$(NBT_SIGN) -in $(NBT_FILE) -key $(NBT_KEY)
+
+	$(BIN_DIR)/mknbt list $(NBT_FILE)
+	$(NBT_VERIFY) $(NBT_FILE)
 
 	LOOP_DEV=$$(sudo losetup -Pf --show "$(IMG)"); \
 	PARTITION="$${LOOP_DEV}p1"; \
 	mkdir -p $(ROOT)/boot/build/mnt_efi; \
 	sudo mount "$${PARTITION}" $(ROOT)/boot/build/mnt_efi; \
-	sudo cp -f $(ROOT)/boot/nbt/nebulon.nbt $(ROOT)/boot/build/mnt_efi/EFI/NEBULON/nebulon.nbt; \
+	sudo cp -f $(NBT_FILE) $(ROOT)/boot/build/mnt_efi/EFI/NEBULON/nebulon.nbt; \
 	echo "Deployed: EFI/NEBULON/nebulon.nbt"; \
 	sync; \
 	sudo umount $(ROOT)/boot/build/mnt_efi; \

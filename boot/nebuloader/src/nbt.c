@@ -1,4 +1,5 @@
 #include "nbt.h"
+#include "neb_verify.h"
 
 #include <efi.h>
 #include <efilib.h>
@@ -125,6 +126,31 @@ NbtOpenFromFile(
         FreePool(RawBuffer);
 
         return Status;
+    }
+
+
+
+    /*
+     * ================================================
+     * Verify the boot-table signature (fail closed)
+     * ================================================
+     *
+     * neb_verify_nbt() checks the trailing 160-byte
+     * NEB_SIG_BLOCK against the embedded
+     * NBT_TRUSTED_PUBKEY - the exact check nbt-verify
+     * runs by default.  Unsigned, tampered or
+     * foreign-key-signed tables are refused here,
+     * before a single byte is parsed.
+     */
+
+    if(neb_verify_nbt(
+            (const uint8_t *)RawBuffer,
+            (size_t)Size)
+       != NEB_VERIFY_OK)
+    {
+        FreePool(RawBuffer);
+
+        return EFI_SECURITY_VIOLATION;
     }
 
 

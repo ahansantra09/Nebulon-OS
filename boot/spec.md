@@ -359,7 +359,7 @@ must always be checkable.
 ## 4. NBT — Nebulon Boot Table
 
 **Purpose:** Maps boot entry GUIDs to display names, NBM paths, and priorities.  
-**Versions:** v2.0  
+**Versions:** v2.1  
 **Magic:** `0x5454424E` ("NBTT")
 
 ### 4.1 File Layout
@@ -367,30 +367,35 @@ must always be checkable.
 ```
 Offset    Structure
 ────────  ──────────────────────────────────
-0x0000    NBT_HEADER                     (96 B)
+0x0000    NBT_HEADER                     (72 B)
           NBT_METADATA                  (256 B)
-          NBT_ENTRY[entry_count]        (N×448 B)
+          NBT_ENTRY[entry_count]        (N×352 B)
           String Table                  (variable)
           NBT_SECURITY                  (512 B)
-          NEB_SIG_BLOCK                 (160 B, appended by sign tool)
+          NEB_SIG_BLOCK                 (160 B, appended by nbt-sign)
 ```
 
-### 4.2 NBT_HEADER (96 bytes)
+`table_size` and the CRC-32 cover everything up to and including
+NBT_SECURITY; the NEB_SIG_BLOCK trailer is **not** part of the table
+(it sits outside `table_size`) and is checked by the loader with
+`neb_verify_nbt()` against the embedded `NBT_TRUSTED_PUBKEY`.
+
+### 4.2 NBT_HEADER (72 bytes)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | magic | `0x5454424E` |
 | 0x04 | 2 | version_major | `2` |
-| 0x06 | 2 | version_minor | `0` |
-| 0x08 | 4 | header_size | `96` |
+| 0x06 | 2 | version_minor | `1` |
+| 0x08 | 4 | header_size | `72` |
 | 0x0C | 4 | entry_count | Number of boot entries (≤ 64) |
-| 0x10 | 8 | table_size | Total file size in bytes |
+| 0x10 | 8 | table_size | Size of the table in bytes (excludes the signature trailer) |
 | 0x18 | 8 | flags | File flags (§4.5) |
 | 0x20 | 16 | file_uuid | File unique identifier |
 | 0x30 | 8 | string_table_offset | Byte offset to string table |
 | 0x38 | 4 | string_table_size | Size in bytes |
 | 0x3C | 8 | reserved | Zero-filled |
-| 0x44 | 8 | reserved2 | Zero-filled |
+| 0x44 | 4 | (padding) | Struct alignment padding, zero-filled (inside the 72 B) |
 
 ### 4.3 NBT_METADATA (256 bytes)
 
@@ -404,7 +409,7 @@ Offset    Structure
 | 0x18 | 8 | required_features | Required feature bitfield |
 | 0x20 | 224 | reserved | Zero-filled |
 
-### 4.4 NBT_ENTRY (448 bytes each)
+### 4.4 NBT_ENTRY (352 bytes each)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
@@ -415,14 +420,9 @@ Offset    Structure
 | 0x1C | 4 | name_length | Name length in bytes |
 | 0x20 | 4 | path_offset | NBM path offset into string table |
 | 0x24 | 4 | path_length | Path length in bytes |
-| 0x28 | 4 | ncfg_offset | NCFG path offset (0 = use default) |
-| 0x2C | 4 | ncfg_length | NCFG path length |
-| 0x30 | 8 | load_time_us | Measured load time (microseconds) |
-| 0x38 | 8 | boot_count | Times this entry was booted |
-| 0x40 | 8 | last_boot_time | Last boot timestamp (epoch) |
-| 0x48 | 360 | reserved | Future extensions |
+| 0x28 | 312 | reserved | Future extensions |
 
-**Total: 448 bytes** (aligned to 0x1C0)
+**Total: 352 bytes**
 
 ### 4.5 File Flags
 
@@ -440,19 +440,21 @@ Offset    Structure
 | 0 | ACTIVE | Entry is active and bootable |
 | 1 | DEFAULT | This is the default boot target |
 | 2 | RECOVERY | Recovery entry |
-| 3 | HIDDEN | Entry not shown in boot menu |
 
 ### 4.7 NBT_SECURITY (512 bytes)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | checksum | CRC-32 over header+metadata+entries+strings |
-| 0x04 | 256 | signature | Legacy NXCRYPT signature |
+| 0x04 | 256 | signature | Reserved (not produced or verified) |
 | 0x104 | 252 | reserved | Zero-filled |
 
-> **Note:** The NEB_SIG_BLOCK (§2.1) appended at file end supersedes
-> this legacy security block for new files. The security block is
-> retained for backward compatibility.
+> **Signing:** Field integrity is the external NEB_SIG_BLOCK (§2.1)
+> appended by `nbt-sign` and verified by the loader
+> (`neb_verify_nbt()`) against `NBT_TRUSTED_PUBKEY` — the .nbt
+> format's own Ed25519 pair, from
+> `boot/key-management/security/nbt/keys/`. The in-file signature
+> field stays reserved.
 
 ### 4.8 String Table
 
@@ -462,7 +464,6 @@ by entries via `(offset, length)` pairs.
 | Parameter | Limit |
 |-----------|-------|
 | Max total size | 4096 B |
-| Max single string | 255 B |
 | Encoding | ASCII (UTF-8 compatible) |
 
 ### 4.9 Constraints
@@ -471,10 +472,10 @@ by entries via `(offset, length)` pairs.
 |-----------|-------|
 | Max entries | 64 |
 | Max string table | 4096 B |
-| Header size | 96 B |
+| Header size | 72 B |
 | Metadata size | 256 B |
 | Security size | 512 B |
-| Entry size | 448 B |
+| Entry size | 352 B |
 
 ---
 
@@ -1088,18 +1089,25 @@ For each file loaded during boot:
 | `nbm-verify` | `boot/nbm/tools/nbm-verify/` | `NEB_SIG_BLOCK` / internal-seal verification |
 | `nbm-encrypt` | `boot/nbm/tools/nbm-encrypt/` | AES-256-GCM encryption of `.nbm` |
 | `nbm-decrypt` | `boot/nbm/tools/nbm-decrypt/` | AES-256-GCM decryption of `.nbm.enc` |
+| `nbt-sign` | `boot/nbt/tools/nbt-sign/` | Ed25519 signing of `.nbt` |
+| `nbt-verify` | `boot/nbt/tools/nbt-verify/` | `NEB_SIG_BLOCK` verification of `.nbt` |
 
 > Every NBM tool is built by `make -C boot/nbm` into
-> `boot/nbm/build/bin/`. Shared host code lives in
-> `boot/nbm/tools/common/`; keys and their generation live under
-> `boot/key-management/` (per file format — `security/nbm/` for the
-> signing pair, `encryption/nbm/` for the master key).
-> `nbm-verify` is the standalone verify CLI (by default it runs the
-> bootloader's own verifier against the embedded `TRUSTED_PUBKEY`);
+> `boot/nbm/build/bin/`; the NBT tools by `make -C boot/nbt` into
+> `boot/nbt/build/bin/`. Shared NBM host code lives in
+> `boot/nbm/tools/common/` (compiled into the NBT tools too — one
+> signing implementation); keys and their generation live under
+> `boot/key-management/` (per file format — `security/nbm/` and
+> `security/nbt/` for the signing pairs, `encryption/nbm/` for the
+> master key).
+> `nbm-verify` and `nbt-verify` are the standalone verify CLIs (by
+> default each runs the bootloader's own verifier against the
+> embedded `TRUSTED_PUBKEY` / `NBT_TRUSTED_PUBKEY`);
 > key generation is built in (`nbm-sign -keygen`,
+> `nbt-sign -keygen`,
 > `nbm-encrypt -keygen`). Signing and encryption are host-only —
 > `nebuloader.efi` can neither sign nor encrypt. The complete NBM
-> specification is `boot/nbm/spec.md`.
+> specification is `boot/nbm/spec.md`, the NBT one `boot/nbt/spec.md`.
 
 ### Build Commands
 

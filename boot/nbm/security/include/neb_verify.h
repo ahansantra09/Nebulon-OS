@@ -87,4 +87,10 @@ const char *neb_verify_result_str(NEB_VERIFY_RESULT result);
  * the same anchor used for the external NEB_SIG_BLOCK. */
 const uint8_t *neb_verify_trusted_pubkey(void);
 
+/* The .nbt boot-table anchor (32 bytes): the key nbt-sign signs
+ * boot tables with, embedded here so neb_verify_nbt() and the host
+ * tools can be checked against one another.  One anchor per file
+ * format - this one is NOT the .nbm key. */
+const uint8_t *neb_verify_nbt_trusted_pubkey(void);
+
 #endif /* NEB_VERIFY_H */

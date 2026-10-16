@@ -35,9 +35,17 @@ extern int  ed25519_verify(
  */
 
 /* ============================================================
- * Embedded Trusted Public Key (Ed25519)
+ * Embedded Trust Anchors (Ed25519)
  *
- * Extracted from boot/nbm/security-host/keys/signing.pub.pem
+ * One anchor PER FILE FORMAT - formats never share keys:
+ *
+ *   TRUSTED_PUBKEY      .nbm modules (and .ncfg / .efi)
+ *                       from boot/key-management/security/nbm/keys/
+ *                       signing.pub.pem
+ *   NBT_TRUSTED_PUBKEY  .nbt boot tables
+ *                       from boot/key-management/security/nbt/keys/
+ *                       signing.pub.pem
+ *
  * SHA-256(pubkey)[0..7] = key_id in signature blocks
  * ============================================================ */
 
@@ -46,6 +54,13 @@ static const uint8_t TRUSTED_PUBKEY[32] = {
     0xb0, 0x46, 0xf7, 0x48, 0xa3, 0x1f, 0x71, 0x12,
     0xc2, 0x01, 0x81, 0x75, 0x90, 0x4d, 0x28, 0xd2,
     0xdd, 0x57, 0xd9, 0x47, 0x2e, 0xec, 0x9e, 0xc5
+};
+
+static const uint8_t NBT_TRUSTED_PUBKEY[32] = {
+    0xbc, 0xf5, 0xc9, 0x9c, 0x0d, 0xed, 0x0e, 0x48,
+    0xfa, 0xc0, 0xba, 0xfc, 0x33, 0xf0, 0xd5, 0x54,
+    0xcb, 0xac, 0xd7, 0xb9, 0x05, 0xfc, 0x25, 0xf9,
+    0x3e, 0xaf, 0x36, 0xa1, 0x34, 0x1e, 0x40, 0xd3
 };
 
 /* ============================================================
@@ -67,11 +82,19 @@ neb_verify_trusted_pubkey(void)
 }
 
 
+const uint8_t *
+neb_verify_nbt_trusted_pubkey(void)
+{
+    return NBT_TRUSTED_PUBKEY;
+}
+
+
 static NEB_VERIFY_RESULT
 verify_sig_block(
     const uint8_t *data,
     size_t data_size,
-    const NEB_VERIFY_SIG_BLOCK *sig
+    const NEB_VERIFY_SIG_BLOCK *sig,
+    const uint8_t pubkey[32]
 )
 {
     uint8_t computed_hash[32];
@@ -144,7 +167,7 @@ verify_sig_block(
     if(sig->algorithm == NEB_VERIFY_ALG_ED25519) {
         int rc = ed25519_verify(
             sig->signature,
-            TRUSTED_PUBKEY,
+            pubkey,
             meta_hash,
             32
         );
@@ -194,7 +217,7 @@ neb_verify_nbt(const uint8_t *data, size_t size)
     const NEB_VERIFY_SIG_BLOCK *sig =
         (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
 
-    return verify_sig_block(data, data_size, sig);
+    return verify_sig_block(data, data_size, sig, NBT_TRUSTED_PUBKEY);
 }
 
 
@@ -208,7 +231,7 @@ neb_verify_nbm(const uint8_t *data, size_t size)
     const NEB_VERIFY_SIG_BLOCK *sig =
         (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
 
-    return verify_sig_block(data, data_size, sig);
+    return verify_sig_block(data, data_size, sig, TRUSTED_PUBKEY);
 }
 
 
@@ -230,7 +253,7 @@ neb_verify_ncfg(const uint8_t *data, size_t size)
     const NEB_VERIFY_SIG_BLOCK *sig =
         (const NEB_VERIFY_SIG_BLOCK *)(data + sig_offset);
 
-    return verify_sig_block(data, (size_t)mutable_off, sig);
+    return verify_sig_block(data, (size_t)mutable_off, sig, TRUSTED_PUBKEY);
 }
 
 
@@ -244,7 +267,7 @@ neb_verify_efi(const uint8_t *data, size_t size)
     const NEB_VERIFY_SIG_BLOCK *sig =
         (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
 
-    return verify_sig_block(data, data_size, sig);
+    return verify_sig_block(data, data_size, sig, TRUSTED_PUBKEY);
 }
 
 

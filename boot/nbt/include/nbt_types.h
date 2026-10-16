@@ -16,7 +16,7 @@
  * Phase 1.58 Boot Architecture
  *
  * Internal Format Version:
- * 2.0
+ * 2.1
  */
 
 
@@ -89,7 +89,7 @@ typedef struct
  * Located at offset 0
  * of every .nbt file.
  *
- * Total size: 96 bytes
+ * Total size: 72 bytes
  */
 typedef struct
 {

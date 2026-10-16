@@ -695,9 +695,10 @@ one AES-256 master key that encrypts *every* `.nbm`. Each folder holds
 the key material in `keys/` and the code that generates it in `tools/`,
 which `nbm-sign -keygen` / `nbm-encrypt -keygen` link — so
 `boot/nbm/tools/` contains neither keys nor keygen code. Further
-formats (`.ncfg`, `.nbt`, …) get their own sibling folders when their
-tools gain key generation; today only `nbm` exists. See
-`boot/key-management/README.md`.
+formats (`.ncfg`, …) get their own sibling folders when their
+tools gain key generation; `nbm` and `nbt` exist today (the `.nbt`
+pair lives in `security/nbt/`, keyed by format like everything
+else). See `boot/key-management/README.md`.
 
 The Ed25519 public half must equal the bootloader's embedded `TRUSTED_PUBKEY`
 (`boot/nbm/security/src/neb_verify.c`); `make -C boot/nbm test` asserts this
@@ -787,6 +788,10 @@ NEB_VERIFY_RESULT neb_verify_nbt (const uint8_t *data, size_t size);
 NEB_VERIFY_RESULT neb_verify_nbm (const uint8_t *data, size_t size);
 NEB_VERIFY_RESULT neb_verify_ncfg(const uint8_t *data, size_t size);
 NEB_VERIFY_RESULT neb_verify_efi (const uint8_t *data, size_t size);
+
+/* Embedded trust anchors (one Ed25519 key per file format) */
+const uint8_t *neb_verify_trusted_pubkey(void);      /* .nbm/.ncfg/.efi */
+const uint8_t *neb_verify_nbt_trusted_pubkey(void);  /* .nbt            */
 
 const char *neb_verify_result_str(NEB_VERIFY_RESULT result);
 ```

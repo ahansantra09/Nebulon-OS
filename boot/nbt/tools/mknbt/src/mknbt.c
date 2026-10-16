@@ -1,31 +1,20 @@
 /*
- * ============================================================
- * Nebulon Boot Table Utility
+ * mknbt.c - command implementations for mknbt.
  *
- * Tool:
- * mknbt
- *
- * Purpose:
- * Create and edit .nbt boot tables.
- *
- * Uses:
- * libnbt
- *
- * Specification:
- * Phase 2.1
- * Nebulon Boot Table
- * ============================================================
+ * create / add / remove / update / list on .nbt boot tables through
+ * libnbt.a.  The CLI front end (main, usage, argument parsing) is in
+ * cli.c; this file holds everything that touches table contents.
  */
+
+#include "mknbt.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "../include/nbt.h"
-
-
 
 /*
+ * ------------------------------------------------------------
  * Maximum temporary file size.
  */
 #define MKNBT_BUFFER_SIZE \
@@ -43,150 +32,6 @@ static char g_string_buffer[
 ];
 
 
-
-/*
- * ------------------------------------------------------------
- * Command identifiers
- * ------------------------------------------------------------
- */
-
-typedef enum
-{
-
-    COMMAND_UNKNOWN = 0,
-
-    COMMAND_CREATE,
-
-    COMMAND_ADD,
-
-    COMMAND_REMOVE,
-
-    COMMAND_UPDATE,
-
-    COMMAND_LIST
-
-} COMMAND;
-
-
-
-/*
- * ------------------------------------------------------------
- * CLI context
- * ------------------------------------------------------------
- */
-
-typedef struct
-{
-
-    COMMAND command;
-
-    const char *file;
-
-    const char *name;
-
-    const char *nbm;
-
-    const char *disk;
-
-    const char *guid;
-
-    uint32_t partition_id;
-
-    uint32_t index;
-
-    uint32_t flags;
-
-    int32_t priority;
-
-    uint8_t has_priority;
-
-    uint8_t has_partition_id;
-
-    uint8_t has_guid;
-
-} CLI_CONTEXT;
-
-
-
-/*
- * ------------------------------------------------------------
- * Forward declarations
- * ------------------------------------------------------------
- */
-
-static int
-parse_arguments(
-    int argc,
-    char **argv,
-    CLI_CONTEXT *context
-);
-
-
-
-static int
-command_create(
-    CLI_CONTEXT *context
-);
-
-
-
-static int
-command_add(
-    CLI_CONTEXT *context
-);
-
-
-
-static int
-command_remove(
-    CLI_CONTEXT *context
-);
-
-
-
-static int
-command_update(
-    CLI_CONTEXT *context
-);
-
-
-
-static int
-command_list(
-    CLI_CONTEXT *context
-);
-
-
-
-static int
-load_table(
-    const char *path,
-    NBT_TABLE *table,
-    STRING_TABLE *strings
-);
-
-
-
-static int
-save_table(
-    const char *path,
-    NBT_TABLE *table,
-    STRING_TABLE *strings
-);
-
-
-
-static void
-print_usage(
-    void
-);
-
-
-
-/*
- * Extract partition GUID from GPT disk image.
- * Reads directly from the disk image without external tools.
- */
 static int
 get_partition_guid(
     const char *disk_path,
@@ -295,114 +140,6 @@ check_priority(
  * ------------------------------------------------------------
  */
 
-int
-main(
-    int argc,
-    char **argv
-)
-{
-
-    CLI_CONTEXT context;
-
-
-
-    memset(
-        &context,
-        0,
-        sizeof(context)
-    );
-
-
-
-    if(parse_arguments(
-            argc,
-            argv,
-            &context) != 0)
-    {
-        print_usage();
-        return 1;
-    }
-
-
-
-    switch(context.command)
-    {
-
-        case COMMAND_CREATE:
-            return command_create(
-                &context
-            );
-
-
-
-        case COMMAND_ADD:
-            return command_add(
-                &context
-            );
-
-
-
-        case COMMAND_REMOVE:
-            return command_remove(
-                &context
-            );
-
-
-
-        case COMMAND_UPDATE:
-            return command_update(
-                &context
-            );
-
-
-
-        case COMMAND_LIST:
-            return command_list(
-                &context
-            );
-
-
-
-        default:
-
-            print_usage();
-            return 1;
-
-    }
-
-}
-
-/*
- * ------------------------------------------------------------
- * Print command usage
- * ------------------------------------------------------------
- */
-
-static void
-print_usage(
-    void
-)
-{
-
-    printf("\n");
-    printf("Nebulon Boot Table Utility\n");
-    printf("==========================\n\n");
-
-    printf("Usage:\n\n");
-
-    printf("  mknbt create <file>\n");
-    printf("  mknbt add <file> --name <name> --nbm <path> --priority <n> [--default] [--active] [--recovery]\n");
-    printf("  mknbt update <file> --index <n> [--name <name>] [--nbm <path>] [--priority <n>] [--flags]\n");
-    printf("  mknbt remove <file> --index <n>\n");
-    printf("  mknbt list <file>\n");
-
-    printf("\n");
-
-}
-
-
-
-
 
 /*
  * ------------------------------------------------------------
@@ -490,243 +227,6 @@ check_priority(
  * ------------------------------------------------------------
  */
 
-static int
-parse_arguments(
-    int argc,
-    char **argv,
-    CLI_CONTEXT *context
-)
-{
-
-    if(argc < 3)
-    {
-        return -1;
-    }
-
-
-
-    /*
-     * Determine command
-     */
-
-    if(strcmp(argv[1], "create") == 0)
-    {
-        context->command =
-            COMMAND_CREATE;
-    }
-    else
-    if(strcmp(argv[1], "add") == 0)
-    {
-        context->command =
-            COMMAND_ADD;
-    }
-    else
-    if(strcmp(argv[1], "remove") == 0)
-    {
-        context->command =
-            COMMAND_REMOVE;
-    }
-    else
-    if(strcmp(argv[1], "update") == 0)
-    {
-        context->command =
-            COMMAND_UPDATE;
-    }
-    else
-    if(strcmp(argv[1], "list") == 0)
-    {
-        context->command =
-            COMMAND_LIST;
-    }
-    else
-    {
-        return -1;
-    }
-
-
-
-    /*
-     * Boot table path
-     */
-
-    context->file =
-        argv[2];
-
-
-
-    /*
-     * Parse remaining options
-     */
-
-    for(int i = 3;
-        i < argc;
-        i++)
-    {
-
-        if(strcmp(argv[i], "--name") == 0)
-        {
-
-            if(i + 1 >= argc)
-            {
-                return -1;
-            }
-
-            context->name =
-                argv[++i];
-
-            continue;
-        }
-
-
-
-        if(strcmp(argv[i], "--nbm") == 0)
-        {
-
-            if(i + 1 >= argc)
-            {
-                return -1;
-            }
-
-            context->nbm =
-                argv[++i];
-
-            continue;
-        }
-
-
-
-        if(strcmp(argv[i], "--index") == 0)
-        {
-
-            if(i + 1 >= argc)
-            {
-                return -1;
-            }
-
-            context->index =
-                (uint32_t)
-                strtoul(
-                    argv[++i],
-                    NULL,
-                    10
-                );
-
-            continue;
-        }
-
-
-
-        if(strcmp(argv[i], "--default") == 0)
-        {
-            context->flags |=
-                NBT_ENTRY_DEFAULT;
-
-            continue;
-        }
-
-
-
-        if(strcmp(argv[i], "--active") == 0)
-        {
-            context->flags |=
-                NBT_ENTRY_ACTIVE;
-
-            continue;
-        }
-
-
-
-        if(strcmp(argv[i], "--recovery") == 0)
-        {
-            context->flags |=
-                NBT_ENTRY_RECOVERY;
-
-            continue;
-        }
-
-
-
-        if(strcmp(argv[i], "--priority") == 0)
-        {
-
-            if(i + 1 >= argc)
-            {
-                return -1;
-            }
-
-            context->priority =
-                (int32_t)
-                strtol(
-                    argv[++i],
-                    NULL,
-                    10
-                );
-
-            context->has_priority = 1;
-
-            continue;
-        }
-
-
-
-        if(strcmp(argv[i], "--id") == 0)
-        {
-
-            if(i + 1 >= argc)
-            {
-                return -1;
-            }
-
-            context->partition_id =
-                (uint32_t)
-                strtol(
-                    argv[++i],
-                    NULL,
-                    10
-                );
-
-            context->has_partition_id = 1;
-
-            continue;
-        }
-
-
-
-        if(strcmp(argv[i], "--disk") == 0)
-        {
-
-            if(i + 1 >= argc)
-            {
-                return -1;
-            }
-
-            context->disk = argv[++i];
-
-            continue;
-        }
-
-
-        if(strcmp(argv[i], "--guid") == 0)
-        {
-
-            if(i + 1 >= argc)
-            {
-                return -1;
-            }
-
-            context->guid = argv[++i];
-            context->has_guid = 1;
-
-            continue;
-        }
-
-    }
-
-
-
-    return 0;
-
-}
 
 /*
  * ------------------------------------------------------------
@@ -964,7 +464,7 @@ save_table(
  * ------------------------------------------------------------
  */
 
-static int
+int
 command_create(
     CLI_CONTEXT *context
 )
@@ -1045,7 +545,7 @@ command_create(
  * ------------------------------------------------------------
  */
 
-static int
+int
 command_add(
     CLI_CONTEXT *context
 )
@@ -1326,7 +826,7 @@ command_add(
  * ------------------------------------------------------------
  */
 
-static int
+int
 command_update(
     CLI_CONTEXT *context
 )
@@ -1621,7 +1121,7 @@ command_update(
  * ------------------------------------------------------------
  */
 
-static int
+int
 command_remove(
     CLI_CONTEXT *context
 )
@@ -1714,7 +1214,7 @@ command_remove(
  * ------------------------------------------------------------
  */
 
-static int
+int
 command_list(
     CLI_CONTEXT *context
 )

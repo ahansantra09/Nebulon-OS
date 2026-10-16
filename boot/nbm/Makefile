@@ -334,17 +334,28 @@ $(OBJ_DIR)/tools/common/host/keyfile.o
 # no key material and no key-generation code - nbm-sign and
 # nbm-encrypt just link these objects.
 #
-# New formats (ncfg, nbt, ...) get their own sibling folders; only
-# nbm exists today.
+# security/common/tools/ holds the format-agnostic PEM pair writer
+# shared by every per-format keygen (security/nbm/, security/nbt/,
+# ...); it is compiled here as a bare object, never archived.
+# boot/nbt/Makefile compiles the same sources for nbt-sign.
 
-KEYMGMT_DIR    := $(ROOT)/boot/key-management
-KEYSEC_NBM_DIR := $(KEYMGMT_DIR)/security/nbm
-KEYENC_NBM_DIR := $(KEYMGMT_DIR)/encryption/nbm
+KEYMGMT_DIR       := $(ROOT)/boot/key-management
+KEYSEC_COMMON_DIR := $(KEYMGMT_DIR)/security/common
+KEYSEC_NBM_DIR    := $(KEYMGMT_DIR)/security/nbm
+KEYENC_NBM_DIR    := $(KEYMGMT_DIR)/encryption/nbm
 
-KEYSEC_NBM_SRC := $(wildcard $(KEYSEC_NBM_DIR)/tools/*.c)
+KEYSEC_NBM_SRC := \
+$(wildcard $(KEYSEC_NBM_DIR)/tools/*.c) \
+$(wildcard $(KEYSEC_COMMON_DIR)/tools/*.c)
+
 KEYENC_NBM_SRC := $(wildcard $(KEYENC_NBM_DIR)/tools/*.c)
 
-KEYSEC_NBM_OBJ := $(patsubst $(KEYSEC_NBM_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/nbm/%.o,$(KEYSEC_NBM_SRC))
+KEYSEC_NBM_OBJ := \
+$(patsubst $(KEYSEC_NBM_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/nbm/%.o,\
+           $(filter $(KEYSEC_NBM_DIR)/tools/%,$(KEYSEC_NBM_SRC))) \
+$(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o,\
+           $(filter $(KEYSEC_COMMON_DIR)/tools/%,$(KEYSEC_NBM_SRC)))
+
 KEYENC_NBM_OBJ := $(patsubst $(KEYENC_NBM_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/encryption/nbm/%.o,$(KEYENC_NBM_SRC))
 
 
@@ -580,6 +591,15 @@ $(OBJ_DIR)/keymgmt/security/nbm/%.o: $(KEYSEC_NBM_DIR)/tools/%.c
 	$(CC) \
 	$(HOST_CFLAGS) \
 	-I$(KEYSEC_NBM_DIR)/tools \
+	-I$(KEYSEC_COMMON_DIR)/tools \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/keymgmt/security/common/%.o: $(KEYSEC_COMMON_DIR)/tools/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(KEYSEC_COMMON_DIR)/tools \
 	-c $< \
 	-o $@
 

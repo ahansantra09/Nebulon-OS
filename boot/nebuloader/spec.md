@@ -46,7 +46,8 @@ is missing, the firmware handles the error.
 
 ### Purpose
 
-Full Nebulon boot manager. Reads NBT, resolves NCFG, validates
+Full Nebulon boot manager. Verifies and reads NBT (Ed25519,
+fail-closed), resolves NCFG, validates
 boot configuration, loads and executes NBM modules. Provides
 NVTX logging and NBA splash support.
 
@@ -55,7 +56,7 @@ NVTX logging and NBA splash support.
 | File | Description |
 |---|---|
 | `core/boot.c` | Main `efi_main` entry, NBT/NCFG/NBM orchestration |
-| `src/nbt.c` | NBT UEFI file I/O wrapper |
+| `src/nbt.c` | NBT UEFI file I/O wrapper (verifies the `NEB_SIG_BLOCK` via `neb_verify_nbt` before parsing) |
 | `src/nbm.c` | NBM load/execute wrapper |
 | `src/ncfg.c` | NCFG read/write wrapper |
 | `src/nvtx_wrapper.c` | NVTX logging shim (`calloc`/`malloc`/`free`/`realloc` → `AllocatePool`) |
@@ -68,6 +69,7 @@ NVTX logging and NBA splash support.
 |---|---|
 | `libnbt.a` | NBT parsing/serialization |
 | `libnbm.a` | NBM parsing/relocation/execution |
+| `libnbmcrypto.a` | Freestanding Ed25519/SHA verification (`neb_verify_*`) |
 | `libnvtx.a` | NVTX boot log writer |
 
 ### NBM Context Setup

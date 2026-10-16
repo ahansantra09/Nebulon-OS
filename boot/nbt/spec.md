@@ -4,7 +4,10 @@
 
 The Nebulon Boot Table (NBT) defines the binary `.nbt` file format
 for storing boot entry metadata. It maps GUIDs to display names,
-NBM module paths, and boot priorities.
+NBM module paths, and boot priorities. `.nbt` files are signed with
+Ed25519: `nbt-sign` appends a 160-byte `NEB_SIG_BLOCK` and
+nebuloader refuses to parse a table that does not verify against the
+embedded `NBT_TRUSTED_PUBKEY` (see **Signing** below).
 
 ## File Format
 
@@ -20,7 +23,15 @@ NBM module paths, and boot priorities.
 +---------------------------+
 | NBT_SECURITY              |  512 bytes
 +---------------------------+
+| NEB_SIG_BLOCK (optional)  |  160 bytes   <- appended by nbt-sign
++---------------------------+
 ```
+
+The trailing `NEB_SIG_BLOCK` sits outside the table: `table_size`
+and the CRC-32 cover only the bytes up to and including
+NBT_SECURITY, so the parser/validator accept signed and unsigned
+files identically. Signature verification is a separate,
+fail-closed step.
 
 ## NBT_HEADER
 
@@ -103,8 +114,40 @@ Maximum string size: 4096 bytes.
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
 | 0x00 | 4 | checksum | CRC32 over header+metadata+entries+strings |
-| 0x04 | 256 | signature | Reserved for a future signature (not yet produced or verified) |
+| 0x04 | 256 | signature | Reserved (not produced or verified) |
 | 0x104 | 252 | reserved | Reserved |
+
+## Signing
+
+Field integrity is provided by the external 160-byte `NEB_SIG_BLOCK`
+trailer — the same mechanism and layout as `.nbm` (see
+`boot/nbm/spec.md` §2.2 and `boot/nbm/security/include/neb_verify.h`):
+
+- **`nbt-sign`** validates the file as a real NBT image (magic +
+  `nbt_open`/`nbt_parse`/`nbt_validate` through libnbt.a), signs the
+  whole file with Ed25519 (`data_hash` = SHA-256 of the file) and
+  appends the block. Re-signing replaces an existing valid block; a
+  block whose hash no longer matches its payload (file edited after
+  signing) is refused instead of silently re-signed.
+- **Key:** one Ed25519 pair per file format. `.nbt` files are signed
+  with `boot/key-management/security/nbt/keys/signing.priv.pem`,
+  never the `.nbm` pair. `nbt-sign -keygen <basename>` generates a
+  fresh pair; the bootloader only honours its embedded anchor.
+- **Boot verification:** nebuloader's `NbtOpenFromFile` calls
+  `neb_verify_nbt()` (libnbmcrypto.a) after reading the file and
+  before parsing; unsigned, tampered or foreign-key-signed tables
+  are refused with `EFI_SECURITY_VIOLATION`. The anchor
+  `NBT_TRUSTED_PUBKEY` lives in
+  `boot/nbm/security/src/neb_verify.c` next to the `.nbm` anchor.
+- **`nbt-verify`** runs the same check on a host machine by default
+  (its PASS means the loader will accept the table), or an explicit
+  public key with `-key`.
+- **`mknbt` edits drop signatures:** any `create`/`add`/`remove`/
+  `update` rewrites the table without a trailer — re-sign with
+  `nbt-sign` (or use `make -C boot/nbt sign` / `deploy`, which do
+  it automatically) before booting.
+- The in-file `NBT_SECURITY.signature` field stays reserved; signing
+  lives entirely in the external trailer.
 
 ## Constraints
 
@@ -183,24 +226,74 @@ NBT_ERROR_CODE string_table_load(STRING_TABLE *table, const void *buffer, uint32
 
 ## Tools
 
-### mknbt
+Every tool is a multi-file folder under `boot/nbt/tools/` with its
+private headers in `include/` and sources in `src/` (mirrors the
+`.nbm` tool tree). All are built by `make -C boot/nbt` into
+`boot/nbt/build/bin/`.
 
-Command-line utility for creating and manipulating `.nbt` files.
+### mknbt — `tools/mknbt/{include/mknbt.h,src/cli.c,src/mknbt.c}`
+
+Creates and edits `.nbt` boot tables through libnbt.a — the same
+parser/validator the loader uses:
+
+```bash
+mknbt create <file.nbt>
+mknbt add <file.nbt> --name <name> --nbm <path> --priority <n> [--default] [--active] [--recovery]
+mknbt update <file.nbt> --index <n> [--name <name>] [--nbm <path>] [--priority <n>] [--flags] [--id <disknum> --disk <img>]
+mknbt remove <file.nbt> --index <n>
+mknbt list <file.nbt>
+```
+
+Reading a signed file works unchanged (the trailer lives outside
+the table); writing one drops the stale trailer.
+
+### nbt-sign — `tools/nbt-sign/{include/{cli.h,sign.h},src/{cli.c,sign.c,nbt_sign.c}}`
+
+```bash
+nbt-sign -in <file.nbt> -key <signing.priv.pem> [-out <file>] [-keyver n] [-secver n] [-v]
+nbt-sign -keygen <basename>
+```
+
+Signs a `.nbt` (Ed25519, appends the 160-byte `NEB_SIG_BLOCK`).
+Accepts `.nbt` files only — `.nbm`, NCFG and EFI images are
+rejected by design; the keygen objects come from
+`boot/key-management/security/nbt/tools/` (+ the shared PEM writer
+in `security/common/tools/`).
+
+### nbt-verify — `tools/nbt-verify/{include/{cli.h,verify.h},src/{cli.c,verify.c,nbt_verify.c}}`
+
+```bash
+nbt-verify <file.nbt> [-key <signing.pub.pem>] [-v]
+```
+
+Default check is the bootloader's own `neb_verify_nbt()` (it links
+libnbmcrypto.a), so PASS here means nebuloader.efi will accept the
+table. `-key` verifies against an explicit public key instead.
+NBT has no internal in-file seal, so there is no `-internal` mode.
 
 ## Tests
 
 One master suite, `tests/test_nbt.c`, compiled and run by
-`make -C boot/nbt test`: format constants pinned to this spec, the
-freestanding memory primitives, a CRC-32 known-answer, parse/validate
-accept-and-reject cases, and a full write -> open -> parse -> validate
--> get_entry round-trip. It replaces the old scattered
-`tools/test*.c` runners.
+`make -C boot/nbt test`. Part A runs in-process against the
+libraries: format constants pinned to this spec, the freestanding
+memory primitives, a CRC-32 known-answer, parse/validate
+accept-and-reject cases, a full write → open → parse → validate →
+get_entry round-trip, and signing (repo key == `NBT_TRUSTED_PUBKEY`,
+tamper/unsigned/foreign-key rejection, per-format anchor separation,
+and a signed file running the exact loader sequence). Part B runs
+the real tool binaries (`mknbt`, `nbt-sign`, `nbt-verify`) as child
+processes with positive and negative cases for each — including
+keygen, idempotent re-signing, tamper refusal and format-ownership
+gates. It replaces the old `tools/test*.c` runners.
 
 ## Build
 
 ```bash
-make          # Build libnbt.a + mknbt
+make          # Build libnbt.a + mknbt + nbt-sign + nbt-verify
 make test     # Build and run the master test suite
+make sign     # Sign nebulon.nbt in place
+make verify   # List + verify nebulon.nbt (structure + signature)
+make deploy   # Update GUID/NBM path, re-sign, verify, copy to image
 make clean    # Clean build artifacts
 make rebuild  # Full rebuild
 ```

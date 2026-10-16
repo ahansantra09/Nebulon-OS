@@ -7,7 +7,7 @@ This document describes how to build, test, deploy, sign, encrypt, and run the N
 ```
 Transferer (BOOTX64.EFI)
   └─→ nebuloader.efi (Ed25519 verified)
-        └─→ NBT (boot table, parsed)
+        └─→ NBT (boot table, signature verified + parsed)
               └─→ NCFG (boot config, parsed)
                     └─→ NBM modules (each verified + loaded + executed)
                           └─→ NVTX logging (all events recorded)
@@ -15,7 +15,7 @@ Transferer (BOOTX64.EFI)
 
 **Transferer**: UEFI application, root of trust, not signed itself. Loads and verifies nebuloader.efi.
 
-**nebuloader.efi**: Signed boot loader. Parses NBT, NCFG, loads and executes NBM modules.
+**nebuloader.efi**: Signed boot loader. Verifies and parses NBT and NCFG, loads and executes NBM modules.
 
 **NBT** (Nebulon Boot Table): Binary table defining boot entries (name, path, priority, flags, signature).
 
@@ -49,7 +49,7 @@ boot/
 
 ```bash
 # Build libraries first (order matters)
-cd boot/nbt && make          # NBT library + mknbt tool
+cd boot/nbt && make          # NBT library + mknbt / nbt-sign / nbt-verify
 cd boot/nbm && make          # NBM library + mknbm tool + modules
 cd boot/ncfg && make         # NCFG library + mkncfg tool + tests
 
@@ -61,7 +61,7 @@ cd boot/nebuloader && make   # transferer + nebuloader.efi (auto-signed)
 
 | Component | Command | Produces |
 |-----------|---------|----------|
-| NBT | `cd boot/nbt && make` | `build/lib/libnbt.a`, `build/bin/mknbt` |
+| NBT | `cd boot/nbt && make` | `build/lib/libnbt.a`, `build/bin/mknbt`, `build/bin/nbt-sign`, `build/bin/nbt-verify` |
 | NBM | `cd boot/nbm && make` | `build/lib/libnbm.a`, `build/bin/mknbm`, `build/bin/*.nbm` |
 | NCFG | `cd boot/ncfg && make` | `build/lib/libncfg.a`, `build/bin/mkncfg`, `build/bin/test_ncfg` |
 | Nebuloader | `cd boot/nebuloader && make` | `build/BOOTX64.EFI`, `build/nebuloader.efi` |
@@ -78,7 +78,7 @@ make BUILD_MODE=debug   # Debug (serial debug output enabled)
 ## Testing
 
 ```bash
-cd boot/nbt && make test       # NBT master test suite
+cd boot/nbt && make test       # NBT master test suite (library + tool checks)
 cd boot/ncfg && make test      # NCFG tests (69 tests)
 cd boot/nbm && make test       # NBM master suite incl. security (107 checks)
 ```
@@ -108,33 +108,42 @@ qemu-system-x86_64 \
 ## Key Management
 
 Keys are organised by **file format**, not by tool or by individual
-file: one Ed25519 pair signs *every* `.nbm`, one AES-256 master key
-encrypts *every* `.nbm`. Both live under `boot/key-management/`, each
-beside the code that generates it:
+file: one Ed25519 pair signs *every* `.nbm`, another Ed25519 pair
+signs *every* `.nbt`, and one AES-256 master key encrypts *every*
+`.nbm`. All live under `boot/key-management/`, each beside the code
+that generates it:
 
 ```text
 boot/key-management/
-├── security/nbm/
-│   ├── keys/    signing.priv.pem (0600), signing.pub.pem
-│   └── tools/   keygen.c/h            (linked into nbm-sign)
+├── security/
+│   ├── common/tools/  pem.c/h                  (shared PEM pair writer)
+│   ├── nbm/
+│   │   ├── keys/    signing.priv.pem (0600), signing.pub.pem
+│   │   └── tools/   keygen.c/h                (linked into nbm-sign)
+│   └── nbt/
+│       ├── keys/    signing.priv.pem (0600), signing.pub.pem
+│       └── tools/   keygen.c/h                (linked into nbt-sign)
 └── encryption/nbm/
     ├── keys/    encryption.key
     └── tools/   keygen.c/h, nbkm_keyfile.c/h   (linked into nbm-encrypt)
 ```
 
-`nbm-sign -keygen` and `nbm-encrypt -keygen` link those objects;
-`boot/nbm/tools/` holds no key material and no keygen code. Further
-formats (`.ncfg`, `.nbt`, …) get their own sibling folders when their
-tools gain key generation; today only `nbm` exists.
+`nbm-sign -keygen`, `nbt-sign -keygen` and `nbm-encrypt -keygen`
+link those objects; `boot/nbm/tools/` and `boot/nbt/tools/` hold no
+key material and no key-generation code. Further formats (`.ncfg`, …)
+get their own sibling folders when their tools gain key generation;
+`nbm` and `nbt` exist today.
 
 ## Signing
 
-Signing is NBM-only and lives in `boot/nbm/tools/nbm-sign/`. **Never** sign in
+Signing is per file format: `boot/nbm/tools/nbm-sign/` owns `.nbm`,
+`boot/nbt/tools/nbt-sign/` owns `.nbt`. **Never** sign in
 component Makefiles — and never in the bootloader: `boot/nbm/security/` is
 verify-only, so `nebuloader.efi` can never sign.
 
 ```bash
 make -C boot/nbm      # builds every NBM tool into boot/nbm/build/bin/
+make -C boot/nbt      # builds mknbt / nbt-sign / nbt-verify into boot/nbt/build/bin/
 ```
 
 ### Manual Signing
@@ -144,28 +153,42 @@ boot/nbm/build/bin/nbm-sign \
   -key boot/key-management/security/nbm/keys/signing.priv.pem \
   -in  <module>.nbm \
   -out <module>.nbm
+
+boot/nbt/build/bin/nbt-sign \
+  -key boot/key-management/security/nbt/keys/signing.priv.pem \
+  -in  <table>.nbt
 ```
 
-`nbm-sign` accepts `.nbm` files only: NBT, NCFG, NVTX and EFI images are
-rejected by design. The Ed25519 signature covers the whole image and is
-appended as a 160-byte `NEB_SIG_BLOCK`; an existing valid block is replaced,
-so re-signing is idempotent. `-keygen <basename>` creates a fresh
-`<basename>.priv.pem` (mode 0600) + `<basename>.pub.pem` pair.
+Each tool accepts its own format's files only: `nbm-sign` rejects
+NBT/NCFG/NVTX/EFI images and `nbt-sign` rejects `.nbm` and everything
+else — the formats do not share tools or keys. The Ed25519 signature
+covers the whole file and is appended as a 160-byte `NEB_SIG_BLOCK`;
+an existing valid block is replaced, so re-signing is idempotent.
+`-keygen <basename>` creates a fresh `<basename>.priv.pem` (mode
+0600) + `<basename>.pub.pem` pair. Editing a table with `mknbt`
+drops its signature — re-sign (or `make -C boot/nbt sign` /
+`make -C boot/nbt deploy`) before booting.
 
 ### Verification
 
-`nbm-verify` is the standalone verify CLI. By default it runs the
-bootloader's own verifier (`neb_verify_nbm()` against the embedded
-`TRUSTED_PUBKEY`), so PASS means `nebuloader.efi` will accept the image:
+`nbm-verify` and `nbt-verify` are the standalone verify CLIs. By
+default each runs the bootloader's own verifier (`neb_verify_nbm()`
+/ `neb_verify_nbt()` against the embedded `TRUSTED_PUBKEY` /
+`NBT_TRUSTED_PUBKEY`), so PASS means `nebuloader.efi` will accept the
+file:
 
 ```bash
 boot/nbm/build/bin/nbm-verify <module>.nbm
 boot/nbm/build/bin/nbm-verify <module>.nbm -key boot/key-management/security/nbm/keys/signing.pub.pem
 boot/nbm/build/bin/nbm-verify <module>.nbm -key boot/key-management/security/nbm/keys/signing.pub.pem -internal
+
+boot/nbt/build/bin/nbt-verify <table>.nbt
+boot/nbt/build/bin/nbt-verify <table>.nbt -key boot/key-management/security/nbt/keys/signing.pub.pem
 ```
 
-The trust chain itself is enforced in the bootloader (`libnbm` / `neb_verify`);
-see `boot/nbm/spec.md` Part 2.
+NBM and NBT are verified cryptographically before use — in the
+bootloader (`libnbm` / `neb_verify`); see `boot/nbm/spec.md` Part 2
+and `boot/nbt/spec.md`.
 
 ## Encryption
 
@@ -221,13 +244,19 @@ nebulon.img (25 GB)
 ### NBT
 
 ```bash
-boot/nbt/build/bin/mknbt \
-  -o output.nbt \
-  -e "EntryName" -p "\EFI\NEBULON\Module.nbm" -a -r \
-  -e "Recovery" -p "\EFI\NEBULON\Recovery.nbm" -r
+boot/nbt/build/bin/mknbt create output.nbt
+boot/nbt/build/bin/mknbt add output.nbt \
+  --name "Nebulon"  --nbm "manifest/Nebulon_OS.nbm" --priority 1 --active
+boot/nbt/build/bin/mknbt add output.nbt \
+  --name "Recovery" --nbm "manifest/Recovery.nbm"   --priority -1 --recovery
+boot/nbt/build/bin/nbt-sign \
+  -key boot/key-management/security/nbt/keys/signing.priv.pem \
+  -in  output.nbt
 ```
 
-Options: `-a` = ACTIVE, `-r` = REQUIRED, `-i` = INIT, `-d` = DEFAULT, `-e` = ENTRY, `-p` = PATH
+Entry flags: `--active`, `--default`, `--recovery`. Editing an
+existing table: `mknbt update|remove|list <file.nbt>` (re-sign after
+any edit).
 
 ### NBM
 
@@ -261,7 +290,7 @@ Update both the VERSION file AND the source defines when bumping versions.
 
 - **Freestanding code**: No stdlib, no OpenSSL, no heap. Only `<stdint.h>`, `<string.h>` equivalents.
 - **UEFI targets**: Code compiles against gnu-efi headers with `-ffreestanding -fshort-wchar -mno-red-zone`.
-- **No sign/encrypt in the bootloader**: sign/encrypt exist only in the host tools under `boot/nbm/tools/` (`nbm-sign`, `nbm-encrypt`, `nbm-decrypt`). `boot/nbm/security/` is verify-only and `boot/nbm/encryption/` is decrypt-only, so `nebuloader.efi` can never sign or encrypt.
+- **No sign/encrypt in the bootloader**: sign/encrypt exist only in the host tools under `boot/nbm/tools/` (`nbm-sign`, `nbm-encrypt`, `nbm-decrypt`) and `boot/nbt/tools/` (`nbt-sign`). `boot/nbm/security/` is verify-only and `boot/nbm/encryption/` is decrypt-only, so `nebuloader.efi` can never sign or encrypt.
 - **Ed25519 signatures**: 64-byte signatures. NEB_SIG_BLOCK is 160 bytes (magic + key_id + sig + secver).
 - **NVTX logging only**: Production builds have zero serial output. All diagnostics go to NVTX files on disk.
 - **Debug builds**: Use `BUILD_MODE=debug` to enable serial debug output via `DBG_PUTS` macros.
