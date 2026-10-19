@@ -1,5 +1,11 @@
-vm/
+# Historical note: a legacy `vm/` directory used to hold a checked-in
+# VM image; it no longer exists.  The VM *module* sources live in vm/
+# (tracked) while the runtime image + queue live in VM/ (ignored).
+VM/
+TPM/
 *.img
+vm/build/
+tpm/build/
 kernel/build/
 kernel/nbkrnl.nkrn
 
