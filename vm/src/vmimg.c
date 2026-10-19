@@ -1,5 +1,5 @@
 /*
- * vmimg.c - GPT image creation and verification for VM/Nebulon.img.
+ * vmimg.c - GPT image creation and verification for vm/Nebulon.img.
  *
  * Everything is written with explicit little-endian byte stores so
  * the layout does not depend on host struct packing.  The image is

@@ -24,7 +24,7 @@ Dependencies:
 
 | Tool | Purpose |
 |---|---|
-| `mkvmimg` | Create / verify / inspect `VM/Nebulon.img` |
+| `mkvmimg` | Create / verify / inspect `vm/Nebulon.img` |
 | `job` | Deferred job queue: `queue`, `push`, `list`, `clear` |
 
 Both live in `vm/tools/<tool>/` (per-tool folder convention), are
@@ -34,7 +34,7 @@ built by `vm/Makefile`, and are installed into the repository-root
 ```
 make -C vm tools      # build both tools
 make -C vm test       # build + run the master suite (tests/test_vm)
-make -C vm image      # create VM/Nebulon.img if it does not exist
+make -C vm image      # create vm/Nebulon.img if it does not exist
 make -C vm install    # install mkvmimg + job into tools/
 ```
 
@@ -42,12 +42,12 @@ Environment overrides (used by tests; defaults shown):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NEBVM_QUEUE_DIR` | `./VM/queue` | queue state directory |
-| `NEBVM_IMAGE` | `./VM/Nebulon.img` | image targeted by `job push` |
+| `NEBVM_QUEUE_DIR` | `./vm/queue` | queue state directory |
+| `NEBVM_IMAGE` | `./vm/Nebulon.img` | image targeted by `job push` |
 
 ---
 
-# 2. Disk image (`VM/Nebulon.img`)
+# 2. Disk image (`vm/Nebulon.img`)
 
 ## 2.1 Capacity decision (user-recorded)
 
@@ -172,7 +172,7 @@ the named virtual partition and is never a host mount path.
 
 ## 4.2 Storage
 
-Default `./VM/queue` (env `NEBVM_QUEUE_DIR`), mode 0700:
+Default `./vm/queue` (env `NEBVM_QUEUE_DIR`), mode 0700:
 
 ```
 <dir>/state            next job id

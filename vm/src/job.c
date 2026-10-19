@@ -1,9 +1,9 @@
 /*
  * job.c - deferred job queue: staging, conflict resolution and the
- * push pipeline for VM/Nebulon.img.
+ * push pipeline for vm/Nebulon.img.
  *
  * Queue storage: one key=value file per job under the queue
- * directory (default ./VM/queue, env NEBVM_QUEUE_DIR).  Every store
+ * directory (default ./vm/queue, env NEBVM_QUEUE_DIR).  Every store
  * is a write-tmp + rename, so a killed process never leaves a torn
  * job file.  Stored states are QUEUED / RUNNING / SUCCEEDED /
  * FAILED; READY and CONFLICT are COMPUTED from the stored set (a
@@ -59,7 +59,7 @@ job_queue_dir_default(void)
 {
     const char *env = getenv("NEBVM_QUEUE_DIR");
 
-    return (env != NULL && env[0] != '\0') ? env : "./VM/queue";
+    return (env != NULL && env[0] != '\0') ? env : "./vm/queue";
 }
 
 const char *
@@ -67,7 +67,7 @@ job_image_default(void)
 {
     const char *env = getenv("NEBVM_IMAGE");
 
-    return (env != NULL && env[0] != '\0') ? env : "./VM/Nebulon.img";
+    return (env != NULL && env[0] != '\0') ? env : "./vm/Nebulon.img";
 }
 
 static void

@@ -37,8 +37,8 @@ job_usage(const char *prog)
            "are\n");
     printf("reported and left unexecuted by 'job push'.\n");
     printf("\n");
-    printf("Queue directory: ./VM/queue  (env NEBVM_QUEUE_DIR)\n");
-    printf("Image path     : ./VM/Nebulon.img  (env NEBVM_IMAGE)\n");
+    printf("Queue directory: ./vm/queue  (env NEBVM_QUEUE_DIR)\n");
+    printf("Image path     : ./vm/Nebulon.img  (env NEBVM_IMAGE)\n");
 }
 
 int

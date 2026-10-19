@@ -4,7 +4,7 @@
  *
  * Runs entirely against temporary images and an isolated temporary
  * queue directory; it never touches the host's real disks and never
- * touches the repository's VM/Nebulon.img.  Tool child processes
+ * touches the repository's vm/Nebulon.img.  Tool child processes
  * are driven through env NEBVM_QUEUE_DIR / NEBVM_IMAGE.
  *
  * Build: make -C vm test   ->  tests/test_vm

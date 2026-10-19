@@ -13,7 +13,7 @@
 #
 # Builds the two host tools:
 #
-#   mkvmimg  create/verify/inspect VM/Nebulon.img (GPT, sparse)
+#   mkvmimg  create/verify/inspect vm/Nebulon.img (GPT, sparse)
 #   job      deferred job queue: queue / push / list / clear
 #
 # plus the master test suite (tests/test_vm).  Host-only: no
@@ -101,10 +101,10 @@ test: tools $(TESTBIN)
 # Create the repository VM image if it does not exist yet (sparse;
 # never recreated implicitly, because that would discard files
 # already pushed into the EFI partition).
-IMAGE := $(ROOT)/VM/Nebulon.img
+IMAGE := $(ROOT)/vm/Nebulon.img
 
 image: tools
-	@mkdir -p $(ROOT)/VM
+	@mkdir -p $(ROOT)/vm
 	@if [ -f $(IMAGE) ]; then \
 	    echo "$(IMAGE) already exists (use mkvmimg verify to check)"; \
 	else \

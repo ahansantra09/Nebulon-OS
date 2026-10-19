@@ -1,7 +1,9 @@
-# Historical note: a legacy `vm/` directory used to hold a checked-in
-# VM image; it no longer exists.  The VM *module* sources live in vm/
-# (tracked) while the runtime image + queue live in VM/ (ignored).
-VM/
+# Runtime artifacts live alongside their module sources (there is no
+# separate capitalised VM/ directory): the sparse disk image, the
+# persistent job queue and per-module build output are all ignored,
+# while vm/ and tpm/ sources stay tracked.
+vm/queue/
+vm/Nebulon.img
 TPM/
 *.img
 vm/build/

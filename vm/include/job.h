@@ -26,7 +26,7 @@
  *   SUCCEEDED pushed (or already present with identical content)
  *   FAILED    last push attempt failed; retried by the next push
  *
- * Storage layout (default ./VM/queue, env NEBVM_QUEUE_DIR):
+ * Storage layout (default ./vm/queue, env NEBVM_QUEUE_DIR):
  *
  *   <dir>/state            next job id
  *   <dir>/job-000001.job   one key=value file per job

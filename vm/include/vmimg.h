@@ -6,7 +6,7 @@
  * vm/include/vmimg.h
  *
  * Purpose:
- * Create and verify VM/Nebulon.img - a GPT-partitioned sparse
+ * Create and verify vm/Nebulon.img - a GPT-partitioned sparse
  * disk image with exactly two partitions:
  *
  *   EFI     1 GiB   ESP type GUID, FAT32 formatted at creation
