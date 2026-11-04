@@ -1,6 +1,6 @@
 # Nebulon Engineering Specification (NES)
 
-# Phase VM — VM Disk Image, Deferred Job Queue
+# Phase VM — VM Disk Image, Deferred Job Queue, Software Virtual TPM
 
 Version: 1.0.0
 
@@ -10,13 +10,16 @@ Dependencies:
 
 * Phase 4.6 — Master Boot Flow Specification (partition expectations
   of the boot chain are *not* modified by this phase)
-* Host toolchain: C17 compiler, OpenSSL (SHA-256, CSPRNG), POSIX
+* Host toolchain: C17 compiler, OpenSSL (SHA-256, CSPRNG, Ed25519),
+  POSIX
 
 > **Scope.** This phase is host-side tooling only. It creates and
-> verifies the development VM disk image, and provides the deferred
-> job queue that stages host-file → virtual-partition copies.
-> Nothing here runs inside Nebulon, nothing here is part of the
-> boot chain, and nothing here ever mounts a partition.
+> verifies the development VM disk image, provides the deferred job
+> queue that stages host-file → virtual-partition copies, and holds
+> the deliberately small software virtual TPM (a named-key store —
+> **not** a hardware TPM). Nothing here runs inside Nebulon, nothing
+> here is part of the boot chain, and nothing here ever mounts a
+> partition.
 
 ---
 
@@ -26,16 +29,18 @@ Dependencies:
 |---|---|
 | `mkvmimg` | Create / verify / inspect `vm/Nebulon.img` |
 | `job` | Deferred job queue: `queue`, `push`, `list`, `clear` |
+| `tpm` | Software virtual TPM: `key add`, `key list`, `key remove`, `verify` (NOT hardware) |
 
-Both live in `vm/tools/<tool>/` (per-tool folder convention), are
-built by `vm/Makefile`, and are installed into the repository-root
-`tools/` directory by `make -C vm install`.
+All three live in `vm/tools/<tool>/` (per-tool folder convention),
+are built by `vm/Makefile`, and are installed into the
+repository-root `tools/` directory by `make -C vm install`.
 
 ```
-make -C vm tools      # build both tools
-make -C vm test       # build + run the master suite (tests/test_vm)
+make -C vm tools      # build all three tools
+make -C vm test       # build + run both suites (tests/test_vm,
+                      #   tests/test_tpm)
 make -C vm image      # create vm/Nebulon.img if it does not exist
-make -C vm install    # install mkvmimg + job into tools/
+make -C vm install    # install mkvmimg, job and tpm into tools/
 ```
 
 Environment overrides (used by tests; defaults shown):
@@ -44,6 +49,7 @@ Environment overrides (used by tests; defaults shown):
 |---|---|---|
 | `NEBVM_QUEUE_DIR` | `./vm/queue` | queue state directory |
 | `NEBVM_IMAGE` | `./vm/Nebulon.img` | image targeted by `job push` |
+| `NEB_VTPM_DIR` | `./vm/tpm-state` | virtual TPM state directory |
 
 ---
 
@@ -277,7 +283,9 @@ filesystem and never formats SYSTEM.
 
 ---
 
-# 5. Tests (`make -C vm test` → `tests/test_vm`)
+# 5. Tests (`make -C vm test` → `tests/test_vm` + `tests/test_tpm`)
+
+## 5.1 VM master suite (`vm/tests/test_vm.c`, 123 checks)
 
 Master suite `vm/tests/test_vm.c` (123 checks, all passing):
 CRC-32 known-answer; GUID constants; geometry constants; path
@@ -294,3 +302,154 @@ plan pre-flight; interrupted (`RUNNING`) push recovery; on-disk
 overwrite protection; safe retry after `FAILED`. All images and
 queues live under a per-run `mkdtemp` directory; the host's real
 disks are never touched and the repository image is never used.
+
+## 5.2 TPM suite
+
+See §7 for `vm/tests/test_tpm.c` (115 checks).
+
+---
+
+# 6. Software virtual TPM (`tpm`)
+
+A deliberately tiny named-key store, living in the same module as
+the image and queue tools. Sources: `vm/src/vtpm.c` +
+`vm/include/vtpm.h`, tool: `vm/tools/tpm/`.
+
+## 6.1 What this is (and is not)
+
+`tpm` is a **software emulator** of a small subset of TPM-like key
+management. It is **not** hardware, and the tool says so in its help
+text and on every `verify`:
+
+- Keys are ordinary files in a private host directory. Anyone with
+  file access (host administrator, backup agent, malware) can read
+  or replace them.
+- There is **no** attestation, **no** protection against a host
+  attacker, and **no** secrecy beyond file permissions.
+- It does **not** modify, extend or hook the boot chain; it never
+  touches the firmware, the kernel, the VM image or the queue.
+
+What it *does* provide:
+
+| Property | How |
+|---|---|
+| Persistent named keys | text index + per-key files, atomic writes (tmp + rename) |
+| Isolated state dir | `0700` directory + `0700` `keys/` subdir |
+| Restrictive file modes | private `0600`, public `0644`, index `0600` — set *and checked* |
+| Duplicate-name rejection | index scan before any write; nothing is written on rejection |
+| Fail-safe on corruption | unparseable index ⇒ every operation fails with a clear error; no partial writes, no partial listings |
+| Removal without dangling entries | the index is rewritten before the key files are unlinked |
+| No secrets in output | key material is never printed; only names, SHA-256 fingerprints and timestamps (test-verified against the file bytes) |
+
+## 6.2 Key material
+
+One key type only: an **Ed25519 pair**, PKCS#8 PEM (same encoding
+convention as `boot/key-management/security/common/tools/pem.c`).
+There is no wrapping/unwrapping, no storage keys, no key hierarchy.
+
+Key names: `[A-Za-z0-9._-]{1,64}`, no leading dot (no hidden files,
+no path trickery — `/` and `..` are rejected by construction).
+
+`key_id` follows the repository convention: first 8 bytes of
+SHA-256 of the SubjectPublicKeyInfo DER, hex-encoded to 16
+characters. It is a hash, not material.
+
+## 6.3 State layout
+
+```
+<state dir>/index                  name|key_id|created       (0600)
+<state dir>/keys/                                               (0700)
+<state dir>/keys/<name>.priv.pem   Ed25519 private           (0600)
+<state dir>/keys/<name>.pub.pem    Ed25519 public            (0644)
+```
+
+State directory: env `NEB_VTPM_DIR`, default `./vm/tpm-state`.
+
+Index rules (all enforced on load; any violation ⇒ "state corrupt"):
+
+- exactly 3 `|`-separated fields per line;
+- key_id exactly 16 lowercase hex characters;
+- `created` non-empty and shorter than 32 bytes;
+- names re-validated against the character rules;
+- no name listed twice.
+
+## 6.4 Commands
+
+```
+tpm key add <name>
+tpm key list
+tpm key remove <name>
+tpm verify
+tpm help
+```
+
+- `key add` — generates the pair, writes `keys/<name>.priv.pem`
+  (0600) and `keys/<name>.pub.pem` (0644), then appends the index
+  record atomically. Duplicate names are rejected without touching
+  the store; a failed index write rolls the key files back.
+  Missing/invalid arguments ⇒ usage, exit 1.
+- `key list` — names, fingerprints, timestamps. A corrupt store
+  yields an error, never a partial list. Never creates the store.
+- `key remove` — rewrites the index first (a crash can only orphan
+  key files, never leave an index entry whose files are gone), then
+  unlinks both PEM files. Unknown or invalid names are refused
+  without touching the store.
+- `verify` — whole-store health check: the directory exists and is
+  a directory, permissions are not wider than 0700/0600, the index
+  parses, and every listed key file exists with the right mode.
+  Exit 0 healthy, 1 otherwise (including "no store yet"). Prints
+  the software-emulator disclaimer first.
+
+## 6.5 Honest guarantees and limits
+
+Guaranteed:
+
+- Rejected operations write nothing (duplicate names, validation
+  failures, corrupt stores, uncreatable state paths).
+- Corrupted stores fail closed: clear error, no guessing, no silent
+  repair, no partial inventory.
+- Key material never appears in any output stream (test-verified by
+  scanning every byte the tool ever printed against the actual PEM
+  bodies).
+- Permissions are created restrictive (0700/0600/0644) and
+  *checked*: wider ⇒ `verify` fails with the exact reason.
+- The boot chain, the VM image and the job queue are untouched by
+  this module.
+
+Explicitly **not** guaranteed:
+
+- No protection against a host attacker (root or malware with file
+  access wins completely — they can replace keys, the index, or the
+  tool itself).
+- No attestation, no sealing to platform state, no PCRs.
+- No key hierarchy (EK/SRK/Seal), no NV indexes, no HMAC sessions,
+  no protected export, no wrap layer — this is a named-key store,
+  nothing more.
+- No protection against power-loss mid-add beyond atomic file
+  replaces: an interrupted `add` either leaves no trace or leaves
+  the new key present with its index record; an interrupted
+  `remove` can leave orphan key files (invisible to the index,
+  harmless).
+- Permission *enforcement* (that a non-root attacker cannot read
+  0600 files) is not testable in a root test environment — only the
+  *reporting* of wrong modes is exercised.
+
+---
+
+# 7. TPM tests (`make -C vm test` → `tests/test_tpm`)
+
+`vm/tests/test_tpm.c` (115 checks, all passing) runs entirely
+against temporary directories under `/tmp/opencode` via
+`NEB_VTPM_DIR`; it never touches the repository, the VM image, the
+queue or the boot chain. Coverage: help/verify wording (software /
+NOT hardware / boot chain / host-attacker disclaimers), file modes
+(0700/0600/0644), index record shape (3 fields, 16 hex chars),
+duplicate rejection with a no-write proof, name validation,
+permission-widening reports (state dir, keys dir, private key,
+index), corrupt-index fail-safe for verify/list/add/remove,
+duplicated-index-record detection, missing-key-file detection,
+remove semantics (files gone, index updated, unknown/invalid names
+refused, a removed name reusable), uncreatable state path (file in
+the way), persistence across processes, default-directory
+behaviour, the CLI surface, and a final scan of every byte ever
+printed by the tool against the actual PEM bodies.

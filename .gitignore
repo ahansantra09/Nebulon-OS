@@ -1,13 +1,12 @@
 # Runtime artifacts live alongside their module sources (there is no
 # separate capitalised VM/ directory): the sparse disk image, the
-# persistent job queue and per-module build output are all ignored,
-# while vm/ and tpm/ sources stay tracked.
+# persistent job queue, the software-vTPM state and build output are
+# all ignored, while vm/ sources stay tracked.
 vm/queue/
 vm/Nebulon.img
-TPM/
+vm/tpm-state/
 *.img
 vm/build/
-tpm/build/
 kernel/build/
 kernel/nbkrnl.nkrn
 
