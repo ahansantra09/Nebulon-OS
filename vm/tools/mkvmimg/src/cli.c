@@ -25,9 +25,6 @@ mkvmimg_usage(const char *prog)
     printf("  info <path>     Print the image layout\n");
     printf("  help            Show this help\n");
     printf("\n");
-    printf("The default image path used by the job tool is "
-           "./vm/Nebulon.img\n");
-    printf("(env NEBVM_IMAGE).\n");
 }
 
 int

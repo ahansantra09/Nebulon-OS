@@ -1,8 +1,8 @@
 # Nebulon Engineering Specification (NES)
 
-# Phase VM — VM Disk Image, Deferred Job Queue, Software Virtual TPM
+# Phase VM — VM Disk Image, EFI Partition Mount, Software Virtual TPM
 
-Version: 1.0.0
+Version: 1.1.0
 
 Status: Implemented
 
@@ -12,14 +12,16 @@ Dependencies:
   of the boot chain are *not* modified by this phase)
 * Host toolchain: C17 compiler, OpenSSL (SHA-256, CSPRNG, Ed25519),
   POSIX
+* `vmfs` only: libfuse3 (`fuse3` dev package), the `fusermount3`
+  helper and `/dev/fuse` at runtime
 
 > **Scope.** This phase is host-side tooling only. It creates and
-> verifies the development VM disk image, provides the deferred job
-> queue that stages host-file → virtual-partition copies, and holds
-> the deliberately small software virtual TPM (a named-key store —
-> **not** a hardware TPM). Nothing here runs inside Nebulon, nothing
-> here is part of the boot chain, and nothing here ever mounts a
-> partition.
+> verifies the development VM disk image, exposes the image's EFI
+> partition as a real directory tree through a FUSE mount (`vmfs`),
+> and holds the deliberately small software virtual TPM (a named-key
+> store — **not** a hardware TPM). Nothing here runs inside Nebulon
+> and nothing here is part of the boot chain. Only the EFI partition
+> is ever mounted or written; SYSTEM stays raw and untouched.
 
 ---
 
@@ -28,7 +30,7 @@ Dependencies:
 | Tool | Purpose |
 |---|---|
 | `mkvmimg` | Create / verify / inspect `vm/Nebulon.img` |
-| `job` | Deferred job queue: `queue`, `push`, `list`, `clear` |
+| `vmfs` | Mount the image's EFI partition as a real directory (FUSE): `mount`, `umount`, `help` |
 | `tpm` | Software virtual TPM: `key add`, `key list`, `key remove`, `verify` (NOT hardware) |
 
 All three live in `vm/tools/<tool>/` (per-tool folder convention),
@@ -37,19 +39,18 @@ repository-root `tools/` directory by `make -C vm install`.
 
 ```
 make -C vm tools      # build all three tools
-make -C vm test       # build + run both suites (tests/test_vm,
-                      #   tests/test_tpm)
+make -C vm test       # build + run all three suites (tests/test_vm,
+                      #   tests/test_vmfs, tests/test_tpm)
 make -C vm image      # create vm/Nebulon.img if it does not exist
-make -C vm install    # install mkvmimg, job and tpm into tools/
+make -C vm install    # install mkvmimg, vmfs and tpm into tools/
 ```
 
 Environment overrides (used by tests; defaults shown):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NEBVM_QUEUE_DIR` | `./vm/queue` | queue state directory |
-| `NEBVM_IMAGE` | `./vm/Nebulon.img` | image targeted by `job push` |
 | `NEB_VTPM_DIR` | `./vm/tpm-state` | virtual TPM state directory |
+| `TMPDIR` | `/tmp` | staging area for `vmfs` open files (unlinked immediately) |
 
 ---
 
@@ -126,184 +127,155 @@ alignment of both; partition names `EFI` and `SYSTEM`; the EFI
 region really is FAT32 (probe); the SYSTEM region's first and last
 MiB are all zeros. Exit 0 = valid, 1 = invalid with the reason.
 
-`job push` runs the same verification before writing anything.
+`vmfs mount` refuses to attach anything until the image passes the
+same layout read (`vmimg_info`: GPT headers, both partitions) and
+the EFI region passes a writable FAT32 probe — a corrupt image is
+never mounted.
 
 The GPT written here is independently accepted by util-linux
 `sfdisk -l` / `sfdisk -d` (cross-checked during development).
 
 ---
 
-# 3. FAT32 writer (`vm/src/vmfat.c`)
+# 3. FAT32 volume operations (`vm/src/vmfat.c`)
 
-Host-side, in-process, **never mounts anything**. Scope and honest
-limits:
+Host-side, in-process — vmfat itself **never mounts anything**; the
+FUSE layer (§4) sits above it. Scope and honest limits:
 
 * 512-byte sectors; one volume per call; FAT32 only.
+* Directory/file surface: list, stat, mkdir, remove file/dir,
+  rename (with or without replacing the target), truncate, whole-
+  buffer read/write, streamed fd-to-fd read/write (the API `vmfs`
+  uses), set_mtime, fsstat.
 * Long file names (LFN, ASCII only) with unique `NAME~n.EXT`
-  8.3 aliases; directory creation on demand.
+  8.3 aliases; directory creation on demand; lookups are
+  case-insensitive while listings preserve the original case.
 * Write model **"data first, publish last"**: allocate the cluster
   chain (FAT copy 1 then copy 2), write the payload, read it back
   and compare byte-for-byte, and only then create or update the
   directory entry. An interruption can leave *orphaned clusters*
   (a space leak, documented) but can never leave a half-written
   file visible under the final name.
-* No deletion API, no chmod/attributes, no exFAT, no journaling.
+* No chmod/attributes (FAT has none), no exFAT, no journaling.
   A power cut between the two FAT updates can diverge the copies
-  (inherent FAT32 behaviour); recovery is a re-push, which
+  (inherent FAT32 behaviour); recovery is a re-write, which
   re-allocates and re-publishes.
-* Overwrite semantics: writing content identical to what is on disk
-  is a no-op success (idempotent); different content is refused
-  unless the caller passes the force flag.
+* Overwrite semantics: `vmfat_write_file` (whole-buffer API) with
+  content identical to what is on disk is a no-op success
+  (idempotent); different content is refused unless the caller
+  passes `force`. The streamed `vmfat_write_file_from_fd` is
+  explicit instead: without `allow_overwrite` an existing file is
+  refused with `EEXIST`.
+* `vmfat_truncate` growth zero-fills the extended region, so the
+  new bytes read as zeros (POSIX) even when the extension stays
+  inside the last cluster.
 
 ---
 
-# 4. Deferred job queue (`job`)
+# 4. EFI partition mount (`vmfs`)
+
+`vmfs` exposes the image's EFI partition as a real directory tree
+through FUSE, so ordinary tools (`ls`, `cp`, `cat`, `mv`, `rm`,
+`mkdir`, `truncate`, `df`) work on it directly. Only EFI is ever
+mounted: SYSTEM stays raw — never formatted, never written.
 
 ## 4.1 Commands
 
 ```
-job queue [--force] <src-abs-path> <EFI|SYSTEM> <dst-abs-path>
-job push
-job list
-job clear
+vmfs mount [-f|-d] <image> <mountpoint>
+vmfs umount <mountpoint>      (alias: unmount)
+vmfs help
 ```
 
-`queue` records metadata only — it never opens the image. `push`
-is the only command that executes queued jobs. `list` shows jobs
-and their (computed) states; `clear` removes `SUCCEEDED` and
-`FAILED` jobs.
+`mount` first reads the image layout (`vmimg_info`), finds the
+`EFI` partition by name and probes it as a writable FAT32 volume —
+a corrupt image is refused before anything is attached. It then
+takes an exclusive `flock` on the image, so a second mount of the
+same image fails with "already in use". The mount itself is
+single-threaded (`-s`) with `fsname=vmfs,subtype=vmfs,
+entry_timeout=0,attr_timeout=0,negative_timeout=0`: no attribute
+or dentry caching, so changes are visible immediately. By default
+the process daemonises; `-f` stays in the foreground, `-d` is
+foreground plus a log line for every FUSE operation.
 
-Both paths are Linux host paths; the destination is a path *inside*
-the named virtual partition and is never a host mount path.
+`umount` runs `fusermount3 -u` (falling back to `umount2`) and
+fails honestly when the mountpoint is not mounted.
 
-## 4.2 Storage
+## 4.2 Write model (staging)
 
-Default `./vm/queue` (env `NEBVM_QUEUE_DIR`), mode 0700:
+Every open file is staged in an unlinked `mkstemp` file under
+`$TMPDIR` (fallback `/tmp`). The image is written only when the
+file is flushed, fsynced or closed, through
+`vmfat_write_file_from_fd(..., allow_overwrite=1)`. Handles track
+`dirty` / `published` / `dead`:
 
-```
-<dir>/state            next job id
-<dir>/job-000001.job   one key=value record per job
-```
+* `getattr` serves the staging size for a dirty file and
+  synthesises an entry for a file that has been created but not
+  yet closed — so `open(O_CREAT)` succeeds and an open file is
+  already visible in directory listings;
+* an unlinked-but-open file keeps its content readable through the
+  open descriptor until close, but its name is gone immediately
+  and the close does not re-create it (`dead` handles never
+  publish);
+* after close, the bytes are in the image: the test suite proves
+  this with direct `vmfat` reads that bypass the mount.
 
-Every store is atomic (write `*.tmp` + `rename`), so a killed
-process never leaves a torn record. A record holds: id, stored
-state, partition, normalized destination, source path, source size,
-source `mtime_ns`, source SHA-256, force flag, superseded-by id,
-error text. Records survive process death (tested).
+## 4.3 Honest limits
 
-## 4.3 Destination identity and validation
-
-Identity is the pair **(partition ID, normalized destination
-path)**; `EFI + /a/b` and `SYSTEM + /a/b` are different
-destinations (tested). Normalization collapses `//` and strips one
-trailing `/`; relative paths, `.`/`..` components, traversal,
-empty components, control characters, non-ASCII bytes and
-FAT-invalid characters (`\ : * ? " < > |`) are rejected, as are
-components > 255 bytes and depth > 64.
-
-## 4.4 States
-
-Stored: `QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`. Computed at
-load: `READY` (sole candidate, or the single `--force` winner of a
-destination group), `CONFLICT` (a destination has ≥ 2 different
-payloads and no single `--force` winner). Computed states are never
-persisted (persisting one would corrupt the store; `job_save`
-canonicalizes them back to `QUEUED`).
-
-## 4.5 Duplicate and force rules
-
-1. Identical content (same SHA-256) to the same destination is
-   deduplicated at queue time — including when the source *paths*
-   differ; re-queueing with `--force` upgrades the existing
-   candidate's force flag instead of creating a duplicate.
-2. Different content to the same destination is never overwritten
-   silently: the group becomes `CONFLICT` and `push` aborts with
-   the full candidate list (paths, sizes, SHA-256s) before writing
-   anything.
-3. A single `--force` candidate wins its destination; the losers
-   are marked superseded by that job id and are not executed.
-4. Two or more `--force` candidates with different content on one
-   destination make `push` present the candidates (id, source,
-   size, SHA-256, mtime) and require an explicit numeric selection
-   on stdin; EOF/invalid input aborts with nothing written.
-5. Superseded marks are dropped automatically when the winning job
-   disappears (e.g. after `job clear`), so losing candidates become
-   available again.
-
-## 4.6 Push pipeline
-
-`job push` executes exactly this order and aborts safely before
-writing when any step fails:
-
-1. Load the queue, drop stale superseded marks, compute states,
-   print the complete plan.
-2. Resolve conflicts: interactive selection for ≥ 2 force
-   candidates (step 4 of the rules); unresolved conflicts abort.
-3. Re-validate every selected job's source: still a readable
-   regular file; size, `mtime_ns` and SHA-256 identical to the
-   recorded values. A *planned* (`QUEUED`) job with a drifted
-   source is recorded `FAILED` ("source changed after queueing")
-   and the whole push aborts with nothing written. A `FAILED`
-   retry whose source drifted is dropped from that push with a
-   recorded error (it cannot be a valid retry) and the remaining
-   plan proceeds.
-4. Verify the image (`vmimg_verify`, §2.3) and probe the EFI
-   FAT32 writer. A failed image verification aborts everything.
-5. Execute each winning job exactly once, in job-id order:
-   persist `RUNNING`, write through the FAT32 writer (force flag
-   from the job), read the file back from the image and compare,
-   persist `SUCCEEDED`; on error persist `FAILED` with the message
-   and continue with the remaining jobs (partial failure is
-   reported, not fatal to the other jobs).
-6. Report the summary: `N succeeded, M failed, K skipped`. Exit 0
-   only when everything executed succeeded and nothing was
-   skipped.
-
-`SYSTEM` jobs are **never executed**: there is no filesystem
-writer for SYSTEM and the partition must remain unformatted. They
-are reported `SKIPPED … no filesystem writer` and stay `QUEUED`
-(retryable once a writer legitimately exists). `push` exits 1 when
-anything was skipped or failed. The tool does not invent a
-filesystem and never formats SYSTEM.
-
-## 4.7 Guarantees (honest)
-
-* No write happens before the whole plan validates — a single bad
-  job prevents every write in that push.
-* Each winning job is written exactly once per push; `SUCCEEDED`
-  jobs are never re-executed; `RUNNING` records (killed push) are
-  retried idempotently (identical on-disk content is a no-op).
-* Different on-disk content at a destination is refused unless the
-  job carries `--force`; overwrites, when forced, are reported.
-* This is **not** full transactionality: FAT32 has no journal, an
-  interrupted write can leak orphan clusters, and two or more
-  successful writes in one push are not atomic as a group. The
-  failure state of every job is recorded and recoverable (`list`,
-  retry by re-pushing, `clear` to forget).
+* Only the EFI partition is ever mounted, looked up by name;
+  SYSTEM is untouched by design.
+* FAT semantics apply: 2-second mtime granularity, case-insensitive
+  names, no permissions (`chmod`/`chown` fail with `ENOSYS`;
+  files read 0644, directories 0755), printable-ASCII names only.
+* Writes are not journaled: a crash between the staging write and
+  the publish can lose the final close; the worst case is orphaned
+  clusters (§3), never a half-written file under its final name.
+* A single mount owns the image (`flock`); the mount is
+  single-threaded, so operations are serialised, not concurrent.
+* `vmfs` requires libfuse3, the `fusermount3` helper and
+  `/dev/fuse`; without them the test suite skips honestly instead
+  of pretending to pass.
 
 ---
 
-# 5. Tests (`make -C vm test` → `tests/test_vm` + `tests/test_tpm`)
+# 5. Tests (`make -C vm test` → `tests/test_vm` + `tests/test_vmfs` + `tests/test_tpm`)
 
-## 5.1 VM master suite (`vm/tests/test_vm.c`, 123 checks)
+## 5.1 VM master suite (`vm/tests/test_vm.c`, 106 checks)
 
-Master suite `vm/tests/test_vm.c` (123 checks, all passing):
+Master suite `vm/tests/test_vm.c` (106 checks, all passing):
 CRC-32 known-answer; GUID constants; geometry constants; path
-normalization/rejection matrix; image create/verify/info; sparse
-allocation; GPT tamper detection (corrupted signature, dirty
-SYSTEM); FAT32 probe/write/read (nested LFN directories,
-multi-cluster chain, idempotent rewrite, overwrite refusal and
-forced overwrite); queue validation; queueing-does-not-touch-the-
-image (fingerprint before/after); queue survival across processes;
-EFI push + SYSTEM skip; partition-scoped destination identity;
-deduplication; force precedence; two-force interactive resolution
-(both abort and selection paths); stale-source detection; whole-
-plan pre-flight; interrupted (`RUNNING`) push recovery; on-disk
-overwrite protection; safe retry after `FAILED`. All images and
-queues live under a per-run `mkdtemp` directory; the host's real
-disks are never touched and the repository image is never used.
+validation matrix; image create/verify/info; sparse allocation;
+GPT tamper detection (corrupted signature, dirty SYSTEM); FAT32
+probe/write/read (nested LFN directories, multi-cluster chain,
+idempotent rewrite, overwrite refusal and forced overwrite); and
+the FAT32 operation surface — mkdir/stat/list with case-insensitive
+lookup and case-preserving listings, streamed write/read,
+overwrite refusal (`EEXIST`) and forced replacement, truncate
+shrink and grow (grown bytes read as zeros) with its error codes,
+rename within and across directories with `NOREPLACE`, removal
+rules (`ENOTEMPTY`/`EISDIR`/`ENOTDIR`/`EBUSY`), mtime, `fsstat`
+with free-space accounting, a 64 KiB streamed write verified
+byte-for-byte, and the final invariants: SYSTEM still unformatted
+and the GPT area byte-identical after every operation. All images
+live under a per-run `mkdtemp` directory; the host's real disks
+are never touched and the repository image is never used.
 
-## 5.2 TPM suite
+## 5.2 FUSE suite (`vm/tests/test_vmfs.c`, 49 checks)
+
+`vm/tests/test_vmfs.c` (49 checks, all passing) drives the `vmfs`
+binary as a child process against a fresh temporary image: CLI
+surface, daemonised mount, refusal of a second mount of a locked
+image, then real POSIX operations through the mountpoint (create,
+read, append, `O_TRUNC`, `ftruncate` growth zeros, rename,
+`utimensat`, `unlink`, `rmdir` rules, `chmod` → `ENOSYS`,
+missing-file `ENOENT`, an open-but-unclosed file visible in
+listings with its staging size) — every write proven to have
+reached the image with direct `vmfat` reads that bypass the mount
+— plus unmount/remount persistence, the honest failure of a second
+umount, and a final `mkvmimg verify`. The suite skips (exit 0,
+zero checks) when `/dev/fuse` or `fusermount3` is unavailable.
+
+## 5.3 TPM suite
 
 See §7 for `vm/tests/test_tpm.c` (115 checks).
 
@@ -312,7 +284,7 @@ See §7 for `vm/tests/test_tpm.c` (115 checks).
 # 6. Software virtual TPM (`tpm`)
 
 A deliberately tiny named-key store, living in the same module as
-the image and queue tools. Sources: `vm/src/vtpm.c` +
+the image and mount tools. Sources: `vm/src/vtpm.c` +
 `vm/include/vtpm.h`, tool: `vm/tools/tpm/`.
 
 ## 6.1 What this is (and is not)
@@ -327,7 +299,7 @@ text and on every `verify`:
 - There is **no** attestation, **no** protection against a host
   attacker, and **no** secrecy beyond file permissions.
 - It does **not** modify, extend or hook the boot chain; it never
-  touches the firmware, the kernel, the VM image or the queue.
+  touches the firmware, the kernel or the VM image.
 
 What it *does* provide:
 
@@ -413,8 +385,7 @@ Guaranteed:
   bodies).
 - Permissions are created restrictive (0700/0600/0644) and
   *checked*: wider ⇒ `verify` fails with the exact reason.
-- The boot chain, the VM image and the job queue are untouched by
-  this module.
+- The boot chain and the VM image are untouched by this module.
 
 Explicitly **not** guaranteed:
 
@@ -440,8 +411,8 @@ Explicitly **not** guaranteed:
 
 `vm/tests/test_tpm.c` (115 checks, all passing) runs entirely
 against temporary directories under `/tmp/opencode` via
-`NEB_VTPM_DIR`; it never touches the repository, the VM image, the
-queue or the boot chain. Coverage: help/verify wording (software /
+`NEB_VTPM_DIR`; it never touches the repository, the VM image or
+the boot chain. Coverage: help/verify wording (software /
 NOT hardware / boot chain / host-attacker disclaimers), file modes
 (0700/0600/0644), index record shape (3 fields, 16 hex chars),
 duplicate rejection with a no-write proof, name validation,
