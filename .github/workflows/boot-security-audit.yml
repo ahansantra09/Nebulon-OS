@@ -1,0 +1,40 @@
+name: Nebulon Boot Security Audit
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "boot/**"
+      - ".github/workflows/boot-security-audit.yml"
+  pull_request:
+    paths:
+      - "boot/**"
+      - ".github/workflows/boot-security-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boot-security-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  boot-security-audit:
+    name: Scan boot secrets and script syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out complete Git history
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+
+      - name: Validate scanner syntax
+        run: bash -n boot/tools/scan_private_key.sh
+
+      - name: Scan boot tree and reachable history
+        run: bash boot/tools/scan_private_key.sh
+
+      - name: Check patch whitespace
+        run: git diff --check
