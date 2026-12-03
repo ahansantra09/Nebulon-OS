@@ -18,7 +18,7 @@ for dir in "${BUILD_DIRS[@]}"; do
     while IFS= read -r -d '' file; do
         echo "FAIL: possible key file in build output: ${file#"$ROOT"/}"
         failed=1
-    done < <(find "$dir" -type f \\( -name '*.priv.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.pfx' -o -name 'id_rsa' -o -name 'id_ed25519' \\) -print0)
+    done < <(find "$dir" -type f \( -name '*.priv.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.pfx' -o -name 'id_rsa' -o -name 'id_ed25519' \) -print0)
 
     while IFS= read -r -d '' file; do
         if grep -aEl -- '-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----' "$file" >/dev/null; then
