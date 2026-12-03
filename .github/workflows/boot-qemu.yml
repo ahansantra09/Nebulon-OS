@@ -33,7 +33,7 @@ jobs:
           sudo apt-get install -y \
             build-essential gcc binutils make nasm \
             libssl-dev zlib1g-dev libpng-dev \
-            qemu-system-x86 ovmf gdisk
+            qemu-system-x86 ovmf gdisk dosfstools
 
       - name: Clean generated boot build outputs
         run: |
@@ -111,13 +111,15 @@ jobs:
           done
           echo "ESP staged at $ESP"
 
-      - name: Build a matching NXFS system disk for kernel handoff
+      - name: Build a matching GPT, EFI and NXFS system disk
         run: |
           set -euo pipefail
-          DISK="$RUNNER_TEMP/nebulon-nxfs.img"
-          truncate -s 128M "$DISK"
+          DISK="$RUNNER_TEMP/nebulon-system.img"
+          NXFS_PART="$RUNNER_TEMP/nebulon-nxfs-partition.img"
+          ESP_MOUNT="$RUNNER_TEMP/nebulon-esp-mount"
+          truncate -s 256M "$DISK"
           NBT_LIST="$(boot/nbt/build/bin/mknbt list "$RUNNER_TEMP/nebulon-esp/EFI/NEBULON/nebulon.nbt")"
-          mapfile -t NBM_PATHS < <(printf '%s\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
+          mapfile -t NBM_PATHS < <(printf '%s\\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
           NORMAL_GUID="$(basename "${NBM_PATHS[0]}" .nbm)"
           NORMAL_GUID="${NORMAL_GUID#\{}"
           NORMAL_GUID="${NORMAL_GUID%\}}"
@@ -126,25 +128,43 @@ jobs:
             exit 1
           fi
 
-          # The boot module requires an NXFS GPT partition whose unique
-          # partition GUID exactly matches the selected NBT entry ID.
-          sgdisk --clear \
-            --new=1:2048:0 \
-            --typecode=1:0FC63DAF-8483-4772-8E79-3D69D8477DE4 \
-            --partition-guid=1:"$NORMAL_GUID" \
-            "$DISK"
-          sgdisk --verify "$DISK"
+          # One physical disk, matching the intended installation layout:
+          # EFI System Partition first, NXFS system partition second.
+          sgdisk --clear \\
+            --new=1:2048:+64M --typecode=1:EF00 \\
+            --new=2:133120:524254 \\
+            --typecode=2:0FC63DAF-8483-4772-8E79-3D69D8477DE4 \\
+            --partition-guid=2:"$NORMAL_GUID" "$DISK"
 
-          # Build the repository's real NXFS host tool and prepare the
-          # expected N://Nebulon/System32/nbkrnl.nkrn kernel path.
+          LOOP="$(sudo losetup --find --show --partscan "$DISK")"
+          cleanup() {
+            sudo umount "$ESP_MOUNT" 2>/dev/null || true
+            sudo losetup -d "$LOOP" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          sudo mkfs.fat -F32 "${LOOP}p1"
+          mkdir -p "$ESP_MOUNT"
+          sudo mount "${LOOP}p1" "$ESP_MOUNT"
+          sudo cp -a "$RUNNER_TEMP/nebulon-esp/EFI" "$ESP_MOUNT/"
+          sync
+          sudo umount "$ESP_MOUNT"
+          sudo losetup -d "$LOOP"
+          trap - EXIT
+
+          # Format a partition-sized image separately so the NXFS formatter
+          # cannot overwrite the GPT backup header at the end of the disk.
+          NXFS_SECTORS=$((524254 - 133120 + 1))
+          truncate -s "$((NXFS_SECTORS * 512))" "$NXFS_PART"
           make -C filesystems/nxfs ROOT="$GITHUB_WORKSPACE" tools
           NXFS_TOOL="$GITHUB_WORKSPACE/filesystems/nxfs/build/bin/nxfs_tool"
-          "$NXFS_TOOL" format -f -l "N:" "$DISK" 2048
-          "$NXFS_TOOL" copy-in "$DISK" \
-            "$GITHUB_WORKSPACE/kernel/file/nbkrnl/nbkrnl.nkrn" \
-            "/Nebulon/System32/nbkrnl.nkrn" 2048
-          "$NXFS_TOOL" ls "$DISK" "/Nebulon/System32" 2048
-          echo "NXFS disk prepared with install GUID $NORMAL_GUID"
+          "$NXFS_TOOL" format -f -l "N:" "$NXFS_PART"
+          "$NXFS_TOOL" copy-in "$NXFS_PART" \\
+            "$GITHUB_WORKSPACE/kernel/file/nbkrnl/nbkrnl.nkrn" \\
+            "/Nebulon/System32/nbkrnl.nkrn"
+          "$NXFS_TOOL" ls "$NXFS_PART" "/Nebulon/System32"
+          dd if="$NXFS_PART" of="$DISK" bs=512 seek=133120 conv=notrunc status=none
+          sgdisk --verify "$DISK"
+          echo "GPT disk prepared; NXFS install GUID: $NORMAL_GUID"
 
       - name: Run UEFI Stage 2 in QEMU and capture COM1 serial output
         shell: bash
