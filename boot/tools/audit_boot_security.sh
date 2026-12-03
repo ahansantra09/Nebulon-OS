@@ -64,12 +64,9 @@ fi
 
 # Search all reachable commits. Keep matched secret lines out of logs.
 history_found=0
-for marker in "${private_markers[@]}"; do
-    if git log --all --format= -p -- boot 2>/dev/null | grep -Fq -- "$marker"; then
-        history_found=1
-        break
-    fi
-done
+if git log --all --format= -p -- boot 2>/dev/null | grep -Fq -e '-----BEGIN PRIVATE KEY-----' -e '-----BEGIN RSA PRIVATE KEY-----' -e '-----BEGIN EC PRIVATE KEY-----' -e '-----BEGIN OPENSSH PRIVATE KEY-----' -e '-----BEGIN DSA PRIVATE KEY-----' -e '-----BEGIN PGP PRIVATE KEY BLOCK-----' -e '-----BEGIN ENCRYPTED PRIVATE KEY-----'; then
+    history_found=1
+fi
 if [[ "$history_found" -eq 1 ]]; then
     echo "FAIL: private-key markers exist in reachable boot Git history."
     failed=1
