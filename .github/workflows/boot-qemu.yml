@@ -45,6 +45,9 @@ jobs:
 
       - name: Build and run NBM tests
         run: make -C boot/nbm test
+      - name: Sign NBM modules for boot-time verification
+        run: make -C boot/nbm sign-modules
+
 
       - name: Build and run NBT tests
         run: make -C boot/nbt test
@@ -63,6 +66,9 @@ jobs:
           ESP="$RUNNER_TEMP/nebulon-esp"
           mkdir -p "$ESP/EFI/BOOT"
           cp -a boot/build/mnt_efi/EFI/NEBULON "$ESP/EFI/"
+          # Use freshly built and signed NBM images, not stale deployment copies.
+          cp boot/nbm/build/bin/Nebulon_OS.nbm "$ESP/EFI/NEBULON/Nebulon_OS.nbm"
+          cp boot/nbm/build/bin/Recovery.nbm "$ESP/EFI/NEBULON/Recovery.nbm"
           mkdir -p "$ESP/EFI/NEBULON/log"
           # Directly launch the freshly built Stage 2 loader for this
           # smoke test. The Stage 1 encrypted-wrapper handoff is tested
