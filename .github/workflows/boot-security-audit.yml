@@ -30,11 +30,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Validate scanner syntax
-        run: bash -n boot/tools/scan_private_key.sh
+      - name: Validate audit script syntax
+        run: bash -n boot/tools/audit_boot_security.sh
 
       - name: Scan boot tree and reachable history
-        run: bash boot/tools/scan_private_key.sh
+        run: bash boot/tools/audit_boot_security.sh
 
       - name: Check patch whitespace
         run: git diff --check
