@@ -145,7 +145,7 @@ jobs:
           sudo mkfs.fat -F32 "${LOOP}p1"
           mkdir -p "$ESP_MOUNT"
           sudo mount "${LOOP}p1" "$ESP_MOUNT"
-          sudo cp -a "$RUNNER_TEMP/nebulon-esp/EFI" "$ESP_MOUNT/"
+          sudo cp -r "$RUNNER_TEMP/nebulon-esp/EFI" "$ESP_MOUNT/"
           sync
           sudo umount "$ESP_MOUNT"
           sudo losetup -d "$LOOP"
