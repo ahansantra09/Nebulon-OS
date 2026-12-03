@@ -274,19 +274,19 @@ $(INFLATE_OBJ): $(INFLATE_SRC)
 # the SysV red zone and normal SIMD defaults, which are not suitable
 # for this UEFI execution environment.
 NVTX_SRC    := $(ROOT)/log/src/nvtx.c
-NVTX_OBJ    := $(OBJ_DIR)/nvtx.o
+NVTX_RUNTIME_OBJ := $(OBJ_DIR)/nvtx_runtime.o
 NVTX_LIB    := $(BUILD_DIR)/lib/libnvtx_uefi.a
 NBT_LIB     := $(ROOT)/boot/nbt/build/lib/libnbt.a
 NBM_LIB     := $(ROOT)/boot/nbm/build/lib/libnbm.a
 NBA_LINK    := $(ROOT)/boot/nba/build/lib/libnba.a
 
-$(NVTX_OBJ): $(NVTX_SRC) $(ROOT)/log/include/nvtx.h $(ROOT)/log/include/nvtx_format.h
+$(NVTX_RUNTIME_OBJ): $(NVTX_SRC) $(ROOT)/log/include/nvtx.h $(ROOT)/log/include/nvtx_format.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -std=gnu99 -I$(ROOT)/log/include -c $< -o $@
 
-$(NVTX_LIB): $(NVTX_OBJ)
+$(NVTX_LIB): $(NVTX_RUNTIME_OBJ)
 	mkdir -p $(dir $@)
-	ar rcs $@ $(NVTX_OBJ)
+	ar rcs $@ $(NVTX_RUNTIME_OBJ)
 
 
 # ============================================================
