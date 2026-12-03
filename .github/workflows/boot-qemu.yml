@@ -130,10 +130,10 @@ jobs:
 
           # One physical disk, matching the intended installation layout:
           # EFI System Partition first, NXFS system partition second.
-          sgdisk --clear \\
-            --new=1:2048:+64M --typecode=1:EF00 \\
-            --new=2:133120:524254 \\
-            --typecode=2:0FC63DAF-8483-4772-8E79-3D69D8477DE4 \\
+          sgdisk --clear \
+            --new=1:2048:+64M --typecode=1:EF00 \
+            --new=2:133120:524254 \
+            --typecode=2:0FC63DAF-8483-4772-8E79-3D69D8477DE4 \
             --partition-guid=2:"$NORMAL_GUID" "$DISK"
 
           LOOP="$(sudo losetup --find --show --partscan "$DISK")"
