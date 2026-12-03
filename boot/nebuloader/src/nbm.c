@@ -52,7 +52,8 @@ nbm_open_file(
     EFI_FILE_PROTOCOL **File
 )
 {
-    return
+    DBG_PUTS("[NBLD] NBM Root->Open begin\n");
+    EFI_STATUS Status =
         uefi_call_wrapper(
             Root->Open,
             5,
@@ -62,6 +63,8 @@ nbm_open_file(
             EFI_FILE_MODE_READ,
             0
         );
+    DBG_PUTS("[NBLD] NBM Root->Open returned\n");
+    return Status;
 }
 
 
