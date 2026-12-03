@@ -60,6 +60,9 @@ jobs:
 
       - name: Build Nebuloader with COM1 serial diagnostics
         run: make -C boot/nebuloader BUILD_MODE=debug
+      - name: Scan generated boot artifacts for private keys
+        run: make -C boot/nebuloader scan-keys
+
 
       - name: Inspect linked NBM loader symbols
         run: |
