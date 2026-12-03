@@ -225,6 +225,8 @@ jobs:
           grep -Fq "[NBLD] Nebuloader started" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBT parsed OK" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBM module loaded" "$RUNNER_TEMP/qemu-serial.log"
+          grep -Fq "Nebulon-OS Kernel v0.1.0" "$RUNNER_TEMP/qemu-serial.log"
+          grep -Fq "[KERNEL] entering halt loop" "$RUNNER_TEMP/qemu-serial.log"
           if grep -Fq "[NBLD] NBM returned" "$RUNNER_TEMP/qemu-serial.log"; then
             echo "The kernel-loader NBM returned to Nebuloader instead of handing off to NKRN."
             exit 1
