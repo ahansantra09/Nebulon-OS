@@ -56,7 +56,7 @@ nbm_open_file(
     for(UINTN i = 0; Path[i] != L'\0'; i++)
         serial_putc((char)Path[i]);
     DBG_PUTS("\n");
-    DBG_PUTS("[NBLD] NBM Root->Open begin\\n");
+    DBG_PUTS("[NBLD] NBM Root->Open begin\n");
     EFI_STATUS Status =
         uefi_call_wrapper(
             Root->Open,
