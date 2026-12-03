@@ -592,11 +592,14 @@ boot_nbm:
     if(Module == NULL) return EFI_OUT_OF_RESOURCES;
 
     Status = NbmLoadModule(Root, EntryPathBuffer, Module);
+    DBG_PUTS("[NBLD] NbmLoadModule returned\n");
 
     if(EFI_ERROR(Status))
     {
+        DBG_PUTS("[NBLD] NBM load failed; logging failure\n");
         NvtxLogFail("BOOT0007", NVTX_SEVERITY_CRITICAL, "NBM_", "boot", "nbm_load",
                     "Failed to load NBM module", (uint32_t)Status);
+        DBG_PUTS("[NBLD] NBM failure logged\n");
         FreePool(Module);
         if(ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
         return Status;
