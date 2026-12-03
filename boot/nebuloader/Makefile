@@ -15,8 +15,8 @@
 #   Signed by the build system after compilation.
 #   Signature block appended to end of PE binary.
 #
-# Artifacts signed by boot/nbm/security-host/Makefile (make sign),
-# not here.
+# Stage 2 is signed and AES-256-GCM encrypted by the host-only
+# `efi-pack` target before it is deployed to the EFI System Partition.
 #
 # Output:
 # build/
