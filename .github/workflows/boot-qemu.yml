@@ -61,6 +61,15 @@ jobs:
       - name: Build Nebuloader with COM1 serial diagnostics
         run: make -C boot/nebuloader BUILD_MODE=debug
 
+      - name: Inspect linked NBM loader symbols
+        run: |
+          echo "===== NBM loader symbols ====="
+          nm -n boot/nebuloader/build/nebuloader.so | grep -E "NbmLoadModule|NbmExecuteModule" || true
+          echo "===== Undefined NBM loader symbols ====="
+          nm -u boot/nebuloader/build/nebuloader.so | grep -E "NbmLoadModule|NbmExecuteModule" && exit 1 || true
+          echo "===== NbmLoadModule disassembly ====="
+          objdump -d --disassemble=NbmLoadModule boot/nebuloader/build/nebuloader.so | head -n 100
+
       - name: Assemble temporary EFI System Partition
         run: |
           ESP="$RUNNER_TEMP/nebulon-esp"
