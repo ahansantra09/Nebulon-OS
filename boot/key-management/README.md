@@ -61,15 +61,15 @@ boot/key-management/
    `.ncfg` and `.nba` behave the same with their own anchors. New
    formats get their own sibling folders the same way; `nbm`, `nbt`,
    `ncfg` and `nba` exist today.
-2. **Nothing sensitive in the build.** The tools' `-keygen` modes
-   link the keygen objects; `boot/nbm/tools/`, `boot/nbt/tools/`,
-   `boot/ncfg/tools/` and `boot/nba/tools/` themselves contain
-   neither keys nor key-generation code.
-3. **No stray keys.** Key material does not sit anywhere else —
-   never in `boot/nbm/build/`, never at the repo root. Everything is
-   under this directory. `make -C boot/nebuloader scan-keys` runs
-   `tools/scan_private_key.sh` over build artifacts on every build
-   and fails if a private key shows up.
+2. **Build outputs must not contain key files.** The source signing and
+   encryption keys under this directory are sensitive and must never be
+   copied into generated artifacts. Keys already committed to repository
+   history must be treated as exposed and rotated before production use.
+3. **Artifact scan.** `make -C boot/nebuloader scan-keys` runs
+   `boot/key-management/scan_private_key.sh` over generated boot build
+   directories. It detects key-named files and PEM private-key blocks;
+   it is a guard against accidental copies, not proof that arbitrary
+   embedded binary secrets are absent.
 
 ## Keys
 
