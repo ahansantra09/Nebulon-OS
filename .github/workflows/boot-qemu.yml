@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nebulon-boot-qemu-main
+  group: nebulon-boot-qemu-main-v2
   cancel-in-progress: true
 
 jobs:
