@@ -119,7 +119,7 @@ jobs:
           ESP_MOUNT="$RUNNER_TEMP/nebulon-esp-mount"
           truncate -s 256M "$DISK"
           NBT_LIST="$(boot/nbt/build/bin/mknbt list "$RUNNER_TEMP/nebulon-esp/EFI/NEBULON/nebulon.nbt")"
-          mapfile -t NBM_PATHS < <(printf '%s\\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
+          mapfile -t NBM_PATHS < <(printf '%s\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
           NORMAL_GUID="$(basename "${NBM_PATHS[0]}" .nbm)"
           NORMAL_GUID="${NORMAL_GUID#\{}"
           NORMAL_GUID="${NORMAL_GUID%\}}"
@@ -158,8 +158,8 @@ jobs:
           make -C filesystems/nxfs ROOT="$GITHUB_WORKSPACE" tools
           NXFS_TOOL="$GITHUB_WORKSPACE/filesystems/nxfs/build/bin/nxfs_tool"
           "$NXFS_TOOL" format -f -l "N:" "$NXFS_PART"
-          "$NXFS_TOOL" copy-in "$NXFS_PART" \\
-            "$GITHUB_WORKSPACE/kernel/file/nbkrnl/nbkrnl.nkrn" \\
+          "$NXFS_TOOL" copy-in "$NXFS_PART"  \
+            "$GITHUB_WORKSPACE/kernel/file/nbkrnl/nbkrnl.nkrn"  \
             "/Nebulon/System32/nbkrnl.nkrn"
           "$NXFS_TOOL" ls "$NXFS_PART" "/Nebulon/System32"
           dd if="$NXFS_PART" of="$DISK" bs=512 seek=133120 conv=notrunc status=none
