@@ -36,6 +36,8 @@
 
 #define SERIAL_PORT 0x3F8
 
+#include "debug.h"
+
 #ifdef NEBULON_DEBUG
 
 static uint8_t io_inb(uint16_t port)
@@ -50,7 +52,7 @@ static void io_outb(uint8_t val, uint16_t port)
     asm volatile("outb %0, %1" : : "a"(val), "Nd"(port));
 }
 
-static void serial_init(void)
+void serial_init(void)
 {
     io_outb(0x00, SERIAL_PORT + 1);
     io_outb(0x80, SERIAL_PORT + 3);
@@ -61,7 +63,7 @@ static void serial_init(void)
     io_outb(0x0B, SERIAL_PORT + 4);
 }
 
-static void serial_putc(char c)
+void serial_putc(char c)
 {
     int timeout = 100000;
     while (!(io_inb(SERIAL_PORT + 5) & 0x20) && --timeout);
@@ -69,20 +71,19 @@ static void serial_putc(char c)
         io_outb((uint8_t)c, SERIAL_PORT);
 }
 
-static void DBG_PUTS(const char *s)
+void serial_puts(const char *s)
 {
-    while (*s) serial_putc(*s++);
+    while (*s)
+        serial_putc(*s++);
 }
 
-#define DBG_INIT()    serial_init()
-#define DBG_PUTS(s)   DBG_PUTS(s)
-#define DBG_PUTC(c)   serial_putc(c)
-
-#else
-
-#define DBG_INIT()    ((void)0)
-#define DBG_PUTS(s)   ((void)0)
-#define DBG_PUTC(c)   ((void)0)
+void serial_puthex64(uint64_t value)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    serial_puts("0x");
+    for (int shift = 60; shift >= 0; shift -= 4)
+        serial_putc(digits[(value >> shift) & 0x0F]);
+}
 
 #endif /* NEBULON_DEBUG */
 
