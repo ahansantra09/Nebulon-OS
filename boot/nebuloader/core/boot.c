@@ -552,10 +552,12 @@ execute_boot_entry(
 boot_nbm:
     /* Get NBM path from entry — validate string bounds first */
     const char *EntryPath = NULL;
+    CHAR8 EntryPathBuffer[512];
 
     if(Entry->path_offset >= Table->table->header.string_table_size ||
        Entry->path_length == 0 ||
-       Entry->path_offset + Entry->path_length > Table->table->header.string_table_size)
+       Entry->path_length >= sizeof(EntryPathBuffer) ||
+       Entry->path_length > Table->table->header.string_table_size - Entry->path_offset)
     {
         NvtxLogFail("BOOT0007", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "path_validate",
                     "NBT entry path out of string table bounds", 0);
@@ -563,7 +565,19 @@ boot_nbm:
         return EFI_SECURITY_VIOLATION;
     }
 
-    string_table_get(&Table->strings, Entry->path_offset, Entry->path_length, &EntryPath);
+    if(string_table_get(&Table->strings, Entry->path_offset, Entry->path_length, &EntryPath) != NBT_SUCCESS || EntryPath == NULL)
+    {
+        NvtxLogFail("BOOT0007", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "path_lookup",
+                    "NBT entry path could not be resolved", 0);
+        if(ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    for(UINT32 i = 0; i < Entry->path_length; i++)
+        EntryPathBuffer[i] = (CHAR8)EntryPath[i];
+    EntryPathBuffer[Entry->path_length] = 0;
+
+    DBG_PUTS("[NBLD] NBM path copied safely\n");
 
     /* Increment fail counter before loading NBM */
     if(ncfg.has_ncfg && ncfg.ncfg_buf != NULL)
@@ -576,7 +590,7 @@ boot_nbm:
     NBM_HANDLE *Module = AllocateZeroPool(sizeof(NBM_HANDLE));
     if(Module == NULL) return EFI_OUT_OF_RESOURCES;
 
-    Status = NbmLoadModule(Root, (CHAR8 *)EntryPath, Module);
+    Status = NbmLoadModule(Root, EntryPathBuffer, Module);
 
     if(EFI_ERROR(Status))
     {
