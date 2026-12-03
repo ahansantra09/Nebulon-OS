@@ -8,6 +8,15 @@
 #ifndef NEBULON_DEBUG_H
 #define NEBULON_DEBUG_H
 
+#include <stdint.h>
+
+#ifdef NEBULON_DEBUG
+void serial_init(void);
+void serial_putc(char c);
+void serial_puts(const char *s);
+void serial_puthex64(uint64_t value);
+#endif
+
 #ifdef NEBULON_DEBUG
 
     #define DBG_INIT()       serial_init()
