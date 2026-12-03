@@ -15,19 +15,37 @@ Both are PE/COFF EFI applications targeting x86_64 UEFI.
 
 ### Purpose
 
-Standard UEFI boot entry at `\EFI\BOOT\BOOTX64.EFI`. Its sole job
-is to locate and hand off to `nebuloader.efi`.
+Standard UEFI boot entry at `\\EFI\\BOOT\\BOOTX64.EFI`. It reads the
+Stage-2 payload from `\\EFI\\NEBULON\\nebuloader.efi`, authenticates it,
+and transfers control to it.
 
 ### Behavior
 
 1. Obtains `EFI_LOADED_IMAGE_PROTOCOL` from its own image handle.
 2. Opens `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` on the same device (ESP).
-3. Constructs an `EFI_DEVICE_PATH` for `\EFI\NEBULON\nebuloader.efi`.
-4. Calls `BS->LoadImage()` with `SourceBuffer=NULL` (firmware reads from filesystem).
-5. Calls `BS->StartImage()` (does not return on success).
+3. Reads the Stage-2 payload and validates the `NBEN` encrypted-file header.
+4. Decrypts AES-256-GCM using the EFI file-type key derivation context.
+5. Verifies the appended Ed25519 `NEB_SIG_BLOCK` against the embedded
+   `TRUSTED_PUBKEY` using `neb_verify_efi()`.
+6. Constructs an `EFI_DEVICE_PATH` for
+   `\\EFI\\NEBULON\\nebuloader.efi`.
+7. Calls `BS->LoadImage()` with the authenticated plaintext as
+   `SourceBuffer`.
+8. Calls `BS->StartImage()`.
 
-Produces no screen output. Performs no validation. If `nebuloader.efi`
-is missing, the firmware handles the error.
+The transferer does not display UI. It rejects missing, malformed,
+unencrypted, unauthenticated, or undecryptable Stage-2 payloads without
+modifying the ESP.
+
+### Trust boundary
+
+The transferer itself is not signed by Nebulon. It is only authenticated
+when platform firmware enforces UEFI Secure Boot and trusts the signing key
+for `BOOTX64.EFI`. Nebulon Secure Boot key enrollment/provisioning is not
+yet implemented. If Secure Boot is disabled, the boot chain has no
+authenticated root even though Stage 2 and subsequent boot artifacts are
+verified. Do not describe the transferer as a self-authenticating root of
+trust.
 
 ### Dependencies
 
