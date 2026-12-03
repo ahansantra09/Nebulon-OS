@@ -33,7 +33,7 @@ jobs:
           sudo apt-get install -y \
             build-essential gcc binutils make nasm \
             libssl-dev zlib1g-dev libpng-dev \
-            qemu-system-x86 ovmf
+            qemu-system-x86 ovmf gdisk
 
       - name: Clean generated boot build outputs
         run: |
@@ -111,6 +111,41 @@ jobs:
           done
           echo "ESP staged at $ESP"
 
+      - name: Build a matching NXFS system disk for kernel handoff
+        run: |
+          set -euo pipefail
+          DISK="$RUNNER_TEMP/nebulon-nxfs.img"
+          truncate -s 128M "$DISK"
+          NBT_LIST="$(boot/nbt/build/bin/mknbt list "$RUNNER_TEMP/nebulon-esp/EFI/NEBULON/nebulon.nbt")"
+          mapfile -t NBM_PATHS < <(printf '%s\\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
+          NORMAL_GUID="$(basename "${NBM_PATHS[0]}" .nbm)"
+          NORMAL_GUID="${NORMAL_GUID#\{}"
+          NORMAL_GUID="${NORMAL_GUID%\}}"
+          if [[ ! "$NORMAL_GUID" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]; then
+            echo "Invalid normal-boot partition GUID: $NORMAL_GUID"
+            exit 1
+          fi
+
+          # The boot module requires an NXFS GPT partition whose unique
+          # partition GUID exactly matches the selected NBT entry ID.
+          sgdisk --clear \
+            --new=1:2048:0 \
+            --typecode=1:0FC63DAF-8483-4772-8E79-3D69D8477DE4 \
+            --partition-guid=1:"$NORMAL_GUID" \
+            "$DISK"
+          sgdisk --verify "$DISK"
+
+          # Build the repository's real NXFS host tool and prepare the
+          # expected N://Nebulon/System32/nbkrnl.nkrn kernel path.
+          make -C filesystems/nxfs ROOT="$GITHUB_WORKSPACE" tools
+          NXFS_TOOL="$GITHUB_WORKSPACE/filesystems/nxfs/build/bin/nxfs_tool"
+          "$NXFS_TOOL" format -f -l "N:" "$DISK" 2048
+          "$NXFS_TOOL" copy-in "$DISK" \
+            "$GITHUB_WORKSPACE/kernel/file/nbkrnl/nbkrnl.nkrn" \
+            "/Nebulon/System32/nbkrnl.nkrn" 2048
+          "$NXFS_TOOL" ls "$DISK" "/Nebulon/System32" 2048
+          echo "NXFS disk prepared with install GUID $NORMAL_GUID"
+
       - name: Run UEFI Stage 2 in QEMU and capture COM1 serial output
         shell: bash
         run: |
@@ -133,7 +168,8 @@ jobs:
             -cpu qemu64 \
             -drive if=pflash,format=raw,readonly=on,file="$CODE" \
             -drive if=pflash,format=raw,file="$RUNNER_TEMP/OVMF_VARS.fd" \
-            -drive format=raw,file="fat:rw:$ESP" \
+            -drive format=raw,file="fat:rw:$ESP" \\
+            -drive if=ide,format=raw,file="$RUNNER_TEMP/nebulon-nxfs.img" \\
             -display none \
             -serial "file:$RUNNER_TEMP/qemu-serial.log" \
             -monitor none \
@@ -170,6 +206,10 @@ jobs:
           grep -Fq "[NBLD] Nebuloader started" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBT parsed OK" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBM module loaded" "$RUNNER_TEMP/qemu-serial.log"
+          if grep -Fq "[NBLD] NBM returned" "$RUNNER_TEMP/qemu-serial.log"; then
+            echo "The kernel-loader NBM returned to Nebuloader instead of handing off to NKRN."
+            exit 1
+          fi
 
       - name: Verify transferer no longer deletes rejected loader files
         run: |
