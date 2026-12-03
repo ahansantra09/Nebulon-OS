@@ -21,6 +21,8 @@
 #include "neb_enc_boot.h"
 #include "neb_enc_key.h"
 
+#define NEB_MAX_LOADER_SIZE (32U * 1024U * 1024U)
+
 
 int memcmp(const void *a, const void *b, unsigned long n)
 {
@@ -37,10 +39,17 @@ static uint32_t malloc_offset = 0;
 
 void *malloc(unsigned long size)
 {
-    if (malloc_offset + size > sizeof(malloc_pool))
+    if (malloc_offset > sizeof(malloc_pool) ||
+        size > sizeof(malloc_pool) - malloc_offset)
         return NULL;
+
+    unsigned long next_offset =
+        (malloc_offset + size + 15UL) & ~15UL;
+    if (next_offset > sizeof(malloc_pool))
+        return NULL;
+
     void *ptr = &malloc_pool[malloc_offset];
-    malloc_offset = (malloc_offset + size + 15) & ~15UL;
+    malloc_offset = (uint32_t)next_offset;
     return ptr;
 }
 
@@ -74,7 +83,9 @@ read_entire_file(
         File->GetInfo, 4,
         File, &gEfiFileInfoGuid, &info_size, NULL
     );
-    if (Status != EFI_BUFFER_TOO_SMALL) {
+    if (Status != EFI_BUFFER_TOO_SMALL ||
+        info_size < sizeof(EFI_FILE_INFO) ||
+        info_size > 4096) {
         uefi_call_wrapper(File->Close, 1, File);
         return NULL;
     }
@@ -98,7 +109,7 @@ read_entire_file(
     UINTN file_size = info->FileSize;
     FreePool(info);
 
-    if (file_size == 0) {
+    if (file_size == 0 || file_size > NEB_MAX_LOADER_SIZE) {
         uefi_call_wrapper(File->Close, 1, File);
         return NULL;
     }
@@ -123,24 +134,6 @@ read_entire_file(
 
     *out_size = file_size;
     return buf;
-}
-
-
-static void
-delete_unencrypted(EFI_FILE_PROTOCOL *Root, wchar_t *path)
-{
-    EFI_STATUS Status;
-    EFI_FILE_PROTOCOL *File = NULL;
-
-    Status = uefi_call_wrapper(
-        Root->Open, 5,
-        Root, &File, path,
-        EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0
-    );
-    if (EFI_ERROR(Status) || File == NULL)
-        return;
-
-    uefi_call_wrapper(File->Delete, 1, File);
 }
 
 
@@ -196,47 +189,56 @@ efi_main(
     void *plain_data = neb_data;
     UINTN plain_size = neb_size;
 
-    if (neb_size >= NEB_ENC_BOOT_HEADER_SIZE)
+    if (neb_size < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
+        neb_size > NEB_MAX_LOADER_SIZE ||
+        neb_size > UINT32_MAX)
     {
-        const NEB_ENC_BOOT_HEADER *hdr = (const NEB_ENC_BOOT_HEADER *)neb_data;
-        if (hdr->magic[0] == 'N' && hdr->magic[1] == 'B' &&
-            hdr->magic[2] == 'E' && hdr->magic[3] == 'N')
-        {
-            uint32_t plain_size32 = hdr->plaintext_size;
-            uint8_t *plain_buf = AllocatePool(plain_size32);
-            if (!plain_buf)
-            {
-                FreePool(neb_data);
-                return EFI_OUT_OF_RESOURCES;
-            }
-            uint32_t bytes_written = 0;
-            int dec_rc = neb_enc_boot_decrypt(
-                neb_master_key, neb_data, (uint32_t)neb_size,
-                plain_buf, plain_size32, &bytes_written
-            );
-            if (dec_rc != NEB_ENC_OK)
-            {
-                FreePool(plain_buf);
-                FreePool(neb_data);
-                return EFI_SECURITY_VIOLATION;
-            }
-            plain_data = plain_buf;
-            plain_size = bytes_written;
-            FreePool(neb_data);
-        }
-        else
-        {
-            delete_unencrypted(Root, L"\\EFI\\NEBULON\\nebuloader.efi");
-            FreePool(neb_data);
-            return EFI_SECURITY_VIOLATION;
-        }
-    }
-    else
-    {
-        delete_unencrypted(Root, L"\\EFI\\NEBULON\\nebuloader.efi");
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }
+
+    const NEB_ENC_BOOT_HEADER *hdr =
+        (const NEB_ENC_BOOT_HEADER *)neb_data;
+
+    if (hdr->magic[0] != 'N' || hdr->magic[1] != 'B' ||
+        hdr->magic[2] != 'E' || hdr->magic[3] != 'N' ||
+        hdr->file_type != NEB_ENC_FILE_EFI ||
+        hdr->plaintext_size == 0 ||
+        hdr->plaintext_size > NEB_MAX_LOADER_SIZE ||
+        hdr->plaintext_size != hdr->ciphertext_size ||
+        hdr->ciphertext_size !=
+            (uint32_t)neb_size - NEB_ENC_BOOT_HEADER_SIZE -
+            NEB_ENC_BOOT_TAG_SIZE ||
+        neb_enc_boot_validate_header(hdr, (uint32_t)neb_size) != NEB_ENC_OK)
+    {
+        /* Reject invalid or unencrypted loaders without modifying the ESP. */
+        FreePool(neb_data);
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    uint32_t plain_size32 = hdr->plaintext_size;
+    uint8_t *plain_buf = AllocatePool(plain_size32);
+    if (!plain_buf)
+    {
+        FreePool(neb_data);
+        return EFI_OUT_OF_RESOURCES;
+    }
+
+    uint32_t bytes_written = 0;
+    int dec_rc = neb_enc_boot_decrypt(
+        neb_master_key, neb_data, (uint32_t)neb_size,
+        plain_buf, plain_size32, &bytes_written
+    );
+    if (dec_rc != NEB_ENC_OK || bytes_written != plain_size32)
+    {
+        FreePool(plain_buf);
+        FreePool(neb_data);
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    plain_data = plain_buf;
+    plain_size = bytes_written;
+    FreePool(neb_data);
 
     NEB_VERIFY_RESULT vrc = neb_verify_efi(
         (const uint8_t *)plain_data, plain_size
