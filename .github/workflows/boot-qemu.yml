@@ -171,7 +171,7 @@ jobs:
           sgdisk --verify "$DISK"
           echo "GPT disk prepared; NXFS install GUID: $NORMAL_GUID"
 
-      - name: Run UEFI Stage 2 in QEMU and capture COM1 serial output
+      - name: Run full UEFI boot chain in QEMU and capture COM1 serial output
         shell: bash
         run: |
           set -euo pipefail
