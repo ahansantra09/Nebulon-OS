@@ -178,7 +178,7 @@ $(CRYPTO_LIB): $(CRYPTO_DEPS)
 # Host-side signing tooling and the build-time key scan moved into
 # the NBM folder along with everything else cryptographic.
 
-SEC_DIR      := $(ROOT)/tools
+SEC_DIR      := $(ROOT)/boot/key-management
 
 NBT_FILE     := $(ROOT)/boot/nbt/nebulon.nbt
 NCFG_FILE    := $(ROOT)/boot/ncfg/build/boot.ncfg
