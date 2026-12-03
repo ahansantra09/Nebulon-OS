@@ -188,8 +188,7 @@ jobs:
             -cpu qemu64 \
             -drive if=pflash,format=raw,readonly=on,file="$CODE" \
             -drive if=pflash,format=raw,file="$RUNNER_TEMP/OVMF_VARS.fd" \
-            -drive format=raw,file="fat:rw:$ESP" \
-            -drive if=ide,format=raw,file="$RUNNER_TEMP/nebulon-nxfs.img" \
+            -drive format=raw,file="$RUNNER_TEMP/nebulon-system.img" \
             -display none \
             -serial "file:$RUNNER_TEMP/qemu-serial.log" \
             -monitor none \
