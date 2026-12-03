@@ -9,7 +9,10 @@ Windows-style `BOOTX64.EFI` / `bootmgfw.efi` architecture:
 - **Stage 1**: `BOOTX64.EFI` (Transferer) — thin shim
 - **Stage 2**: `nebuloader.efi` (Nebuloader) — full boot logic
 
-Both are PE/COFF EFI applications targeting x86_64 UEFI.
+The Transferer and the raw Stage-2 build artifact are PE/COFF EFI images
+for x86_64 UEFI. The deployed Stage-2 file is signed and then wrapped in
+an `NBEN` AES-256-GCM payload; the Transferer restores the PE/COFF image
+before calling `LoadImage()`.
 
 ## Transferer (`BOOTX64.EFI`)
 
@@ -50,7 +53,8 @@ trust.
 ### Dependencies
 
 - gnu-efi: `crt0-efi-x86_64.o`, `libgnuefi`, `libefi`
-- No Nebulon-specific libraries.
+- `libnbmcrypto.a`: Ed25519/SHA verification and AES-256-GCM/HKDF decryption
+- Host-side `efi-pack` signs the raw Stage-2 image and encrypts it as `NEB_ENC_FILE_EFI`.
 
 ### Build Output
 
