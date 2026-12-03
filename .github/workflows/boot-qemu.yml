@@ -155,7 +155,7 @@ jobs:
           # cannot overwrite the GPT backup header at the end of the disk.
           NXFS_SECTORS=$((524254 - 133120 + 1))
           truncate -s "$((NXFS_SECTORS * 512))" "$NXFS_PART"
-          make -C filesystems/nxfs ROOT="$GITHUB_WORKSPACE" tools
+          make -C filesystems/nxfs ROOT="$GITHUB_WORKSPACE" CFLAGS="-Wall -Wextra -Werror -Wno-error=use-after-free -g -O2 -I$GITHUB_WORKSPACE/filesystems/nxfs/include" tools
           NXFS_TOOL="$GITHUB_WORKSPACE/filesystems/nxfs/build/bin/nxfs_tool"
           "$NXFS_TOOL" format -f -l "N:" "$NXFS_PART"
           "$NXFS_TOOL" copy-in "$NXFS_PART"  \
