@@ -66,7 +66,7 @@ jobs:
           echo "===== NBM loader symbols ====="
           nm -n boot/nebuloader/build/nebuloader.so | grep -E "NbmLoadModule|NbmExecuteModule" || true
           echo "===== Undefined NBM loader symbols ====="
-          nm -u boot/nebuloader/build/nebuloader.so | grep -E "NbmLoadModule|NbmExecuteModule" && exit 1 || true
+          nm -u boot/nebuloader/build/nebuloader.so | grep -E "NbmLoadModule|NbmExecuteModule|serial_puts|serial_putc|serial_init|serial_puthex64" && exit 1 || true
           echo "===== NbmLoadModule disassembly ====="
           objdump -d --disassemble=NbmLoadModule boot/nebuloader/build/nebuloader.so | head -n 100
 
