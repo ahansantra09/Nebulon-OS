@@ -13,6 +13,7 @@
 
 
 #define NBM_PATH_PREFIX L"\\EFI\\NEBULON\\"
+#define NBM_MAX_FILE_SIZE (64U * 1024U * 1024U)
 
 
 /*
@@ -122,10 +123,14 @@ nbm_get_file_size(
         return Status;
     }
 
-    *Size =
-        (UINTN)Info->FileSize;
+    *Size = (UINTN)Info->FileSize;
 
     FreePool(Info);
+
+    if(*Size == 0 || *Size > NBM_MAX_FILE_SIZE)
+    {
+        return EFI_BAD_BUFFER_SIZE;
+    }
 
     return EFI_SUCCESS;
 }
@@ -153,9 +158,11 @@ nbm_read_file(
         return Status;
     }
 
+    UINTN ExpectedSize = *Size;
+
     *Buffer =
         AllocatePool(
-            *Size
+            ExpectedSize
         );
 
     if(*Buffer == NULL)
@@ -172,7 +179,14 @@ nbm_read_file(
             *Buffer
         );
 
-    return Status;
+    if(EFI_ERROR(Status) || *Size != ExpectedSize)
+    {
+        FreePool(*Buffer);
+        *Buffer = NULL;
+        return EFI_ERROR(Status) ? Status : EFI_END_OF_FILE;
+    }
+
+    return EFI_SUCCESS;
 }
 
 
@@ -256,6 +270,12 @@ NbmLoadModule(
 
     while(*RelativePath)
     {
+        if(Length >= (sizeof(FullPath) / sizeof(FullPath[0])) - 1)
+        {
+            DBG_PUTS("[NBLD] NBM path too long\n");
+            return EFI_BAD_BUFFER_SIZE;
+        }
+
         CHAR8 c = *RelativePath++;
 
         if(c == '/')
@@ -269,6 +289,8 @@ NbmLoadModule(
         FullPath[Length] = L'\0';
     }
 
+    DBG_PUTS("[NBLD] NBM path prepared\n");
+
     Status =
         nbm_open_file(
             Root,
@@ -281,12 +303,16 @@ NbmLoadModule(
         return Status;
     }
 
+    DBG_PUTS("[NBLD] NBM file opened\n");
+
     Status =
         nbm_read_file(
             File,
             &ImageBuffer,
             &ImageSize
         );
+
+    DBG_PUTS("[NBLD] NBM file read returned\n");
 
     uefi_call_wrapper(
         File->Close,
@@ -296,6 +322,8 @@ NbmLoadModule(
 
     if(EFI_ERROR(Status))
     {
+        if(ImageBuffer != NULL)
+            FreePool(ImageBuffer);
         return Status;
     }
 
@@ -348,14 +376,17 @@ NbmLoadModule(
 
     /* Verify NBM signature before loading into executable pages */
     {
+        DBG_PUTS("[NBLD] NBM signature verification started\n");
         NEB_VERIFY_RESULT vrc = neb_verify_nbm(
             (const uint8_t *)ImageBuffer, ImageSize
         );
         if(vrc != NEB_VERIFY_OK)
         {
+            DBG_PUTS("[NBLD] NBM signature verification failed\n");
             FreePool(ImageBuffer);
             return EFI_SECURITY_VIOLATION;
         }
+        DBG_PUTS("[NBLD] NBM signature verified\n");
     }
 
 
@@ -395,6 +426,8 @@ NbmLoadModule(
             );
     }
 
+    DBG_PUTS("[NBLD] NBM pages allocation started\n");
+
     Status =
         uefi_call_wrapper(
             BS->AllocatePages,
@@ -411,14 +444,20 @@ NbmLoadModule(
         return Status;
     }
 
+    DBG_PUTS("[NBLD] NBM pages allocated\n");
+
     for(UINTN i = 0; i < ImageSize; i++)
     {
         ((UINT8 *)ImageAddress)[i] = ((UINT8 *)ImageBuffer)[i];
     }
 
+    DBG_PUTS("[NBLD] NBM image copied\n");
+
     FreePool(
         ImageBuffer
     );
+
+    DBG_PUTS("[NBLD] NBM parser started\n");
 
     Result =
         nbm_open(
@@ -439,6 +478,8 @@ NbmLoadModule(
             );
         return EFI_LOAD_ERROR;
     }
+
+    DBG_PUTS("[NBLD] NBM parser completed\n");
 
     /*
      * Install the boot chain's Ed25519 anchor so libnbm can
@@ -485,6 +526,8 @@ NbmLoadModule(
         }
     }
 
+    DBG_PUTS("[NBLD] NBM relocation started\n");
+
     Result =
         nbm_load(
             Handle
@@ -505,8 +548,11 @@ NbmLoadModule(
         return EFI_LOAD_ERROR;
     }
 
+    DBG_PUTS("[NBLD] NBM relocation completed\n");
+
     Handle->flags = Pages;
 
+    DBG_PUTS("[NBLD] NBM module loaded\n");
     return EFI_SUCCESS;
 }
 
