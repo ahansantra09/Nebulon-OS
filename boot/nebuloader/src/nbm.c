@@ -106,6 +106,13 @@ nbm_get_file_size(
         return Status;
     }
 
+    /* EFI_FILE_INFO is supplied by the filesystem. Bound its allocation
+       before trusting the returned metadata size. */
+    if(InfoSize < sizeof(EFI_FILE_INFO) || InfoSize > 4096)
+    {
+        return EFI_BAD_BUFFER_SIZE;
+    }
+
     Info =
         AllocatePool(
             InfoSize
