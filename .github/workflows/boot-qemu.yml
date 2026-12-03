@@ -72,6 +72,7 @@ jobs:
           ESP="$RUNNER_TEMP/nebulon-esp"
           mkdir -p "$ESP/EFI/BOOT"
           cp -a boot/build/mnt_efi/EFI/NEBULON "$ESP/EFI/"
+          mkdir -p "$ESP/EFI/NEBULON/log"
           # Directly launch the freshly built Stage 2 loader for this
           # smoke test. The Stage 1 encrypted-wrapper handoff is tested
           # separately once its missing host-side EFI pack/sign path is fixed.
