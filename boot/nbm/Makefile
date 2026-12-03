@@ -381,6 +381,7 @@ MKNBM  := $(BIN_DIR)/mknbm
 
 NBM_TOOL_BINS := $(patsubst %,$(BIN_DIR)/%,$(NBM_TOOL_NAMES))
 NBM_SIGN      := $(BIN_DIR)/nbm-sign
+NBM_VERIFY    := $(BIN_DIR)/nbm-verify
 NBM_SIGN_KEY  := $(ROOT)/boot/key-management/security/nbm/keys/signing.priv.pem
 
 
@@ -706,9 +707,11 @@ modules: $(NBM_BIN)
 # mknbm creates unsigned images. Sign each deployable NBM so the
 # Nebuloader's boot-time NEB_SIG_BLOCK verification can accept it.
 # nbm-sign replaces an existing signature block, so this is repeatable.
-sign-modules: modules $(NBM_SIGN) $(NBM_SIGN_KEY)
+sign-modules: modules $(NBM_SIGN) $(NBM_VERIFY) $(NBM_SIGN_KEY)
 	$(NBM_SIGN) -in $(BIN_DIR)/Nebulon_OS.nbm -key $(NBM_SIGN_KEY)
 	$(NBM_SIGN) -in $(BIN_DIR)/Recovery.nbm -key $(NBM_SIGN_KEY)
+	$(NBM_VERIFY) $(BIN_DIR)/Nebulon_OS.nbm
+	$(NBM_VERIFY) $(BIN_DIR)/Recovery.nbm
 
 $(OBJ_DIR)/uefi_wrap.o: $(ROOT)/boot/nbm/uefi_wrap.S
 	@mkdir -p $(dir $@)
