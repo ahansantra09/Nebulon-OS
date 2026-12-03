@@ -53,6 +53,17 @@ BUILD_DIR := $(ROOT)/boot/nebuloader/build
 OBJ_DIR   := $(BUILD_DIR)/obj
 BIN_DIR   := $(BUILD_DIR)/bin
 
+# Host-only packer for the encrypted, signed Stage-2 EFI payload.
+HOST_COMMON := $(ROOT)/boot/nbm/tools/common
+EFI_PACK_BIN := $(BIN_DIR)/efi-pack
+EFI_PACK_SOURCES := \
+    $(ROOT)/boot/nebuloader/tools/efi_pack.c \
+    $(HOST_COMMON)/src/security/neb_sign.c \
+    $(HOST_COMMON)/src/security/pemkey.c \
+    $(HOST_COMMON)/src/host/hostfile.c \
+    $(HOST_COMMON)/src/host/keyfile.c \
+    $(HOST_COMMON)/src/encryption/neb_encryption.c
+
 SRC_DIR    := $(ROOT)/boot/nebuloader/core
 WRAPPER_SRC := $(ROOT)/boot/nebuloader/src
 INSTALL_TOOLS := $(ROOT)/tools
@@ -190,7 +201,7 @@ NBM_RECOVERY := $(ROOT)/boot/nbm/build/bin/Recovery.nbm
 # ============================================================
 
 
-.PHONY: all clean rebuild deploy dirs scan-keys
+.PHONY: all clean rebuild deploy dirs scan-keys efi-pack
 
 
 all: dirs $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi
@@ -199,6 +210,17 @@ all: dirs $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi
 dirs:
 	mkdir -p $(OBJ_DIR)
 	mkdir -p $(BIN_DIR)
+
+
+efi-pack: $(EFI_PACK_BIN)
+
+$(EFI_PACK_BIN): $(EFI_PACK_SOURCES)
+	mkdir -p $(dir $@)
+	$(CC) -D_GNU_SOURCE -std=c17 -Wall -Wextra -Werror -O2 \
+		-I$(HOST_COMMON)/include/security \
+		-I$(HOST_COMMON)/include/encryption \
+		-I$(HOST_COMMON)/include/host \
+		-o $@ $(EFI_PACK_SOURCES) -lcrypto
 
 
 # ============================================================
