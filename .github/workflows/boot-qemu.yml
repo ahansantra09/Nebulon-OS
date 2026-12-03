@@ -75,16 +75,37 @@ jobs:
           ESP="$RUNNER_TEMP/nebulon-esp"
           mkdir -p "$ESP/EFI/BOOT"
           cp -a boot/build/mnt_efi/EFI/NEBULON "$ESP/EFI/"
-          # Use freshly built and signed NBM images, not stale deployment copies.
-          cp boot/nbm/build/bin/Nebulon_OS.nbm "$ESP/EFI/NEBULON/Nebulon_OS.nbm"
-          cp boot/nbm/build/bin/Recovery.nbm "$ESP/EFI/NEBULON/Recovery.nbm"
+          # Read the authoritative NBM paths from the signed NBT table.
+          NBT_LIST="$(boot/nbt/build/bin/mknbt list boot/nbt/nebulon.nbt)"
+          printf '%s\n' "$NBT_LIST"
+          mapfile -t NBM_PATHS < <(printf '%s\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
+          if [[ "${#NBM_PATHS[@]}" -ne 2 ]]; then
+            echo "Expected exactly two NBM entries in nebulon.nbt; found ${#NBM_PATHS[@]}."
+            exit 1
+          fi
+          # Entry 0 is the normal OS image; entry 1 is the recovery image.
+          for i in 0 1; do
+            NBM_PATH="${NBM_PATHS[$i]}"
+            case "$NBM_PATH" in
+              ""|/*|*..*) echo "Unsafe NBM path in NBT: $NBM_PATH"; exit 1 ;;
+            esac
+            mkdir -p "$ESP/EFI/NEBULON/$(dirname "$NBM_PATH")"
+            if [[ "$i" -eq 0 ]]; then
+              cp boot/nbm/build/bin/Nebulon_OS.nbm "$ESP/EFI/NEBULON/$NBM_PATH"
+            else
+              cp boot/nbm/build/bin/Recovery.nbm "$ESP/EFI/NEBULON/$NBM_PATH"
+            fi
+            echo "Staged NBM: EFI/NEBULON/$NBM_PATH"
+          done
           mkdir -p "$ESP/EFI/NEBULON/log"
           # Directly launch the freshly built Stage 2 loader for this
           # smoke test. The Stage 1 encrypted-wrapper handoff is tested
           # separately once its missing host-side EFI pack/sign path is fixed.
           cp boot/nebuloader/build/nebuloader.efi "$ESP/EFI/BOOT/BOOTX64.EFI"
           test -s "$ESP/EFI/NEBULON/nebulon.nbt"
-          test -s "$ESP/EFI/NEBULON/Nebulon_OS.nbm"
+          for NBM_PATH in "${NBM_PATHS[@]}"; do
+            test -s "$ESP/EFI/NEBULON/$NBM_PATH"
+          done
           echo "ESP staged at $ESP"
 
       - name: Run UEFI Stage 2 in QEMU and capture COM1 serial output
