@@ -1,0 +1,138 @@
+name: Nebulon Boot Build and QEMU Serial Test
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "boot/**"
+      - "log/**"
+      - ".github/workflows/boot-qemu.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nebulon-boot-qemu-main
+  cancel-in-progress: true
+
+jobs:
+  boot-build-and-qemu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+
+      - name: Install compiler and QEMU/UEFI test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential gcc binutils make nasm \
+            libssl-dev zlib1g-dev \
+            qemu-system-x86 ovmf
+
+      - name: Provide the legacy absolute path expected by the NVTX Makefile
+        run: |
+          sudo mkdir -p /home/ahansantra09
+          sudo ln -s "$GITHUB_WORKSPACE" /home/ahansantra09/Nebulon-OS
+
+      - name: Clean generated boot build outputs
+        run: |
+          make -C log clean
+          make -C boot/nbm clean
+          make -C boot/nbt clean
+          make -C boot/ncfg clean
+          make -C boot/nba clean
+          make -C boot/nebuloader clean
+
+      - name: Build NVTX library
+        run: make -C log all
+
+      - name: Build and run NBM tests
+        run: make -C boot/nbm test
+
+      - name: Build and run NBT tests
+        run: make -C boot/nbt test
+
+      - name: Build and run NCFG tests
+        run: make -C boot/ncfg test
+
+      - name: Build and run NBA tests
+        run: make -C boot/nba test
+
+      - name: Build Nebuloader with COM1 serial diagnostics
+        run: make -C boot/nebuloader BUILD_MODE=debug
+
+      - name: Assemble temporary EFI System Partition
+        run: |
+          ESP="$RUNNER_TEMP/nebulon-esp"
+          mkdir -p "$ESP/EFI/BOOT"
+          cp -a boot/build/mnt_efi/EFI/NEBULON "$ESP/EFI/"
+          # Directly launch the freshly built Stage 2 loader for this
+          # smoke test. The Stage 1 encrypted-wrapper handoff is tested
+          # separately once its missing host-side EFI pack/sign path is fixed.
+          cp boot/nebuloader/build/nebuloader.efi "$ESP/EFI/BOOT/BOOTX64.EFI"
+          test -s "$ESP/EFI/NEBULON/nebulon.nbt"
+          test -s "$ESP/EFI/NEBULON/Nebulon_OS.nbm"
+          echo "ESP staged at $ESP"
+
+      - name: Run UEFI Stage 2 in QEMU and capture COM1 serial output
+        shell: bash
+        run: |
+          set -euo pipefail
+          ESP="$RUNNER_TEMP/nebulon-esp"
+          CODE="/usr/share/OVMF/OVMF_CODE_4M.fd"
+          VARS_TEMPLATE="/usr/share/OVMF/OVMF_VARS_4M.fd"
+          if [[ ! -f "$CODE" || ! -f "$VARS_TEMPLATE" ]]; then
+            CODE="/usr/share/OVMF/OVMF_CODE.fd"
+            VARS_TEMPLATE="/usr/share/OVMF/OVMF_VARS.fd"
+          fi
+          test -f "$CODE"
+          test -f "$VARS_TEMPLATE"
+          cp "$VARS_TEMPLATE" "$RUNNER_TEMP/OVMF_VARS.fd"
+
+          set +e
+          timeout 30s qemu-system-x86_64 \
+            -machine q35 \
+            -m 512M \
+            -cpu qemu64 \
+            -drive if=pflash,format=raw,readonly=on,file="$CODE" \
+            -drive if=pflash,format=raw,file="$RUNNER_TEMP/OVMF_VARS.fd" \
+            -drive format=raw,file="fat:rw:$ESP" \
+            -display none \
+            -serial "file:$RUNNER_TEMP/qemu-serial.log" \
+            -monitor none \
+            -no-reboot \
+            -no-shutdown
+          qemu_status=$?
+          set -e
+
+          # QEMU is expected to remain alive after the UEFI application
+          # returns or halts; timeout is therefore an acceptable exit.
+          if [[ "$qemu_status" -ne 0 && "$qemu_status" -ne 124 ]]; then
+            echo "QEMU exited unexpectedly: $qemu_status"
+            exit "$qemu_status"
+          fi
+
+          echo "===== QEMU COM1 SERIAL OUTPUT ====="
+          if [[ -f "$RUNNER_TEMP/qemu-serial.log" ]]; then
+            cat "$RUNNER_TEMP/qemu-serial.log"
+          else
+            echo "No serial log was created."
+            exit 1
+          fi
+
+          grep -Fq "[NBLD] Nebuloader started" "$RUNNER_TEMP/qemu-serial.log"
+          grep -Fq "[NBLD] NBT parsed OK" "$RUNNER_TEMP/qemu-serial.log"
+
+      - name: Verify transferer no longer deletes rejected loader files
+        run: |
+          if grep -Fq "File->Delete" boot/nebuloader/core/transferer.c; then
+            echo "Transferer still contains a destructive EFI file deletion."
+            exit 1
+          fi
+          echo "PASS: rejected loader files are not deleted by the transferer."
