@@ -35,22 +35,13 @@ jobs:
             libssl-dev zlib1g-dev libpng-dev \
             qemu-system-x86 ovmf
 
-      - name: Provide the legacy absolute path expected by the NVTX Makefile
-        run: |
-          sudo mkdir -p /home/ahansantra09
-          sudo ln -s "$GITHUB_WORKSPACE" /home/ahansantra09/Nebulon-OS
-
       - name: Clean generated boot build outputs
         run: |
-          make -C log clean
           make -C boot/nbm clean
           make -C boot/nbt clean
           make -C boot/ncfg clean
           make -C boot/nba clean
           make -C boot/nebuloader clean
-
-      - name: Build NVTX library
-        run: make -C log all
 
       - name: Build and run NBM tests
         run: make -C boot/nbm test
