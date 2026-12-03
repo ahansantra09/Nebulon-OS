@@ -79,7 +79,7 @@ jobs:
           mkdir -p "$ESP/EFI/BOOT"
           cp -a boot/build/mnt_efi/EFI/NEBULON "$ESP/EFI/"
           # Read the authoritative NBM paths from the signed NBT table.
-          NBT_LIST="$(boot/nbt/build/bin/mknbt list boot/nbt/nebulon.nbt)"
+          NBT_LIST="$(boot/nbt/build/bin/mknbt list "$ESP/EFI/NEBULON/nebulon.nbt")"
           printf '%s\n' "$NBT_LIST"
           mapfile -t NBM_PATHS < <(printf '%s\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
           if [[ "${#NBM_PATHS[@]}" -ne 2 ]]; then
