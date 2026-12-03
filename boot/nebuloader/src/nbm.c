@@ -258,15 +258,19 @@ NbmLoadModule(
         return EFI_INVALID_PARAMETER;
     }
 
+    DBG_PUTS("[NBLD] NBM loader entered\n");
+
     StrCpy(
         FullPath,
         NBM_PATH_PREFIX
     );
+    DBG_PUTS("[NBLD] NBM prefix copied\n");
 
     Length =
         StrLen(
             FullPath
         );
+    DBG_PUTS("[NBLD] NBM prefix length read\n");
 
     while(*RelativePath)
     {
@@ -289,6 +293,7 @@ NbmLoadModule(
         FullPath[Length] = L'\0';
     }
 
+    DBG_PUTS("[NBLD] NBM relative path appended\n");
     DBG_PUTS("[NBLD] NBM path prepared\n");
 
     Status =
