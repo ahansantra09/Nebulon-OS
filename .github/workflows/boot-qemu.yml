@@ -101,10 +101,15 @@ jobs:
             echo "Staged NBM: EFI/NEBULON/$NBM_PATH"
           done
           mkdir -p "$ESP/EFI/NEBULON/log"
-          # Directly launch the freshly built Stage 2 loader for this
-          # smoke test. The Stage 1 encrypted-wrapper handoff is tested
-          # separately once its missing host-side EFI pack/sign path is fixed.
-          cp boot/nebuloader/build/nebuloader.efi "$ESP/EFI/BOOT/BOOTX64.EFI"
+          # Exercise the real two-stage path: firmware starts the
+          # transferer, which authenticates/decrypts Stage 2 before LoadImage.
+          make -C boot/nebuloader efi-pack
+          cp boot/nebuloader/build/BOOTX64.EFI "$ESP/EFI/BOOT/BOOTX64.EFI"
+          boot/nebuloader/build/bin/efi-pack \
+            boot/nebuloader/build/nebuloader.efi \
+            "$ESP/EFI/NEBULON/nebuloader.efi" \
+            boot/key-management/security/nbm/keys/signing.priv.pem \
+            boot/key-management/encryption/nbm/keys/encryption.key
           test -s "$ESP/EFI/NEBULON/nebulon.nbt"
           for NBM_PATH in "${NBM_PATHS[@]}"; do
             test -s "$ESP/EFI/NEBULON/$NBM_PATH"
