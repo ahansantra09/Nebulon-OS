@@ -380,6 +380,8 @@ LIB    := $(LIB_DIR)/lib$(MODULE_NAME).a
 MKNBM  := $(BIN_DIR)/mknbm
 
 NBM_TOOL_BINS := $(patsubst %,$(BIN_DIR)/%,$(NBM_TOOL_NAMES))
+NBM_SIGN      := $(BIN_DIR)/nbm-sign
+NBM_SIGN_KEY  := $(ROOT)/boot/key-management/security/nbm/keys/signing.priv.pem
 
 
 
@@ -387,7 +389,7 @@ NBM_TOOL_BINS := $(patsubst %,$(BIN_DIR)/%,$(NBM_TOOL_NAMES))
 # Targets
 # ============================================================
 
-.PHONY: all dirs clean rebuild deploy modules install test libnbmcrypto
+.PHONY: all dirs clean rebuild deploy modules sign-modules install test libnbmcrypto
 
 # Build outputs (.elf chain) are real artifacts - never let make
 # delete them as intermediates after a build.
@@ -701,6 +703,13 @@ test: dirs $(MKNBM) $(NBM_TOOL_BINS) modules $(MASTER_TEST_BIN)
 
 modules: $(NBM_BIN)
 
+# mknbm creates unsigned images. Sign each deployable NBM so the
+# Nebuloader's boot-time NEB_SIG_BLOCK verification can accept it.
+# nbm-sign replaces an existing signature block, so this is repeatable.
+sign-modules: modules $(NBM_SIGN) $(NBM_SIGN_KEY)
+	$(NBM_SIGN) -in $(BIN_DIR)/Nebulon_OS.nbm -key $(NBM_SIGN_KEY)
+	$(NBM_SIGN) -in $(BIN_DIR)/Recovery.nbm -key $(NBM_SIGN_KEY)
+
 $(OBJ_DIR)/uefi_wrap.o: $(ROOT)/boot/nbm/uefi_wrap.S
 	@mkdir -p $(dir $@)
 	gcc -ffreestanding -fno-stack-protector -nostdlib -mno-red-zone \
@@ -791,7 +800,7 @@ NBT_TOOL := $(ROOT)/boot/nbt/build/bin/mknbt
 NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
 
 
-deploy: modules
+deploy: sign-modules
 	@echo "Deploying NBM modules to $(IMG)..."
 	@# Auto-detect partition GUID from NBT
 	GUID=$$($(NBT_TOOL) list "$(NBT_FILE)" 2>/dev/null | \
