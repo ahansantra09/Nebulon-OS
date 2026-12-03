@@ -8,8 +8,10 @@
  *   2. Load and transfer control to the verified nebuloader
  *   3. Enforce encrypted-only booting — reject unencrypted files
  *
- * This is the root of trust for the boot chain.
- * The transferer itself is NOT signed (it is the trust anchor).
+ * The transferer itself is not signed by Nebulon. It is trusted only
+ * when the platform firmware authenticates BOOTX64.EFI through UEFI
+ * Secure Boot. Nebulon does not yet provision/enroll its own Secure Boot
+ * keys; with Secure Boot disabled, this chain has no authenticated root.
  */
 
 #include <efi.h>
