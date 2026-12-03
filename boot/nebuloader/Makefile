@@ -6,8 +6,9 @@
 # Nebuloader (bootloader) — Two-Stage Architecture
 #
 # Stage 1: BOOTX64.EFI (transferer)
-#   Verifies nebuloader.efi signature, then loads it.
-#   The transferer is the root of trust and is NOT signed.
+#   Decrypts and verifies nebuloader.efi, then loads it.
+#   The transferer is unsigned; firmware Secure Boot must authenticate it.
+#   Nebulon Secure Boot key enrollment is not implemented yet.
 #
 # Stage 2: nebuloader.efi (full nebuloader)
 #   NBT/NCFG/NBM boot logic, Ed25519 verification chain.
