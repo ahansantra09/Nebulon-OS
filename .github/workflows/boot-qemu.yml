@@ -108,7 +108,9 @@ jobs:
             -serial "file:$RUNNER_TEMP/qemu-serial.log" \
             -monitor none \
             -no-reboot \
-            -no-shutdown
+            -no-shutdown \
+            -d in_asm,int \
+            -D "$RUNNER_TEMP/qemu-debug.log"
           qemu_status=$?
           set -e
 
@@ -126,6 +128,14 @@ jobs:
             echo "No serial log was created."
             exit 1
           fi
+
+          echo "===== QEMU INSTRUCTION TRACE (last 120 lines) ====="
+          tail -n 120 "$RUNNER_TEMP/qemu-debug.log" || true
+          echo "===== EFI IMAGE BASE / ENTRY ====="
+          objdump -p boot/nebuloader/build/nebuloader.efi | grep -E "ImageBase|AddressOfEntryPoint|SizeOfImage" || true
+          echo "===== LINKER SYMBOL AT FAULT ADDRESS 0xB0000 ====="
+          addr2line -f -C -e boot/nebuloader/build/nebuloader.so 0xB0000 || true
+          nm -n boot/nebuloader/build/nebuloader.so | awk '$1 ~ /^[0-9a-fA-F]+$/ && $1 <= "00000000000b0000" { last = $0 } END { print last }' || true
 
           grep -Fq "[NBLD] Nebuloader started" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBT parsed OK" "$RUNNER_TEMP/qemu-serial.log"
