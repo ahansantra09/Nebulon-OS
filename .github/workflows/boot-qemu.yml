@@ -130,6 +130,7 @@ jobs:
 
           grep -Fq "[NBLD] Nebuloader started" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBT parsed OK" "$RUNNER_TEMP/qemu-serial.log"
+          grep -Fq "[NBLD] NBM module loaded" "$RUNNER_TEMP/qemu-serial.log"
 
       - name: Verify transferer no longer deletes rejected loader files
         run: |
