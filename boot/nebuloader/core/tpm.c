@@ -144,31 +144,55 @@ neb_tpm_get_random(
     NEB_TCG2_PROTOCOL *tcg2,
     uint8_t random_bytes[NEB_TPM_MASTER_KEY_SIZE])
 {
-    uint8_t command[12];
-    uint8_t response[64];
-    UINTN offset = 0;
-    uint32_t response_size = sizeof(response);
-    EFI_STATUS status;
-    uint16_t random_size;
+    uint32_t collected = 0;
 
-    neb_put16(command, &offset, TPM_ST_NO_SESSIONS);
-    neb_put32(command, &offset, sizeof(command));
-    neb_put32(command, &offset, TPM_CC_GET_RANDOM);
-    neb_put16(command, &offset, NEB_TPM_MASTER_KEY_SIZE);
+    if (random_bytes == NULL)
+        return EFI_INVALID_PARAMETER;
 
-    status = neb_tpm_submit(tcg2, command, sizeof(command),
-                            response, &response_size);
-    if (EFI_ERROR(status))
-        return status;
-    if (response_size < 12)
-        return EFI_DEVICE_ERROR;
+    memset(random_bytes, 0, NEB_TPM_MASTER_KEY_SIZE);
 
-    random_size = neb_get16(response + 10);
-    if (random_size != NEB_TPM_MASTER_KEY_SIZE ||
-        response_size < (uint32_t)(12U + random_size))
-        return EFI_DEVICE_ERROR;
+    /*
+     * TPM2_GetRandom is permitted to return fewer bytes than requested.
+     * Accumulate bounded non-empty responses until the nonce is complete.
+     */
+    while (collected < NEB_TPM_MASTER_KEY_SIZE) {
+        uint8_t command[12];
+        uint8_t response[64];
+        UINTN offset = 0;
+        uint32_t response_size = sizeof(response);
+        uint16_t requested = (uint16_t)(NEB_TPM_MASTER_KEY_SIZE - collected);
+        uint16_t received;
+        EFI_STATUS status;
 
-    memcpy(random_bytes, response + 12, NEB_TPM_MASTER_KEY_SIZE);
+        neb_put16(command, &offset, TPM_ST_NO_SESSIONS);
+        neb_put32(command, &offset, sizeof(command));
+        neb_put32(command, &offset, TPM_CC_GET_RANDOM);
+        neb_put16(command, &offset, requested);
+
+        status = neb_tpm_submit(tcg2, command, sizeof(command),
+                                response, &response_size);
+        if (EFI_ERROR(status)) {
+            memset(random_bytes, 0, NEB_TPM_MASTER_KEY_SIZE);
+            return status;
+        }
+
+        if (response_size < 12) {
+            memset(random_bytes, 0, NEB_TPM_MASTER_KEY_SIZE);
+            return EFI_DEVICE_ERROR;
+        }
+
+        received = neb_get16(response + 10);
+        if (received == 0 || received > requested ||
+            response_size < (uint32_t)(12U + received)) {
+            memset(random_bytes, 0, NEB_TPM_MASTER_KEY_SIZE);
+            return EFI_DEVICE_ERROR;
+        }
+
+        memcpy(random_bytes + collected, response + 12, received);
+        collected += received;
+        memset(response, 0, sizeof(response));
+    }
+
     return EFI_SUCCESS;
 }
 
