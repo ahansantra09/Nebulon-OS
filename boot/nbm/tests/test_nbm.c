@@ -59,6 +59,7 @@
 #include "neb_sign.h"          /* host signer     */
 #include "neb_verify.h"        /* boot verifier   */
 #include "neb_encryption.h"
+#include "neb_enc_boot.h"
 #include "pemkey.h"
 #include "keyfile.h"
 
@@ -1433,6 +1434,51 @@ test_tools(void)
     rm_rf(tmp);
 }
 
+static void
+test_boot_encryption_header_validation(void)
+{
+    NEB_ENC_BOOT_HEADER header;
+    uint32_t file_size = NEB_ENC_BOOT_HEADER_SIZE + 16U + NEB_ENC_BOOT_TAG_SIZE;
+
+    printf("\nBOOT ENCRYPTION HEADER: strict bounds and cross-format compatibility\n");
+    memset(&header, 0, sizeof(header));
+    memcpy(header.magic, "NBEN", 4);
+    header.version = NEB_ENC_BOOT_VERSION;
+    header.algorithm = 1;
+    header.plaintext_size = 16;
+    header.ciphertext_size = 16;
+    header.tag_size = NEB_ENC_BOOT_TAG_SIZE;
+    header.file_type = NEB_ENC_FILE_NBM;
+    header.flags = 1;
+
+    check_eq("valid encrypted NBM header accepted",
+             neb_enc_boot_validate_header(&header, file_size), NEB_ENC_OK);
+
+    header.file_type = NEB_ENC_FILE_EFI;
+    check_eq("shared validator remains compatible with encrypted EFI Stage-2",
+             neb_enc_boot_validate_header(&header, file_size), NEB_ENC_OK);
+
+    header.file_type = NEB_ENC_FILE_NBM;
+    header.ciphertext_size = UINT32_MAX;
+    check_eq("overflowing ciphertext length rejected",
+             neb_enc_boot_validate_header(&header, file_size), NEB_ENC_BAD_HEADER);
+
+    header.ciphertext_size = 16;
+    header.plaintext_size = 64U * 1024U * 1024U + 1U;
+    check_eq("oversized plaintext rejected",
+             neb_enc_boot_validate_header(&header, file_size), NEB_ENC_BAD_HEADER);
+
+    header.plaintext_size = 16;
+    header.reserved = 1;
+    check_eq("nonzero reserved field rejected",
+             neb_enc_boot_validate_header(&header, file_size), NEB_ENC_BAD_HEADER);
+
+    header.reserved = 0;
+    header.reserved2[0] = 1;
+    check_eq("nonzero reserved extension rejected",
+             neb_enc_boot_validate_header(&header, file_size), NEB_ENC_BAD_HEADER);
+}
+
 /* ----------------------------------------------------------------
  * Entry point
  * ---------------------------------------------------------------- */
@@ -1454,6 +1500,7 @@ main(void)
     test_signature_bounds();
     test_signer_verifier_wire_contract();
     test_repo_key_matches_boot_anchor();
+    test_boot_encryption_header_validation();
 
     test_tools();
 

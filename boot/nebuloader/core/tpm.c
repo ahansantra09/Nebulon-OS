@@ -28,7 +28,7 @@ typedef EFI_STATUS (EFIAPI *NEB_TCG2_GET_CAPABILITY)(VOID *, VOID *);
 typedef EFI_STATUS (EFIAPI *NEB_TCG2_GET_EVENT_LOG)(
     VOID *, uint32_t, EFI_PHYSICAL_ADDRESS *, EFI_PHYSICAL_ADDRESS *, BOOLEAN *);
 typedef EFI_STATUS (EFIAPI *NEB_TCG2_HASH_LOG_EXTEND_EVENT)(
-    VOID *, uint64_t, VOID *, uint64_t, NEB_TCG2_EVENT *);
+    VOID *, uint64_t, uint64_t, uint64_t, NEB_TCG2_EVENT *);
 typedef EFI_STATUS (EFIAPI *NEB_TCG2_SUBMIT_COMMAND)(
     VOID *, uint32_t, VOID *, uint32_t, VOID *);
 
@@ -91,7 +91,7 @@ NebTpmMeasureVerifiedImage(
         5,
         tcg2,
         0,
-        (VOID *)image,
+        (uint64_t)(UINTN)image,
         image_size,
         event
     );
