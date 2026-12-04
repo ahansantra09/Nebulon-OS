@@ -28,10 +28,10 @@ all: $(SIGNER) $(VERIFIER)
 $(BIN):
 	mkdir -p $@
 
-$(SIGNER): tools/neb-sign-file.c $(HOST_COMMON) | $(BIN)
+$(SIGNER): host-tools/neb-sign-file.c $(HOST_COMMON) | $(BIN)
 	$(CC) $(CFLAGS) $^ -lcrypto -o $@
 
-$(VERIFIER): tools/neb-verify-file.c $(VERIFY_COMMON) | $(BIN)
+$(VERIFIER): host-tools/neb-verify-file.c $(VERIFY_COMMON) | $(BIN)
 	$(CC) $(CFLAGS) $^ -o $@
 
 clean:
