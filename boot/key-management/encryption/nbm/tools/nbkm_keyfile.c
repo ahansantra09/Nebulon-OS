@@ -2,7 +2,7 @@
  * nbkm_keyfile.c - NBKM master key file management, part of
  * boot/key-management/encryption/nbm.
  *
- * The management half of the key: generating the 112-byte NBKM file
+ * The management half of the key: generating the 114-byte NBKM file
  * that `nbm-encrypt -keygen` writes.  This is the only place a
  * master key is ever *created* - boot/nbm/tools never generates key
  * material.
