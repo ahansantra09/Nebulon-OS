@@ -7,7 +7,7 @@
  * holds no key material and no keygen code - nbm-encrypt links this
  * object and exposes it as `-keygen`.
  *
- * Produces an NBKM key file: 112 bytes holding a random AES-256
+ * Produces an NBKM key file: 114 bytes holding a random AES-256
  * master key together with its HKDF salt and key id. The key id lets
  * an operator tell which master key a .nbm.enc was produced with
  * without exposing the key itself.
