@@ -112,8 +112,8 @@ NbtOpenFromFile(
 
 
 
-    Size =
-        Info->FileSize;
+    Size = (UINTN)Info->FileSize;
+    UINTN ExpectedSize = Size;
 
 
 
@@ -132,7 +132,7 @@ NbtOpenFromFile(
 
     FreePool(Info);
 
-    if(EFI_ERROR(Status) || Size != (UINTN)Info->FileSize)
+    if(EFI_ERROR(Status) || Size != ExpectedSize)
     {
         FreePool(RawBuffer);
         return EFI_LOAD_ERROR;

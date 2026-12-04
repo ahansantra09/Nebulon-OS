@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "../../ncfg/include/ncfg_types.h"
+#include "neb_verify.h"
 
 #define MAX_NCFG_FILE_SIZE  4096
 
