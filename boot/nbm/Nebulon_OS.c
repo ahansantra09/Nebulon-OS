@@ -24,6 +24,8 @@
  */
 
 #include "nbm_context.h"
+#include "neb_verify.h"
+#include <nbdrv_format.h>
 #include <efi.h>
 
 /*
@@ -53,6 +55,52 @@ static NBM_CONTEXT *g_nbm_ctx = NULL;
     do { if(g_nbm_ctx && g_nbm_ctx->NvtxLogFail) \
         g_nbm_ctx->NvtxLogFail(ev, sev, comp, src, task, msg, err); \
     } while(0)
+
+typedef NEB_VERIFY_RESULT (*NBM_PAYLOAD_VERIFY_FN)(const uint8_t *, size_t);
+
+static EFI_STATUS
+nbm_verify_payload(
+    NBM_CONTEXT *context,
+    void *buffer,
+    uint64_t *file_size,
+    NBM_PAYLOAD_VERIFY_FN verify,
+    const char *description
+)
+{
+    NEB_VERIFY_RESULT result;
+    EFI_STATUS status;
+
+    if(context == NULL || buffer == NULL || file_size == NULL || verify == NULL ||
+       *file_size < NEB_VERIFY_SIG_BLOCK_SIZE ||
+       context->TpmEnforceSecurityVersion == NULL ||
+       context->TpmMeasureVerifiedImage == NULL)
+        return EFI_SECURITY_VIOLATION;
+
+    result = verify((const uint8_t *)buffer, (size_t)*file_size);
+    if(result != NEB_VERIFY_OK) {
+        NB_LOGFAIL("NBM0040", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                   "payload_verify", neb_verify_result_str(result), (uint32_t)(-result));
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    status = context->TpmEnforceSecurityVersion(
+        neb_verify_security_version((const uint8_t *)buffer, (size_t)*file_size));
+    if(EFI_ERROR(status)) {
+        NB_LOGFAIL("NBM0041", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                   "payload_rollback", "Payload rollback rejected", (uint32_t)status);
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    status = context->TpmMeasureVerifiedImage(buffer, *file_size, description);
+    if(EFI_ERROR(status)) {
+        NB_LOGFAIL("NBM0042", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                   "payload_measure", "Payload measurement failed", (uint32_t)status);
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    *file_size -= NEB_VERIFY_SIG_BLOCK_SIZE;
+    return EFI_SUCCESS;
+}
 
 #define NB_SHUTDOWN() \
     do { if(g_nbm_ctx && g_nbm_ctx->NvtxShutdown) \
@@ -1808,6 +1856,13 @@ nbm_main(
         return EFI_NOT_FOUND;
     }
 
+    Status = nbm_verify_payload(Context, KernelBuffer, &KernelFileSize,
+                                neb_verify_nkrn, "Nebulon: verified NKRN kernel");
+    if (efi_error(Status)) {
+        efi_free_pool(BS, KernelBuffer);
+        return EFI_SECURITY_VIOLATION;
+    }
+
     NB_LOG("NBM0013", NVTX_SEVERITY_INFO, "NBM_", "nbm", "kern_load",
            "Kernel loaded");
 
@@ -1838,6 +1893,16 @@ nbm_main(
             NxfsDrvBuffer = NULL;
             NxfsDrvFileSize = 0;
         } else {
+            Status = nbm_verify_payload(Context, NxfsDrvBuffer, &NxfsDrvFileSize,
+                                         neb_verify_nbdrv,
+                                         "Nebulon: verified nxfs.nbdrv");
+            if (efi_error(Status) ||
+                NxfsDrvFileSize < sizeof(NBDRV_FILE_HEADER) ||
+                ((NBDRV_FILE_HEADER *)NxfsDrvBuffer)->magic != NBDRV_MAGIC ||
+                ((NBDRV_FILE_HEADER *)NxfsDrvBuffer)->file_size != NxfsDrvFileSize) {
+                efi_free_pool(BS, NxfsDrvBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
         }
     } else {
         NB_LOG("NBM0033", NVTX_SEVERITY_WARN, "NBM_", "nbm", "drv_load",
@@ -1938,6 +2003,17 @@ nbm_main(
                 continue;
             }
 
+            Status = nbm_verify_payload(Context, drv_buffer, &drv_size,
+                                         neb_verify_nbdrv,
+                                         "Nebulon: verified NBDrv payload");
+            if (efi_error(Status) ||
+                drv_size < sizeof(NBDRV_FILE_HEADER) ||
+                ((NBDRV_FILE_HEADER *)drv_buffer)->magic != NBDRV_MAGIC ||
+                ((NBDRV_FILE_HEADER *)drv_buffer)->file_size != drv_size) {
+                efi_free_pool(BS, drv_buffer);
+                return EFI_SECURITY_VIOLATION;
+            }
+
 
             /* Populate driver list entry */
             NKRN_DRIVER_ENTRY *entry = &driver_list[driver_list_count];
@@ -2026,11 +2102,29 @@ nbm_main(
 
     NKRN_HEADER *NkrnHdr = (NKRN_HEADER *)KernelBuffer;
 
-    if(NkrnHdr->magic != NKRN_MAGIC)
+    if(NkrnHdr->magic != NKRN_MAGIC ||
+       NkrnHdr->version_major != 1 ||
+       NkrnHdr->architecture != 1 ||
+       NkrnHdr->module_type != 1 ||
+       NkrnHdr->image_size != KernelFileSize ||
+       NkrnHdr->section_count == 0 || NkrnHdr->section_count > 64 ||
+       NkrnHdr->relocation_count > 65535 ||
+       NkrnHdr->entry_point >= KernelFileSize ||
+       (NkrnHdr->section_count &&
+        (NkrnHdr->section_table_offset < sizeof(NKRN_HEADER) ||
+         NkrnHdr->section_table_offset > KernelFileSize ||
+         (uint64_t)NkrnHdr->section_count * sizeof(NKRN_SECTION) >
+             KernelFileSize - NkrnHdr->section_table_offset)) ||
+       (NkrnHdr->relocation_count &&
+        (NkrnHdr->relocation_table_offset < sizeof(NKRN_HEADER) ||
+         NkrnHdr->relocation_table_offset > KernelFileSize ||
+         (uint64_t)NkrnHdr->relocation_count * sizeof(NKRN_RELOCATION) >
+             KernelFileSize - NkrnHdr->relocation_table_offset)))
     {
         NB_LOGFAIL("NBM0015", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "elf_parse",
-                   "Kernel format not NKRN", 0);
-        return EFI_INVALID_PARAMETER;
+                   "Kernel format or bounds invalid", 0);
+        efi_free_pool(BS, KernelBuffer);
+        return EFI_SECURITY_VIOLATION;
     }
 
 
@@ -2061,6 +2155,15 @@ nbm_main(
         for(uint32_t s = 0; s < NkrnHdr->section_count; s++)
         {
             NKRN_SECTION *Sec = &NkrnSections[s];
+            if(Sec->file_offset > KernelFileSize ||
+               Sec->file_size > KernelFileSize - Sec->file_offset ||
+               Sec->memory_size < Sec->file_size ||
+               Sec->memory_size > (256ULL * 1024ULL * 1024ULL)) {
+                NB_LOGFAIL("NBM0043", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                           "nkrn_section", "Kernel section bounds invalid", s);
+                efi_free_pool(BS, KernelBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
             if(Sec->memory_size > Sec->file_size)
             {
                 uint8_t *BssStart = (uint8_t *)KernelBuffer + Sec->file_offset + Sec->file_size;
@@ -2088,6 +2191,18 @@ nbm_main(
         for(uint32_t r = 0; r < NkrnHdr->relocation_count; r++)
         {
             NKRN_RELOCATION *Rel = &NkrnRelocs[r];
+            uint64_t width = (Rel->type == NKRN_RELOC_RELATIVE32) ? 4 : 8;
+            if((Rel->type != NKRN_RELOC_ABSOLUTE64 &&
+                Rel->type != NKRN_RELOC_RELATIVE64 &&
+                Rel->type != NKRN_RELOC_RELATIVE32 &&
+                Rel->type != NKRN_RELOC_POINTER) ||
+               Rel->offset > KernelFileSize ||
+               width > KernelFileSize - Rel->offset) {
+                NB_LOGFAIL("NBM0044", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                           "nkrn_relocation", "Kernel relocation bounds invalid", r);
+                efi_free_pool(BS, KernelBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
             uint8_t *Address = (uint8_t *)KernelBuffer + Rel->offset;
 
             switch(Rel->type)

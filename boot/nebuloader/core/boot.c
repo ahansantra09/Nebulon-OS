@@ -652,6 +652,8 @@ boot_nbm:
     Context->NvtxLog      = nvtx_log_shim;
     Context->NvtxLogFail  = nvtx_logfail_shim;
     Context->NvtxShutdown = NvtxShutdown;
+    Context->TpmEnforceSecurityVersion = NebTpmEnforceSecurityVersion;
+    Context->TpmMeasureVerifiedImage = NebTpmMeasureVerifiedImage;
 
     NvtxLog("BOOT0005", NVTX_SEVERITY_INFO, "NBM_", "boot", "nbm_exec",
             "Executing boot module");

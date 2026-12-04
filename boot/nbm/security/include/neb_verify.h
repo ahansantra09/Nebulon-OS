@@ -71,6 +71,12 @@ neb_verify_nbt(const uint8_t *data, size_t size);
 NEB_VERIFY_RESULT
 neb_verify_nbm(const uint8_t *data, size_t size);
 
+NEB_VERIFY_RESULT
+neb_verify_nkrn(const uint8_t *data, size_t size);
+
+NEB_VERIFY_RESULT
+neb_verify_nbdrv(const uint8_t *data, size_t size);
+
 /* Verify NCFG (signed region [0..mutable_offset), or [0..security_offset)
  * when mutable_offset == 0; checked against NCFG_TRUSTED_PUBKEY) */
 NEB_VERIFY_RESULT

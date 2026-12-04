@@ -71,6 +71,20 @@ static const uint8_t NBA_TRUSTED_PUBKEY[32] = {
     0x81, 0xe8, 0x72, 0x57, 0x08, 0xc1, 0x3d, 0x11, 0x0b, 0x61, 0x43, 0x96, 0x3c, 0x0d, 0x5c, 0x1d, 0x17, 0x13, 0xd4, 0x5e, 0x68, 0x2a, 0x15, 0x02, 0x03, 0xe6, 0x17, 0xd6, 0x21, 0xbe, 0x0a, 0xd2
 };
 
+static const uint8_t NKRN_TRUSTED_PUBKEY[32] = {
+    0x8b, 0x50, 0x24, 0x58, 0x7e, 0xb2, 0x03, 0xe5,
+    0x86, 0x1b, 0xa9, 0x91, 0x36, 0xe0, 0xa4, 0xdc,
+    0x75, 0xe6, 0x3d, 0x18, 0x76, 0x30, 0xd6, 0xc6,
+    0x94, 0xef, 0x7d, 0x00, 0xf1, 0x76, 0x15, 0x0f
+};
+
+static const uint8_t NBDRV_TRUSTED_PUBKEY[32] = {
+    0x6f, 0x43, 0x48, 0x99, 0xf2, 0xf5, 0xe7, 0x3b,
+    0x00, 0x41, 0xb5, 0x37, 0x74, 0xc2, 0x21, 0x43,
+    0xfe, 0xda, 0xc0, 0x18, 0x32, 0x5e, 0x8b, 0xdc,
+    0x6f, 0x0d, 0xda, 0xc7, 0xf5, 0xee, 0xa5, 0x93
+};
+
 /* ============================================================
  * API Implementation
  * ============================================================ */
@@ -286,6 +300,32 @@ neb_verify_nbm(const uint8_t *data, size_t size)
         (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
 
     return verify_sig_block(data, data_size, sig, TRUSTED_PUBKEY);
+}
+
+NEB_VERIFY_RESULT
+neb_verify_nkrn(const uint8_t *data, size_t size)
+{
+    if(data == NULL)
+        return NEB_VERIFY_ERROR;
+    if(size < NEB_VERIFY_SIG_BLOCK_SIZE)
+        return NEB_VERIFY_NOT_SIGNED;
+    size_t data_size = size - NEB_VERIFY_SIG_BLOCK_SIZE;
+    const NEB_VERIFY_SIG_BLOCK *sig =
+        (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
+    return verify_sig_block(data, data_size, sig, NKRN_TRUSTED_PUBKEY);
+}
+
+NEB_VERIFY_RESULT
+neb_verify_nbdrv(const uint8_t *data, size_t size)
+{
+    if(data == NULL)
+        return NEB_VERIFY_ERROR;
+    if(size < NEB_VERIFY_SIG_BLOCK_SIZE)
+        return NEB_VERIFY_NOT_SIGNED;
+    size_t data_size = size - NEB_VERIFY_SIG_BLOCK_SIZE;
+    const NEB_VERIFY_SIG_BLOCK *sig =
+        (const NEB_VERIFY_SIG_BLOCK *)(data + data_size);
+    return verify_sig_block(data, data_size, sig, NBDRV_TRUSTED_PUBKEY);
 }
 
 

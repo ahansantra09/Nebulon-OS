@@ -20,6 +20,7 @@
 #include <efi.h>
 #include <efilib.h>
 #include <stdint.h>
+#include <stddef.h>
 
 
 /*
@@ -55,6 +56,8 @@ typedef void (*NVTX_LOGFAIL_FN)(
 );
 
 typedef void (*NVTX_SHUTDOWN_FN)(void);
+typedef EFI_STATUS (*NBM_TPM_ENFORCE_VERSION_FN)(uint16_t security_version);
+typedef EFI_STATUS (*NBM_TPM_MEASURE_IMAGE_FN)(const void *image, uint64_t image_size, const char *description);
 
 
 /*
@@ -123,6 +126,8 @@ typedef struct
     NVTX_LOG_FN      NvtxLog;
     NVTX_LOGFAIL_FN  NvtxLogFail;
     NVTX_SHUTDOWN_FN NvtxShutdown;
+    NBM_TPM_ENFORCE_VERSION_FN TpmEnforceSecurityVersion;
+    NBM_TPM_MEASURE_IMAGE_FN TpmMeasureVerifiedImage;
 
 } NBM_CONTEXT;
 

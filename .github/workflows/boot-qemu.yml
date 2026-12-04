@@ -9,6 +9,8 @@ on:
     paths:
       - "boot/**"
       - "log/**"
+      - "kernel/**"
+      - "drivers/**"
       - ".github/workflows/boot-qemu.yml"
   workflow_dispatch:
 
@@ -47,6 +49,12 @@ jobs:
 
       - name: Build and run NBM tests
         run: make -C boot/nbm test
+
+      - name: Build generic NKRN/NBDRV signing and verification tools
+        run: make -C boot/key-management/security/common all
+
+      - name: Build all driver payloads
+        run: make -C drivers ROOT="$GITHUB_WORKSPACE" clean all
       - name: Sign NBM modules for boot-time verification
         run: make -C boot/nbm sign-modules
 
@@ -274,10 +282,55 @@ jobs:
           truncate -s "$((NXFS_SECTORS * 512))" "$NXFS_PART"
           make -C filesystems/nxfs ROOT="$GITHUB_WORKSPACE" CFLAGS="-Wall -Wextra -Werror -Wno-error=use-after-free -g -O2 -I$GITHUB_WORKSPACE/filesystems/nxfs/include" tools
           NXFS_TOOL="$GITHUB_WORKSPACE/filesystems/nxfs/build/bin/nxfs_tool"
+
+          SIGNED_PAYLOADS="$RUNNER_TEMP/nebulon-signed-payloads"
+          mkdir -p "$SIGNED_PAYLOADS"
+          boot/key-management/security/common/build/bin/neb-sign-file \
+            --key boot/key-management/security/nkrn/keys/signing.priv.pem \
+            --input kernel/file/nbkrnl/nbkrnl.nkrn \
+            --output "$SIGNED_PAYLOADS/nbkrnl.nkrn" --security-version 1
+          boot/key-management/security/common/build/bin/neb-verify-file \
+            --format nkrn --input "$SIGNED_PAYLOADS/nbkrnl.nkrn"
+
+          shopt -s nullglob
+          DRIVER_SOURCES=(drivers/output/*.nbdrv)
+          if [[ "${#DRIVER_SOURCES[@]}" -ne 24 ]]; then
+            echo "Expected 24 built NBDRV drivers; found ${#DRIVER_SOURCES[@]}."
+            exit 1
+          fi
+          for DRIVER in "${DRIVER_SOURCES[@]}"; do
+            NAME="$(basename "$DRIVER")"
+            boot/key-management/security/common/build/bin/neb-sign-file \
+              --key boot/key-management/security/nbdrv/keys/signing.priv.pem \
+              --input "$DRIVER" --output "$SIGNED_PAYLOADS/$NAME" --security-version 1
+            boot/key-management/security/common/build/bin/neb-verify-file \
+              --format nbdrv --input "$SIGNED_PAYLOADS/$NAME"
+          done
+
+          cp "$SIGNED_PAYLOADS/nbkrnl.nkrn" "$RUNNER_TEMP/nbkrnl.tampered.nkrn"
+          printf '\\001' | dd of="$RUNNER_TEMP/nbkrnl.tampered.nkrn" bs=1 seek=128 conv=notrunc status=none
+          if boot/key-management/security/common/build/bin/neb-verify-file \
+              --format nkrn --input "$RUNNER_TEMP/nbkrnl.tampered.nkrn"; then
+            echo "Tampered NKRN unexpectedly verified."
+            exit 1
+          fi
+          cp "$SIGNED_PAYLOADS/nahci.nbdrv" "$RUNNER_TEMP/nahci.tampered.nbdrv"
+          printf '\\001' | dd of="$RUNNER_TEMP/nahci.tampered.nbdrv" bs=1 seek=128 conv=notrunc status=none
+          if boot/key-management/security/common/build/bin/neb-verify-file \
+              --format nbdrv --input "$RUNNER_TEMP/nahci.tampered.nbdrv"; then
+            echo "Tampered NBDRV unexpectedly verified."
+            exit 1
+          fi
+          echo "NKRN/NBDRV signature verification and tamper rejection passed."
+
           "$NXFS_TOOL" format -f -l "N:" "$NXFS_PART"
-          "$NXFS_TOOL" copy-in "$NXFS_PART"  \
-            "$GITHUB_WORKSPACE/kernel/file/nbkrnl/nbkrnl.nkrn"  \
+          "$NXFS_TOOL" copy-in "$NXFS_PART" \
+            "$SIGNED_PAYLOADS/nbkrnl.nkrn" \
             "/Nebulon/System32/nbkrnl.nkrn"
+          for DRIVER in "$SIGNED_PAYLOADS"/*.nbdrv; do
+            "$NXFS_TOOL" copy-in "$NXFS_PART" "$DRIVER" \
+              "/Nebulon/System32/drivers/$(basename "$DRIVER")"
+          done
           "$NXFS_TOOL" ls "$NXFS_PART" "/Nebulon/System32"
           dd if="$NXFS_PART" of="$DISK" bs=512 seek="$NXFS_START" conv=notrunc,sparse status=none
           sgdisk --verify "$DISK"
