@@ -59,8 +59,9 @@ typedef struct {
     uint32_t string_offset;
     uint32_t string_size;
     uint32_t security_offset;
+    uint32_t mutable_offset;
     uint32_t flags;
-    uint8_t  reserved[8];
+    uint8_t  reserved[12];
 } RC_NCFG_HEADER;
 
 typedef struct {
@@ -77,14 +78,16 @@ typedef struct {
     uint16_t value_type;
     uint32_t value_offset;
     uint16_t value_length;
-    uint8_t  reserved[2];
+    uint16_t flags;
 } RC_NCFG_KEY;
 
 typedef struct {
     uint32_t checksum;
     uint32_t signature_algorithm;
-    uint8_t  signature[228];
-    uint8_t  reserved[24];
+    uint8_t  signature[64];
+    uint8_t  key_id[8];
+    uint16_t security_version;
+    uint8_t  reserved[174];
 } RC_NCFG_SECURITY;
 
 #pragma pack(pop)
@@ -204,23 +207,28 @@ rc_reset_fail_count(void *buf, uint32_t size)
     RC_NCFG_HEADER *hdr = (RC_NCFG_HEADER *)buf;
 
     /* Validate magic: 0x4647434E "NCFG" */
-    if(hdr->magic != 0x4647434E)
+    if(hdr->magic != 0x4647434E || hdr->file_size != size - NEB_VERIFY_SIG_BLOCK_SIZE)
         return -1;
 
-    /* Bounds check all offsets before any pointer arithmetic */
-    if(hdr->section_count > 64)
+    /* Bounds check all offsets using 64-bit arithmetic before pointer math. */
+    if(hdr->section_count > 64 || hdr->key_count > 256)
         return -1;
-    if(hdr->key_count > 256)
+    if(hdr->section_offset < sizeof(RC_NCFG_HEADER) ||
+       (uint64_t)hdr->section_offset +
+           (uint64_t)hdr->section_count * sizeof(RC_NCFG_SECTION) > hdr->file_size)
         return -1;
-    if(hdr->string_size > size)
+    if(hdr->key_offset < sizeof(RC_NCFG_HEADER) ||
+       (uint64_t)hdr->key_offset +
+           (uint64_t)hdr->key_count * sizeof(RC_NCFG_KEY) > hdr->file_size)
         return -1;
-    if(hdr->section_offset + hdr->section_count * sizeof(RC_NCFG_SECTION) > size)
+    if(hdr->string_offset < sizeof(RC_NCFG_HEADER) ||
+       (uint64_t)hdr->string_offset + hdr->string_size > hdr->security_offset)
         return -1;
-    if(hdr->key_offset + hdr->key_count * sizeof(RC_NCFG_KEY) > size)
+    if(hdr->security_offset < sizeof(RC_NCFG_HEADER) ||
+       (uint64_t)hdr->security_offset + sizeof(RC_NCFG_SECURITY) > hdr->file_size)
         return -1;
-    if(hdr->string_offset + hdr->string_size > size)
-        return -1;
-    if(hdr->security_offset + sizeof(RC_NCFG_SECURITY) > size)
+    if(hdr->mutable_offset < hdr->string_offset ||
+       hdr->mutable_offset > hdr->security_offset)
         return -1;
 
     RC_NCFG_SECTION *sections =
@@ -255,23 +263,25 @@ rc_reset_fail_count(void *buf, uint32_t size)
                 if(key->key_offset + key->key_length > hdr->string_size)
                     return -1;
                 /* F-008: Validate value_offset + value_length before access */
-                if(key->value_offset + key->value_length > hdr->string_size)
+                if((uint64_t)key->value_offset + key->value_length > hdr->string_size)
                     return -1;
 
                 if(key->key_length == 4 &&
                    rc_memcmp(strings + key->key_offset, "fail", 4) == 0)
                 {
-                    /* Found fail key - set its value to "0" */
-                    if(key->value_offset < hdr->string_size)
-                    {
-                        strings[key->value_offset] = '0';
-                        for(uint16_t i = 1; i < key->value_length; i++)
-                        {
-                            if(key->value_offset + i < hdr->string_size)
-                                strings[key->value_offset + i] = '\0';
-                        }
-                        key->value_length = 1;
-                    }
+                    uint64_t value_start = (uint64_t)hdr->string_offset + key->value_offset;
+                    uint64_t value_end = value_start + key->value_length;
+
+                    /* Fail count must be a mutable value; metadata stays signed and immutable. */
+                    if((key->flags & 0x0002U) == 0 ||
+                       key->value_length == 0 ||
+                       value_start < hdr->mutable_offset ||
+                       value_end > hdr->security_offset)
+                        return -1;
+
+                    strings[key->value_offset] = '0';
+                    for(uint16_t i = 1; i < key->value_length; i++)
+                        strings[key->value_offset + i] = '\0';
                     boot_found = 1;
                     break;
                 }
@@ -290,6 +300,10 @@ rc_reset_fail_count(void *buf, uint32_t size)
     RC_NCFG_SECURITY *sec_block =
         (RC_NCFG_SECURITY *)((uint8_t *)buf + hdr->security_offset);
     sec_block->checksum = crc;
+
+    /* The signed region must remain byte-identical after mutable update. */
+    if(neb_verify_ncfg((const uint8_t *)buf, size) != NEB_VERIFY_OK)
+        return -1;
 
     return 0;
 }

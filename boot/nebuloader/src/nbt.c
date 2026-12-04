@@ -2,6 +2,9 @@
 #include "neb_verify.h"
 #include "neb_tpm.h"
 
+#define NEB_NBT_MAX_FILE_SIZE (1024U * 1024U)
+#define NEB_FILE_INFO_MAX_SIZE 4096U
+
 #include <efi.h>
 #include <efilib.h>
 EFI_STATUS
@@ -36,9 +39,11 @@ NbtOpenFromFile(
             NULL
         );
 
-    if(Status != EFI_BUFFER_TOO_SMALL)
+    if(Status != EFI_BUFFER_TOO_SMALL ||
+       InfoSize < sizeof(EFI_FILE_INFO) ||
+       InfoSize > NEB_FILE_INFO_MAX_SIZE)
     {
-        return Status;
+        return EFI_BAD_BUFFER_SIZE;
     }
 
 
@@ -83,15 +88,20 @@ NbtOpenFromFile(
 
 
     /*
+     * Bound the file before allocating or reading untrusted disk data.
+     */
+    if(Info->FileSize < sizeof(NBT_HEADER) + NEB_VERIFY_SIG_BLOCK_SIZE ||
+       Info->FileSize > NEB_NBT_MAX_FILE_SIZE)
+    {
+        FreePool(Info);
+        return EFI_BAD_BUFFER_SIZE;
+    }
+
+    /*
      * Allocate buffer for raw file data
      */
-
     VOID *RawBuffer = NULL;
-
-    RawBuffer =
-        AllocatePool(
-            Info->FileSize
-        );
+    RawBuffer = AllocatePool((UINTN)Info->FileSize);
 
     if(RawBuffer == NULL)
     {
@@ -122,11 +132,10 @@ NbtOpenFromFile(
 
     FreePool(Info);
 
-    if(EFI_ERROR(Status))
+    if(EFI_ERROR(Status) || Size != (UINTN)Info->FileSize)
     {
         FreePool(RawBuffer);
-
-        return Status;
+        return EFI_LOAD_ERROR;
     }
 
 

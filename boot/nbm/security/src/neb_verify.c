@@ -125,10 +125,38 @@ verify_sig_block(
     if(sig->commit_marker != NEB_VERIFY_COMMIT_MARKER)
         return NEB_VERIFY_BAD_COMMIT;
 
+    if(data == NULL || sig == NULL || pubkey == NULL || data_size == 0)
+        return NEB_VERIFY_ERROR;
+
+    /* This boot image currently trusts key generation 1 only. */
+    if(sig->key_version != 1)
+        return NEB_VERIFY_KEY_UNTRUSTED;
+
+    if(sig->security_version == 0)
+        return NEB_VERIFY_ROLLBACK;
+
+    /* Only the defined, currently-unused flags are accepted as zero. */
+    if(sig->flags != 0 || sig->reserved != 0)
+        return NEB_VERIFY_TAMPERED;
+    for(size_t i = 0; i < sizeof(sig->reserved2); i++) {
+        if(sig->reserved2[i] != 0)
+            return NEB_VERIFY_TAMPERED;
+    }
+
     /* Validate algorithm */
     if(sig->algorithm != NEB_VERIFY_ALG_ED25519 &&
        sig->algorithm != NEB_VERIFY_ALG_ECDSA_P384)
         return NEB_VERIFY_BAD_ALGORITHM;
+
+    /* Confirm key_id is the SHA-256 identifier of the selected trust anchor. */
+    uint8_t key_hash[32];
+    neb_sha256(pubkey, 32, key_hash);
+    uint8_t key_id_diff = 0;
+    for(size_t i = 0; i < sizeof(sig->key_id); i++)
+        key_id_diff |= key_hash[i] ^ sig->key_id[i];
+    memset(key_hash, 0, sizeof(key_hash));
+    if(key_id_diff != 0)
+        return NEB_VERIFY_KEY_UNTRUSTED;
 
     /* Compute SHA-256 of data */
     neb_sha256(data, data_size, computed_hash);
@@ -232,6 +260,8 @@ verify_sig_block(
 NEB_VERIFY_RESULT
 neb_verify_nbt(const uint8_t *data, size_t size)
 {
+    if(data == NULL)
+        return NEB_VERIFY_ERROR;
     if(size < NEB_VERIFY_SIG_BLOCK_SIZE)
         return NEB_VERIFY_NOT_SIGNED;
 
@@ -246,6 +276,8 @@ neb_verify_nbt(const uint8_t *data, size_t size)
 NEB_VERIFY_RESULT
 neb_verify_nbm(const uint8_t *data, size_t size)
 {
+    if(data == NULL)
+        return NEB_VERIFY_ERROR;
     if(size < NEB_VERIFY_SIG_BLOCK_SIZE)
         return NEB_VERIFY_NOT_SIGNED;
 
@@ -265,7 +297,9 @@ neb_verify_ncfg(const uint8_t *data, size_t size)
     size_t signed_len = 0;
     const NEB_VERIFY_SIG_BLOCK *sig = NULL;
 
-    if(size < 64 + NEB_VERIFY_SIG_BLOCK_SIZE)
+    if(data == NULL)
+        return NEB_VERIFY_ERROR;
+    if(size < 64 + 256 + NEB_VERIFY_SIG_BLOCK_SIZE)
         return NEB_VERIFY_NOT_SIGNED;
 
     /*
@@ -279,10 +313,17 @@ neb_verify_ncfg(const uint8_t *data, size_t size)
     memcpy(&security_off, data + 0x24, 4);
     memcpy(&mutable_off,  data + 0x28, 4);
 
+    if(security_off < 64U ||
+       (size_t)security_off > size - NEB_VERIFY_SIG_BLOCK_SIZE - 256U)
+        return NEB_VERIFY_ERROR;
+    if(mutable_off != 0 &&
+       (mutable_off < 64U || mutable_off > security_off))
+        return NEB_VERIFY_ERROR;
+
     signed_len = (mutable_off != 0) ? (size_t)mutable_off
                                     : (size_t)security_off;
 
-    if(signed_len == 0 || signed_len + NEB_VERIFY_SIG_BLOCK_SIZE > size)
+    if(signed_len == 0 || signed_len > (size_t)security_off)
         return NEB_VERIFY_ERROR;
 
     sig = (const NEB_VERIFY_SIG_BLOCK *)(data + size - NEB_VERIFY_SIG_BLOCK_SIZE);
@@ -309,6 +350,8 @@ neb_verify_nba(const uint8_t *data, size_t size)
      * match the image, so on a valid file size - 160 == total_size
      * exactly.
      */
+    if(data == NULL)
+        return NEB_VERIFY_ERROR;
     if(size < 48 + NEB_VERIFY_SIG_BLOCK_SIZE)
         return NEB_VERIFY_NOT_SIGNED;
 
@@ -322,6 +365,8 @@ neb_verify_nba(const uint8_t *data, size_t size)
 NEB_VERIFY_RESULT
 neb_verify_efi(const uint8_t *data, size_t size)
 {
+    if(data == NULL)
+        return NEB_VERIFY_ERROR;
     if(size < NEB_VERIFY_SIG_BLOCK_SIZE)
         return NEB_VERIFY_NOT_SIGNED;
 
@@ -332,6 +377,22 @@ neb_verify_efi(const uint8_t *data, size_t size)
     return verify_sig_block(data, data_size, sig, TRUSTED_PUBKEY);
 }
 
+
+
+uint16_t
+neb_verify_security_version(const uint8_t *data, size_t size)
+{
+    const NEB_VERIFY_SIG_BLOCK *sig;
+
+    if(data == NULL || size < NEB_VERIFY_SIG_BLOCK_SIZE)
+        return 0;
+
+    sig = (const NEB_VERIFY_SIG_BLOCK *)(data + size - NEB_VERIFY_SIG_BLOCK_SIZE);
+    if(sig->commit_marker != NEB_VERIFY_COMMIT_MARKER)
+        return 0;
+
+    return sig->security_version;
+}
 
 const char *
 neb_verify_result_str(NEB_VERIFY_RESULT result)

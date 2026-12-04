@@ -24,6 +24,9 @@
 #include "neb_verify.h"
 #include "inflate.h"
 
+#define NBA_MAX_FILE_SIZE (64U * 1024U * 1024U)
+#define NBA_FILE_INFO_MAX_SIZE 4096U
+
 
 /* ================================================================
  * HELPERS
@@ -1005,19 +1008,51 @@ NbaDisplayShow(
         return EFI_UNSUPPORTED;
     }
 
-    if(hdr->total_size < NBA_HEADER_SIZE)
+    /*
+     * Cross-check the on-disk file length before trusting total_size.
+     * The signed NBA is exactly payload + trailing signature block.
+     */
+    EFI_GUID FileInfoGuid = EFI_FILE_INFO_ID;
+    UINTN info_size = 0;
+    Status = uefi_call_wrapper(File->GetInfo, 4, File, &FileInfoGuid,
+                               &info_size, NULL);
+    if(Status != EFI_BUFFER_TOO_SMALL ||
+       info_size < sizeof(EFI_FILE_INFO) ||
+       info_size > NBA_FILE_INFO_MAX_SIZE)
     {
         uefi_call_wrapper(File->Close, 1, File);
         return EFI_LOAD_ERROR;
     }
 
-    /*
-     * Read the whole file INCLUDING the trailing 160-byte
-     * NEB_SIG_BLOCK (a signed image is total_size + 160; an unsigned
-     * one simply reads back total_size bytes).
-     */
-    uint8_t *blob = AllocatePool((UINTN)hdr->total_size +
-                                 NEB_VERIFY_SIG_BLOCK_SIZE);
+    EFI_FILE_INFO *file_info = AllocatePool(info_size);
+    if(file_info == NULL)
+    {
+        uefi_call_wrapper(File->Close, 1, File);
+        return EFI_OUT_OF_RESOURCES;
+    }
+
+    Status = uefi_call_wrapper(File->GetInfo, 4, File, &FileInfoGuid,
+                               &info_size, file_info);
+    if(EFI_ERROR(Status))
+    {
+        FreePool(file_info);
+        uefi_call_wrapper(File->Close, 1, File);
+        return Status;
+    }
+
+    UINT64 file_size64 = file_info->FileSize;
+    FreePool(file_info);
+
+    if(file_size64 < NBA_HEADER_SIZE + NEB_VERIFY_SIG_BLOCK_SIZE ||
+       file_size64 > NBA_MAX_FILE_SIZE ||
+       (UINT64)hdr->total_size != file_size64 - NEB_VERIFY_SIG_BLOCK_SIZE)
+    {
+        uefi_call_wrapper(File->Close, 1, File);
+        return EFI_BAD_BUFFER_SIZE;
+    }
+
+    UINTN file_size = (UINTN)file_size64;
+    uint8_t *blob = AllocatePool(file_size);
     if(blob == NULL)
     {
         uefi_call_wrapper(File->Close, 1, File);
@@ -1029,12 +1064,12 @@ NbaDisplayShow(
 
     /* Read rest of file */
     uefi_call_wrapper(File->SetPosition, 2, File, 0);
-    ReadSize = (UINTN)hdr->total_size + NEB_VERIFY_SIG_BLOCK_SIZE;
+    ReadSize = file_size;
     Status = uefi_call_wrapper(File->Read, 3, File, &ReadSize, blob);
 
     uefi_call_wrapper(File->Close, 1, File);
 
-    if(EFI_ERROR(Status) || ReadSize < hdr->total_size)
+    if(EFI_ERROR(Status) || ReadSize != file_size)
     {
         FreePool(blob);
         return EFI_LOAD_ERROR;
@@ -1081,7 +1116,8 @@ NbaDisplayEmbedded(void)
     uint32_t blob_size = (uint32_t)(_binary_splash_60_end - _binary_splash_60_start);
     const NBA_HEADER *hdr;
 
-    if(!blob || blob_size < NBA_HEADER_SIZE)
+    if(!blob || blob_size < NBA_HEADER_SIZE + NEB_VERIFY_SIG_BLOCK_SIZE ||
+       blob_size > NBA_MAX_FILE_SIZE)
     {
         return EFI_UNSUPPORTED;
     }
@@ -1100,12 +1136,17 @@ NbaDisplayEmbedded(void)
         return EFI_SECURITY_VIOLATION;
     }
 
-    /* Deobfuscate in-place */
-    obfuscate_apply(blob, blob_size);
-
     hdr = (const NBA_HEADER *)blob;
-    if(hdr->magic != NBA_MAGIC || hdr->total_size < NBA_HEADER_SIZE ||
-       (uint64_t)hdr->total_size > (uint64_t)blob_size)
+    if(hdr->magic != NBA_MAGIC ||
+       hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE)
+    {
+        return EFI_LOAD_ERROR;
+    }
+
+    /* Deobfuscate in-place only after the signed payload length is checked. */
+    obfuscate_apply(blob, blob_size);
+    hdr = (const NBA_HEADER *)blob;
+    if(hdr->magic != NBA_MAGIC || hdr->total_size < NBA_HEADER_SIZE)
     {
         return EFI_LOAD_ERROR;
     }

@@ -343,7 +343,7 @@ neb_tpm_nv_read_key(
     neb_put32(command, &offset, 9);        /* authorizationSize */
     neb_put32(command, &offset, session_handle);
     neb_put16(command, &offset, 0);        /* nonce */
-    command[offset++] = 0;                 /* sessionAttributes */
+    command[offset++] = 0x01;              /* continueSession */
     neb_put16(command, &offset, 0);        /* hmac */
     neb_put16(command, &offset, NEB_TPM_NV_DATA_SIZE);
     neb_put16(command, &offset, 0);        /* offset */

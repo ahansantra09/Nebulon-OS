@@ -156,7 +156,9 @@ NcfgReadFromFile(
             NULL
         );
 
-    if(Status != EFI_BUFFER_TOO_SMALL)
+    if(Status != EFI_BUFFER_TOO_SMALL ||
+       InfoSize < sizeof(EFI_FILE_INFO) ||
+       InfoSize > 4096)
     {
         uefi_call_wrapper(file->Close, 1, file);
         return EFI_DEVICE_ERROR;
@@ -186,41 +188,44 @@ NcfgReadFromFile(
         return Status;
     }
 
-    UINTN file_size = info->FileSize;
+    UINT64 file_size64 = info->FileSize;
     FreePool(info);
 
-    if(file_size == 0 || file_size > MAX_NCFG_FILE_SIZE)
+    if(file_size64 < NCFG_HEADER_SIZE + NCFG_SECURITY_SIZE + NEB_VERIFY_SIG_BLOCK_SIZE ||
+       file_size64 > MAX_NCFG_FILE_SIZE)
     {
         uefi_call_wrapper(file->Close, 1, file);
         return EFI_BAD_BUFFER_SIZE;
     }
 
-    void *buffer = AllocatePool((UINTN)file_size);
+    UINTN expected_size = (UINTN)file_size64;
+    void *buffer = AllocatePool(expected_size);
     if(buffer == NULL)
     {
         uefi_call_wrapper(file->Close, 1, file);
         return EFI_OUT_OF_RESOURCES;
     }
 
+    UINTN read_size = expected_size;
     Status =
         uefi_call_wrapper(
             file->Read,
             3,
             file,
-            &file_size,
+            &read_size,
             buffer
         );
 
     uefi_call_wrapper(file->Close, 1, file);
 
-    if(EFI_ERROR(Status))
+    if(EFI_ERROR(Status) || read_size != expected_size)
     {
         FreePool(buffer);
-        return Status;
+        return EFI_LOAD_ERROR;
     }
 
     *out_buffer = buffer;
-    *out_size = (uint32_t)file_size;
+    *out_size = (uint32_t)expected_size;
 
     return EFI_SUCCESS;
 }

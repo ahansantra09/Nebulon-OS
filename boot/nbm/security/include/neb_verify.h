@@ -86,6 +86,10 @@ neb_verify_nba(const uint8_t *data, size_t size);
 NEB_VERIFY_RESULT
 neb_verify_efi(const uint8_t *data, size_t size);
 
+/* Read the signed anti-rollback version from the trailing block.
+ * Call only after the corresponding neb_verify_* function succeeds. */
+uint16_t neb_verify_security_version(const uint8_t *data, size_t size);
+
 /* Result to string */
 const char *neb_verify_result_str(NEB_VERIFY_RESULT result);
 
