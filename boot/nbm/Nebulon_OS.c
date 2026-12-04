@@ -76,6 +76,8 @@ nbm_verify_payload(
        context->TpmMeasureVerifiedImage == NULL)
         return EFI_SECURITY_VIOLATION;
 
+    NB_LOG("NBM0046", NVTX_SEVERITY_INFO, "NBM_", "security",
+           "payload_verify", "Checking signed boot payload");
     result = verify((const uint8_t *)buffer, (size_t)*file_size);
     if(result != NEB_VERIFY_OK) {
         NB_LOGFAIL("NBM0040", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
@@ -83,6 +85,8 @@ nbm_verify_payload(
         return EFI_SECURITY_VIOLATION;
     }
 
+    NB_LOG("NBM0047", NVTX_SEVERITY_INFO, "NBM_", "security",
+           "payload_verify", "Boot payload signature accepted");
     status = context->TpmEnforceSecurityVersion(
         neb_verify_security_version((const uint8_t *)buffer, (size_t)*file_size));
     if(EFI_ERROR(status)) {
@@ -91,6 +95,8 @@ nbm_verify_payload(
         return EFI_SECURITY_VIOLATION;
     }
 
+    NB_LOG("NBM0048", NVTX_SEVERITY_INFO, "NBM_", "security",
+           "payload_rollback", "Boot payload security version accepted");
     status = context->TpmMeasureVerifiedImage(buffer, *file_size, description);
     if(EFI_ERROR(status)) {
         NB_LOGFAIL("NBM0042", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
@@ -98,6 +104,8 @@ nbm_verify_payload(
         return EFI_SECURITY_VIOLATION;
     }
 
+    NB_LOG("NBM0049", NVTX_SEVERITY_INFO, "NBM_", "security",
+           "payload_measure", "Boot payload TPM measurement complete");
     *file_size -= NEB_VERIFY_SIG_BLOCK_SIZE;
     return EFI_SUCCESS;
 }
