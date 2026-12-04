@@ -299,8 +299,15 @@ neb_verify_ncfg(const uint8_t *data, size_t size)
 
     if(data == NULL)
         return NEB_VERIFY_ERROR;
-    if(size < 64 + 256 + NEB_VERIFY_SIG_BLOCK_SIZE)
+    if(size < 64 + NEB_VERIFY_SIG_BLOCK_SIZE)
         return NEB_VERIFY_NOT_SIGNED;
+
+    /* Preserve the verifier contract: a missing trailer is BAD_COMMIT. */
+    sig = (const NEB_VERIFY_SIG_BLOCK *)(data + size - NEB_VERIFY_SIG_BLOCK_SIZE);
+    if(sig->commit_marker != NEB_VERIFY_COMMIT_MARKER)
+        return NEB_VERIFY_BAD_COMMIT;
+    if(size < 64 + 256 + NEB_VERIFY_SIG_BLOCK_SIZE)
+        return NEB_VERIFY_BAD_COMMIT;
 
     /*
      * NCFG_HEADER: security_offset @0x24, mutable_offset @0x28.
@@ -325,8 +332,6 @@ neb_verify_ncfg(const uint8_t *data, size_t size)
 
     if(signed_len == 0 || signed_len > (size_t)security_off)
         return NEB_VERIFY_ERROR;
-
-    sig = (const NEB_VERIFY_SIG_BLOCK *)(data + size - NEB_VERIFY_SIG_BLOCK_SIZE);
 
     return verify_sig_block(data, signed_len, sig, NCFG_TRUSTED_PUBKEY);
 }
