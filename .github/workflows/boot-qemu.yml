@@ -328,19 +328,17 @@ jobs:
             fi
           }
           trap cleanup_qemu EXIT
-          # QEMU uses the control channel; host tpm2-tools uses the
-          # command channel. They must not share a socket.
+          # QEMU and the host provisioning client take turns using the
+          # same UnixIO control socket and its SCM_RIGHTS data channel.
           swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
-            --server type=unixio,path="$RUNNER_TEMP/swtpm-command.sock" \
             --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
             --tpm2 --log file="$RUNNER_TEMP/swtpm.log",level=20 &
           SWTPM_PID=$!
           for attempt in {1..20}; do
-            [[ -S "$RUNNER_TEMP/swtpm.sock" && -S "$RUNNER_TEMP/swtpm-command.sock" ]] && break
+            [[ -S "$RUNNER_TEMP/swtpm.sock" ]] && break
             sleep 0.25
           done
           test -S "$RUNNER_TEMP/swtpm.sock"
-          test -S "$RUNNER_TEMP/swtpm-command.sock"
 
           : > "$RUNNER_TEMP/qemu-serial.log"
           QEMU_PID=""
@@ -390,7 +388,7 @@ jobs:
           ps -o pid,ppid,stat,args -p "$QEMU_PID" || true
           echo "===== TPM PROCESS AFTER LAUNCH ====="
           ps -o pid,ppid,stat,args -p "$SWTPM_PID" || true
-          ls -l "$RUNNER_TEMP"/qemu-serial.log "$RUNNER_TEMP"/ovmf-debug.log "$RUNNER_TEMP"/qemu-debug.log "$RUNNER_TEMP"/qmp.sock "$RUNNER_TEMP"/swtpm.sock "$RUNNER_TEMP"/swtpm-command.sock 2>/dev/null || true
+          ls -l "$RUNNER_TEMP"/qemu-serial.log "$RUNNER_TEMP"/ovmf-debug.log "$RUNNER_TEMP"/qemu-debug.log "$RUNNER_TEMP"/qmp.sock "$RUNNER_TEMP"/swtpm.sock 2>/dev/null || true
 
           # Query QEMU directly before waiting for the guest. Do not let
           # diagnostics abort the boot test if QEMU's event loop is stalled.
@@ -473,42 +471,29 @@ jobs:
 
           cp "$RUNNER_TEMP/qemu-serial.log" "$RUNNER_TEMP/first-boot-serial.log"
 
-          # Disconnect QEMU before using the swtpm command socket from host
-          # tools; swtpm's TPM command channel is single-client.
-          python3 - "$RUNNER_TEMP/qmp.sock" <<'PY'
-          import json, socket, sys
-          sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-          sock.connect(sys.argv[1])
-          stream = sock.makefile("rwb", buffering=0)
-          greeting = stream.readline()
-          if not greeting or b"QMP" not in greeting:
-              raise SystemExit("QMP greeting missing")
-          stream.write(b'{"execute":"qmp_capabilities"}\r\n')
-          while True:
-              reply = json.loads(stream.readline())
-              if "return" in reply:
-                  break
-              if "error" in reply:
-                  raise SystemExit("QMP capability negotiation failed")
-          stream.write(b'{"execute":"quit"}\r\n')
-          sock.close()
-          PY
+          # Drop QEMU without sending TPM CMD_SHUTDOWN. The live swtpm
+          # keeps the just-measured PCR7 state available for host provisioning.
+          kill -KILL "$QEMU_PID"
           set +e
           wait "$QEMU_PID"
           qemu_first_status=$?
           set -e
           QEMU_PID=""
-          echo "QEMU first-boot exit status: $qemu_first_status"
+          echo "QEMU first-boot forced disconnect status: $qemu_first_status"
           rm -f "$RUNNER_TEMP/qmp.sock"
 
           echo "===== PCR7 BEFORE TPM KEY PROVISIONING ====="
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-command.sock" \
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
             timeout 15s tpm2_pcrread -o "$RUNNER_TEMP/pcr7-before.bin" sha256:7
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-command.sock" \
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
             timeout 30s bash boot/key-management/encryption/nbm/provision-tpm-key.sh \
               boot/key-management/encryption/nbm/keys/encryption.key
+          # Reset volatile PCR state while preserving the newly provisioned NV key.
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
+            timeout 10s tpm2_shutdown -c
 
-          # Reconnect QEMU to the same persistent swtpm NV state.
+          # Reconnect QEMU to the same live swtpm NV state. Firmware performs
+          # TPM2_Startup(CLEAR) and replays the same measured-boot sequence.
           : > "$RUNNER_TEMP/qemu-serial.log"
           start_qemu
 
@@ -557,7 +542,7 @@ jobs:
           grep -Fq "[NBLD] TPM PCR4 measurement extended" "$RUNNER_TEMP/qemu-serial.log"
 
           echo "===== vTPM PCR READBACK (VM STILL RUNNING) ====="
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-command.sock" \
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
             timeout 10s tpm2_pcrread sha256:4 | tee "$RUNNER_TEMP/pcr4.txt"
           if grep -Eqi '0x0{64}' "$RUNNER_TEMP/pcr4.txt"; then
             echo "PCR 4 remained all-zero after measured boot."
