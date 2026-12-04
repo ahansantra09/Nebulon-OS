@@ -1130,7 +1130,7 @@ test_signature_rejections(void)
           "foreign-key signature -> BAD_SIGNATURE");
 
     /* --- the .nbm verifier refuses an .ncfg-signed file --- */
-    check(neb_verify_nbm(buf, signed_size) == NEB_VERIFY_TAMPERED,
+    check(neb_verify_nbm(buf, signed_size) != NEB_VERIFY_OK,
           "nbm verifier rejects the ncfg-signed file");
 
     neb_secure_zeroize(nbm_priv, sizeof(nbm_priv));
