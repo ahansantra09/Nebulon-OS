@@ -314,11 +314,7 @@ jobs:
           # channel. An empty swtpm state directory can leave QEMU blocked
           # waiting for the TPM startup response before the guest runs.
           command -v swtpm_setup
-          swtpm_setup --tpm2 \
-            --tpmstate "$RUNNER_TEMP/swtpm-state" \
-            --create-ek-cert \
-            --create-platform-cert \
-            --lock-nvram
+          swtpm_setup --tpm2 --tpmstate "$RUNNER_TEMP/swtpm-state"
           SWTPM_PID=""
           QEMU_PID=""
           cleanup_qemu() {
