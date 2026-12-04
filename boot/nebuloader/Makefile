@@ -244,7 +244,7 @@ $(TRANSFERER_OBJ): $(TRANSFERER_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 
-$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(CRYPTO_LIB)
+$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
