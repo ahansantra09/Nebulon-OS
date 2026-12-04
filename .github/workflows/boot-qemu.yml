@@ -311,12 +311,22 @@ jobs:
             exit 1
           fi
 
+          echo "===== TRANSFERER PE/COFF HEADER ====="
+          objdump -p boot/nebuloader/build/BOOTX64.EFI
+          echo "===== SIGNED TRANSFERER PE/COFF HEADER ====="
+          objdump -p "$RUNNER_TEMP/BOOTX64.EFI.signed"
+          echo "===== SIGNED STAGE-2 PE/COFF HEADER ====="
+          objdump -p "$RUNNER_TEMP/nebuloader.efi.signed"
+          echo "===== STAGE-2 ENTRYPOINT DISASSEMBLY ====="
+          objdump -d --start-address=0x3ff0 --stop-address=0x4050 boot/nebuloader/build/nebuloader.so || true
+          addr2line -f -C -e boot/nebuloader/build/nebuloader.so 0x4000 || true
+
           echo "===== QEMU INSTRUCTION TRACE (last 120 lines) ====="
           tail -n 120 "$RUNNER_TEMP/qemu-debug.log" || true
           echo "===== EFI IMAGE BASE / ENTRY ====="
           objdump -p boot/nebuloader/build/nebuloader.efi | grep -E "ImageBase|AddressOfEntryPoint|SizeOfImage" || true
           echo "===== LINKER SYMBOL AT FAULT ADDRESS 0xB0000 ====="
-          addr2line -f -C -e boot/nebuloader/build/nebuloader.so 0xB0000 || true
+          addr2line -f -C -e boot/nebuloader/build/nebuloader.so 0x4000 || true
           nm -n boot/nebuloader/build/nebuloader.so | awk '$1 ~ /^[0-9a-fA-F]+$/ && $1 <= "00000000000b0000" { last = $0 } END { print last }' || true
 
           grep -Fq "[NBLD] Nebuloader started" "$RUNNER_TEMP/qemu-serial.log"
