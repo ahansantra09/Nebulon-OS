@@ -53,6 +53,53 @@ jobs:
       - name: Confirm encrypted NBM tool is built
         run: test -x boot/nbm/build/bin/nbm-encrypt
 
+      - name: Exercise encrypted NBM round-trip and tamper rejection
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEY="boot/key-management/encryption/nbm/keys/encryption.key"
+          NORMAL="boot/nbm/build/bin/Nebulon_OS.nbm"
+          RECOVERY="boot/nbm/build/bin/Recovery.nbm"
+          TMP="$RUNNER_TEMP/nbm-encryption-tests"
+          mkdir -p "$TMP"
+          for KIND in normal recovery; do
+            if [[ "$KIND" == normal ]]; then SOURCE="$NORMAL"; else SOURCE="$RECOVERY"; fi
+            ENCRYPTED="$TMP/$KIND.nbm.enc"
+            ROUNDTRIP="$TMP/$KIND.roundtrip.nbm"
+            boot/nbm/build/bin/nbm-encrypt -key "$KEY" "$SOURCE" "$ENCRYPTED"
+            test -s "$ENCRYPTED"
+            boot/nbm/build/bin/nbm-decrypt -key "$KEY" "$ENCRYPTED" "$ROUNDTRIP"
+            cmp "$SOURCE" "$ROUNDTRIP"
+
+            # Flip one authenticated tag bit. Decryption must fail closed.
+            TAMPERED="$TMP/$KIND.tampered.nbm.enc"
+            cp "$ENCRYPTED" "$TAMPERED"
+            SIZE="$(stat -c %s "$TAMPERED")"
+            LAST="$(od -An -tu1 -j "$((SIZE - 1))" -N1 "$TAMPERED" | tr -d ' ')"
+            FLIPPED="$((LAST ^ 1))"
+            printf "\\$(printf '%03o' "$FLIPPED")" |
+              dd of="$TAMPERED" bs=1 seek="$((SIZE - 1))" conv=notrunc status=none
+            if boot/nbm/build/bin/nbm-decrypt -key "$KEY" "$TAMPERED" "$TMP/$KIND.tampered.out.nbm"; then
+              echo "Tampered $KIND NBM unexpectedly decrypted."
+              exit 1
+            fi
+
+            # Wrong file type and truncated containers must also be rejected.
+            WRONG_TYPE="$TMP/$KIND.wrong-type.nbm.enc"
+            cp "$ENCRYPTED" "$WRONG_TYPE"
+            printf '\\002\\000' | dd of="$WRONG_TYPE" bs=1 seek=38 conv=notrunc status=none
+            if boot/nbm/build/bin/nbm-decrypt -key "$KEY" "$WRONG_TYPE" "$TMP/$KIND.wrong-type.out.nbm"; then
+              echo "Wrong-type $KIND NBM unexpectedly decrypted."
+              exit 1
+            fi
+            TRUNCATED="$TMP/$KIND.truncated.nbm.enc"
+            head -c 32 "$ENCRYPTED" > "$TRUNCATED"
+            if boot/nbm/build/bin/nbm-decrypt -key "$KEY" "$TRUNCATED" "$TMP/$KIND.truncated.out.nbm"; then
+              echo "Truncated $KIND NBM unexpectedly decrypted."
+              exit 1
+            fi
+          done
+          echo "Encrypted NBM round-trip, GCM tamper, wrong-type and truncation tests passed."
 
       - name: Build and run NBT tests
         run: make -C boot/nbt test
