@@ -30,6 +30,7 @@
 #include "nba_wrapper.h"
 #include "nvtx_wrapper.h"
 #include "neb_verify.h"
+#include "neb_tpm.h"
 
 
 
@@ -283,6 +284,18 @@ ncfg_read_and_parse(
         }
         NvtxLog("BOOT0018", NVTX_SEVERITY_INFO, "NBLD", "boot", "ncfg_verify",
                 "NCFG signature verified");
+        {
+            EFI_STATUS tpm_status = NebTpmMeasureVerifiedImage(
+                info->ncfg_buf, info->ncfg_size,
+                "Nebulon: verified NCFG configuration");
+            if (EFI_ERROR(tpm_status) && tpm_status != EFI_NOT_FOUND) {
+                FreePool(info->ncfg_buf);
+                info->ncfg_buf = NULL;
+                info->ncfg_size = 0;
+                info->has_ncfg = 0;
+                return EFI_SECURITY_VIOLATION;
+            }
+        }
     }
 
     if(info->ncfg_size < 4)

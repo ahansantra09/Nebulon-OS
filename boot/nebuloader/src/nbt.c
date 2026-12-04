@@ -1,5 +1,6 @@
 #include "nbt.h"
 #include "neb_verify.h"
+#include "neb_tpm.h"
 
 #include <efi.h>
 #include <efilib.h>
@@ -149,8 +150,16 @@ NbtOpenFromFile(
        != NEB_VERIFY_OK)
     {
         FreePool(RawBuffer);
-
         return EFI_SECURITY_VIOLATION;
+    }
+
+    {
+        EFI_STATUS tpm_status = NebTpmMeasureVerifiedImage(
+            RawBuffer, Size, "Nebulon: verified NBT table");
+        if (EFI_ERROR(tpm_status) && tpm_status != EFI_NOT_FOUND) {
+            FreePool(RawBuffer);
+            return EFI_SECURITY_VIOLATION;
+        }
     }
 
 

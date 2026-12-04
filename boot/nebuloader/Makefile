@@ -250,7 +250,7 @@ $(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(CRYPTO_LIB)
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
 		-T$(GNU_EFI_DIR)/gnuefi/elf_x86_64_efi.lds \
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
-		$(TRANSFERER_OBJ) $(CRYPTO_LIB) \
+		$(TRANSFERER_OBJ) $(TPM_OBJ) $(CRYPTO_LIB) \
 		-o $@ -lgnuefi -lefi
 
 

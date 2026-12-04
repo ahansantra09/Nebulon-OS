@@ -22,6 +22,7 @@
 #include "neb_verify.h"
 #include "neb_enc_boot.h"
 #include "neb_enc_key.h"
+#include "neb_tpm.h"
 
 #define NEB_MAX_LOADER_SIZE (32U * 1024U * 1024U)
 
@@ -211,6 +212,8 @@ efi_main(
         hdr->ciphertext_size !=
             (uint32_t)neb_size - NEB_ENC_BOOT_HEADER_SIZE -
             NEB_ENC_BOOT_TAG_SIZE ||
+        hdr->flags != 0x0001U ||
+        hdr->reserved != 0 ||
         neb_enc_boot_validate_header(hdr, (uint32_t)neb_size) != NEB_ENC_OK)
     {
         /* Reject invalid or unencrypted loaders without modifying the ESP. */
@@ -250,6 +253,16 @@ efi_main(
     {
         FreePool(plain_data);
         return EFI_SECURITY_VIOLATION;
+    }
+
+    /* Measure Stage-2 only after AEAD and Ed25519 authentication. */
+    {
+        EFI_STATUS tpm_status = NebTpmMeasureVerifiedImage(
+            plain_data, plain_size, "Nebulon: verified Stage-2 loader");
+        if (EFI_ERROR(tpm_status) && tpm_status != EFI_NOT_FOUND) {
+            FreePool(plain_data);
+            return EFI_SECURITY_VIOLATION;
+        }
     }
 
     EFI_DEVICE_PATH *NebPath = FileDevicePath(
