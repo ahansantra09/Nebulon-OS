@@ -51,7 +51,6 @@ EFI_CFLAGS := \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/gnu-efi/inc \
 -I$(ROOT)/boot/nbm/security/include \
--I$(ROOT)/drivers/nbdrv/include \
 -I$(ROOT)/boot/nbm/encryption/include
 
 
@@ -103,7 +102,8 @@ NBM_MODULE_CFLAGS := \
 -fpic \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/gnu-efi/inc \
--I$(ROOT)/boot/nbm/security/include
+-I$(ROOT)/boot/nbm/security/include \
+-I$(ROOT)/drivers/nbdrv/include
 
 ifeq ($(BUILD_MODE),debug)
   NBM_MODULE_CFLAGS += -DNEBULON_DEBUG=1
