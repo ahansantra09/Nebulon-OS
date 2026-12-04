@@ -255,7 +255,19 @@ efi_main(
         return EFI_SECURITY_VIOLATION;
     }
 
-    /* Measure Stage-2 only after AEAD and Ed25519 authentication. */
+    /*
+     * The Nebulon detached NEBS trailer authenticates the recovered
+     * PE image, but it is not part of the PE/COFF file. Strip exactly
+     * that trailer before LoadImage so firmware Secure Boot evaluates
+     * the Authenticode-signed PE bytes, not a PE plus trailing data.
+     */
+    if (plain_size <= NEB_VERIFY_SIG_BLOCK_SIZE) {
+        FreePool(plain_data);
+        return EFI_SECURITY_VIOLATION;
+    }
+    plain_size -= NEB_VERIFY_SIG_BLOCK_SIZE;
+
+    /* Measure Stage-2 only after AEAD and both signature checks. */
     {
         EFI_STATUS tpm_status = NebTpmMeasureVerifiedImage(
             plain_data, plain_size, "Nebulon: verified Stage-2 loader");

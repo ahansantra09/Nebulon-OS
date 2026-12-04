@@ -1,10 +1,10 @@
 /*
  * efi_pack.c - Build the authenticated encrypted Stage-2 EFI payload.
  *
- * Input:  an unsigned nebuloader.efi PE/COFF image
+ * Input:  an Authenticode-signed nebuloader.efi PE/COFF image
  * Output: NBEN header + AES-256-GCM ciphertext + tag
  *
- * The plaintext is first signed with the same Ed25519 trust anchor
+ * The plaintext PE image (including its Authenticode certificate table) is first signed with the same Ed25519 trust anchor
  * used by neb_verify_efi(), then encrypted as NEB_ENC_FILE_EFI.
  * The transferer decrypts it and verifies the detached trailer before
  * asking UEFI to LoadImage() the recovered PE/COFF image.
