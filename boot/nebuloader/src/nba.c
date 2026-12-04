@@ -1136,17 +1136,12 @@ NbaDisplayEmbedded(void)
         return EFI_SECURITY_VIOLATION;
     }
 
-    hdr = (const NBA_HEADER *)blob;
-    if(hdr->magic != NBA_MAGIC ||
-       hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE)
-    {
-        return EFI_LOAD_ERROR;
-    }
-
-    /* Deobfuscate in-place only after the signed payload length is checked. */
+    /* The embedded header is obfuscated; verify bytes first, then decode it. */
     obfuscate_apply(blob, blob_size);
     hdr = (const NBA_HEADER *)blob;
-    if(hdr->magic != NBA_MAGIC || hdr->total_size < NBA_HEADER_SIZE)
+    if(hdr->magic != NBA_MAGIC ||
+       hdr->total_size < NBA_HEADER_SIZE ||
+       hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE)
     {
         return EFI_LOAD_ERROR;
     }

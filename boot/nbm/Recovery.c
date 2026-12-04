@@ -201,7 +201,9 @@ static uint32_t rc_crc32(const void *data, uint32_t size)
 static int
 rc_reset_fail_count(void *buf, uint32_t size)
 {
-    if(buf == NULL || size < sizeof(RC_NCFG_HEADER))
+    if(buf == NULL ||
+       size < sizeof(RC_NCFG_HEADER) + sizeof(RC_NCFG_SECURITY) +
+              NEB_VERIFY_SIG_BLOCK_SIZE)
         return -1;
 
     RC_NCFG_HEADER *hdr = (RC_NCFG_HEADER *)buf;
@@ -245,7 +247,7 @@ rc_reset_fail_count(void *buf, uint32_t size)
         RC_NCFG_SECTION *sec = &sections[s];
 
         /* F-008: Validate name_offset + name_length before access */
-        if(sec->name_offset + sec->name_length > hdr->string_size)
+        if((uint64_t)sec->name_offset + sec->name_length > hdr->string_size)
             return -1;
 
         if(sec->name_length == 4 &&
@@ -254,13 +256,13 @@ rc_reset_fail_count(void *buf, uint32_t size)
             /* Found Boot section - scan its keys for "fail" */
             for(uint32_t k = 0; k < sec->key_count; k++)
             {
-                if(sec->key_start_index + k >= hdr->key_count)
+                if((uint64_t)sec->key_start_index + k >= hdr->key_count)
                     return -1;
 
                 RC_NCFG_KEY *key = &keys[sec->key_start_index + k];
 
                 /* F-008: Validate key_offset + key_length before access */
-                if(key->key_offset + key->key_length > hdr->string_size)
+                if((uint64_t)key->key_offset + key->key_length > hdr->string_size)
                     return -1;
                 /* F-008: Validate value_offset + value_length before access */
                 if((uint64_t)key->value_offset + key->value_length > hdr->string_size)
