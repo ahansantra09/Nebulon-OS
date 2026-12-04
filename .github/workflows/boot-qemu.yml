@@ -35,7 +35,7 @@ jobs:
           sudo apt-get install -y \
             build-essential gcc binutils make nasm \
             libssl-dev zlib1g-dev libpng-dev \
-            qemu-system-x86 ovmf gdisk dosfstools swtpm swtpm-tools tpm2-tools
+            qemu-system-x86 ovmf gdisk dosfstools swtpm swtpm-tools tpm2-tools sbsigntool python3-virt-firmware
 
       - name: Clean generated boot build outputs
         run: |
@@ -83,6 +83,20 @@ jobs:
 
       - name: Build Nebuloader with COM1 serial diagnostics
         run: make -C boot/nebuloader BUILD_MODE=debug
+      - name: Sign transferer with ephemeral UEFI Secure Boot test key
+        run: |
+          set -euo pipefail
+          openssl req -new -x509 -newkey rsa:3072 -sha256 -nodes \
+            -keyout "$RUNNER_TEMP/nebulon-test-pk.key" \
+            -out "$RUNNER_TEMP/nebulon-test-pk.crt" \
+            -days 2 -subj "/CN=Nebulon CI Secure Boot Test/"
+          sbsign --key "$RUNNER_TEMP/nebulon-test-pk.key" \
+            --cert "$RUNNER_TEMP/nebulon-test-pk.crt" \
+            --output "$RUNNER_TEMP/BOOTX64.EFI.signed" \
+            boot/nebuloader/build/BOOTX64.EFI
+          sbverify --cert "$RUNNER_TEMP/nebulon-test-pk.crt" \
+            "$RUNNER_TEMP/BOOTX64.EFI.signed"
+
       - name: Scan generated boot artifacts for private keys
         run: make -C boot/nebuloader scan-keys
 
@@ -133,7 +147,7 @@ jobs:
           # Exercise the real two-stage path: firmware starts the
           # transferer, which authenticates/decrypts Stage 2 before LoadImage.
           make -C boot/nebuloader efi-pack
-          cp boot/nebuloader/build/BOOTX64.EFI "$ESP/EFI/BOOT/BOOTX64.EFI"
+          cp "$RUNNER_TEMP/BOOTX64.EFI.signed" "$ESP/EFI/BOOT/BOOTX64.EFI"
           boot/nebuloader/build/bin/efi-pack \
             boot/nebuloader/build/nebuloader.efi \
             "$ESP/EFI/NEBULON/nebuloader.efi" \
@@ -217,15 +231,24 @@ jobs:
         run: |
           set -euo pipefail
           ESP="$RUNNER_TEMP/nebulon-esp"
-          CODE="/usr/share/OVMF/OVMF_CODE_4M.fd"
+          CODE="/usr/share/OVMF/OVMF_CODE_4M.secboot.fd"
           VARS_TEMPLATE="/usr/share/OVMF/OVMF_VARS_4M.fd"
           if [[ ! -f "$CODE" || ! -f "$VARS_TEMPLATE" ]]; then
-            CODE="/usr/share/OVMF/OVMF_CODE.fd"
+            CODE="/usr/share/OVMF/OVMF_CODE.secboot.fd"
             VARS_TEMPLATE="/usr/share/OVMF/OVMF_VARS.fd"
           fi
           test -f "$CODE"
           test -f "$VARS_TEMPLATE"
-          cp "$VARS_TEMPLATE" "$RUNNER_TEMP/OVMF_VARS.fd"
+          # Enroll a short-lived CI-only platform PK/KEK/db certificate.
+          # This proves firmware Secure Boot authenticates the transferer;
+          # it is not a production Nebulon signing key.
+          virt-fw-vars --input "$VARS_TEMPLATE" \
+            --output "$RUNNER_TEMP/OVMF_VARS.fd" \
+            --set-pk 11111111-2222-3333-4444-555555555555 "$RUNNER_TEMP/nebulon-test-pk.crt" \
+            --add-kek 11111111-2222-3333-4444-555555555555 "$RUNNER_TEMP/nebulon-test-pk.crt" \
+            --add-db 11111111-2222-3333-4444-555555555555 "$RUNNER_TEMP/nebulon-test-pk.crt" \
+            --secure-boot
+          virt-fw-vars --input "$RUNNER_TEMP/OVMF_VARS.fd" --print
 
           mkdir -p "$RUNNER_TEMP/swtpm-state"
           swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
