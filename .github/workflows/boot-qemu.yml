@@ -523,8 +523,10 @@ jobs:
           swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock.ctrl" -s
           stop_swtpm_process
 
-          # Return to QEMU's control-channel mode. Firmware performs
-          # TPM2_Startup(CLEAR) and replays the measured-boot sequence.
+          # Return to QEMU's control-channel mode. Recreate the QEMU
+          # control socket against the same persistent swtpm state directory.
+          # Firmware performs TPM2_Startup(CLEAR) and replays measured boot.
+          start_qemu_swtpm
           : > "$RUNNER_TEMP/qemu-serial.log"
           start_qemu
 
