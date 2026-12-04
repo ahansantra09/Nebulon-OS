@@ -120,15 +120,16 @@ The image must be tested in QEMU with OVMF and swtpm. CI must verify partition g
 
 ### Phase D — TPM-sealed encryption keys
 - [x] Replace embedded master-key use with TPM NV key release under a documented SHA-256 PCR 7 policy.
+- [x] Provision the master key and matching HKDF salt as one 64-byte TPM NV payload; validate NBKM metadata and key ID before provisioning.
 - [x] Add target-machine provisioning and explicit `--replace` re-key behavior; no embedded or plaintext fallback exists.
-- [ ] Add a signed recovery-key ceremony and automated PCR mismatch/firmware-update recovery tests before production use.
+- [ ] Complete positive/negative QEMU TPM tests, PCR mismatch tests, and a signed recovery-key ceremony before production use.
 
 ### Phase E — 25 GiB disk image and regression
-- Build sparse 25 GiB GPT raw image.
-- Verify ESP/NXFS geometry, filesystem contents and signatures.
-- Boot normal and recovery paths under QEMU+OVMF+swtpm.
-- Upload image and test logs as CI artifacts with checksums and a manifest.
-- Retain the previous passing QEMU boot test as a regression gate.
+- [x] Add sparse 25 GiB GPT raw image assembly and artifact packaging to CI.
+- [x] Add ESP/NXFS geometry and disk-image validation to CI.
+- [ ] Obtain a green full boot run after the TPM key/salt handoff change.
+- [ ] Verify normal and recovery paths, PCR readback, signature checks and negative cases under QEMU+OVMF+swtpm.
+- [ ] Upload a bootable image and test logs with checksums and a manifest only from a green run.
 
 ### Phase F — safe structural cleanup
 - Move one source subsystem at a time into the target conceptual layout.

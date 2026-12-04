@@ -33,7 +33,7 @@ sudo boot/key-management/encryption/nbm/provision-tpm-key.sh \
   boot/key-management/encryption/nbm/keys/encryption.key
 \`\`\`
 
-The script stores the 32-byte key in TPM NV index \`0x01800001\`, protected by a SHA-256 PCR 7 policy. The next boot must have the same firmware/Secure Boot measurements. Firmware updates or Secure Boot key/db changes require controlled re-provisioning with \`--replace\`. If TPM key release fails, boot stops; plaintext and embedded-key fallbacks are forbidden.
+The script stores the 32-byte key in TPM NV index \`0x01800001\`, protected by a SHA-256 PCR 7 policy. The next boot must have the same firmware/Secure Boot measurements. Firmware updates or Secure Boot key/db changes require controlled re-provisioning with \`--replace\`. If TPM key release fails, boot stops; plaintext and embedded-key fallbacks are forbidden. The TPM provisioning script verifies the NBKM key ID before writing the combined key-and-salt payload.
 
 Each installation must be provisioned against its own TPM. The CI disk artifact is a provisioning image, not a universal pre-provisioned disk. QEMU+swtpm validates protocol and policy behavior; physical TPM validation remains required.
 
