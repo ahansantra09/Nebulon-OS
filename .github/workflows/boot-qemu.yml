@@ -50,6 +50,9 @@ jobs:
       - name: Sign NBM modules for boot-time verification
         run: make -C boot/nbm sign-modules
 
+      - name: Confirm encrypted NBM tool is built
+        run: test -x boot/nbm/build/bin/nbm-encrypt
+
 
       - name: Build and run NBT tests
         run: make -C boot/nbt test
@@ -114,11 +117,17 @@ jobs:
             esac
             mkdir -p "$ESP/EFI/NEBULON/$(dirname "$NBM_PATH")"
             if [[ "$i" -eq 0 ]]; then
-              cp boot/nbm/build/bin/Nebulon_OS.nbm "$ESP/EFI/NEBULON/$NBM_PATH"
+              NBM_SOURCE="boot/nbm/build/bin/Nebulon_OS.nbm"
             else
-              cp boot/nbm/build/bin/Recovery.nbm "$ESP/EFI/NEBULON/$NBM_PATH"
+              NBM_SOURCE="boot/nbm/build/bin/Recovery.nbm"
             fi
-            echo "Staged NBM: EFI/NEBULON/$NBM_PATH"
+            # Keep the signed NBM payload encrypted at rest on the ESP.
+            # The loader now rejects plaintext NBM files unconditionally.
+            boot/nbm/build/bin/nbm-encrypt \
+              -key boot/key-management/encryption/nbm/keys/encryption.key \
+              "$NBM_SOURCE" "$ESP/EFI/NEBULON/$NBM_PATH"
+            test -s "$ESP/EFI/NEBULON/$NBM_PATH"
+            echo "Staged encrypted NBM: EFI/NEBULON/$NBM_PATH"
           done
           mkdir -p "$ESP/EFI/NEBULON/log"
           # Exercise the real two-stage path: firmware starts the

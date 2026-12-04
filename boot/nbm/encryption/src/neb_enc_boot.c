@@ -22,6 +22,11 @@ int neb_enc_boot_validate_header(
 {
     uint32_t i;
 
+    /* Never trust a header pointer or attacker-controlled length. */
+    if(header == NULL ||
+       file_size < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE)
+        return NEB_ENC_BAD_HEADER;
+
     /* Check magic */
     for(i = 0; i < 4; i++)
     {
@@ -41,21 +46,36 @@ int neb_enc_boot_validate_header(
     if(header->tag_size != NEB_ENC_BOOT_TAG_SIZE)
         return NEB_ENC_BAD_HEADER;
 
-    /* Check sizes are consistent */
-    if(header->ciphertext_size == 0)
+    /* NBM currently uses an uncompressed GCM payload. GCM preserves
+       length, so both sizes must agree exactly. Use 64-bit arithmetic
+       to prevent wraparound in the total-file calculation. */
+    if(header->ciphertext_size == 0 ||
+       header->plaintext_size == 0 ||
+       header->ciphertext_size != header->plaintext_size)
         return NEB_ENC_BAD_HEADER;
 
-    /* Total file = header (64) + ciphertext + tag (16) */
-    uint32_t expected_size = NEB_ENC_BOOT_HEADER_SIZE +
-                             header->ciphertext_size +
-                             NEB_ENC_BOOT_TAG_SIZE;
-
-    if(file_size != expected_size)
+    if(header->plaintext_size > 64U * 1024U * 1024U)
         return NEB_ENC_BAD_HEADER;
 
-    /* Sanity: plaintext should be > 0 */
-    if(header->plaintext_size == 0)
+    if(header->file_type != NEB_ENC_FILE_NBM ||
+       header->flags != 0x0001U ||
+       header->reserved != 0)
         return NEB_ENC_BAD_HEADER;
+
+    for(i = 0; i < sizeof(header->reserved2); i++)
+    {
+        if(header->reserved2[i] != 0)
+            return NEB_ENC_BAD_HEADER;
+    }
+
+    /* Total file = header + ciphertext + tag; no 32-bit overflow. */
+    {
+        uint64_t expected_size = (uint64_t)NEB_ENC_BOOT_HEADER_SIZE +
+                                 (uint64_t)header->ciphertext_size +
+                                 (uint64_t)NEB_ENC_BOOT_TAG_SIZE;
+        if(expected_size != (uint64_t)file_size)
+            return NEB_ENC_BAD_HEADER;
+    }
 
     return NEB_ENC_OK;
 }

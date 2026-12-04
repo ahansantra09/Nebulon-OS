@@ -348,51 +348,88 @@ NbmLoadModule(
         return Status;
     }
 
-    /* Check if NBM is encrypted (NBEN magic at start) */
-    if(ImageSize >= NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE)
+    /*
+     * Encrypted-only policy: plaintext NBM fallback is forbidden.
+     * Validate the complete fixed header and all allocation bounds
+     * before trusting plaintext_size or allocating memory.
+     */
     {
-        const NEB_ENC_BOOT_HEADER *ench = (const NEB_ENC_BOOT_HEADER *)ImageBuffer;
+        const NEB_ENC_BOOT_HEADER *ench;
         uint8_t nben_magic[4] = { 'N', 'B', 'E', 'N' };
-        int is_encrypted = 1;
-        for(int m = 0; m < 4; m++)
+        uint32_t plain_size;
+        uint32_t bytes_written = 0;
+        VOID *plain_buf;
+        int drc;
+        UINTN i;
+
+        if(ImageSize < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
+           ImageSize > UINT32_MAX)
         {
-            if(ench->magic[m] != nben_magic[m])
-            {
-                is_encrypted = 0;
-                break;
-            }
+            FreePool(ImageBuffer);
+            return EFI_SECURITY_VIOLATION;
         }
 
-        if(is_encrypted)
+        ench = (const NEB_ENC_BOOT_HEADER *)ImageBuffer;
+        for(i = 0; i < sizeof(nben_magic); i++)
         {
-            uint32_t plain_size = ench->plaintext_size;
-
-            VOID *plain_buf = AllocatePool(plain_size);
-            if(plain_buf == NULL)
+            if(ench->magic[i] != nben_magic[i])
             {
-                FreePool(ImageBuffer);
-                return EFI_OUT_OF_RESOURCES;
-            }
-
-            uint32_t bytes_written = 0;
-            int drc = neb_enc_boot_decrypt(
-                neb_master_key,
-                (const uint8_t *)ImageBuffer, (uint32_t)ImageSize,
-                (uint8_t *)plain_buf, plain_size,
-                &bytes_written
-            );
-
-            if(drc != NEB_ENC_OK)
-            {
-                FreePool(plain_buf);
                 FreePool(ImageBuffer);
                 return EFI_SECURITY_VIOLATION;
             }
-
-            FreePool(ImageBuffer);
-            ImageBuffer = plain_buf;
-            ImageSize = (UINTN)bytes_written;
         }
+
+        if(neb_enc_boot_validate_header(ench, (uint32_t)ImageSize) != NEB_ENC_OK ||
+           ench->file_type != NEB_ENC_FILE_NBM ||
+           ench->flags != 0x0001U ||
+           ench->reserved != 0)
+        {
+            FreePool(ImageBuffer);
+            return EFI_SECURITY_VIOLATION;
+        }
+
+        for(i = 0; i < sizeof(ench->reserved2); i++)
+        {
+            if(ench->reserved2[i] != 0)
+            {
+                FreePool(ImageBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
+        }
+
+        plain_size = ench->plaintext_size;
+        if(plain_size == 0 || plain_size > NBM_MAX_FILE_SIZE)
+        {
+            FreePool(ImageBuffer);
+            return EFI_BAD_BUFFER_SIZE;
+        }
+
+        plain_buf = AllocatePool(plain_size);
+        if(plain_buf == NULL)
+        {
+            FreePool(ImageBuffer);
+            return EFI_OUT_OF_RESOURCES;
+        }
+
+        drc = neb_enc_boot_decrypt(
+            neb_master_key,
+            (const uint8_t *)ImageBuffer, (uint32_t)ImageSize,
+            (uint8_t *)plain_buf, plain_size,
+            &bytes_written
+        );
+
+        if(drc != NEB_ENC_OK || bytes_written != plain_size)
+        {
+            for(i = 0; i < plain_size; i++)
+                ((volatile uint8_t *)plain_buf)[i] = 0;
+            FreePool(plain_buf);
+            FreePool(ImageBuffer);
+            return EFI_SECURITY_VIOLATION;
+        }
+
+        FreePool(ImageBuffer);
+        ImageBuffer = plain_buf;
+        ImageSize = (UINTN)bytes_written;
     }
 
     /* Verify NBM signature before loading into executable pages */
