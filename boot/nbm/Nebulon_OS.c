@@ -1190,6 +1190,7 @@ static uint64_t nxfs_boot_lookup_in_dir(
             return 0;
         }
         uint32_t run_count = nxfs_boot_parse_data_runs(run_data, run_size, runs, NXFS_MAX_EXTENTS);
+    NB_LOG("NBM0054", NVTX_SEVERITY_INFO, "NBM_", "nxfs", "data_runs", "NXFS data runs parsed");
 
         void *idx_buf = efi_alloc_pool(vol->BS, vol->header.cluster_size);
         if (!idx_buf) {
@@ -1298,7 +1299,7 @@ static EFI_STATUS nxfs_boot_read_file(
     uint64_t *out_size
 )
 {
-
+    NB_LOG("NBM0050", NVTX_SEVERITY_INFO, "NBM_", "nxfs", "mft_read", "NXFS MFT read begin");
     nxfs_mft_record_t *rec = (nxfs_mft_record_t *)efi_alloc_pool(vol->BS, NXFS_MFT_RECORD_SIZE);
     if (!rec) {
         return EFI_OUT_OF_RESOURCES;
@@ -1309,6 +1310,7 @@ static EFI_STATUS nxfs_boot_read_file(
         return EFI_DEVICE_ERROR;
     }
 
+    NB_LOG("NBM0051", NVTX_SEVERITY_INFO, "NBM_", "nxfs", "mft_read", "NXFS MFT read complete");
     /* Get file size from FILE_NAME attribute */
     nxfs_attr_header_t *fn_attr = nxfs_boot_find_attr(rec, ATTR_FILE_NAME);
     if (!fn_attr) {
@@ -1333,6 +1335,7 @@ static EFI_STATUS nxfs_boot_read_file(
         return EFI_SUCCESS;
     }
 
+    NB_LOG("NBM0052", NVTX_SEVERITY_INFO, "NBM_", "nxfs", "file_name", "NXFS filename attribute located");
     /* Find DATA attribute */
     nxfs_attr_header_t *data_attr = nxfs_boot_find_attr(rec, ATTR_DATA);
     if (!data_attr) {
@@ -1365,6 +1368,7 @@ static EFI_STATUS nxfs_boot_read_file(
         return EFI_SUCCESS;
     }
 
+    NB_LOG("NBM0053", NVTX_SEVERITY_INFO, "NBM_", "nxfs", "data_attr", "NXFS data attribute located");
     /* Non-resident: parse data runs */
     if (data_attr->length < sizeof(nxfs_attr_header_t) + sizeof(nxfs_attr_nonres_t)) {
         efi_free_pool(vol->BS, rec);
@@ -1431,7 +1435,9 @@ static EFI_STATUS nxfs_boot_read_file(
     for (uint32_t r = 0; r < run_count; r++) {
         for (uint64_t c = 0; c < runs[r].length; c++) {
             uint64_t cl = (uint64_t)(runs[r].offset + (int64_t)c);
+            NB_LOG("NBM0055", NVTX_SEVERITY_INFO, "NBM_", "nxfs", "cluster_read", "NXFS cluster read begin");
             st = nxfs_boot_read_cluster(vol, cl, cluster_buf);
+            NB_LOG("NBM0056", NVTX_SEVERITY_INFO, "NBM_", "nxfs", "cluster_read", "NXFS cluster read complete");
             if (efi_error(st)) {
                 efi_free_pool(vol->BS, cluster_buf);
                 efi_free_pool(vol->BS, file_buf);
@@ -1459,6 +1465,7 @@ static EFI_STATUS nxfs_boot_read_file(
     efi_free_pool(vol->BS, runs);
     efi_free_pool(vol->BS, rec);
 
+    NB_LOG("NBM0057", NVTX_SEVERITY_INFO, "NBM_", "nxfs", "file_read", "NXFS file read complete");
     if (file_offset != file_size) {
         efi_free_pool(vol->BS, file_buf);
         return EFI_VOLUME_CORRUPTED;
