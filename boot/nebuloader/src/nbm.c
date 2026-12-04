@@ -428,9 +428,10 @@ NbmLoadModule(
             (uint8_t *)plain_buf, plain_size,
             &bytes_written
         );
-        for(i = 0; i < sizeof(master_key); i++)
+        for(i = 0; i < sizeof(master_key); i++) {
             ((volatile uint8_t *)master_key)[i] = 0;
             ((volatile uint8_t *)master_salt)[i] = 0;
+        }
 
         if(drc != NEB_ENC_OK || bytes_written != plain_size)
         {
