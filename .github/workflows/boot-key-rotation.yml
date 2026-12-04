@@ -2,6 +2,10 @@ name: Nebulon One-Time Boot Key Rotation
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/boot-key-rotation.yml"
 
 permissions:
   contents: write
