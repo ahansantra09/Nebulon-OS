@@ -51,7 +51,8 @@ if [[ "$KEY_INDEX_EXISTS" -eq 1 || "$COUNTER_INDEX_EXISTS" -eq 1 ]]; then
 fi
 tpm2_nvdefine -C o -s 64 -L "$TMP/pcr7.policy" -a "policyread|ownerwrite|no_da" "$INDEX"
 tpm2_nvwrite -C o -i "$TMP/tpm-material.bin" "$INDEX"
-tpm2_nvdefine -C o -s 8 -L "$TMP/pcr7.policy" -a "counter|policyread|policywrite|no_da" "$COUNTER_INDEX"
+# TPM NV index type is encoded as nt=counter (not a bare counter attribute).
+tpm2_nvdefine -C o -s 8 -L "$TMP/pcr7.policy" -a "nt=counter|policyread|policywrite|no_da" "$COUNTER_INDEX"
 tpm2_nvreadpublic "$INDEX"
 tpm2_nvreadpublic "$COUNTER_INDEX"
 echo "Nebulon TPM master key and matching HKDF salt provisioned at $INDEX."
