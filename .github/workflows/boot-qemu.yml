@@ -328,17 +328,18 @@ jobs:
             fi
           }
           trap cleanup_qemu EXIT
+          # QEMU's TPM emulator connects to swtpm's UnixIO control socket.
+          # Keep the single socket path consistent with the QEMU chardev and
+          # TPM2TOOLS_TCTI endpoint.
           swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
-            --server type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
-            --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
+            --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
             --tpm2 --log file="$RUNNER_TEMP/swtpm.log",level=20 &
           SWTPM_PID=$!
           for attempt in {1..20}; do
-            [[ -S "$RUNNER_TEMP/swtpm.sock" && -S "$RUNNER_TEMP/swtpm.sock.ctrl" ]] && break
+            [[ -S "$RUNNER_TEMP/swtpm.sock" ]] && break
             sleep 0.25
           done
           test -S "$RUNNER_TEMP/swtpm.sock"
-          test -S "$RUNNER_TEMP/swtpm.sock.ctrl"
 
           : > "$RUNNER_TEMP/qemu-serial.log"
           QEMU_PID=""
@@ -388,7 +389,7 @@ jobs:
           ps -o pid,ppid,stat,args -p "$QEMU_PID" || true
           echo "===== TPM PROCESS AFTER LAUNCH ====="
           ps -o pid,ppid,stat,args -p "$SWTPM_PID" || true
-          ls -l "$RUNNER_TEMP"/qemu-serial.log "$RUNNER_TEMP"/ovmf-debug.log "$RUNNER_TEMP"/qemu-debug.log "$RUNNER_TEMP"/qmp.sock "$RUNNER_TEMP"/swtpm.sock* 2>/dev/null || true
+          ls -l "$RUNNER_TEMP"/qemu-serial.log "$RUNNER_TEMP"/ovmf-debug.log "$RUNNER_TEMP"/qemu-debug.log "$RUNNER_TEMP"/qmp.sock "$RUNNER_TEMP"/swtpm.sock 2>/dev/null || true
 
           # Query QEMU directly before waiting for the guest. Do not let
           # diagnostics abort the boot test if QEMU's event loop is stalled.
