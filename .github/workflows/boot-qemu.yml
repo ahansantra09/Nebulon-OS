@@ -373,6 +373,12 @@ jobs:
           }
 
           start_qemu
+          sleep 2
+          echo "===== QEMU PROCESS AFTER LAUNCH ====="
+          ps -o pid,ppid,stat,args -p "$QEMU_PID" || true
+          echo "===== TPM PROCESS AFTER LAUNCH ====="
+          ps -o pid,ppid,stat,args -p "$SWTPM_PID" || true
+          ls -l "$RUNNER_TEMP"/qemu-serial.log "$RUNNER_TEMP"/ovmf-debug.log "$RUNNER_TEMP"/qemu-debug.log "$RUNNER_TEMP"/qmp.sock "$RUNNER_TEMP"/swtpm.sock* 2>/dev/null || true
 
           # First boot must fail closed because the test TPM has no NV key.
           # Provision against the live PCR7 state, then reset the same VM.
@@ -382,9 +388,18 @@ jobs:
               KEY_MISSING=1
               break
             fi
-            if ! kill -0 "$QEMU_PID" 2>/dev/null; then
-              echo "QEMU exited before TPM provisioning gate."
+            qemu_state="$(ps -o stat= -p "$QEMU_PID" 2>/dev/null || true)"
+            if [[ -z "$qemu_state" || "$qemu_state" == Z* ]]; then
+              set +e
+              wait "$QEMU_PID"
+              qemu_status=$?
+              set -e
+              echo "QEMU exited before TPM provisioning gate: $qemu_status"
+              ps -ef | grep -E '[q]emu-system|[s]wtpm' || true
               cat "$RUNNER_TEMP/qemu-serial.log" || true
+              [[ ! -f "$RUNNER_TEMP/ovmf-debug.log" ]] || tail -n 160 "$RUNNER_TEMP/ovmf-debug.log"
+              [[ ! -f "$RUNNER_TEMP/qemu-debug.log" ]] || tail -n 160 "$RUNNER_TEMP/qemu-debug.log"
+              [[ ! -f "$RUNNER_TEMP/swtpm.log" ]] || tail -n 160 "$RUNNER_TEMP/swtpm.log"
               exit 1
             fi
             sleep 1
