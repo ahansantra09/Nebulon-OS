@@ -44,7 +44,7 @@ typedef EFI_STATUS (EFIAPI *NEB_TCG2_GET_EVENT_LOG)(
 typedef EFI_STATUS (EFIAPI *NEB_TCG2_HASH_LOG_EXTEND_EVENT)(
     VOID *, uint64_t, uint64_t, uint64_t, NEB_TCG2_EVENT *);
 typedef EFI_STATUS (EFIAPI *NEB_TCG2_SUBMIT_COMMAND)(
-    VOID *, uint32_t, VOID *, uint32_t *, VOID *);
+    VOID *, uint32_t, VOID *, uint32_t, VOID *);
 
 typedef struct {
     NEB_TCG2_GET_CAPABILITY GetCapability;
@@ -155,14 +155,16 @@ neb_tpm_submit(
         return EFI_INVALID_PARAMETER;
 
     actual_size = *response_size;
+    if (actual_size < 10)
+        return EFI_INVALID_PARAMETER;
+
     TPM_DBG_PUTS("[TPM] command ");
     TPM_DBG_HEX(neb_get32(command + 6));
     TPM_DBG_PUTS("\n");
     status = uefi_call_wrapper(
         tcg2->SubmitCommand, 5,
-        tcg2, command_size, (VOID *)command, &actual_size, response
+        tcg2, command_size, (VOID *)command, actual_size, response
     );
-    *response_size = actual_size;
 
     if (EFI_ERROR(status)) {
         TPM_DBG_PUTS("[TPM] SubmitCommand EFI error ");
@@ -170,12 +172,17 @@ neb_tpm_submit(
         TPM_DBG_PUTS("\n");
         return status;
     }
-    if (actual_size < 10 || neb_get32(response + 2) != actual_size) {
+
+    /* OutputParameterBlockSize is an IN capacity, not an IN/OUT pointer.
+     * The TPM response header carries the actual returned byte count. */
+    actual_size = neb_get32(response + 2);
+    if (actual_size < 10 || actual_size > *response_size) {
         TPM_DBG_PUTS("[TPM] malformed response size ");
         TPM_DBG_HEX(actual_size);
         TPM_DBG_PUTS("\n");
         return EFI_DEVICE_ERROR;
     }
+    *response_size = actual_size;
     if (neb_get32(response + 6) != 0) {
         TPM_DBG_PUTS("[TPM] response code ");
         TPM_DBG_HEX(neb_get32(response + 6));
