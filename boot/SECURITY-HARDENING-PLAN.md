@@ -38,7 +38,7 @@ This project is aiming at strong, reviewable security engineering. It must not c
 3. The NBM loader accepts both NBEN-wrapped and plain NBM files. It decrypts only when the NBEN magic is present. This violates a strict encrypted-only policy.
 4. The current NBM decryption path uses a compile-time embedded master key. Anyone able to extract the boot binary can recover it; encryption with this key does not provide robust confidentiality against an offline attacker.
 5. The current Stage-2 packer and transferer use the same NBM signing trust anchor. A dedicated Stage-2 key identity and rotation policy should be considered before production.
-6. The current source tree does not demonstrate TPM2/vTPM provisioning, TPM key sealing, PCR policy, measured boot event logging, anti-rollback enforcement, or recovery-key policy.
+6. TPM key release uses TPM NV index `0x01800001` with a SHA-256 PCR 7 `POLICYREAD` session. Provisioning is performed on the target machine with `boot/key-management/encryption/nbm/provision-tpm-key.sh`; there is no embedded-key fallback. PCR 7 mismatch, missing TPM, missing NV index, or TPM command failure blocks boot. Firmware/db changes require intentional re-provisioning. TPM provisioning is device-specific; a CI disk image must be provisioned against its own TPM before it can boot.
 7. The boot QEMU workflow currently creates a temporary 256 MiB `nebulon-system.img`; it does not produce the requested 25 GB release/test image artifact.
 8. The boot workflow stages the two NBM files as ordinary `.nbm` files. Because encryption is not mandatory at the loader boundary, the successful QEMU boot does not prove encrypted-NBM boot.
 9. The NBM kernel-loading source must be reviewed for kernel image authentication. This plan does not modify the kernel source tree; any boot-side verification changes must remain under `boot/`.
@@ -119,9 +119,9 @@ The image must be tested in QEMU with OVMF and swtpm. CI must verify partition g
 - Do not make TPM mandatory until recovery and provisioning are tested.
 
 ### Phase D — TPM-sealed encryption keys
-- Replace embedded master-key use with TPM-sealed key release under a documented PCR policy.
-- Support controlled recovery/re-keying and prevent silent downgrade to embedded or plaintext keys.
-- Test missing TPM, unavailable sealed object, PCR mismatch, firmware update and recovery.
+- [x] Replace embedded master-key use with TPM NV key release under a documented SHA-256 PCR 7 policy.
+- [x] Add target-machine provisioning and explicit `--replace` re-key behavior; no embedded or plaintext fallback exists.
+- [ ] Add a signed recovery-key ceremony and automated PCR mismatch/firmware-update recovery tests before production use.
 
 ### Phase E — 25 GiB disk image and regression
 - Build sparse 25 GiB GPT raw image.

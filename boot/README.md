@@ -24,6 +24,19 @@ boot/
 
 The exact source layout is intentionally retained for now. Makefiles refer to these paths, and moving them before adding compatibility targets would risk breaking the currently passing boot pipeline.
 
+## TPM key provisioning
+
+Boot decryption keys are not embedded in the transferer, Nebuloader or crypto library. Before first boot, provision the target TPM from an already booted Linux installation with UEFI Secure Boot enabled:
+
+\`\`\`sh
+sudo boot/key-management/encryption/nbm/provision-tpm-key.sh \
+  boot/key-management/encryption/nbm/keys/encryption.key
+\`\`\`
+
+The script stores the 32-byte key in TPM NV index \`0x01800001\`, protected by a SHA-256 PCR 7 policy. The next boot must have the same firmware/Secure Boot measurements. Firmware updates or Secure Boot key/db changes require controlled re-provisioning with \`--replace\`. If TPM key release fails, boot stops; plaintext and embedded-key fallbacks are forbidden.
+
+Each installation must be provisioned against its own TPM. The CI disk artifact is a provisioning image, not a universal pre-provisioned disk. QEMU+swtpm validates protocol and policy behavior; physical TPM validation remains required.
+
 ## Build outputs
 
 Each subsystem's `build/` directory contains generated objects, archives, host tools and EFI/NBM binaries. These are build products, not source modules. The CI disk image and ESP are assembled in the GitHub Actions runner's temporary directory; the current workflow does not retain a release image artifact.
