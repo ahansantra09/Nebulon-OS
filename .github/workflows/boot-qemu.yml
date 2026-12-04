@@ -267,7 +267,8 @@ jobs:
 
           set +e
           timeout 30s qemu-system-x86_64 \
-            -machine q35 \
+            -machine q35,smm=on \
+            -global driver=cfi.pflash01,property=secure,value=on \
             -m 512M \
             -cpu qemu64 \
             -drive if=pflash,format=raw,readonly=on,file="$CODE" \
@@ -278,6 +279,8 @@ jobs:
             -device tpm-tis,tpmdev=tpm0 \
             -display none \
             -serial "file:$RUNNER_TEMP/qemu-serial.log" \
+            -debugcon "file:$RUNNER_TEMP/ovmf-debug.log" \
+            -global isa-debugcon.iobase=0x402 \
             -monitor none \
             -no-reboot \
             -no-shutdown \
@@ -298,6 +301,9 @@ jobs:
             cat "$RUNNER_TEMP/qemu-serial.log"
           else
             echo "No serial log was created."
+            [[ ! -f "$RUNNER_TEMP/ovmf-debug.log" ]] || tail -n 120 "$RUNNER_TEMP/ovmf-debug.log"
+            [[ ! -f "$RUNNER_TEMP/qemu-debug.log" ]] || tail -n 120 "$RUNNER_TEMP/qemu-debug.log"
+            [[ ! -f "$RUNNER_TEMP/swtpm.log" ]] || cat "$RUNNER_TEMP/swtpm.log"
             exit 1
           fi
 
@@ -313,7 +319,7 @@ jobs:
           grep -Fq "[NBLD] NBT parsed OK" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBM module loaded" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] TPM PCR4 measurement extended" "$RUNNER_TEMP/qemu-serial.log"
-          tpm2_pcrread -T swtpm:host=127.0.0.1,port=2321 sha256:4
+          timeout 10s tpm2_pcrread -T swtpm:host=127.0.0.1,port=2321 sha256:4
           grep -Fq "Nebulon-OS Kernel v0.1.0" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[KERNEL] entering halt loop" "$RUNNER_TEMP/qemu-serial.log"
           if grep -Fq "[NBLD] NBM returned" "$RUNNER_TEMP/qemu-serial.log"; then
