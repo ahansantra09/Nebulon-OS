@@ -333,28 +333,93 @@ jobs:
           test -S "$RUNNER_TEMP/swtpm.sock.ctrl"
 
           : > "$RUNNER_TEMP/qemu-serial.log"
+          QEMU_PID=""
+          cleanup_qemu() {
+            if [[ -n "${QEMU_PID:-}" ]]; then
+              kill "$QEMU_PID" 2>/dev/null || true
+              wait "$QEMU_PID" 2>/dev/null || true
+            fi
+            if [[ -n "${SWTPM_PID:-}" ]]; then
+              kill "$SWTPM_PID" 2>/dev/null || true
+              wait "$SWTPM_PID" 2>/dev/null || true
+            fi
+          }
+          trap cleanup_qemu EXIT
 
-          qemu-system-x86_64 \
-            -machine q35,smm=on \
-            -global driver=cfi.pflash01,property=secure,value=on \
-            -m 512M \
-            -cpu qemu64 \
-            -drive if=pflash,format=raw,readonly=on,file="$CODE" \
-            -drive if=pflash,format=raw,file="$RUNNER_TEMP/OVMF_VARS.fd" \
-            -drive format=raw,file="$RUNNER_TEMP/nebulon-system.img" \
-            -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock" \
-            -tpmdev emulator,id=tpm0,chardev=chrtpm \
-            -device tpm-tis,tpmdev=tpm0 \
-            -display none \
-            -serial "file:$RUNNER_TEMP/qemu-serial.log" \
-            -debugcon "file:$RUNNER_TEMP/ovmf-debug.log" \
-            -global isa-debugcon.iobase=0x402 \
-            -monitor none \
-            -no-reboot \
-            -no-shutdown \
-            -d in_asm,int \
-            -D "$RUNNER_TEMP/qemu-debug.log" &
-          QEMU_PID=$!
+          start_qemu() {
+            qemu-system-x86_64 \
+              -machine q35,smm=on \
+              -global driver=cfi.pflash01,property=secure,value=on \
+              -m 512M \
+              -cpu qemu64 \
+              -drive if=pflash,format=raw,readonly=on,file="$CODE" \
+              -drive if=pflash,format=raw,file="$RUNNER_TEMP/OVMF_VARS.fd" \
+              -drive format=raw,file="$RUNNER_TEMP/nebulon-system.img" \
+              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock" \
+              -tpmdev emulator,id=tpm0,chardev=chrtpm \
+              -device tpm-tis,tpmdev=tpm0 \
+              -display none \
+              -serial "file:$RUNNER_TEMP/qemu-serial.log" \
+              -debugcon "file:$RUNNER_TEMP/ovmf-debug.log" \
+              -global isa-debugcon.iobase=0x402 \
+              -qmp "unix:$RUNNER_TEMP/qmp.sock,server=on,wait=off" \
+              -monitor none \
+              -no-reboot \
+              -no-shutdown \
+              -d in_asm,int \
+              -D "$RUNNER_TEMP/qemu-debug.log" &
+            QEMU_PID=$!
+          }
+
+          start_qemu
+
+          # First boot must fail closed because the test TPM has no NV key.
+          # Provision against the live PCR7 state, then reset the same VM.
+          KEY_MISSING=0
+          for attempt in {1..60}; do
+            if grep -Fq "[NBLD] TPM encryption key not provisioned" "$RUNNER_TEMP/qemu-serial.log"; then
+              KEY_MISSING=1
+              break
+            fi
+            if ! kill -0 "$QEMU_PID" 2>/dev/null; then
+              echo "QEMU exited before TPM provisioning gate."
+              cat "$RUNNER_TEMP/qemu-serial.log" || true
+              exit 1
+            fi
+            sleep 1
+          done
+          if [[ "$KEY_MISSING" -ne 1 ]]; then
+            echo "First boot did not fail closed on the missing TPM NV key."
+            cat "$RUNNER_TEMP/qemu-serial.log" || true
+            exit 1
+          fi
+
+          echo "===== PCR7 BEFORE TPM KEY PROVISIONING ====="
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
+            tpm2_pcrread -o "$RUNNER_TEMP/pcr7-before.bin" sha256:7
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
+            bash boot/key-management/encryption/nbm/provision-tpm-key.sh \
+              boot/key-management/encryption/nbm/keys/encryption.key
+
+          # Reset via QMP while preserving the same swtpm NV state.
+          python3 - "$RUNNER_TEMP/qmp.sock" <<'PY'
+          import json, socket, sys
+          sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          sock.connect(sys.argv[1])
+          stream = sock.makefile("rwb", buffering=0)
+          greeting = stream.readline()
+          if not greeting or b"QMP" not in greeting:
+              raise SystemExit("QMP greeting missing")
+          stream.write(b'{"execute":"qmp_capabilities"}\r\n')
+          while True:
+              reply = json.loads(stream.readline())
+              if "return" in reply:
+                  break
+              if "error" in reply:
+                  raise SystemExit("QMP capability negotiation failed")
+          stream.write(b'{"execute":"system_reset"}\r\n')
+          sock.close()
+          PY
 
           BOOT_OK=0
           for attempt in {1..60}; do
@@ -374,7 +439,7 @@ jobs:
           done
 
           if [[ "$BOOT_OK" -ne 1 ]]; then
-            echo "QEMU did not reach the kernel halt loop."
+            echo "QEMU did not reach the kernel halt loop after TPM provisioning."
             cat "$RUNNER_TEMP/qemu-serial.log" || true
             [[ ! -f "$RUNNER_TEMP/ovmf-debug.log" ]] || tail -n 120 "$RUNNER_TEMP/ovmf-debug.log"
             [[ ! -f "$RUNNER_TEMP/qemu-debug.log" ]] || tail -n 120 "$RUNNER_TEMP/qemu-debug.log"
@@ -400,11 +465,9 @@ jobs:
           grep -Fq "[NBLD] NBM module loaded" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] TPM PCR4 measurement extended" "$RUNNER_TEMP/qemu-serial.log"
 
-          echo "===== vTPM SOCKET STATUS (VM STILL RUNNING) ====="
-          ps -ef | grep '[s]wtpm' || true
-          ls -l "$RUNNER_TEMP/swtpm.sock"
-          test -S "$RUNNER_TEMP/swtpm.sock"
-          timeout 10s tpm2_pcrread -T "swtpm:path=$RUNNER_TEMP/swtpm.sock" sha256:4 | tee "$RUNNER_TEMP/pcr4.txt"
+          echo "===== vTPM PCR READBACK (VM STILL RUNNING) ====="
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
+            timeout 10s tpm2_pcrread sha256:4 | tee "$RUNNER_TEMP/pcr4.txt"
           if grep -Eqi '0x0{64}' "$RUNNER_TEMP/pcr4.txt"; then
             echo "PCR 4 remained all-zero after measured boot."
             exit 1
