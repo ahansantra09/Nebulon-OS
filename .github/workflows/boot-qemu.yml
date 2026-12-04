@@ -35,7 +35,7 @@ jobs:
           sudo apt-get install -y \
             build-essential gcc binutils make nasm \
             libssl-dev zlib1g-dev libpng-dev \
-            qemu-system-x86 ovmf gdisk dosfstools
+            qemu-system-x86 ovmf gdisk dosfstools swtpm swtpm-tools tpm2-tools
 
       - name: Clean generated boot build outputs
         run: |
@@ -227,6 +227,12 @@ jobs:
           test -f "$VARS_TEMPLATE"
           cp "$VARS_TEMPLATE" "$RUNNER_TEMP/OVMF_VARS.fd"
 
+          mkdir -p "$RUNNER_TEMP/swtpm-state"
+          swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
+            --server type=tcp,port=2321 --ctrl type=tcp,port=2322 \
+            --tpm2 --log file="$RUNNER_TEMP/swtpm.log" --daemon
+          sleep 1
+
           set +e
           timeout 30s qemu-system-x86_64 \
             -machine q35 \
@@ -235,6 +241,9 @@ jobs:
             -drive if=pflash,format=raw,readonly=on,file="$CODE" \
             -drive if=pflash,format=raw,file="$RUNNER_TEMP/OVMF_VARS.fd" \
             -drive format=raw,file="$RUNNER_TEMP/nebulon-system.img" \
+            -chardev socket,id=chrtpm,host=127.0.0.1,port=2321 \
+            -tpmdev emulator,id=tpm0,chardev=chrtpm \
+            -device tpm-tis,tpmdev=tpm0 \
             -display none \
             -serial "file:$RUNNER_TEMP/qemu-serial.log" \
             -monitor none \
@@ -271,6 +280,8 @@ jobs:
           grep -Fq "[NBLD] Nebuloader started" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBT parsed OK" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBM module loaded" "$RUNNER_TEMP/qemu-serial.log"
+          grep -Fq "[NBLD] TPM PCR4 measurement extended" "$RUNNER_TEMP/qemu-serial.log"
+          tpm2_pcrread -T swtpm:host=127.0.0.1,port=2321 sha256:4
           grep -Fq "Nebulon-OS Kernel v0.1.0" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[KERNEL] entering halt loop" "$RUNNER_TEMP/qemu-serial.log"
           if grep -Fq "[NBLD] NBM returned" "$RUNNER_TEMP/qemu-serial.log"; then

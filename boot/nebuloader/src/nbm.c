@@ -10,6 +10,7 @@
 #include "neb_enc_boot.h"
 #include "neb_enc_key.h"
 #include "debug.h"
+#include "neb_tpm.h"
 
 
 #define NBM_PATH_PREFIX L"\\EFI\\NEBULON\\"
@@ -445,6 +446,25 @@ NbmLoadModule(
             return EFI_SECURITY_VIOLATION;
         }
         DBG_PUTS("[NBLD] NBM signature verified\n");
+        /*
+         * Measure only after both AEAD decryption and Ed25519
+         * verification. A missing TCG2 protocol is reported but does
+         * not break legacy firmware until measured-boot policy is
+         * explicitly provisioned as mandatory.
+         */
+        {
+            EFI_STATUS tpm_status = NebTpmMeasureVerifiedImage(
+                ImageBuffer, ImageSize, "Nebulon: verified NBM image");
+            if (EFI_ERROR(tpm_status) && tpm_status != EFI_NOT_FOUND) {
+                DBG_PUTS("[NBLD] TPM measurement failed\n");
+                FreePool(ImageBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
+            if (!EFI_ERROR(tpm_status))
+                DBG_PUTS("[NBLD] TPM PCR4 measurement extended\n");
+            else
+                DBG_PUTS("[NBLD] TPM2 TCG2 protocol unavailable\n");
+        }
     }
 
 

@@ -145,6 +145,8 @@ INFLATE_SRC  := $(WRAPPER_SRC)/inflate.c
 BOOT_OBJ     := $(OBJ_DIR)/boot.o
 NBT_OBJ      := $(OBJ_DIR)/nbt.o
 NBM_OBJ      := $(OBJ_DIR)/nbm.o
+TPM_OBJ      := $(OBJ_DIR)/tpm.o
+TPM_SRC      := $(SRC_DIR)/tpm.c
 NCFG_OBJ     := $(OBJ_DIR)/ncfg.o
 NCFG_LDR_OBJ := $(OBJ_DIR)/ncfg_loader.o
 NVTX_OBJ     := $(OBJ_DIR)/nvtx_wrapper.o
@@ -276,6 +278,9 @@ $(NBT_OBJ): $(NBT_WRAP_SRC)
 $(NBM_OBJ): $(NBM_WRAP_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(TPM_OBJ): $(TPM_SRC) $(ROOT)/boot/nebuloader/include/neb_tpm.h
+	$(CC) $(CFLAGS) -c $< -o $@
+
 $(NCFG_OBJ): $(NCFG_WRAP_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -317,7 +322,7 @@ $(NVTX_LIB): $(NVTX_RUNTIME_OBJ)
 # ============================================================
 
 
-NEBULOADER_OBJS := $(BOOT_OBJ) $(NBT_OBJ) $(NBM_OBJ) $(NCFG_OBJ) \
+NEBULOADER_OBJS := $(BOOT_OBJ) $(NBT_OBJ) $(NBM_OBJ) $(TPM_OBJ) $(NCFG_OBJ) \
                    $(NCFG_LDR_OBJ) $(NVTX_OBJ) $(NBA_OBJ) $(INFLATE_OBJ)
 
 # $(CRYPTO_LIB) is listed last on purpose: libnbm.a references the
