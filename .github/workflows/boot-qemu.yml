@@ -261,6 +261,9 @@ jobs:
           mkdir -p "$ESP_MOUNT"
           sudo mount "${LOOP}p1" "$ESP_MOUNT"
           sudo cp -r "$RUNNER_TEMP/nebulon-esp/EFI" "$ESP_MOUNT/"
+          test -s "$ESP_MOUNT/EFI/BOOT/BOOTX64.EFI"
+          test -s "$ESP_MOUNT/EFI/NEBULON/nebuloader.efi"
+          find "$ESP_MOUNT/EFI" -maxdepth 3 -type f -printf '%P %s bytes\\n' | sort
           sync
           sudo umount "$ESP_MOUNT"
           sudo losetup -d "$LOOP"
@@ -355,7 +358,9 @@ jobs:
               -cpu qemu64 \
               -drive if=pflash,format=raw,readonly=on,file="$CODE" \
               -drive if=pflash,format=raw,file="$RUNNER_TEMP/OVMF_VARS.fd" \
-              -drive format=raw,file="$RUNNER_TEMP/nebulon-system.img" \
+              -drive if=none,id=systemdisk,format=raw,file="$RUNNER_TEMP/nebulon-system.img" \
+              -device qemu-xhci,id=xhci \
+              -device usb-storage,drive=systemdisk,bootindex=1 \
               -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock" \
               -tpmdev emulator,id=tpm0,chardev=chrtpm \
               -device tpm-tis,tpmdev=tpm0 \
