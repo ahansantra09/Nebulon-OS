@@ -1,5 +1,7 @@
 name: Nebulon Boot Build and QEMU Serial Test
 
+# Full QEMU regression is intentionally rerun after boot trust-anchor/key rotation.
+
 on:
   push:
     branches:
