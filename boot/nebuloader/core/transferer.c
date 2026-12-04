@@ -60,6 +60,16 @@ static void neb_serial_puts(const char *message)
         message++;
     }
 }
+static void neb_serial_puthex64(uint64_t value)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    for (int shift = 60; shift >= 0; shift -= 4) {
+        int timeout = 100000;
+        while (!(neb_serial_inb(NEB_SERIAL_PORT + 5) & 0x20) && --timeout) { }
+        if (timeout > 0)
+            neb_serial_outb((uint8_t)digits[(value >> shift) & 0x0F], NEB_SERIAL_PORT);
+    }
+}
 
 
 int memcmp(const void *a, const void *b, unsigned long n)
@@ -273,6 +283,9 @@ efi_main(
     Status = NebTpmReadEncryptionKey(master_key, master_salt);
     if (EFI_ERROR(Status))
     {
+        neb_serial_puts("[NBLD] TPM key lookup status ");
+        neb_serial_puthex64(Status);
+        neb_serial_puts("\\n");
         neb_serial_puts("[NBLD] TPM encryption key not provisioned or PCR policy rejected\n");
         for (UINTN i = 0; i < sizeof(master_key); i++) {
             ((volatile uint8_t *)master_key)[i] = 0;

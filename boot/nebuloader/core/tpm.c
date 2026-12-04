@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "neb_tpm.h"
-#include "debug.h"
+
 
 #define EV_EFI_ACTION 0x00000005U
 #define NEB_TPM_PCR_BOOT 4U
@@ -55,6 +55,53 @@ typedef struct {
     VOID *SetActivePcrBanks;
     VOID *GetResultOfSetActivePcrBanks;
 } NEB_TCG2_PROTOCOL;
+
+
+#ifdef NEBULON_DEBUG
+#define NEB_TPM_SERIAL_PORT 0x3F8
+static uint8_t neb_tpm_inb(uint16_t port)
+{
+    uint8_t value;
+    __asm__ volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static void neb_tpm_outb(uint8_t value, uint16_t port)
+{
+    __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
+}
+static void neb_tpm_debug_init(void)
+{
+    neb_tpm_outb(0x00, NEB_TPM_SERIAL_PORT + 1);
+    neb_tpm_outb(0x80, NEB_TPM_SERIAL_PORT + 3);
+    neb_tpm_outb(0x03, NEB_TPM_SERIAL_PORT + 0);
+    neb_tpm_outb(0x00, NEB_TPM_SERIAL_PORT + 1);
+    neb_tpm_outb(0x03, NEB_TPM_SERIAL_PORT + 3);
+    neb_tpm_outb(0xC7, NEB_TPM_SERIAL_PORT + 2);
+    neb_tpm_outb(0x0B, NEB_TPM_SERIAL_PORT + 4);
+}
+static void neb_tpm_debug_puts(const char *message)
+{
+    while (*message) {
+        int timeout = 100000;
+        while (!(neb_tpm_inb(NEB_TPM_SERIAL_PORT + 5) & 0x20) && --timeout) { }
+        if (timeout > 0)
+            neb_tpm_outb((uint8_t)*message, NEB_TPM_SERIAL_PORT);
+        message++;
+    }
+}
+static void neb_tpm_debug_hex(uint64_t value)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    for (int shift = 60; shift >= 0; shift -= 4)
+        neb_tpm_debug_puts((char[]){digits[(value >> shift) & 0x0F], 0});
+}
+#define TPM_TPM_DBG_PUTS(s) neb_tpm_debug_puts(s)
+#define TPM_DBG_HEX(v)  neb_tpm_debug_hex((uint64_t)(v))
+#else
+#define neb_tpm_debug_init() ((void)0)
+#define TPM_TPM_DBG_PUTS(s) ((void)0)
+#define TPM_DBG_HEX(v) ((void)0)
+#endif
 
 static EFI_GUID gNebTcg2ProtocolGuid = {
     0x607f766c, 0x7455, 0x42be,
@@ -108,9 +155,9 @@ neb_tpm_submit(
         return EFI_INVALID_PARAMETER;
 
     actual_size = *response_size;
-    DBG_PUTS("[TPM] command ");
-    DBG_PHEX64(neb_get32(command + 6));
-    DBG_PUTS("\n");
+    TPM_DBG_PUTS("[TPM] command ");
+    TPM_DBG_HEX(neb_get32(command + 6));
+    TPM_DBG_PUTS("\n");
     status = uefi_call_wrapper(
         tcg2->SubmitCommand, 5,
         tcg2, command_size, (VOID *)command, &actual_size, response
@@ -118,21 +165,21 @@ neb_tpm_submit(
     *response_size = actual_size;
 
     if (EFI_ERROR(status)) {
-        DBG_PUTS("[TPM] SubmitCommand EFI error ");
-        DBG_PHEX64(status);
-        DBG_PUTS("\n");
+        TPM_DBG_PUTS("[TPM] SubmitCommand EFI error ");
+        TPM_DBG_HEX(status);
+        TPM_DBG_PUTS("\n");
         return status;
     }
     if (actual_size < 10 || neb_get32(response + 2) != actual_size) {
-        DBG_PUTS("[TPM] malformed response size ");
-        DBG_PHEX64(actual_size);
-        DBG_PUTS("\n");
+        TPM_DBG_PUTS("[TPM] malformed response size ");
+        TPM_DBG_HEX(actual_size);
+        TPM_DBG_PUTS("\n");
         return EFI_DEVICE_ERROR;
     }
     if (neb_get32(response + 6) != 0) {
-        DBG_PUTS("[TPM] response code ");
-        DBG_PHEX64(neb_get32(response + 6));
-        DBG_PUTS("\n");
+        TPM_DBG_PUTS("[TPM] response code ");
+        TPM_DBG_HEX(neb_get32(response + 6));
+        TPM_DBG_PUTS("\n");
         return EFI_SECURITY_VIOLATION;
     }
 
@@ -349,6 +396,8 @@ NebTpmReadEncryptionKey(
 
     if (key == NULL || salt == NULL)
         return EFI_INVALID_PARAMETER;
+    neb_tpm_debug_init();
+    TPM_DBG_PUTS("[TPM] locate TCG2 protocol\\n");
     memset(key, 0, NEB_TPM_MASTER_KEY_SIZE);
     memset(salt, 0, NEB_TPM_SALT_SIZE);
     memset(material, 0, sizeof(material));
@@ -357,18 +406,22 @@ NebTpmReadEncryptionKey(
         BS->LocateProtocol, 3,
         &gNebTcg2ProtocolGuid, NULL, (VOID **)&tcg2
     );
-    if (EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL)
+    if (EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL) {
+        TPM_DBG_PUTS("[TPM] TCG2 protocol unavailable\\n");
+        TPM_DBG_HEX(status);
+        TPM_DBG_PUTS("\\n");
         return EFI_NOT_FOUND;
+    }
 
-    DBG_PUTS("[TPM] starting PCR7 policy session\n");
+    TPM_DBG_PUTS("[TPM] starting PCR7 policy session\n");
     status = neb_tpm_start_policy_session(tcg2, &session_handle);
     if (EFI_ERROR(status))
         return status;
 
-    DBG_PUTS("[TPM] applying PCR7 policy\n");
+    TPM_DBG_PUTS("[TPM] applying PCR7 policy\n");
     status = neb_tpm_policy_pcr7(tcg2, session_handle);
     if (!EFI_ERROR(status)) {
-        DBG_PUTS("[TPM] reading protected NV key material\n");
+        TPM_DBG_PUTS("[TPM] reading protected NV key material\n");
         status = neb_tpm_nv_read_key(tcg2, session_handle, material);
     }
     if (!EFI_ERROR(status)) {
