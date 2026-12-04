@@ -92,7 +92,7 @@ typedef struct {
     uint8_t   master_key[32];       /* Master key (plaintext key file) */
     uint8_t   tag[16];              /* Reserved, zero-filled */
     uint8_t   reserved[16];         /* Reserved, zero-filled */
-} NEB_ENC_KEYFILE;                   /* Total: 112 bytes */
+} NEB_ENC_KEYFILE;                   /* Total: 114 bytes */
 #pragma pack(pop)
 
 /* ================================================================
