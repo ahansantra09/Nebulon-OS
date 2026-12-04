@@ -583,6 +583,28 @@ jobs:
           : > "$RUNNER_TEMP/qemu-serial.log"
           start_qemu
 
+          dump_esp_nvtx() {
+            local loopdev=""
+            local mountdir="$RUNNER_TEMP/esp-debug"
+            mkdir -p "$mountdir"
+            loopdev="$(sudo losetup --show -fP "$RUNNER_TEMP/nebulon-system.img" 2>/dev/null)" || return 0
+            if [[ -b "${loopdev}p1" ]]; then
+              sudo mount -o ro "${loopdev}p1" "$mountdir" 2>/dev/null || true
+              if [[ -d "$mountdir/EFI/NEBULON/log" ]]; then
+                echo "===== EFI NVTX LOG FILES ====="
+                find "$mountdir/EFI/NEBULON/log" -maxdepth 1 -type f -printf '%f %s bytes\\n'
+                for log in "$mountdir"/EFI/NEBULON/log/*.csv "$mountdir"/EFI/NEBULON/log/*.txt; do
+                  [[ -f "$log" ]] && { echo "===== $log ====="; cat "$log"; }
+                done
+                for log in "$mountdir"/EFI/NEBULON/log/*.nvtx; do
+                  [[ -f "$log" ]] && { echo "===== NVTX strings: $log ====="; strings "$log" | tail -n 160; }
+                done
+              fi
+              sudo umount "$mountdir" 2>/dev/null || true
+            fi
+            sudo losetup -d "$loopdev" 2>/dev/null || true
+          }
+
           BOOT_OK=0
           for attempt in {1..60}; do
             if grep -Fq "[KERNEL] entering halt loop" "$RUNNER_TEMP/qemu-serial.log"; then
@@ -606,6 +628,7 @@ jobs:
             [[ ! -f "$RUNNER_TEMP/ovmf-debug.log" ]] || tail -n 120 "$RUNNER_TEMP/ovmf-debug.log"
             [[ ! -f "$RUNNER_TEMP/qemu-debug.log" ]] || tail -n 120 "$RUNNER_TEMP/qemu-debug.log"
             [[ ! -f "$RUNNER_TEMP/swtpm.log" ]] || cat "$RUNNER_TEMP/swtpm.log"
+            dump_esp_nvtx || true
             exit 1
           fi
 
@@ -624,6 +647,7 @@ jobs:
           swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" -v
           swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" --stop
           stop_swtpm_process
+          dump_esp_nvtx || true
           start_host_swtpm
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
             timeout 15s tpm2_pcrread -o "$RUNNER_TEMP/pcr7-after.bin" sha256:7
