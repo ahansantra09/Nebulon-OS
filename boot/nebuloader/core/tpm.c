@@ -110,7 +110,7 @@ neb_tpm_submit(
     actual_size = *response_size;
     DBG_PUTS("[TPM] command ");
     DBG_PHEX64(neb_get32(command + 6));
-    DBG_PUTS("\\n");
+    DBG_PUTS("\n");
     status = uefi_call_wrapper(
         tcg2->SubmitCommand, 5,
         tcg2, command_size, (VOID *)command, &actual_size, response
@@ -120,19 +120,19 @@ neb_tpm_submit(
     if (EFI_ERROR(status)) {
         DBG_PUTS("[TPM] SubmitCommand EFI error ");
         DBG_PHEX64(status);
-        DBG_PUTS("\\n");
+        DBG_PUTS("\n");
         return status;
     }
     if (actual_size < 10 || neb_get32(response + 2) != actual_size) {
         DBG_PUTS("[TPM] malformed response size ");
         DBG_PHEX64(actual_size);
-        DBG_PUTS("\\n");
+        DBG_PUTS("\n");
         return EFI_DEVICE_ERROR;
     }
     if (neb_get32(response + 6) != 0) {
         DBG_PUTS("[TPM] response code ");
         DBG_PHEX64(neb_get32(response + 6));
-        DBG_PUTS("\\n");
+        DBG_PUTS("\n");
         return EFI_SECURITY_VIOLATION;
     }
 
@@ -336,15 +336,15 @@ NebTpmReadEncryptionKey(
     if (EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL)
         return EFI_NOT_FOUND;
 
-    DBG_PUTS("[TPM] starting PCR7 policy session\\n");
+    DBG_PUTS("[TPM] starting PCR7 policy session\n");
     status = neb_tpm_start_policy_session(tcg2, &session_handle);
     if (EFI_ERROR(status))
         return status;
 
-    DBG_PUTS("[TPM] applying PCR7 policy\\n");
+    DBG_PUTS("[TPM] applying PCR7 policy\n");
     status = neb_tpm_policy_pcr7(tcg2, session_handle);
     if (!EFI_ERROR(status)) {
-        DBG_PUTS("[TPM] reading protected NV key material\\n");
+        DBG_PUTS("[TPM] reading protected NV key material\n");
         status = neb_tpm_nv_read_key(tcg2, session_handle, material);
     }
     if (!EFI_ERROR(status)) {
