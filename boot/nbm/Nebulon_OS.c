@@ -856,6 +856,12 @@ static EFI_STATUS nxfs_boot_read_sectors(
     void *buf
 )
 {
+    if(vol == NULL || vol->block_io == NULL || buf == NULL ||
+       vol->header.sector_size == 0 || vol->header.total_sectors == 0 ||
+       count == 0 || lba_offset > vol->header.total_sectors ||
+       count > vol->header.total_sectors - lba_offset)
+        return EFI_VOLUME_CORRUPTED;
+
     /* Add partition base LBA for whole-disk I/O */
     uint64_t abs_lba = vol->partition_lba + lba_offset;
     EFI_STATUS st = (EFI_STATUS)nebuloader_call_efi(
@@ -881,7 +887,19 @@ static EFI_STATUS nxfs_boot_read_cluster(
     void *buf
 )
 {
+    if(vol == NULL || vol->header.sector_size == 0 ||
+       vol->header.cluster_size < vol->header.sector_size ||
+       (vol->header.cluster_size % vol->header.sector_size) != 0 ||
+       vol->header.total_sectors == 0)
+        return EFI_VOLUME_CORRUPTED;
+
     uint32_t spc = vol->header.cluster_size / vol->header.sector_size;
+    uint64_t total_clusters =
+        (vol->header.total_sectors * (uint64_t)vol->header.sector_size) /
+        vol->header.cluster_size;
+    if(cluster >= total_clusters || cluster > UINT64_MAX / spc)
+        return EFI_VOLUME_CORRUPTED;
+
     uint64_t lba = cluster * spc;
     return nxfs_boot_read_sectors(vol, lba, spc, buf);
 }
@@ -989,8 +1007,9 @@ static uint32_t nxfs_boot_parse_data_runs(
         uint8_t len_bytes = header & 0x0F;
         uint8_t off_bytes = (header >> 4) & 0x0F;
 
-        if (pos + len_bytes + off_bytes > run_size)
-            break;
+        if (len_bytes == 0 || len_bytes > 8 || off_bytes > 8 ||
+            pos > run_size || (uint32_t)len_bytes + off_bytes > run_size - pos)
+            return 0;
 
         /* Parse length */
         uint64_t len = 0;
@@ -1011,9 +1030,16 @@ static uint32_t nxfs_boot_parse_data_runs(
         }
         pos += off_bytes;
 
-        /* Apply previous offset (runs are relative) */
-        if (run_count > 0)
-            off += runs[run_count - 1].offset;
+        /* Apply previous offset (runs are relative), rejecting overflow. */
+        if (run_count > 0) {
+            int64_t previous = runs[run_count - 1].offset;
+            if ((off > 0 && previous > INT64_MAX - off) ||
+                (off < 0 && previous < INT64_MIN - off))
+                return 0;
+            off += previous;
+        }
+        if (len == 0 || off < 0)
+            return 0;
 
         runs[run_count].length = len;
         runs[run_count].offset = off;
@@ -1293,6 +1319,12 @@ static EFI_STATUS nxfs_boot_read_file(
     nxfs_attr_filename_t *fn = (nxfs_attr_filename_t *)((uint8_t *)fn_attr + sizeof(nxfs_attr_header_t));
     uint64_t file_size = fn->file_size;
 
+    if (file_size > (128ULL * 1024ULL * 1024ULL)) {
+        NB_LOGFAIL("NBM0045", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                   "nxfs_file_size", "NXFS file size exceeds boot limit", 0);
+        efi_free_pool(vol->BS, rec);
+        return EFI_VOLUME_CORRUPTED;
+    }
 
     if (file_size == 0) {
         *out_buf = NULL;
@@ -1334,9 +1366,20 @@ static EFI_STATUS nxfs_boot_read_file(
     }
 
     /* Non-resident: parse data runs */
+    if (data_attr->length < sizeof(nxfs_attr_header_t) + sizeof(nxfs_attr_nonres_t)) {
+        efi_free_pool(vol->BS, rec);
+        return EFI_VOLUME_CORRUPTED;
+    }
+
     nxfs_attr_nonres_t *nr = (nxfs_attr_nonres_t *)((uint8_t *)data_attr + sizeof(nxfs_attr_header_t));
+    uint32_t attr_payload_size = data_attr->length - sizeof(nxfs_attr_header_t);
+    if (nr->data_runs_offset < sizeof(nxfs_attr_nonres_t) ||
+        nr->data_runs_offset >= attr_payload_size) {
+        efi_free_pool(vol->BS, rec);
+        return EFI_VOLUME_CORRUPTED;
+    }
     const uint8_t *run_data = (const uint8_t *)nr + nr->data_runs_offset;
-    uint32_t run_size = data_attr->length - sizeof(nxfs_attr_header_t) - nr->data_runs_offset;
+    uint32_t run_size = attr_payload_size - nr->data_runs_offset;
 
 
     nxfs_data_run_t *runs = (nxfs_data_run_t *)efi_alloc_pool(vol->BS, NXFS_MAX_EXTENTS * sizeof(nxfs_data_run_t));
@@ -1345,7 +1388,24 @@ static EFI_STATUS nxfs_boot_read_file(
         return EFI_OUT_OF_RESOURCES;
     }
     uint32_t run_count = nxfs_boot_parse_data_runs(run_data, run_size, runs, NXFS_MAX_EXTENTS);
+    if (run_count == 0 || run_count > NXFS_MAX_EXTENTS) {
+        efi_free_pool(vol->BS, runs);
+        efi_free_pool(vol->BS, rec);
+        return EFI_VOLUME_CORRUPTED;
+    }
 
+    uint64_t total_clusters =
+        (vol->header.total_sectors * (uint64_t)vol->header.sector_size) /
+        vol->header.cluster_size;
+    for (uint32_t r = 0; r < run_count; r++) {
+        uint64_t start = (uint64_t)runs[r].offset;
+        if (runs[r].length == 0 || start >= total_clusters ||
+            runs[r].length > total_clusters - start) {
+            efi_free_pool(vol->BS, runs);
+            efi_free_pool(vol->BS, rec);
+            return EFI_VOLUME_CORRUPTED;
+        }
+    }
 
     /* Allocate file buffer */
     file_buf = efi_alloc_pool(vol->BS, (UINTN)file_size);
@@ -1398,6 +1458,11 @@ static EFI_STATUS nxfs_boot_read_file(
     efi_free_pool(vol->BS, cluster_buf);
     efi_free_pool(vol->BS, runs);
     efi_free_pool(vol->BS, rec);
+
+    if (file_offset != file_size) {
+        efi_free_pool(vol->BS, file_buf);
+        return EFI_VOLUME_CORRUPTED;
+    }
 
     *out_buf = file_buf;
     *out_size = file_size;
