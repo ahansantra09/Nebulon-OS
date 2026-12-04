@@ -6,14 +6,27 @@ INDEX="0x01800001"
 KEYFILE="${1:-boot/key-management/encryption/nbm/keys/encryption.key}"
 REPLACE="${2:-}"
 if [[ ! -r "$KEYFILE" ]]; then echo "Cannot read key file: $KEYFILE" >&2; exit 1; fi
-if [[ "$(stat -c %s "$KEYFILE")" -ne 32 ]]; then
-  echo "Encryption key must be exactly 32 bytes." >&2; exit 1
+# The repository stores the key in its 114-byte NBKM container, not as
+# a naked 32-byte blob. Validate the container and extract only master_key.
+if [[ "$(stat -c %s "$KEYFILE")" -ne 114 ]] ||
+   [[ "$(head -c 4 "$KEYFILE")" != "NBKM" ]] ||
+   [[ "$(od -An -tu2 -j 4 -N 2 "$KEYFILE" | tr -d ' ')" != "1" ]] ||
+   [[ "$(od -An -tu2 -j 6 -N 2 "$KEYFILE" | tr -d ' ')" != "1" ]] ||
+   [[ "$(od -An -tu2 -j 8 -N 2 "$KEYFILE" | tr -d ' ')" != "32" ]]; then
+  echo "Invalid NBKM key container (expected NBKM v1 AES-256-GCM, 114 bytes)." >&2
+  exit 1
 fi
-for tool in tpm2_pcrread tpm2_createpolicy tpm2_nvdefine tpm2_nvwrite tpm2_nvreadpublic; do
-  command -v "$tool" >/dev/null || { echo "Install tpm2-tools first." >&2; exit 1; }
+for tool in tpm2_pcrread tpm2_createpolicy tpm2_nvdefine tpm2_nvwrite tpm2_nvreadpublic openssl; do
+  command -v "$tool" >/dev/null || { echo "Required TPM/key utility missing: $tool" >&2; exit 1; }
 done
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+dd if="$KEYFILE" of="$TMP/master.key" bs=1 skip=50 count=32 status=none
+test "$(stat -c %s "$TMP/master.key")" -eq 32
+# Detect corrupted or mismatched key containers before writing TPM NV.
+dd if="$KEYFILE" of="$TMP/key-id" bs=1 skip=10 count=8 status=none
+openssl dgst -sha256 -binary "$TMP/master.key" | head -c 8 > "$TMP/actual-key-id"
+cmp "$TMP/key-id" "$TMP/actual-key-id"
 # The next boot must have the same firmware and Secure Boot PCR 7 state.
 tpm2_pcrread -o "$TMP/pcr7.bin" sha256:7
 test -s "$TMP/pcr7.bin"
@@ -27,7 +40,7 @@ if tpm2_nvreadpublic "$INDEX" >/dev/null 2>&1; then
   tpm2_nvundefine -C o "$INDEX"
 fi
 tpm2_nvdefine -C o -s 32 -L "$TMP/pcr7.policy" -a "policyread|ownerwrite|no_da" "$INDEX"
-tpm2_nvwrite -C o -i "$KEYFILE" "$INDEX"
+tpm2_nvwrite -C o -i "$TMP/master.key" "$INDEX"
 tpm2_nvreadpublic "$INDEX"
 echo "Nebulon TPM key provisioned at $INDEX under SHA-256 PCR 7 policy."
 echo "Firmware/db changes require controlled re-provisioning."
