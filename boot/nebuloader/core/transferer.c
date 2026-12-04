@@ -21,7 +21,6 @@
 
 #include "neb_verify.h"
 #include "neb_enc_boot.h"
-#include "neb_enc_key.h"
 #include "neb_tpm.h"
 
 #define NEB_MAX_LOADER_SIZE (32U * 1024U * 1024U)
@@ -229,11 +228,23 @@ efi_main(
         return EFI_OUT_OF_RESOURCES;
     }
 
+    uint8_t master_key[32];
+    Status = NebTpmReadEncryptionKey(master_key);
+    if (EFI_ERROR(Status))
+    {
+        DBG_PUTS("[NBLD] TPM encryption key not provisioned or PCR policy rejected\n");
+        FreePool(plain_buf);
+        FreePool(neb_data);
+        return EFI_SECURITY_VIOLATION;
+    }
+
     uint32_t bytes_written = 0;
     int dec_rc = neb_enc_boot_decrypt(
-        neb_master_key, neb_data, (uint32_t)neb_size,
+        master_key, neb_data, (uint32_t)neb_size,
         plain_buf, plain_size32, &bytes_written
     );
+    for (UINTN key_i = 0; key_i < sizeof(master_key); key_i++)
+        ((volatile uint8_t *)master_key)[key_i] = 0;
     if (dec_rc != NEB_ENC_OK || bytes_written != plain_size32)
     {
         FreePool(plain_buf);

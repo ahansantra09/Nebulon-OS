@@ -8,7 +8,6 @@
 #include "nbm.h"
 #include "neb_verify.h"
 #include "neb_enc_boot.h"
-#include "neb_enc_key.h"
 #include "debug.h"
 #include "neb_tpm.h"
 
@@ -412,12 +411,24 @@ NbmLoadModule(
             return EFI_OUT_OF_RESOURCES;
         }
 
+        uint8_t master_key[32];
+        Status = NebTpmReadEncryptionKey(master_key);
+        if(EFI_ERROR(Status))
+        {
+            FreePool(plain_buf);
+            FreePool(ImageBuffer);
+            DBG_PUTS("[NBLD] TPM encryption key unavailable or PCR policy rejected\n");
+            return EFI_SECURITY_VIOLATION;
+        }
+
         drc = neb_enc_boot_decrypt(
-            neb_master_key,
+            master_key,
             (const uint8_t *)ImageBuffer, (uint32_t)ImageSize,
             (uint8_t *)plain_buf, plain_size,
             &bytes_written
         );
+        for(i = 0; i < sizeof(master_key); i++)
+            ((volatile uint8_t *)master_key)[i] = 0;
 
         if(drc != NEB_ENC_OK || bytes_written != plain_size)
         {

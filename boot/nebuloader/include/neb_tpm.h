@@ -5,9 +5,15 @@
 #include <stdint.h>
 
 /*
+ * Read the encryption master key from TPM NV index 0x01800001.
+ * The index must enforce a SHA-256 PCR 7 policy (POLICYREAD).
+ * No software/embedded fallback is permitted.
+ */
+EFI_STATUS NebTpmReadEncryptionKey(uint8_t key[32]);
+
+/*
  * Measure an already-authenticated image into TPM PCR 4 using the
- * UEFI TCG2 protocol. This does not authenticate the image; callers
- * must verify its signature before calling this function.
+ * UEFI TCG2 protocol. Callers must verify its signature first.
  */
 EFI_STATUS NebTpmMeasureVerifiedImage(
     const void *image,
