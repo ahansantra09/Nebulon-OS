@@ -84,15 +84,15 @@ jobs:
           done
           key_size="$(stat -c '%s' "$K/encryption.key")"
           echo "NBKM keyfile bytes=$key_size"
-          if [[ "$key_size" != "112" ]]; then
-            echo "::error::NBKM file must be 112 bytes, got $key_size"
+          if [[ "$key_size" != "114" ]]; then
+            echo "::error::NBKM file must be 114 bytes, got $key_size"
             exit 1
           fi
           python3 - "$K/encryption.key" <<'PY'
           import pathlib, struct, sys
           p = pathlib.Path(sys.argv[1])
           b = p.read_bytes()
-          if len(b) != 112:
+          if len(b) != 114:
               raise SystemExit(f"NBKM size mismatch: {len(b)}")
           magic, version, algorithm, key_size = struct.unpack_from("<4sHHH", b, 0)
           if magic != b"NBKM" or version != 1 or key_size != 32:
@@ -144,7 +144,7 @@ jobs:
           source.write_text(text)
           # NBKM layout: salt[32] starts at byte 18; master_key[32] at byte 50.
           data = (keydir / "encryption.key").read_bytes()
-          if len(data) != 112 or data[:4] != b"NBKM":
+          if len(data) != 114 or data[:4] != b"NBKM":
               raise SystemExit("Invalid NBKM key file")
           salt, master = data[18:50], data[50:82]
           def array(name, b):
