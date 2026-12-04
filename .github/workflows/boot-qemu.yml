@@ -151,7 +151,18 @@ jobs:
           DISK="$RUNNER_TEMP/nebulon-system.img"
           NXFS_PART="$RUNNER_TEMP/nebulon-nxfs-partition.img"
           ESP_MOUNT="$RUNNER_TEMP/nebulon-esp-mount"
-          truncate -s 256M "$DISK"
+          # 25 GiB sparse GPT image: 512 MiB ESP + remaining NXFS.
+          # Keep the image sparse in CI and preserve sparsity in the artifact.
+          DISK_BYTES=$((25 * 1024 * 1024 * 1024))
+          TOTAL_SECTORS=$((DISK_BYTES / 512))
+          ESP_START=2048
+          ESP_SECTORS=1048576
+          NXFS_START=$((ESP_START + ESP_SECTORS))
+          GPT_LAST_USABLE=$((TOTAL_SECTORS - 34))
+          NXFS_END=$GPT_LAST_USABLE
+          NXFS_SECTORS=$((NXFS_END - NXFS_START + 1))
+          truncate -s "$DISK_BYTES" "$DISK"
+          test "$(stat -c %s "$DISK")" -eq "$DISK_BYTES"
           NBT_LIST="$(boot/nbt/build/bin/mknbt list "$RUNNER_TEMP/nebulon-esp/EFI/NEBULON/nebulon.nbt")"
           mapfile -t NBM_PATHS < <(printf '%s\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
           NORMAL_GUID="$(basename "${NBM_PATHS[0]}" .nbm)"
@@ -165,8 +176,8 @@ jobs:
           # One physical disk, matching the intended installation layout:
           # EFI System Partition first, NXFS system partition second.
           sgdisk --clear \
-            --new=1:2048:+64M --typecode=1:EF00 \
-            --new=2:133120:524254 \
+            --new=1:${ESP_START}:+512M --typecode=1:EF00 \
+            --new=2:${NXFS_START}:${NXFS_END} \
             --typecode=2:0FC63DAF-8483-4772-8E79-3D69D8477DE4 \
             --partition-guid=2:"$NORMAL_GUID" "$DISK"
 
@@ -187,7 +198,6 @@ jobs:
 
           # Format a partition-sized image separately so the NXFS formatter
           # cannot overwrite the GPT backup header at the end of the disk.
-          NXFS_SECTORS=$((524254 - 133120 + 1))
           truncate -s "$((NXFS_SECTORS * 512))" "$NXFS_PART"
           make -C filesystems/nxfs ROOT="$GITHUB_WORKSPACE" CFLAGS="-Wall -Wextra -Werror -Wno-error=use-after-free -g -O2 -I$GITHUB_WORKSPACE/filesystems/nxfs/include" tools
           NXFS_TOOL="$GITHUB_WORKSPACE/filesystems/nxfs/build/bin/nxfs_tool"
@@ -196,9 +206,11 @@ jobs:
             "$GITHUB_WORKSPACE/kernel/file/nbkrnl/nbkrnl.nkrn"  \
             "/Nebulon/System32/nbkrnl.nkrn"
           "$NXFS_TOOL" ls "$NXFS_PART" "/Nebulon/System32"
-          dd if="$NXFS_PART" of="$DISK" bs=512 seek=133120 conv=notrunc status=none
+          dd if="$NXFS_PART" of="$DISK" bs=512 seek="$NXFS_START" conv=notrunc,sparse status=none
           sgdisk --verify "$DISK"
-          echo "GPT disk prepared; NXFS install GUID: $NORMAL_GUID"
+          sgdisk --print "$DISK"
+          test "$(stat -c %s "$DISK")" -eq "$DISK_BYTES"
+          echo "25 GiB GPT disk prepared; ESP=512 MiB; NXFS sectors=$NXFS_SECTORS; install GUID: $NORMAL_GUID"
 
       - name: Run full UEFI boot chain in QEMU and capture COM1 serial output
         shell: bash
@@ -265,6 +277,26 @@ jobs:
             echo "The kernel-loader NBM returned to Nebuloader instead of handing off to NKRN."
             exit 1
           fi
+
+
+      - name: Package sparse 25 GiB bootable disk image
+        if: success()
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nebulon-artifact"
+          cp "$RUNNER_TEMP/nebulon-system.img" "$RUNNER_TEMP/nebulon-artifact/nebulon-system-25GiB.img"
+          sha256sum "$RUNNER_TEMP/nebulon-artifact/nebulon-system-25GiB.img" > "$RUNNER_TEMP/nebulon-artifact/SHA256SUMS"
+          tar --sparse -czf "$RUNNER_TEMP/nebulon-system-25GiB.tar.gz" -C "$RUNNER_TEMP/nebulon-artifact" .
+          ls -lh "$RUNNER_TEMP/nebulon-system-25GiB.tar.gz"
+
+      - name: Upload bootable 25 GiB disk image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nebulon-system-25GiB
+          path: ${{ runner.temp }}/nebulon-system-25GiB.tar.gz
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Commit refreshed boot signatures
         if: success()
