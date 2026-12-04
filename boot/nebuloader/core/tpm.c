@@ -9,6 +9,7 @@
 #define NEB_TPM_PCR_BOOT 4U
 #define EFI_TCG2_EVENT_HEADER_VERSION 1U
 
+#pragma pack(push, 1)
 typedef struct {
     uint32_t HeaderSize;
     uint16_t HeaderVersion;
@@ -21,6 +22,7 @@ typedef struct {
     NEB_TCG2_EVENT_HEADER Header;
     uint8_t Event[1];
 } NEB_TCG2_EVENT;
+#pragma pack(pop)
 
 typedef EFI_STATUS (EFIAPI *NEB_TCG2_GET_CAPABILITY)(VOID *, VOID *);
 typedef EFI_STATUS (EFIAPI *NEB_TCG2_GET_EVENT_LOG)(
@@ -42,7 +44,7 @@ typedef struct {
 
 static EFI_GUID gNebTcg2ProtocolGuid = {
     0x607f766c, 0x7455, 0x42be,
-    {0x93, 0xb0, 0xe4, 0xd7, 0x6d, 0xb2, 0x72, 0x0f}
+    {0x93, 0x0b, 0xe4, 0xd7, 0x6d, 0xb2, 0x72, 0x0f}
 };
 
 EFI_STATUS
