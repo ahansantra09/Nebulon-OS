@@ -160,6 +160,8 @@ jobs:
           set -euo pipefail
           cat >> boot/key-management/README.md <<'EOF'
 
+          NEBULON_KEY_ROTATION_ID=2026-12
+
           ## Temporary development rotation (2026-12)
 
           Fresh independent Ed25519 keys and a fresh 112-byte NBKM AES-256
