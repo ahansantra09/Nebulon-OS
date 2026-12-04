@@ -731,9 +731,9 @@ $(OBJ_DIR)/%.elf: $(OBJ_DIR)/%.o $(OBJ_DIR)/uefi_wrap.o
 # (e.g. `make deploy` removes the .elf/.o files afterwards) instead of
 # skipping the whole chain and shipping a stale .nbm. The link inputs are
 # identical to the generic pattern rule above.
-$(OBJ_DIR)/Nebulon_OS.elf: $(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(CRYPTO_LIB)
+$(OBJ_DIR)/Nebulon_OS.elf: $(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB)
 	ld -Ttext=0x100000 -e nbm_main \
-		$(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(CRYPTO_LIB) \
+		$(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB) \
 		-o $@
 
 $(OBJ_DIR)/libc_shim.o: $(ROOT)/boot/nbm/libc_shim.c
