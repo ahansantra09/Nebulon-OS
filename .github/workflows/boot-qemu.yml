@@ -315,7 +315,7 @@ jobs:
           # waiting for the TPM startup response before the guest runs.
           command -v swtpm_setup
           swtpm_setup --tpm2 \
-            --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
+            --tpmstate "$RUNNER_TEMP/swtpm-state" \
             --create-ek-cert \
             --create-platform-cert \
             --lock-nvram
