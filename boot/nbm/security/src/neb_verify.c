@@ -156,7 +156,7 @@ verify_sig_block(
         key_id_diff |= key_hash[i] ^ sig->key_id[i];
     memset(key_hash, 0, sizeof(key_hash));
     if(key_id_diff != 0)
-        return NEB_VERIFY_KEY_UNTRUSTED;
+        return NEB_VERIFY_BAD_SIGNATURE;
 
     /* Compute SHA-256 of data */
     neb_sha256(data, data_size, computed_hash);
