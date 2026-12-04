@@ -18,8 +18,9 @@ DUMP_TOOL := $(NBDRV)/build/bin/dumpnbdrv
 
 CC        := gcc
 CFLAGS    := -std=c17 -Wall -Wextra -Werror -fpie -fPIC \
+             -fno-asynchronous-unwind-tables -fno-unwind-tables \
              -I$(NBDRV_INC) -Iinclude -g -O2
-LDFLAGS   := -shared -T $(NBDRV)/driver.ld -nostdlib
+LDFLAGS   := -shared -T $(NBDRV)/driver.ld -nostdlib -Wl,--no-eh-frame-hdr
 
 BUILD     := $(CURDIR)/build
 OBJ_DIR   := $(BUILD)/obj
