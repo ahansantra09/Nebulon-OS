@@ -385,33 +385,46 @@ jobs:
           ps -o pid,ppid,stat,args -p "$SWTPM_PID" || true
           ls -l "$RUNNER_TEMP"/qemu-serial.log "$RUNNER_TEMP"/ovmf-debug.log "$RUNNER_TEMP"/qemu-debug.log "$RUNNER_TEMP"/qmp.sock "$RUNNER_TEMP"/swtpm.sock* 2>/dev/null || true
 
-          # Query QEMU directly before waiting for the guest. This distinguishes
-          # a paused CPU, missing disk, and a running firmware boot-manager loop.
+          # Query QEMU directly before waiting for the guest. Do not let
+          # diagnostics abort the boot test if QEMU's event loop is stalled.
           python3 - "$RUNNER_TEMP/qmp.sock" <<'PY'
-          import json, socket, sys, time
+          import json, socket, sys
           sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
           sock.settimeout(5)
-          sock.connect(sys.argv[1])
-          stream = sock.makefile("rwb", buffering=0)
-          greeting = stream.readline()
-          if b"QMP" not in greeting:
-              raise SystemExit("QMP greeting missing during diagnostics")
-          stream.write(b'{"execute":"qmp_capabilities"}\r\n')
-          def command(name):
-              stream.write(json.dumps({"execute": name}).encode() + b"\r\n")
-              while True:
-                  reply = json.loads(stream.readline())
-                  if "return" in reply:
-                      print("QMP " + name + ": " + json.dumps(reply["return"], sort_keys=True))
-                      return
-                  if "error" in reply:
-                      print("QMP " + name + " ERROR: " + json.dumps(reply["error"], sort_keys=True))
-                      return
-          command("query-status")
-          command("query-block")
-          command("query-pci")
-          sock.close()
+          try:
+              sock.connect(sys.argv[1])
+              stream = sock.makefile("rwb", buffering=0)
+              greeting = stream.readline()
+              if b"QMP" not in greeting:
+                  print("QMP greeting missing: " + repr(greeting))
+              else:
+                  stream.write(b'{"execute":"qmp_capabilities"}\\r\\n')
+                  def command(name):
+                      stream.write(json.dumps({"execute": name}).encode() + b"\\r\\n")
+                      while True:
+                          reply = json.loads(stream.readline())
+                          if "return" in reply:
+                              print("QMP " + name + ": " + json.dumps(reply["return"], sort_keys=True))
+                              return
+                          if "error" in reply:
+                              print("QMP " + name + " ERROR: " + json.dumps(reply["error"], sort_keys=True))
+                              return
+                  command("query-status")
+                  command("query-block")
+                  command("query-pci")
+          except Exception as exc:
+              print("QMP diagnostics unavailable: " + repr(exc))
+          finally:
+              sock.close()
           PY
+          echo "===== QEMU WAIT CHANNEL ====="
+          cat "/proc/$QEMU_PID/wchan" 2>/dev/null || true
+          echo
+          ps -L -o pid,tid,stat,wchan:32,comm -p "$QEMU_PID" || true
+          echo "===== SWTPM STARTUP LOG ====="
+          cat "$RUNNER_TEMP/swtpm.log" || true
+          echo "===== QEMU DEBUG TRACE (EARLY) ====="
+          tail -n 80 "$RUNNER_TEMP/qemu-debug.log" || true
 
           # First boot must fail closed because the test TPM has no NV key.
           # Provision against the live PCR7 state, then reset the same VM.
