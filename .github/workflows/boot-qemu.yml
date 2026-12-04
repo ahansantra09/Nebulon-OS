@@ -96,6 +96,15 @@ jobs:
             boot/nebuloader/build/BOOTX64.EFI
           sbverify --cert "$RUNNER_TEMP/nebulon-test-pk.crt" \
             "$RUNNER_TEMP/BOOTX64.EFI.signed"
+          # Stage-2 is additionally Nebulon-Ed25519-signed and encrypted by
+          # efi-pack. Authenticode-sign it too so Secure Boot firmware accepts
+          # the decrypted image passed to LoadImage().
+          sbsign --key "$RUNNER_TEMP/nebulon-test-pk.key" \
+            --cert "$RUNNER_TEMP/nebulon-test-pk.crt" \
+            --output "$RUNNER_TEMP/nebuloader.efi.signed" \
+            boot/nebuloader/build/nebuloader.efi
+          sbverify --cert "$RUNNER_TEMP/nebulon-test-pk.crt" \
+            "$RUNNER_TEMP/nebuloader.efi.signed"
 
       - name: Scan generated boot artifacts for private keys
         run: make -C boot/nebuloader scan-keys
@@ -149,7 +158,7 @@ jobs:
           make -C boot/nebuloader efi-pack
           cp "$RUNNER_TEMP/BOOTX64.EFI.signed" "$ESP/EFI/BOOT/BOOTX64.EFI"
           boot/nebuloader/build/bin/efi-pack \
-            boot/nebuloader/build/nebuloader.efi \
+            "$RUNNER_TEMP/nebuloader.efi.signed" \
             "$ESP/EFI/NEBULON/nebuloader.efi" \
             boot/key-management/security/nbm/keys/signing.priv.pem \
             boot/key-management/encryption/nbm/keys/encryption.key
