@@ -310,6 +310,15 @@ jobs:
           virt-fw-vars --input "$RUNNER_TEMP/OVMF_VARS.fd" --print
 
           mkdir -p "$RUNNER_TEMP/swtpm-state"
+          # Initialize persistent TPM 2.0 state before QEMU opens the command
+          # channel. An empty swtpm state directory can leave QEMU blocked
+          # waiting for the TPM startup response before the guest runs.
+          command -v swtpm_setup
+          swtpm_setup --tpm2 \
+            --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
+            --create-ek-cert \
+            --create-platform-cert \
+            --lock-nvram
           SWTPM_PID=""
           QEMU_PID=""
           cleanup_qemu() {
@@ -421,6 +430,7 @@ jobs:
           cat "/proc/$QEMU_PID/wchan" 2>/dev/null || true
           echo
           ps -L -o pid,tid,stat,wchan:32,comm -p "$QEMU_PID" || true
+          ps -L -o pid,tid,stat,wchan:32,comm -p "$SWTPM_PID" || true
           echo "===== SWTPM STARTUP LOG ====="
           cat "$RUNNER_TEMP/swtpm.log" || true
           echo "===== QEMU DEBUG TRACE (EARLY) ====="
