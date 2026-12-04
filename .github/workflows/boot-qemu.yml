@@ -260,16 +260,7 @@ jobs:
           virt-fw-vars --input "$RUNNER_TEMP/OVMF_VARS.fd" --print
 
           mkdir -p "$RUNNER_TEMP/swtpm-state"
-          swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
-            --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
-            --tpm2 --log file="$RUNNER_TEMP/swtpm.log",level=20 --daemon
-          for attempt in {1..20}; do
-            [[ -S "$RUNNER_TEMP/swtpm.sock" ]] && break
-            sleep 0.25
-          done
-          test -S "$RUNNER_TEMP/swtpm.sock"
-
-          : > "$RUNNER_TEMP/qemu-serial.log"
+          SWTPM_PID=""
           QEMU_PID=""
           cleanup_qemu() {
             if [[ -n "${QEMU_PID:-}" ]]; then
@@ -278,9 +269,21 @@ jobs:
             fi
             if [[ -n "${SWTPM_PID:-}" ]]; then
               kill "$SWTPM_PID" 2>/dev/null || true
+              wait "$SWTPM_PID" 2>/dev/null || true
             fi
           }
           trap cleanup_qemu EXIT
+          swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
+            --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
+            --tpm2 --log file="$RUNNER_TEMP/swtpm.log",level=20 &
+          SWTPM_PID=$!
+          for attempt in {1..20}; do
+            [[ -S "$RUNNER_TEMP/swtpm.sock" ]] && break
+            sleep 0.25
+          done
+          test -S "$RUNNER_TEMP/swtpm.sock"
+
+          : > "$RUNNER_TEMP/qemu-serial.log"
 
           qemu-system-x86_64 \
             -machine q35,smm=on \
