@@ -396,9 +396,9 @@ jobs:
           greeting = stream.readline()
           if b"QMP" not in greeting:
               raise SystemExit("QMP greeting missing during diagnostics")
-          stream.write(b'{"execute":"qmp_capabilities"}\\r\\n')
+          stream.write(b'{"execute":"qmp_capabilities"}\r\n')
           def command(name):
-              stream.write(json.dumps({"execute": name}).encode() + b"\\r\\n")
+              stream.write(json.dumps({"execute": name}).encode() + b"\r\n")
               while True:
                   reply = json.loads(stream.readline())
                   if "return" in reply:
