@@ -66,6 +66,15 @@ jobs:
           set -euo pipefail
           make -C boot/nbt sign
           make -C boot/nbt verify
+
+          # The ESP staging tree is populated before this workflow step.
+          # Refresh its copy too; signing boot/nbt/nebulon.nbt alone leaves
+          # the old, revoked signature in the actual UEFI boot image.
+          install -D -m 0644 boot/nbt/nebulon.nbt \
+            boot/build/mnt_efi/EFI/NEBULON/nebulon.nbt
+          boot/nbt/build/bin/nbt-verify \
+            boot/build/mnt_efi/EFI/NEBULON/nebulon.nbt
+
           make -C boot/nba sign
           make -C boot/nba verify
 
