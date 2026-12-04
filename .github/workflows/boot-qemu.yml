@@ -360,7 +360,7 @@ jobs:
               -drive if=none,id=systemdisk,format=raw,file="$RUNNER_TEMP/nebulon-system.img" \
               -device ich9-ahci,id=ahci \
               -device ide-hd,drive=systemdisk,bus=ahci.0,bootindex=1 \
-              -boot menu=on,order=c \
+              -boot order=c \
               -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock" \
               -tpmdev emulator,id=tpm0,chardev=chrtpm \
               -device tpm-tis,tpmdev=tpm0 \
