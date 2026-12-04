@@ -17,7 +17,7 @@ if [[ "$(stat -c %s "$KEYFILE")" -ne 114 ]] ||
   echo "Invalid NBKM key container (expected NBKM v1 AES-256-GCM, 114 bytes)." >&2
   exit 1
 fi
-for tool in tpm2_pcrread tpm2_createpolicy tpm2_nvdefine tpm2_nvwrite tpm2_nvreadpublic tpm2_nvundefine openssl; do
+for tool in tpm2_pcrread tpm2_createpolicy tpm2_nvdefine tpm2_nvwrite tpm2_nvreadpublic tpm2_nvundefine tpm2_startauthsession tpm2_policypcr tpm2_nvincrement tpm2_flushcontext openssl; do
   command -v "$tool" >/dev/null || { echo "Required TPM/key utility missing: $tool" >&2; exit 1; }
 done
 TMP="$(mktemp -d)"
@@ -52,7 +52,14 @@ fi
 tpm2_nvdefine -C o -s 64 -L "$TMP/pcr7.policy" -a "policyread|ownerwrite|no_da" "$INDEX"
 tpm2_nvwrite -C o -i "$TMP/tpm-material.bin" "$INDEX"
 # TPM NV index type is encoded as nt=counter (not a bare counter attribute).
+# The first NV_Increment sets TPMA_NV_WRITTEN; without it, NV_Read returns
+# TPM_RC_NV_UNINITIALIZED (0x14A). Initialise through the same PCR7 policy
+# as later firmware increments; do not add OWNERWRITE as a bypass.
 tpm2_nvdefine -C o -s 8 -L "$TMP/pcr7.policy" -a "nt=counter|policyread|policywrite|no_da" "$COUNTER_INDEX"
+tpm2_startauthsession --policy-session -S "$TMP/rollback.session"
+tpm2_policypcr -S "$TMP/rollback.session" -l sha256:7 -f "$TMP/pcr7.bin"
+tpm2_nvincrement -C "$COUNTER_INDEX" -P "session:$TMP/rollback.session" "$COUNTER_INDEX"
+tpm2_flushcontext "$TMP/rollback.session"
 tpm2_nvreadpublic "$INDEX"
 tpm2_nvreadpublic "$COUNTER_INDEX"
 echo "Nebulon TPM master key and matching HKDF salt provisioned at $INDEX."
