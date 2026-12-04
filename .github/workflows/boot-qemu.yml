@@ -87,7 +87,7 @@ jobs:
             # Wrong file type and truncated containers must also be rejected.
             WRONG_TYPE="$TMP/$KIND.wrong-type.nbm.enc"
             cp "$ENCRYPTED" "$WRONG_TYPE"
-            printf '\\002\\000' | dd of="$WRONG_TYPE" bs=1 seek=38 conv=notrunc status=none
+            printf '\002\000' | dd of="$WRONG_TYPE" bs=1 seek=38 conv=notrunc status=none
             if boot/nbm/build/bin/nbm-decrypt -key "$KEY" "$WRONG_TYPE" "$TMP/$KIND.wrong-type.out.nbm"; then
               echo "Wrong-type $KIND NBM unexpectedly decrypted."
               exit 1
