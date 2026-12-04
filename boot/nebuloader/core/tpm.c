@@ -334,9 +334,10 @@ NebTpmReadEncryptionKey(
     memset(material, 0, sizeof(material));
 
     neb_tpm_flush_session(tcg2, session_handle);
-    if (EFI_ERROR(status))
+    if (EFI_ERROR(status)) {
         memset(key, 0, NEB_TPM_MASTER_KEY_SIZE);
         memset(salt, 0, NEB_TPM_SALT_SIZE);
+    }
 
     return status;
 }
