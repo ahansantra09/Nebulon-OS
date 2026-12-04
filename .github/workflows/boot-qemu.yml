@@ -353,7 +353,6 @@ jobs:
             qemu-system-x86_64 \
               -machine q35,smm=on \
               -global driver=cfi.pflash01,property=secure,value=on \
-              -boot order=c \
               -m 512M \
               -cpu qemu64 \
               -drive if=pflash,format=raw,readonly=on,file="$CODE" \
@@ -422,14 +421,10 @@ jobs:
             exit 1
           fi
 
-          echo "===== PCR7 BEFORE TPM KEY PROVISIONING ====="
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
-            tpm2_pcrread -o "$RUNNER_TEMP/pcr7-before.bin" sha256:7
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
-            bash boot/key-management/encryption/nbm/provision-tpm-key.sh \
-              boot/key-management/encryption/nbm/keys/encryption.key
+          cp "$RUNNER_TEMP/qemu-serial.log" "$RUNNER_TEMP/first-boot-serial.log"
 
-          # Reset via QMP while preserving the same swtpm NV state.
+          # Disconnect QEMU before using the swtpm command socket from host
+          # tools; swtpm's TPM command channel is single-client.
           python3 - "$RUNNER_TEMP/qmp.sock" <<'PY'
           import json, socket, sys
           sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -445,9 +440,27 @@ jobs:
                   break
               if "error" in reply:
                   raise SystemExit("QMP capability negotiation failed")
-          stream.write(b'{"execute":"system_reset"}\r\n')
+          stream.write(b'{"execute":"quit"}\r\n')
           sock.close()
           PY
+          set +e
+          wait "$QEMU_PID"
+          qemu_first_status=$?
+          set -e
+          QEMU_PID=""
+          echo "QEMU first-boot exit status: $qemu_first_status"
+          rm -f "$RUNNER_TEMP/qmp.sock"
+
+          echo "===== PCR7 BEFORE TPM KEY PROVISIONING ====="
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
+            timeout 15s tpm2_pcrread -o "$RUNNER_TEMP/pcr7-before.bin" sha256:7
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
+            timeout 30s bash boot/key-management/encryption/nbm/provision-tpm-key.sh \
+              boot/key-management/encryption/nbm/keys/encryption.key
+
+          # Reconnect QEMU to the same persistent swtpm NV state.
+          : > "$RUNNER_TEMP/qemu-serial.log"
+          start_qemu
 
           BOOT_OK=0
           for attempt in {1..60}; do
