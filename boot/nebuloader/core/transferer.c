@@ -289,9 +289,10 @@ efi_main(
         master_key, master_salt, neb_data, (uint32_t)neb_size,
         plain_buf, plain_size32, &bytes_written
     );
-    for (UINTN key_i = 0; key_i < sizeof(master_key); key_i++)
+    for (UINTN key_i = 0; key_i < sizeof(master_key); key_i++) {
         ((volatile uint8_t *)master_key)[key_i] = 0;
         ((volatile uint8_t *)master_salt)[key_i] = 0;
+    }
     if (dec_rc != NEB_ENC_OK || bytes_written != plain_size32)
     {
         FreePool(plain_buf);
