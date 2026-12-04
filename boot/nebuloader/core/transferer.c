@@ -285,7 +285,7 @@ efi_main(
     {
         neb_serial_puts("[NBLD] TPM key lookup status ");
         neb_serial_puthex64(Status);
-        neb_serial_puts("\\n");
+        neb_serial_puts("\n");
         neb_serial_puts("[NBLD] TPM encryption key not provisioned or PCR policy rejected\n");
         for (UINTN i = 0; i < sizeof(master_key); i++) {
             ((volatile uint8_t *)master_key)[i] = 0;

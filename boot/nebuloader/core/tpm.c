@@ -95,11 +95,11 @@ static void neb_tpm_debug_hex(uint64_t value)
     for (int shift = 60; shift >= 0; shift -= 4)
         neb_tpm_debug_puts((char[]){digits[(value >> shift) & 0x0F], 0});
 }
-#define TPM_TPM_DBG_PUTS(s) neb_tpm_debug_puts(s)
+#define TPM_DBG_PUTS(s) neb_tpm_debug_puts(s)
 #define TPM_DBG_HEX(v)  neb_tpm_debug_hex((uint64_t)(v))
 #else
 #define neb_tpm_debug_init() ((void)0)
-#define TPM_TPM_DBG_PUTS(s) ((void)0)
+#define TPM_DBG_PUTS(s) ((void)0)
 #define TPM_DBG_HEX(v) ((void)0)
 #endif
 
@@ -397,7 +397,7 @@ NebTpmReadEncryptionKey(
     if (key == NULL || salt == NULL)
         return EFI_INVALID_PARAMETER;
     neb_tpm_debug_init();
-    TPM_DBG_PUTS("[TPM] locate TCG2 protocol\\n");
+    TPM_DBG_PUTS("[TPM] locate TCG2 protocol\n");
     memset(key, 0, NEB_TPM_MASTER_KEY_SIZE);
     memset(salt, 0, NEB_TPM_SALT_SIZE);
     memset(material, 0, sizeof(material));
@@ -407,9 +407,9 @@ NebTpmReadEncryptionKey(
         &gNebTcg2ProtocolGuid, NULL, (VOID **)&tcg2
     );
     if (EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL) {
-        TPM_DBG_PUTS("[TPM] TCG2 protocol unavailable\\n");
+        TPM_DBG_PUTS("[TPM] TCG2 protocol unavailable\n");
         TPM_DBG_HEX(status);
-        TPM_DBG_PUTS("\\n");
+        TPM_DBG_PUTS("\n");
         return EFI_NOT_FOUND;
     }
 
