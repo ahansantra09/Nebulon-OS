@@ -268,24 +268,30 @@ efi_main(
     }
 
     uint8_t master_key[32];
+    uint8_t master_salt[32];
     neb_serial_puts("[NBLD] TPM key lookup begin\n");
-    Status = NebTpmReadEncryptionKey(master_key);
+    Status = NebTpmReadEncryptionKey(master_key, master_salt);
     if (EFI_ERROR(Status))
     {
         neb_serial_puts("[NBLD] TPM encryption key not provisioned or PCR policy rejected\n");
+        for (UINTN i = 0; i < sizeof(master_key); i++) {
+            ((volatile uint8_t *)master_key)[i] = 0;
+            ((volatile uint8_t *)master_salt)[i] = 0;
+        }
         FreePool(plain_buf);
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }
-    neb_serial_puts("[NBLD] TPM encryption key released\n");
+    neb_serial_puts("[NBLD] TPM encryption key and salt released\n");
 
     uint32_t bytes_written = 0;
     int dec_rc = neb_enc_boot_decrypt(
-        master_key, neb_data, (uint32_t)neb_size,
+        master_key, master_salt, neb_data, (uint32_t)neb_size,
         plain_buf, plain_size32, &bytes_written
     );
     for (UINTN key_i = 0; key_i < sizeof(master_key); key_i++)
         ((volatile uint8_t *)master_key)[key_i] = 0;
+        ((volatile uint8_t *)master_salt)[key_i] = 0;
     if (dec_rc != NEB_ENC_OK || bytes_written != plain_size32)
     {
         FreePool(plain_buf);

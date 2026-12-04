@@ -412,7 +412,8 @@ NbmLoadModule(
         }
 
         uint8_t master_key[32];
-        Status = NebTpmReadEncryptionKey(master_key);
+        uint8_t master_salt[32];
+        Status = NebTpmReadEncryptionKey(master_key, master_salt);
         if(EFI_ERROR(Status))
         {
             FreePool(plain_buf);
@@ -422,13 +423,14 @@ NbmLoadModule(
         }
 
         drc = neb_enc_boot_decrypt(
-            master_key,
+            master_key, master_salt,
             (const uint8_t *)ImageBuffer, (uint32_t)ImageSize,
             (uint8_t *)plain_buf, plain_size,
             &bytes_written
         );
         for(i = 0; i < sizeof(master_key); i++)
             ((volatile uint8_t *)master_key)[i] = 0;
+            ((volatile uint8_t *)master_salt)[i] = 0;
 
         if(drc != NEB_ENC_OK || bytes_written != plain_size)
         {

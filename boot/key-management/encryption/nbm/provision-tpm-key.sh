@@ -21,8 +21,12 @@ for tool in tpm2_pcrread tpm2_createpolicy tpm2_nvdefine tpm2_nvwrite tpm2_nvrea
 done
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+dd if="$KEYFILE" of="$TMP/salt.bin" bs=1 skip=18 count=32 status=none
 dd if="$KEYFILE" of="$TMP/master.key" bs=1 skip=50 count=32 status=none
 test "$(stat -c %s "$TMP/master.key")" -eq 32
+test "$(stat -c %s "$TMP/salt.bin")" -eq 32
+cat "$TMP/master.key" "$TMP/salt.bin" > "$TMP/tpm-material.bin"
+test "$(stat -c %s "$TMP/tpm-material.bin")" -eq 64
 # Detect corrupted or mismatched key containers before writing TPM NV.
 dd if="$KEYFILE" of="$TMP/key-id" bs=1 skip=10 count=8 status=none
 openssl dgst -sha256 -binary "$TMP/master.key" | head -c 8 > "$TMP/actual-key-id"
@@ -39,8 +43,8 @@ if tpm2_nvreadpublic "$INDEX" >/dev/null 2>&1; then
   fi
   tpm2_nvundefine -C o "$INDEX"
 fi
-tpm2_nvdefine -C o -s 32 -L "$TMP/pcr7.policy" -a "policyread|ownerwrite|no_da" "$INDEX"
-tpm2_nvwrite -C o -i "$TMP/master.key" "$INDEX"
+tpm2_nvdefine -C o -s 64 -L "$TMP/pcr7.policy" -a "policyread|ownerwrite|no_da" "$INDEX"
+tpm2_nvwrite -C o -i "$TMP/tpm-material.bin" "$INDEX"
 tpm2_nvreadpublic "$INDEX"
-echo "Nebulon TPM key provisioned at $INDEX under SHA-256 PCR 7 policy."
+echo "Nebulon TPM master key and matching HKDF salt provisioned at $INDEX under SHA-256 PCR 7 policy."
 echo "Firmware/db changes require controlled re-provisioning."

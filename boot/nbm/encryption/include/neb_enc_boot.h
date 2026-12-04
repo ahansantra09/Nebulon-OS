@@ -73,6 +73,7 @@ int neb_enc_boot_validate_header(
  * Decrypt an encrypted file buffer.
  *
  * master_key: 32-byte master encryption key
+ * salt: 32-byte HKDF salt paired with the master key
  * data: pointer to entire file (header + ciphertext + tag)
  * data_size: total file size
  * out: output buffer (must be >= header->plaintext_size)
@@ -83,6 +84,7 @@ int neb_enc_boot_validate_header(
  */
 int neb_enc_boot_decrypt(
     const uint8_t master_key[NEB_ENC_BOOT_KEY_SIZE],
+    const uint8_t salt[NEB_ENC_BOOT_KEY_SIZE],
     const uint8_t *data, uint32_t data_size,
     uint8_t *out, uint32_t out_size,
     uint32_t *bytes_written

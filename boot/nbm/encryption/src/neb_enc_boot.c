@@ -8,7 +8,6 @@
  */
 
 #include "neb_enc_boot.h"
-#include "neb_enc_key.h"
 #include "gcm.h"
 #include "hkdf.h"
 
@@ -87,6 +86,7 @@ int neb_enc_boot_validate_header(
 
 int neb_enc_boot_decrypt(
     const uint8_t master_key[NEB_ENC_BOOT_KEY_SIZE],
+    const uint8_t salt[NEB_ENC_BOOT_KEY_SIZE],
     const uint8_t *data, uint32_t data_size,
     uint8_t *out, uint32_t out_size,
     uint32_t *bytes_written)
@@ -95,6 +95,10 @@ int neb_enc_boot_decrypt(
     uint8_t file_key[NEB_ENC_BOOT_KEY_SIZE];
     int rc;
     size_t i;
+
+    if(master_key == NULL || salt == NULL || data == NULL ||
+       out == NULL || bytes_written == NULL)
+        return NEB_ENC_BAD_KEY;
 
     *bytes_written = 0;
 
@@ -126,7 +130,7 @@ int neb_enc_boot_decrypt(
         file_id[10] = (uint8_t)(header->flags & 0xFF);
         file_id[11] = (uint8_t)((header->flags >> 8) & 0xFF);
 
-        hkdf_sha256(neb_enc_salt, 32, master_key, NEB_ENC_BOOT_KEY_SIZE,
+        hkdf_sha256(salt, NEB_ENC_BOOT_KEY_SIZE, master_key, NEB_ENC_BOOT_KEY_SIZE,
                     file_id, 12, file_key, NEB_ENC_BOOT_KEY_SIZE);
     }
 

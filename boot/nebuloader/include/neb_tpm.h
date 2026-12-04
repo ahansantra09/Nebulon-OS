@@ -9,7 +9,7 @@
  * The index must enforce a SHA-256 PCR 7 policy (POLICYREAD).
  * No software/embedded fallback is permitted.
  */
-EFI_STATUS NebTpmReadEncryptionKey(uint8_t key[32]);
+EFI_STATUS NebTpmReadEncryptionKey(uint8_t key[32], uint8_t salt[32]);
 
 /*
  * Measure an already-authenticated image into TPM PCR 4 using the
