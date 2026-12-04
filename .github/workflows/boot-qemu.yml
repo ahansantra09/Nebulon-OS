@@ -360,7 +360,7 @@ jobs:
               -drive if=none,id=systemdisk,format=raw,file="$RUNNER_TEMP/nebulon-system.img" \
               -device ich9-ahci,id=ahci \
               -device ide-hd,drive=systemdisk,bus=ahci.0,bootindex=1 \
-              -boot order=c \
+              -boot menu=on,order=c \
               -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock" \
               -tpmdev emulator,id=tpm0,chardev=chrtpm \
               -device tpm-tis,tpmdev=tpm0 \
@@ -372,7 +372,7 @@ jobs:
               -monitor none \
               -no-reboot \
               -no-shutdown \
-              -d in_asm,int \
+              -d guest_errors,unimp,cpu_reset,in_asm,int \
               -D "$RUNNER_TEMP/qemu-debug.log" &
             QEMU_PID=$!
           }
@@ -384,6 +384,34 @@ jobs:
           echo "===== TPM PROCESS AFTER LAUNCH ====="
           ps -o pid,ppid,stat,args -p "$SWTPM_PID" || true
           ls -l "$RUNNER_TEMP"/qemu-serial.log "$RUNNER_TEMP"/ovmf-debug.log "$RUNNER_TEMP"/qemu-debug.log "$RUNNER_TEMP"/qmp.sock "$RUNNER_TEMP"/swtpm.sock* 2>/dev/null || true
+
+          # Query QEMU directly before waiting for the guest. This distinguishes
+          # a paused CPU, missing disk, and a running firmware boot-manager loop.
+          python3 - "$RUNNER_TEMP/qmp.sock" <<'PY'
+          import json, socket, sys, time
+          sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          sock.settimeout(5)
+          sock.connect(sys.argv[1])
+          stream = sock.makefile("rwb", buffering=0)
+          greeting = stream.readline()
+          if b"QMP" not in greeting:
+              raise SystemExit("QMP greeting missing during diagnostics")
+          stream.write(b'{"execute":"qmp_capabilities"}\\r\\n')
+          def command(name):
+              stream.write(json.dumps({"execute": name}).encode() + b"\\r\\n")
+              while True:
+                  reply = json.loads(stream.readline())
+                  if "return" in reply:
+                      print("QMP " + name + ": " + json.dumps(reply["return"], sort_keys=True))
+                      return
+                  if "error" in reply:
+                      print("QMP " + name + " ERROR: " + json.dumps(reply["error"], sort_keys=True))
+                      return
+          command("query-status")
+          command("query-block")
+          command("query-pci")
+          sock.close()
+          PY
 
           # First boot must fail closed because the test TPM has no NV key.
           # Provision against the live PCR7 state, then reset the same VM.
