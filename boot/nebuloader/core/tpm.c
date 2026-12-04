@@ -16,9 +16,11 @@
 #define TPM_CC_START_AUTH_SESSION 0x00000176U
 #define TPM_CC_POLICY_PCR  0x0000017FU
 #define TPM_CC_NV_READ     0x0000014EU
+#define TPM_CC_NV_INCREMENT 0x00000134U
 #define TPM_CC_FLUSH_CONTEXT 0x00000165U
 #define TPM_RH_NULL        0x40000007U
 #define NEB_TPM_KEY_NV_INDEX 0x01800001U
+#define NEB_TPM_ROLLBACK_NV_INDEX 0x01800002U
 #define NEB_TPM_MASTER_KEY_SIZE 32U
 #define NEB_TPM_SALT_SIZE       32U
 #define NEB_TPM_NV_DATA_SIZE    (NEB_TPM_MASTER_KEY_SIZE + NEB_TPM_SALT_SIZE)
@@ -368,6 +370,83 @@ neb_tpm_nv_read_key(
     return EFI_SUCCESS;
 }
 
+
+static EFI_STATUS
+neb_tpm_nv_read_rollback_counter(
+    NEB_TCG2_PROTOCOL *tcg2,
+    uint32_t session_handle,
+    uint64_t *counter)
+{
+    uint8_t command[35];
+    uint8_t response[64];
+    UINTN offset = 0;
+    uint32_t response_size = sizeof(response);
+    uint32_t parameter_size;
+    uint16_t data_size;
+    EFI_STATUS status;
+
+    if(counter == NULL)
+        return EFI_INVALID_PARAMETER;
+
+    neb_put16(command, &offset, TPM_ST_SESSIONS);
+    neb_put32(command, &offset, sizeof(command));
+    neb_put32(command, &offset, TPM_CC_NV_READ);
+    neb_put32(command, &offset, NEB_TPM_ROLLBACK_NV_INDEX);
+    neb_put32(command, &offset, NEB_TPM_ROLLBACK_NV_INDEX);
+    neb_put32(command, &offset, 9);
+    neb_put32(command, &offset, session_handle);
+    neb_put16(command, &offset, 0);
+    command[offset++] = 0x01;
+    neb_put16(command, &offset, 0);
+    neb_put16(command, &offset, 8);
+    neb_put16(command, &offset, 0);
+
+    status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
+                            response, &response_size);
+    if(EFI_ERROR(status))
+        return EFI_SECURITY_VIOLATION;
+    if(response_size < 16)
+        return EFI_DEVICE_ERROR;
+
+    parameter_size = neb_get32(response + 10);
+    if(parameter_size < 10U || response_size < 14U + parameter_size)
+        return EFI_DEVICE_ERROR;
+
+    data_size = neb_get16(response + 14);
+    if(data_size != 8)
+        return EFI_SECURITY_VIOLATION;
+
+    *counter = 0;
+    for(uint32_t i = 0; i < 8; i++)
+        *counter = (*counter << 8) | response[16 + i];
+    return EFI_SUCCESS;
+}
+
+static EFI_STATUS
+neb_tpm_nv_increment_rollback_counter(
+    NEB_TCG2_PROTOCOL *tcg2,
+    uint32_t session_handle)
+{
+    uint8_t command[31];
+    uint8_t response[32];
+    UINTN offset = 0;
+    uint32_t response_size = sizeof(response);
+
+    neb_put16(command, &offset, TPM_ST_SESSIONS);
+    neb_put32(command, &offset, sizeof(command));
+    neb_put32(command, &offset, TPM_CC_NV_INCREMENT);
+    neb_put32(command, &offset, NEB_TPM_ROLLBACK_NV_INDEX);
+    neb_put32(command, &offset, NEB_TPM_ROLLBACK_NV_INDEX);
+    neb_put32(command, &offset, 9);
+    neb_put32(command, &offset, session_handle);
+    neb_put16(command, &offset, 0);
+    command[offset++] = 0x01;
+    neb_put16(command, &offset, 0);
+
+    return neb_tpm_submit(tcg2, command, (uint32_t)offset,
+                          response, &response_size);
+}
+
 static void
 neb_tpm_flush_session(NEB_TCG2_PROTOCOL *tcg2, uint32_t session_handle)
 {
@@ -441,6 +520,60 @@ NebTpmReadEncryptionKey(
     if (EFI_ERROR(status)) {
         memset(key, 0, NEB_TPM_MASTER_KEY_SIZE);
         memset(salt, 0, NEB_TPM_SALT_SIZE);
+    }
+
+    return status;
+}
+
+
+EFI_STATUS
+NebTpmEnforceSecurityVersion(uint16_t security_version)
+{
+    EFI_STATUS status;
+    NEB_TCG2_PROTOCOL *tcg2 = NULL;
+    uint32_t session_handle = 0;
+    uint64_t current_version = 0;
+
+    if(security_version == 0)
+        return EFI_SECURITY_VIOLATION;
+
+    status = uefi_call_wrapper(
+        BS->LocateProtocol, 3,
+        &gNebTcg2ProtocolGuid, NULL, (VOID **)&tcg2
+    );
+    if(EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL)
+        return EFI_NOT_FOUND;
+
+    status = neb_tpm_start_policy_session(tcg2, &session_handle);
+    if(EFI_ERROR(status))
+        return status;
+
+    status = neb_tpm_policy_pcr7(tcg2, session_handle);
+    if(!EFI_ERROR(status))
+        status = neb_tpm_nv_read_rollback_counter(
+            tcg2, session_handle, &current_version);
+
+    if(!EFI_ERROR(status) && current_version > security_version) {
+        TPM_DBG_PUTS("[TPM] anti-rollback rejected signed version ");
+        TPM_DBG_HEX(security_version);
+        TPM_DBG_PUTS(" below counter ");
+        TPM_DBG_HEX(current_version);
+        TPM_DBG_PUTS("\n");
+        status = EFI_SECURITY_VIOLATION;
+    }
+
+    while(!EFI_ERROR(status) && current_version < security_version) {
+        status = neb_tpm_nv_increment_rollback_counter(tcg2, session_handle);
+        if(!EFI_ERROR(status))
+            current_version++;
+    }
+
+    neb_tpm_flush_session(tcg2, session_handle);
+
+    if(!EFI_ERROR(status)) {
+        TPM_DBG_PUTS("[TPM] anti-rollback accepted version ");
+        TPM_DBG_HEX(security_version);
+        TPM_DBG_PUTS("\n");
     }
 
     return status;

@@ -460,6 +460,12 @@ NbmLoadModule(
             return EFI_SECURITY_VIOLATION;
         }
         DBG_PUTS("[NBLD] NBM signature verified\n");
+        Status = NebTpmEnforceSecurityVersion(
+            neb_verify_security_version((const uint8_t *)ImageBuffer, ImageSize));
+        if (EFI_ERROR(Status)) {
+            FreePool(ImageBuffer);
+            return EFI_SECURITY_VIOLATION;
+        }
         /*
          * Measure only after both AEAD decryption and Ed25519
          * verification. A missing TCG2 protocol is reported but does

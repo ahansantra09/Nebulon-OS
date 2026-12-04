@@ -10,6 +10,7 @@
  * No software/embedded fallback is permitted.
  */
 EFI_STATUS NebTpmReadEncryptionKey(uint8_t key[32], uint8_t salt[32]);
+EFI_STATUS NebTpmEnforceSecurityVersion(uint16_t security_version);
 
 /*
  * Measure an already-authenticated image into TPM PCR 4 using the

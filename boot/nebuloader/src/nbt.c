@@ -163,6 +163,15 @@ NbtOpenFromFile(
     }
 
     {
+        EFI_STATUS rollback_status = NebTpmEnforceSecurityVersion(
+            neb_verify_security_version((const uint8_t *)RawBuffer, Size));
+        if (EFI_ERROR(rollback_status)) {
+            FreePool(RawBuffer);
+            return EFI_SECURITY_VIOLATION;
+        }
+    }
+
+    {
         EFI_STATUS tpm_status = NebTpmMeasureVerifiedImage(
             RawBuffer, Size, "Nebulon: verified NBT table");
         if (EFI_ERROR(tpm_status) && tpm_status != EFI_NOT_FOUND) {

@@ -22,6 +22,7 @@
 
 #include "nba_wrapper.h"
 #include "neb_verify.h"
+#include "neb_tpm.h"
 #include "inflate.h"
 
 #define NBA_MAX_FILE_SIZE (64U * 1024U * 1024U)
@@ -1090,6 +1091,13 @@ NbaDisplayShow(
         return EFI_SECURITY_VIOLATION;
     }
 
+    Status = NebTpmEnforceSecurityVersion(
+        neb_verify_security_version((const uint8_t *)blob, (size_t)ReadSize));
+    if(EFI_ERROR(Status)) {
+        FreePool(blob);
+        return EFI_SECURITY_VIOLATION;
+    }
+
     /* Detect refresh rate and play */
     detect_refresh_rate();
 
@@ -1135,6 +1143,11 @@ NbaDisplayEmbedded(void)
     {
         return EFI_SECURITY_VIOLATION;
     }
+
+    EFI_STATUS rollback_status = NebTpmEnforceSecurityVersion(
+        neb_verify_security_version((const uint8_t *)blob, (size_t)blob_size));
+    if(EFI_ERROR(rollback_status))
+        return EFI_SECURITY_VIOLATION;
 
     /* The embedded header is obfuscated; verify bytes first, then decode it. */
     obfuscate_apply(blob, blob_size);

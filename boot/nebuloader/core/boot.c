@@ -285,6 +285,18 @@ ncfg_read_and_parse(
         NvtxLog("BOOT0018", NVTX_SEVERITY_INFO, "NBLD", "boot", "ncfg_verify",
                 "NCFG signature verified");
         {
+            EFI_STATUS rollback_status = NebTpmEnforceSecurityVersion(
+                neb_verify_security_version((const uint8_t *)info->ncfg_buf,
+                                            info->ncfg_size));
+            if (EFI_ERROR(rollback_status)) {
+                FreePool(info->ncfg_buf);
+                info->ncfg_buf = NULL;
+                info->ncfg_size = 0;
+                info->has_ncfg = 0;
+                return EFI_SECURITY_VIOLATION;
+            }
+        }
+        {
             EFI_STATUS tpm_status = NebTpmMeasureVerifiedImage(
                 info->ncfg_buf, info->ncfg_size,
                 "Nebulon: verified NCFG configuration");
@@ -829,6 +841,12 @@ efi_main(
         }
         NvtxLog("BOOT0016", NVTX_SEVERITY_INFO, "NBT_", "boot", "nbt_verify",
                 "NBT signature verified");
+        {
+            EFI_STATUS rollback_status = NebTpmEnforceSecurityVersion(
+                neb_verify_security_version((const uint8_t *)Table.table, Table.size));
+            if (EFI_ERROR(rollback_status))
+                return EFI_SECURITY_VIOLATION;
+        }
         DBG_PUTS("[NBLD] NBT verified OK\n");
     }
 

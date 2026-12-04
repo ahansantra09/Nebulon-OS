@@ -327,6 +327,14 @@ efi_main(
         return EFI_SECURITY_VIOLATION;
     }
 
+    Status = NebTpmEnforceSecurityVersion(
+        neb_verify_security_version((const uint8_t *)plain_data, plain_size));
+    if (EFI_ERROR(Status)) {
+        neb_serial_puts("[NBLD] anti-rollback rejected Stage-2 image\n");
+        FreePool(plain_data);
+        return EFI_SECURITY_VIOLATION;
+    }
+
     /*
      * The Nebulon detached NEBS trailer authenticates the recovered
      * PE image, but it is not part of the PE/COFF file. Strip exactly

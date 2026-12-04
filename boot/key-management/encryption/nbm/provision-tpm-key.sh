@@ -3,6 +3,7 @@
 # Run on the target machine after booting with UEFI Secure Boot enabled.
 set -euo pipefail
 INDEX="0x01800001"
+COUNTER_INDEX="0x01800002"
 KEYFILE="${1:-boot/key-management/encryption/nbm/keys/encryption.key}"
 REPLACE="${2:-}"
 if [[ ! -r "$KEYFILE" ]]; then echo "Cannot read key file: $KEYFILE" >&2; exit 1; fi
@@ -16,7 +17,7 @@ if [[ "$(stat -c %s "$KEYFILE")" -ne 114 ]] ||
   echo "Invalid NBKM key container (expected NBKM v1 AES-256-GCM, 114 bytes)." >&2
   exit 1
 fi
-for tool in tpm2_pcrread tpm2_createpolicy tpm2_nvdefine tpm2_nvwrite tpm2_nvreadpublic openssl; do
+for tool in tpm2_pcrread tpm2_createpolicy tpm2_nvdefine tpm2_nvwrite tpm2_nvreadpublic tpm2_nvundefine openssl; do
   command -v "$tool" >/dev/null || { echo "Required TPM/key utility missing: $tool" >&2; exit 1; }
 done
 TMP="$(mktemp -d)"
@@ -36,15 +37,23 @@ tpm2_pcrread -o "$TMP/pcr7.bin" sha256:7
 test -s "$TMP/pcr7.bin"
 tpm2_createpolicy --policy-pcr -l sha256:7 -f "$TMP/pcr7.bin" -L "$TMP/pcr7.policy"
 test -s "$TMP/pcr7.policy"
-if tpm2_nvreadpublic "$INDEX" >/dev/null 2>&1; then
+KEY_INDEX_EXISTS=0
+COUNTER_INDEX_EXISTS=0
+tpm2_nvreadpublic "$INDEX" >/dev/null 2>&1 && KEY_INDEX_EXISTS=1 || true
+tpm2_nvreadpublic "$COUNTER_INDEX" >/dev/null 2>&1 && COUNTER_INDEX_EXISTS=1 || true
+if [[ "$KEY_INDEX_EXISTS" -eq 1 || "$COUNTER_INDEX_EXISTS" -eq 1 ]]; then
   if [[ "$REPLACE" != "--replace" ]]; then
-    echo "TPM NV index $INDEX exists; use --replace only for intentional re-keying." >&2
+    echo "TPM key or rollback index already exists; use --replace only for intentional full re-provisioning." >&2
     exit 1
   fi
-  tpm2_nvundefine -C o "$INDEX"
+  [[ "$KEY_INDEX_EXISTS" -eq 0 ]] || tpm2_nvundefine -C o "$INDEX"
+  [[ "$COUNTER_INDEX_EXISTS" -eq 0 ]] || tpm2_nvundefine -C o "$COUNTER_INDEX"
 fi
 tpm2_nvdefine -C o -s 64 -L "$TMP/pcr7.policy" -a "policyread|ownerwrite|no_da" "$INDEX"
 tpm2_nvwrite -C o -i "$TMP/tpm-material.bin" "$INDEX"
+tpm2_nvdefine -C o -s 8 -L "$TMP/pcr7.policy" -a "counter|policyread|policywrite|no_da" "$COUNTER_INDEX"
 tpm2_nvreadpublic "$INDEX"
-echo "Nebulon TPM master key and matching HKDF salt provisioned at $INDEX under SHA-256 PCR 7 policy."
+tpm2_nvreadpublic "$COUNTER_INDEX"
+echo "Nebulon TPM master key and matching HKDF salt provisioned at $INDEX."
+echo "TPM anti-rollback counter provisioned at $COUNTER_INDEX under SHA-256 PCR 7 policy."
 echo "Firmware/db changes require controlled re-provisioning."
