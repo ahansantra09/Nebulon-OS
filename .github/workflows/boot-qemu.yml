@@ -350,6 +350,7 @@ jobs:
             qemu-system-x86_64 \
               -machine q35,smm=on \
               -global driver=cfi.pflash01,property=secure,value=on \
+              -boot order=c \
               -m 512M \
               -cpu qemu64 \
               -drive if=pflash,format=raw,readonly=on,file="$CODE" \
@@ -390,7 +391,14 @@ jobs:
           done
           if [[ "$KEY_MISSING" -ne 1 ]]; then
             echo "First boot did not fail closed on the missing TPM NV key."
+            echo "===== COM1 SERIAL ====="
             cat "$RUNNER_TEMP/qemu-serial.log" || true
+            echo "===== OVMF DEBUG ====="
+            [[ ! -f "$RUNNER_TEMP/ovmf-debug.log" ]] || tail -n 160 "$RUNNER_TEMP/ovmf-debug.log"
+            echo "===== QEMU CPU TRACE ====="
+            [[ ! -f "$RUNNER_TEMP/qemu-debug.log" ]] || tail -n 160 "$RUNNER_TEMP/qemu-debug.log"
+            echo "===== SWTPM LOG ====="
+            [[ ! -f "$RUNNER_TEMP/swtpm.log" ]] || tail -n 160 "$RUNNER_TEMP/swtpm.log"
             exit 1
           fi
 
