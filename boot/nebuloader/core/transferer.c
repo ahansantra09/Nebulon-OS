@@ -267,15 +267,11 @@ efi_main(
     }
     plain_size -= NEB_VERIFY_SIG_BLOCK_SIZE;
 
-    /* Measure Stage-2 only after AEAD and both signature checks. */
-    {
-        EFI_STATUS tpm_status = NebTpmMeasureVerifiedImage(
-            plain_data, plain_size, "Nebulon: verified Stage-2 loader");
-        if (EFI_ERROR(tpm_status) && tpm_status != EFI_NOT_FOUND) {
-            FreePool(plain_data);
-            return EFI_SECURITY_VIOLATION;
-        }
-    }
+    /*
+     * OVMF/UEFI measured boot records PE/COFF images loaded through
+     * LoadImage in PCR4. Do not issue a second TCG2 measurement here;
+     * format-level NBT/NCFG/NBM measurements are performed by Stage-2.
+     */
 
     EFI_DEVICE_PATH *NebPath = FileDevicePath(
         LoadedImage->DeviceHandle,
