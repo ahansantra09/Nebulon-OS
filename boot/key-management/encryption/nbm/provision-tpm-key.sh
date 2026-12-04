@@ -3,8 +3,8 @@
 # Run on the target machine after booting with UEFI Secure Boot enabled.
 set -euo pipefail
 INDEX="0x01800001"
-KEYFILE="\${1:-boot/key-management/encryption/nbm/keys/encryption.key}"
-REPLACE="\${2:-}"
+KEYFILE="${1:-boot/key-management/encryption/nbm/keys/encryption.key}"
+REPLACE="${2:-}"
 if [[ ! -r "$KEYFILE" ]]; then echo "Cannot read key file: $KEYFILE" >&2; exit 1; fi
 if [[ "$(stat -c %s "$KEYFILE")" -ne 32 ]]; then
   echo "Encryption key must be exactly 32 bytes." >&2; exit 1
