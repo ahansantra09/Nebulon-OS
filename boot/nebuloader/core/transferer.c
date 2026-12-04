@@ -25,6 +25,42 @@
 
 #define NEB_MAX_LOADER_SIZE (32U * 1024U * 1024U)
 
+#define NEB_SERIAL_PORT 0x3F8
+
+static uint8_t neb_serial_inb(uint16_t port)
+{
+    uint8_t value;
+    __asm__ volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+
+static void neb_serial_outb(uint8_t value, uint16_t port)
+{
+    __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
+}
+
+static void neb_serial_init(void)
+{
+    neb_serial_outb(0x00, NEB_SERIAL_PORT + 1);
+    neb_serial_outb(0x80, NEB_SERIAL_PORT + 3);
+    neb_serial_outb(0x03, NEB_SERIAL_PORT + 0);
+    neb_serial_outb(0x00, NEB_SERIAL_PORT + 1);
+    neb_serial_outb(0x03, NEB_SERIAL_PORT + 3);
+    neb_serial_outb(0xC7, NEB_SERIAL_PORT + 2);
+    neb_serial_outb(0x0B, NEB_SERIAL_PORT + 4);
+}
+
+static void neb_serial_puts(const char *message)
+{
+    while (*message) {
+        int timeout = 100000;
+        while (!(neb_serial_inb(NEB_SERIAL_PORT + 5) & 0x20) && --timeout) { }
+        if (timeout > 0)
+            neb_serial_outb((uint8_t)*message, NEB_SERIAL_PORT);
+        message++;
+    }
+}
+
 
 int memcmp(const void *a, const void *b, unsigned long n)
 {
@@ -156,6 +192,9 @@ efi_main(
     (void)SystemTable;
     (void)ImageHandle;
 
+    neb_serial_init();
+    neb_serial_puts("[NBLD] Transferer started\n");
+
     Status = uefi_call_wrapper(
         BS->HandleProtocol, 3,
         ImageHandle,
@@ -229,14 +268,16 @@ efi_main(
     }
 
     uint8_t master_key[32];
+    neb_serial_puts("[NBLD] TPM key lookup begin\n");
     Status = NebTpmReadEncryptionKey(master_key);
     if (EFI_ERROR(Status))
     {
-        DBG_PUTS("[NBLD] TPM encryption key not provisioned or PCR policy rejected\n");
+        neb_serial_puts("[NBLD] TPM encryption key not provisioned or PCR policy rejected\n");
         FreePool(plain_buf);
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }
+    neb_serial_puts("[NBLD] TPM encryption key released\n");
 
     uint32_t bytes_written = 0;
     int dec_rc = neb_enc_boot_decrypt(
