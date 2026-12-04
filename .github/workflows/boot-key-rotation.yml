@@ -1,0 +1,183 @@
+name: Nebulon One-Time Boot Key Rotation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nebulon-key-rotation-main
+  cancel-in-progress: false
+
+jobs:
+  rotate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc binutils make nasm libssl-dev zlib1g-dev libpng-dev python3
+
+      - name: Refuse unsafe or repeated rotation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = "main"
+          test -f boot/nbm/security/src/neb_verify.c
+          test -f boot/nbm/encryption/include/neb_enc_key.h
+          test -f boot/key-management/security/nbm/keys/signing.priv.pem
+          test -f boot/key-management/encryption/nbm/keys/encryption.key
+          if grep -q "NEBULON_KEY_ROTATION_ID=2026-12" boot/key-management/README.md; then
+            echo "This rotation marker already exists; refusing to rotate again."
+            exit 1
+          fi
+
+      - name: Build key-generation and verification tools
+        run: |
+          set -euo pipefail
+          make -C boot/nbm clean
+          make -C boot/nbt clean
+          make -C boot/ncfg clean
+          make -C boot/nba clean
+          make -C boot/nbm all
+          make -C boot/nbt all
+          make -C boot/ncfg all
+          make -C boot/nba all
+
+      - name: Generate independent replacement keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/nebulon-new-keys"
+          K="$RUNNER_TEMP/nebulon-new-keys"
+          boot/nbm/build/bin/nbm-sign -keygen "$K/nbm"
+          boot/nbt/build/bin/nbt-sign -keygen "$K/nbt"
+          boot/ncfg/build/bin/ncfg-sign -keygen "$K/ncfg"
+          boot/nba/build/bin/nba-sign -keygen "$K/nba"
+          boot/nbm/build/bin/nbm-encrypt -keygen "$K/encryption.key"
+          test "$(stat -c '%a' "$K/nbm.priv.pem")" = "600"
+          test "$(stat -c '%a' "$K/nbt.priv.pem")" = "600"
+          test "$(stat -c '%a' "$K/ncfg.priv.pem")" = "600"
+          test "$(stat -c '%a' "$K/nba.priv.pem")" = "600"
+          test "$(stat -c '%s' "$K/encryption.key")" = "112"
+
+      - name: Install replacement keys and rotate embedded trust anchors
+        shell: bash
+        run: |
+          set -euo pipefail
+          K="$RUNNER_TEMP/nebulon-new-keys"
+          install -m 600 "$K/nbm.priv.pem" boot/key-management/security/nbm/keys/signing.priv.pem
+          install -m 644 "$K/nbm.pub.pem" boot/key-management/security/nbm/keys/signing.pub.pem
+          install -m 600 "$K/nbt.priv.pem" boot/key-management/security/nbt/keys/signing.priv.pem
+          install -m 644 "$K/nbt.pub.pem" boot/key-management/security/nbt/keys/signing.pub.pem
+          install -m 600 "$K/ncfg.priv.pem" boot/key-management/security/ncfg/keys/signing.priv.pem
+          install -m 644 "$K/ncfg.pub.pem" boot/key-management/security/ncfg/keys/signing.pub.pem
+          install -m 600 "$K/nba.priv.pem" boot/key-management/security/nba/keys/signing.priv.pem
+          install -m 644 "$K/nba.pub.pem" boot/key-management/security/nba/keys/signing.pub.pem
+          install -m 600 "$K/encryption.key" boot/key-management/encryption/nbm/keys/encryption.key
+          python3 - "$K" <<'PY'
+          import pathlib, subprocess, sys, re
+          root = pathlib.Path(".")
+          keydir = pathlib.Path(sys.argv[1])
+          anchors = {
+              "TRUSTED_PUBKEY": "nbm",
+              "NBT_TRUSTED_PUBKEY": "nbt",
+              "NCFG_TRUSTED_PUBKEY": "ncfg",
+              "NBA_TRUSTED_PUBKEY": "nba",
+          }
+          source = root / "boot/nbm/security/src/neb_verify.c"
+          text = source.read_text()
+          for symbol, name in anchors.items():
+              der = subprocess.check_output([
+                  "openssl", "pkey", "-pubin", "-in", str(keydir / f"{name}.pub.pem"),
+                  "-outform", "DER"
+              ])
+              raw = der[-32:]
+              if len(raw) != 32:
+                  raise SystemExit(f"Could not extract raw Ed25519 key for {name}")
+              values = ", ".join(f"0x{x:02x}" for x in raw)
+              pattern = rf"(static const uint8_t {symbol}\[32\] = \{{).*?(\n\}};)"
+              text, count = re.subn(pattern, lambda m: m.group(1) + "\n    " + values + m.group(2), text, count=1, flags=re.S)
+              if count != 1:
+                  raise SystemExit(f"Could not replace exactly one {symbol}")
+          source.write_text(text)
+          # NBKM layout: salt[32] starts at byte 18; master_key[32] at byte 50.
+          data = (keydir / "encryption.key").read_bytes()
+          if len(data) != 112 or data[:4] != b"NBKM":
+              raise SystemExit("Invalid NBKM key file")
+          salt, master = data[18:50], data[50:82]
+          def array(name, b):
+              vals = ", ".join(f"0x{x:02x}" for x in b)
+              return f"static const uint8_t {name}[32] = {{\n    {vals}\n}};"
+          header = """/*
+           * neb_enc_key.h - Embedded boot decryption key.
+           * TEMPORARY DEVELOPMENT KEY: stored in the private repository.
+           * Rotate into hardware-backed key custody before production.
+           */
+          #ifndef NEB_ENC_KEY_H
+          #define NEB_ENC_KEY_H
+          #include <stdint.h>
+          """
+          header += "\n" + array("neb_master_key", master) + "\n"
+          header += array("neb_enc_salt", salt) + "\n"
+          header += "#endif /* NEB_ENC_KEY_H */\n"
+          (root / "boot/nbm/encryption/include/neb_enc_key.h").write_text(header)
+          PY
+          chmod 600 boot/key-management/security/nbm/keys/signing.priv.pem
+          chmod 600 boot/key-management/security/nbt/keys/signing.priv.pem
+          chmod 600 boot/key-management/security/ncfg/keys/signing.priv.pem
+          chmod 600 boot/key-management/security/nba/keys/signing.priv.pem
+          chmod 600 boot/key-management/encryption/nbm/keys/encryption.key
+
+      - name: Validate replacement keys against the boot trust anchors
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -C boot/nbm test
+          make -C boot/nbt test
+          make -C boot/ncfg test
+          make -C boot/nba test
+          make -C boot/nbm sign-modules
+          make -C boot/nbt sign
+          make -C boot/nbt verify
+          make -C boot/nebuloader clean
+          make -C boot/nebuloader BUILD_MODE=debug
+
+      - name: Record temporary-development status and commit rotation
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat >> boot/key-management/README.md <<'EOF'
+
+          ## Temporary development rotation (2026-12)
+
+          Fresh independent Ed25519 keys and a fresh 112-byte NBKM AES-256
+          master-key file were generated by the manually dispatched GitHub
+          Actions rotation workflow. Public Ed25519 anchors and the boot-time
+          AES/HKDF key material were updated together and the NBM/NBT/NCFG/NBA
+          test suites were run before commit.
+
+          **Temporary exception:** private key files and the NBKM file are
+          currently committed because the developer workstation is unavailable.
+          This is not production key custody. Git history retains prior versions;
+          removing files from the latest tree does not erase historical copies.
+          Before production, move signing keys to protected offline/HSM custody,
+          move encryption secrets to TPM-backed provisioning, revoke this
+          development set, and re-sign/re-encrypt all deployable artifacts.
+          This workflow does not establish firmware Secure Boot, TPM sealing,
+          anti-rollback, or a certified government security posture.
+          EOF
+          git add boot/key-management/README.md             boot/key-management/security/nbm/keys             boot/key-management/security/nbt/keys             boot/key-management/security/ncfg/keys             boot/key-management/security/nba/keys             boot/key-management/encryption/nbm/keys/encryption.key             boot/nbm/security/src/neb_verify.c             boot/nbm/encryption/include/neb_enc_key.h
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "security(boot): rotate temporary development keys"
+          git push origin HEAD:main
