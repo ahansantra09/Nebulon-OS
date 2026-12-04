@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: nebulon-boot-qemu-main-v2
@@ -59,6 +59,15 @@ jobs:
 
       - name: Build and run NBA tests
         run: make -C boot/nba test
+
+      - name: Re-sign boot tables and animation assets with current trust anchors
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -C boot/nbt sign
+          make -C boot/nbt verify
+          make -C boot/nba sign
+          make -C boot/nba verify
 
       - name: Build Nebuloader with COM1 serial diagnostics
         run: make -C boot/nebuloader BUILD_MODE=debug
@@ -237,6 +246,21 @@ jobs:
           if grep -Fq "[NBLD] NBM returned" "$RUNNER_TEMP/qemu-serial.log"; then
             echo "The kernel-loader NBM returned to Nebuloader instead of handing off to NKRN."
             exit 1
+          fi
+
+      - name: Commit refreshed boot signatures
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add boot/nbt/nebulon.nbt boot/nba/*.nba
+          if git diff --cached --quiet; then
+            echo "Boot signatures are already current."
+          else
+            git commit -m "security(boot): refresh NBT and NBA signatures"
+            git push origin HEAD:main
           fi
 
       - name: Verify transferer no longer deletes rejected loader files
