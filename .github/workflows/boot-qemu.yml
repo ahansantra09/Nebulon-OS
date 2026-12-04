@@ -578,7 +578,7 @@ jobs:
             timeout 15s tpm2_pcrread -o "$RUNNER_TEMP/pcr4-after.bin" sha256:4
           cmp "$RUNNER_TEMP/pcr7-before.bin" "$RUNNER_TEMP/pcr7-after.bin"
           test -n "$(od -An -tx1 -v "$RUNNER_TEMP/pcr4-after.bin" | tr -d ' 0\\n')"
-          echo "PCR7 matches the provisioned firmware policy; PCR4 is non-zero after NBM measurement."
+          echo "Host-side PCR readback verified PCR7 matches the provisioned policy and PCR4 is non-zero after NBM measurement."
 
           echo "===== TRANSFERER PE/COFF HEADER ====="
           objdump -p boot/nebuloader/build/BOOTX64.EFI
@@ -595,14 +595,6 @@ jobs:
           grep -Fq "[NBLD] NBM module loaded" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] TPM PCR4 measurement extended" "$RUNNER_TEMP/qemu-serial.log"
 
-          echo "===== vTPM PCR READBACK (VM STILL RUNNING) ====="
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
-            timeout 10s tpm2_pcrread sha256:4 | tee "$RUNNER_TEMP/pcr4.txt"
-          if grep -Eqi '0x0{64}' "$RUNNER_TEMP/pcr4.txt"; then
-            echo "PCR 4 remained all-zero after measured boot."
-            exit 1
-          fi
-
           grep -Fq "Nebulon-OS Kernel v0.1.0" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[KERNEL] entering halt loop" "$RUNNER_TEMP/qemu-serial.log"
           if grep -Fq "[NBLD] NBM returned" "$RUNNER_TEMP/qemu-serial.log"; then
@@ -610,9 +602,6 @@ jobs:
             exit 1
           fi
 
-          kill "$QEMU_PID" 2>/dev/null || true
-          wait "$QEMU_PID" 2>/dev/null || true
-          QEMU_PID=""
 
 
       - name: Package sparse 25 GiB bootable disk image
