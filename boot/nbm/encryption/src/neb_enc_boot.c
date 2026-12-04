@@ -57,9 +57,10 @@ int neb_enc_boot_validate_header(
     if(header->plaintext_size > 64U * 1024U * 1024U)
         return NEB_ENC_BAD_HEADER;
 
-    if(header->file_type != NEB_ENC_FILE_NBM ||
-       header->flags != 0x0001U ||
-       header->reserved != 0)
+    /* This validator is shared by encrypted NBM and EFI Stage-2
+       images. Enforce format-specific file_type/flags in the caller,
+       not here, so NBM policy cannot break Stage-2 decryption. */
+    if(header->reserved != 0)
         return NEB_ENC_BAD_HEADER;
 
     for(i = 0; i < sizeof(header->reserved2); i++)
