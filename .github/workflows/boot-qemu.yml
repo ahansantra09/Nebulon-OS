@@ -204,6 +204,12 @@ jobs:
           nm -u boot/nebuloader/build/nebuloader.so | grep -E "NbmLoadModule|NbmExecuteModule|serial_puts|serial_putc|serial_init|serial_puthex64" && exit 1 || true
           echo "===== NbmLoadModule disassembly ====="
           objdump -d --disassemble=NbmLoadModule boot/nebuloader/build/nebuloader.so | head -n 100
+          echo "===== NBM module entry symbol ====="
+          nm -n boot/nbm/build/obj/Nebulon_OS.elf | grep -E " nbm_main$" || true
+          echo "===== NBM module entry disassembly ====="
+          objdump -d --disassemble=nbm_main boot/nbm/build/obj/Nebulon_OS.elf || true
+          echo "===== NBM module relocations ====="
+          readelf -r boot/nbm/build/obj/Nebulon_OS.elf | head -n 120
 
       - name: Assemble temporary EFI System Partition
         run: |
