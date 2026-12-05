@@ -737,6 +737,57 @@ jobs:
 
 
 
+      - name: Preserve NBM entry-point diagnostics on success or failure
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          OUT="$RUNNER_TEMP/nbm-entry-diagnostics"
+          mkdir -p "$OUT"
+          cp "$RUNNER_TEMP/qemu-serial.log" "$OUT/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/qemu-debug.log" "$OUT/" 2>/dev/null || true
+          cp boot/nbm/build/obj/Nebulon_OS.elf "$OUT/" 2>/dev/null || true
+          cp boot/nbm/build/bin/Nebulon_OS.nbm "$OUT/" 2>/dev/null || true
+          if [[ -s "$OUT/Nebulon_OS.elf" ]]; then
+            nm -n "$OUT/Nebulon_OS.elf" > "$OUT/elf-symbols.txt"
+            readelf -h -S -l "$OUT/Nebulon_OS.elf" > "$OUT/elf-layout.txt"
+            objdump -d --disassemble=nbm_main "$OUT/Nebulon_OS.elf" > "$OUT/nbm-main-disassembly.txt"
+            objdump -d "$OUT/Nebulon_OS.elf" > "$OUT/elf-disassembly.txt"
+          fi
+          if [[ -s "$OUT/Nebulon_OS.nbm" ]]; then
+            python3 - "$OUT/Nebulon_OS.nbm" "$OUT/nbm-header.txt" <<'PY'
+          import struct, sys
+          p, out = sys.argv[1:]
+          b = open(p, "rb").read()
+          if len(b) < 256:
+              raise SystemExit("NBM image shorter than header")
+          entry, base = struct.unpack_from("<QQ", b, 24)
+          count = struct.unpack_from("<I", b, 48)[0]
+          table = struct.unpack_from("<Q", b, 56)[0]
+          lines = [f"file_size={len(b)}", f"entry_offset=0x{entry:x}",
+                   f"preferred_base=0x{base:x}", f"section_count={count}",
+                   f"section_table_offset=0x{table:x}",
+                   f"entry_bytes={b[entry:entry+32].hex()}"]
+          if table + count * 112 <= len(b):
+              for i in range(count):
+                  o = table + i * 112
+                  name = b[o:o+64].split(b"\\0",1)[0].decode("ascii","replace")
+                  typ, flags = struct.unpack_from("<II",b,o+64)
+                  fo, va, fs, ms, al = struct.unpack_from("<QQQQQ",b,o+72)
+                  lines.append(f"section[{i}]={name} type={typ} flags=0x{flags:x} file=0x{fo:x} va=0x{va:x} file_size=0x{fs:x} mem_size=0x{ms:x} align=0x{al:x}")
+          open(out,"w").write("\n".join(lines)+"\n")
+          PY
+          fi
+          find "$OUT" -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+      - name: Upload NBM entry-point diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nebulon-nbm-entry-diagnostics
+          path: ${{ runner.temp }}/nbm-entry-diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Package sparse 25 GiB bootable disk image
         if: success()
         run: |
