@@ -8,6 +8,7 @@ on:
       - main
     paths:
       - "boot/**"
+      - "security/**"
       - "log/**"
       - "kernel/**"
       - "drivers/**"
@@ -57,7 +58,7 @@ jobs:
           SOURCE="security/crypto/verification/src/neb_verify.c"
           check_anchor() {
             local format="$1" symbol="$2"
-            local key="boot/key-management/security/$format/keys/signing.priv.pem"
+            local key="security/key-management/security/$format/keys/signing.priv.pem"
             local derived="$RUNNER_TEMP/$format-derived-pubkey.bin"
             local embedded="$RUNNER_TEMP/$format-embedded-pubkey.bin"
             openssl pkey -in "$key" -pubout -outform DER |
@@ -82,7 +83,7 @@ jobs:
           check_anchor nkrn NKRN_TRUSTED_PUBKEY
 
       - name: Build generic NKRN/NBDRV signing and verification tools
-        run: make -C boot/key-management/security/common all
+        run: make -C security/key-management/security/common all
 
       - name: Build all driver payloads
         run: make -C drivers ROOT="$GITHUB_WORKSPACE" clean all
@@ -96,7 +97,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          KEY="boot/key-management/encryption/nbm/keys/encryption.key"
+          KEY="security/key-management/encryption/nbm/keys/encryption.key"
           NORMAL="boot/nbm/build/bin/Nebulon_OS.nbm"
           RECOVERY="boot/nbm/build/bin/Recovery.nbm"
           TMP="$RUNNER_TEMP/nbm-encryption-tests"
@@ -268,7 +269,7 @@ jobs:
             # Keep the signed NBM payload encrypted at rest on the ESP.
             # The loader now rejects plaintext NBM files unconditionally.
             boot/nbm/build/bin/nbm-encrypt \
-              -key boot/key-management/encryption/nbm/keys/encryption.key \
+              -key security/key-management/encryption/nbm/keys/encryption.key \
               "$NBM_SOURCE" "$ESP/EFI/NEBULON/$NBM_PATH"
             test -s "$ESP/EFI/NEBULON/$NBM_PATH"
             echo "Staged encrypted NBM: EFI/NEBULON/$NBM_PATH"
@@ -281,8 +282,8 @@ jobs:
           boot/nebuloader/build/bin/efi-pack \
             "$RUNNER_TEMP/nebuloader.efi.signed" \
             "$ESP/EFI/NEBULON/nebuloader.efi" \
-            boot/key-management/security/nbm/keys/signing.priv.pem \
-            boot/key-management/encryption/nbm/keys/encryption.key
+            security/key-management/security/nbm/keys/signing.priv.pem \
+            security/key-management/encryption/nbm/keys/encryption.key
           test -s "$ESP/EFI/NEBULON/nebulon.nbt"
           for NBM_PATH in "${NBM_PATHS[@]}"; do
             test -s "$ESP/EFI/NEBULON/$NBM_PATH"
@@ -351,11 +352,11 @@ jobs:
 
           SIGNED_PAYLOADS="$RUNNER_TEMP/nebulon-signed-payloads"
           mkdir -p "$SIGNED_PAYLOADS"
-          boot/key-management/security/common/build/bin/neb-sign-file \
-            --key boot/key-management/security/nkrn/keys/signing.priv.pem \
+          security/key-management/security/common/build/bin/neb-sign-file \
+            --key security/key-management/security/nkrn/keys/signing.priv.pem \
             --input kernel/file/nbkrnl/nbkrnl.nkrn \
             --output "$SIGNED_PAYLOADS/nbkrnl.nkrn" --security-version 1
-          boot/key-management/security/common/build/bin/neb-verify-file \
+          security/key-management/security/common/build/bin/neb-verify-file \
             --format nkrn --input "$SIGNED_PAYLOADS/nbkrnl.nkrn"
 
           shopt -s nullglob
@@ -366,23 +367,23 @@ jobs:
           fi
           for DRIVER in "${DRIVER_SOURCES[@]}"; do
             NAME="$(basename "$DRIVER")"
-            boot/key-management/security/common/build/bin/neb-sign-file \
-              --key boot/key-management/security/nbdrv/keys/signing.priv.pem \
+            security/key-management/security/common/build/bin/neb-sign-file \
+              --key security/key-management/security/nbdrv/keys/signing.priv.pem \
               --input "$DRIVER" --output "$SIGNED_PAYLOADS/$NAME" --security-version 1
-            boot/key-management/security/common/build/bin/neb-verify-file \
+            security/key-management/security/common/build/bin/neb-verify-file \
               --format nbdrv --input "$SIGNED_PAYLOADS/$NAME"
           done
 
           cp "$SIGNED_PAYLOADS/nbkrnl.nkrn" "$RUNNER_TEMP/nbkrnl.tampered.nkrn"
           printf '\\001' | dd of="$RUNNER_TEMP/nbkrnl.tampered.nkrn" bs=1 seek=128 conv=notrunc status=none
-          if boot/key-management/security/common/build/bin/neb-verify-file \
+          if security/key-management/security/common/build/bin/neb-verify-file \
               --format nkrn --input "$RUNNER_TEMP/nbkrnl.tampered.nkrn"; then
             echo "Tampered NKRN unexpectedly verified."
             exit 1
           fi
           cp "$SIGNED_PAYLOADS/nahci.nbdrv" "$RUNNER_TEMP/nahci.tampered.nbdrv"
           printf '\\001' | dd of="$RUNNER_TEMP/nahci.tampered.nbdrv" bs=1 seek=128 conv=notrunc status=none
-          if boot/key-management/security/common/build/bin/neb-verify-file \
+          if security/key-management/security/common/build/bin/neb-verify-file \
               --format nbdrv --input "$RUNNER_TEMP/nahci.tampered.nbdrv"; then
             echo "Tampered NBDRV unexpectedly verified."
             exit 1
@@ -634,8 +635,8 @@ jobs:
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
             timeout 15s tpm2_pcrread -o "$RUNNER_TEMP/pcr7-before.bin" sha256:7
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
-            timeout 30s bash boot/key-management/encryption/nbm/provision-tpm-key.sh \
-              boot/key-management/encryption/nbm/keys/encryption.key
+            timeout 30s bash security/key-management/encryption/nbm/provision-tpm-key.sh \
+              security/key-management/encryption/nbm/keys/encryption.key
           # Clear volatile PCRs but preserve NV storage before firmware reboot.
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
             timeout 10s tpm2_shutdown -c
@@ -852,7 +853,7 @@ jobs:
           p.write_text(text)
           PY
           boot/ncfg/build/bin/mkncfg "$RUNNER_TEMP/boot-recovery.ini" "$RUNNER_TEMP/boot-recovery.ncfg" --mutable Boot.fail
-          boot/ncfg/build/bin/ncfg-sign -in "$RUNNER_TEMP/boot-recovery.ncfg" -key boot/key-management/security/ncfg/keys/signing.priv.pem
+          boot/ncfg/build/bin/ncfg-sign -in "$RUNNER_TEMP/boot-recovery.ncfg" -key security/key-management/security/ncfg/keys/signing.priv.pem
           boot/ncfg/build/bin/ncfg-verify "$RUNNER_TEMP/boot-recovery.ncfg"
 
           # The normal ESP staging tree intentionally contains no mutable

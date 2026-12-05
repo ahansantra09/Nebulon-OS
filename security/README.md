@@ -19,7 +19,7 @@ security/
 
 - `security/crypto/`: shared primitive implementations. Keep these freestanding and independent of UEFI, NBM, the kernel and host tools.
 - `boot/`: boot-chain policy, trust-anchor selection, format-specific verification sequencing, TPM boot integration and boot recovery behavior.
-- `boot/key-management/`: legacy development key-generation/provisioning integration. This remains separate during this migration because it contains format-specific material and tooling; do not copy private keys into this source tree.
+- `security/key-management/`: legacy development key-generation/provisioning integration. This remains separate during this migration because it contains format-specific material and tooling; do not copy private keys into this source tree.
 - Host signing tools remain host-only and must never be linked into EFI runtime images.
 
 ## Security rules
@@ -39,6 +39,7 @@ The existing NBM Makefile currently creates the `libnbmcrypto.a` consumer archiv
 ## Migration status
 
 - [x] Shared Ed25519/SHA verification sources moved from `boot/nbm/security/`.
+- [x] Format-specific key management moved from `boot/key-management/`.
 - [x] Shared AES-256-GCM/HKDF sources moved from `boot/nbm/encryption/`.
 - [x] NBM, Nebuloader, shared verification-tool Makefile and CI paths updated.
 - [ ] Centralize archive production and public API versioning.

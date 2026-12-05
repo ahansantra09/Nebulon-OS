@@ -38,7 +38,7 @@ This project is aiming at strong, reviewable security engineering. It must not c
 3. The NBM loader accepts both NBEN-wrapped and plain NBM files. It decrypts only when the NBEN magic is present. This violates a strict encrypted-only policy.
 4. The current NBM decryption path uses a compile-time embedded master key. Anyone able to extract the boot binary can recover it; encryption with this key does not provide robust confidentiality against an offline attacker.
 5. The current Stage-2 packer and transferer use the same NBM signing trust anchor. A dedicated Stage-2 key identity and rotation policy should be considered before production.
-6. TPM key release uses TPM NV index `0x01800001` with a SHA-256 PCR 7 `POLICYREAD` session. Provisioning is performed on the target machine with `boot/key-management/encryption/nbm/provision-tpm-key.sh`; there is no embedded-key fallback. PCR 7 mismatch, missing TPM, missing NV index, or TPM command failure blocks boot. Firmware/db changes require intentional re-provisioning. TPM provisioning is device-specific; a CI disk image must be provisioned against its own TPM before it can boot.
+6. TPM key release uses TPM NV index `0x01800001` with a SHA-256 PCR 7 `POLICYREAD` session. Provisioning is performed on the target machine with `security/key-management/encryption/nbm/provision-tpm-key.sh`; there is no embedded-key fallback. PCR 7 mismatch, missing TPM, missing NV index, or TPM command failure blocks boot. Firmware/db changes require intentional re-provisioning. TPM provisioning is device-specific; a CI disk image must be provisioned against its own TPM before it can boot.
 7. The boot QEMU workflow currently creates a temporary 256 MiB `nebulon-system.img`; it does not produce the requested 25 GB release/test image artifact.
 8. The boot workflow stages the two NBM files as ordinary `.nbm` files. Because encryption is not mandatory at the loader boundary, the successful QEMU boot does not prove encrypted-NBM boot.
 9. The NBM kernel-loading source must be reviewed for kernel image authentication. This plan does not modify the kernel source tree; any boot-side verification changes must remain under `boot/`.
@@ -76,7 +76,7 @@ First create a stable conceptual separation, then migrate one subsystem at a tim
 - `boot/formats/nbt/`, `boot/formats/ncfg/`, `boot/formats/nba/`, `boot/formats/nbm/`: format parsers, validators, format tools and tests.
 - `boot/crypto/`: shared freestanding cryptographic primitives and host wrappers, separated by target environment.
 - `boot/security/`: trust anchors, signature policy, revocation, key identifiers, security-version policy, TPM interfaces and measured-boot policy.
-- `boot/key-management/`: development-only provisioning tools and non-production test keys. Production private keys must not be stored in Git.
+- `security/key-management/`: development-only provisioning tools and non-production test keys. Production private keys must not be stored in Git.
 - `boot/packaging/`: deterministic ESP/NXFS/GPT image assembly and manifest generation.
 - `boot/tests/`: unit, malformed-input, tamper, rollback, TPM, integration and QEMU tests.
 - Generated outputs stay under each module's `build/` or a single ignored `out/` tree. Never commit generated disk images or private keys as ordinary source assets.

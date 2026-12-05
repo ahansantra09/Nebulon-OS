@@ -12,7 +12,6 @@ boot/
 ├── nbm/              Nebulon Boot Module runtime, loader library, crypto,
 │                     signing/encryption tools and normal/recovery modules
 ├── nba/              Nebulon Boot Animation format, encoder, verifier and assets
-├── key-management/   Boot artifact key-generation/provisioning integration
 ├── gnu-efi/          UEFI headers, libraries and build support
 ├── build/            EFI staging/mount workspace (generated)
 ├── .nba/             Legacy/working animation assets; audit before migration
@@ -22,7 +21,7 @@ boot/
 └── VERSION           Boot subsystem version
 ```
 
-Shared cryptographic source has been moved to `../security/crypto/`. Boot-specific signing, encryption orchestration and key provisioning remain connected through the existing boot Makefiles. Key material is not part of the shared source subsystem.
+Shared cryptographic source and format-specific key-management tooling are owned by the repository-level `security/` subsystem. Boot Makefiles consume those APIs and tools; boot-specific trust decisions and sequencing remain here.
 
 ## Shared security subsystem
 
@@ -33,8 +32,8 @@ The shared security source tree is at the repository root: `security/crypto/veri
 Boot decryption keys are not embedded in the transferer, Nebuloader or crypto library. Before first boot, provision the target TPM from an already booted Linux installation with UEFI Secure Boot enabled:
 
 \`\`\`sh
-sudo boot/key-management/encryption/nbm/provision-tpm-key.sh \
-  boot/key-management/encryption/nbm/keys/encryption.key
+sudo security/key-management/encryption/nbm/provision-tpm-key.sh \
+  security/key-management/encryption/nbm/keys/encryption.key
 \`\`\`
 
 The script stores the 32-byte key in TPM NV index \`0x01800001\`, protected by a SHA-256 PCR 7 policy. The next boot must have the same firmware/Secure Boot measurements. Firmware updates or Secure Boot key/db changes require controlled re-provisioning with \`--replace\`. If TPM key release fails, boot stops; plaintext and embedded-key fallbacks are forbidden. The TPM provisioning script verifies the NBKM key ID before writing the combined key-and-salt payload.
