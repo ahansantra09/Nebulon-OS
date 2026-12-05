@@ -46,7 +46,6 @@ EFI_CFLAGS := \
 -fpic \
 -fshort-wchar \
 -mno-red-zone \
--maccumulate-outgoing-args \
 -fno-stack-protector \
 -fno-stack-check \
 -I$(ROOT)/boot/nbm/include \
