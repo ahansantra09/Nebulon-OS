@@ -6,16 +6,11 @@
  * Recovery.c
  *
  * Purpose:
- * Recovery module that resets the NCFG fail count to 0
- * and performs a cold reset. When the bootloader detects
- * fail >= 3, it boots recovery which:
- *   1. Opens the NCFG file via Context->ncfg_path
- *   2. Verifies NCFG signature (Ed25519)
- *   3. Parses the binary NCFG format
- *   4. Sets the fail key to "0"
- *   5. Recomputes CRC32
- *   6. Writes the file back to disk
- *   7. Cold resets the system
+ * Recovery module that resets the NCFG fail count through the
+ * bootloader-provided persistence callback and performs a cold reset.
+ * The callback uses the already-verified boot volume and mutable NCFG
+ * buffer, recomputes the mutable-region CRC and persists the file before
+ * the system restarts.
  * ============================================================
  */
 
