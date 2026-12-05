@@ -855,16 +855,25 @@ jobs:
           boot/ncfg/build/bin/ncfg-sign -in "$RUNNER_TEMP/boot-recovery.ncfg" -key boot/key-management/security/ncfg/keys/signing.priv.pem
           boot/ncfg/build/bin/ncfg-verify "$RUNNER_TEMP/boot-recovery.ncfg"
 
-          # Replace the primary NCFG on the ESP with the fail-count test file.
+          # The normal ESP staging tree intentionally contains no mutable
+          # per-install configuration. Create the primary NCFG at the exact
+          # GUID-derived path that NcfgGuidToPath() opens at boot.
+          NBT_LIST="$(boot/nbt/build/bin/mknbt list "$RUNNER_TEMP/nebulon-esp/EFI/NEBULON/nebulon.nbt")"
+          ENTRY_GUID="$(printf '%s\\n' "$NBT_LIST" | sed -n 's/^ID   : //p' | head -n 1)"
+          if [[ ! "$ENTRY_GUID" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]; then
+            echo "Could not obtain a valid primary NBT entry GUID: $ENTRY_GUID"
+            printf '%s\\n' "$NBT_LIST"
+            exit 1
+          fi
+          NCFG_DIR="$MNT/EFI/NEBULON/Configuration"
+          NCFG_PATH="$NCFG_DIR/{$ENTRY_GUID}.ncfg"
           LOOP_DEV="$(sudo losetup --find --show --partscan "$IMG")"
           mkdir -p "$MNT"
           sudo mount "${LOOP_DEV}p1" "$MNT"
-          mapfile -t NCFG_FILES < <(find "$MNT/EFI/NEBULON/Configuration" -maxdepth 1 -type f -name '*.ncfg')
-          if [[ "${#NCFG_FILES[@]}" -ne 1 ]]; then
-            echo "Expected exactly one primary NCFG file; found ${#NCFG_FILES[@]}"
-            exit 1
-          fi
-          sudo cp "$RUNNER_TEMP/boot-recovery.ncfg" "${NCFG_FILES[0]}"
+          sudo mkdir -p "$NCFG_DIR"
+          sudo cp "$RUNNER_TEMP/boot-recovery.ncfg" "$NCFG_PATH"
+          sudo test -s "$NCFG_PATH"
+          boot/ncfg/build/bin/ncfg-verify "$NCFG_PATH"
           sync
           sudo umount "$MNT"
           sudo losetup -d "$LOOP_DEV"
@@ -941,12 +950,11 @@ jobs:
           wait "$SWTPM_PID" 2>/dev/null || true
           SWTPM_PID=""
 
-          # The reboot must leave a valid signed NCFG with fail=0.
+          # Verify the same GUID-addressed NCFG after the cold reboot.
           LOOP_DEV="$(sudo losetup --find --show --partscan "$IMG")"
           sudo mount "${LOOP_DEV}p1" "$MNT"
-          mapfile -t NCFG_FILES < <(find "$MNT/EFI/NEBULON/Configuration" -maxdepth 1 -type f -name '*.ncfg')
-          [[ "${#NCFG_FILES[@]}" -eq 1 ]]
-          CFG_FILE="${NCFG_FILES[0]}"
+          CFG_FILE="$NCFG_PATH"
+          [[ -s "$CFG_FILE" ]]
           boot/ncfg/build/bin/ncfg-verify "$CFG_FILE"
           FAIL_VALUE="$(boot/ncfg/build/bin/ncfg-edit "$CFG_FILE" get Boot fail)"
           printf '%s\n' "$FAIL_VALUE"
