@@ -1035,9 +1035,18 @@ static uint32_t nxfs_boot_parse_data_runs(
             uint64_t raw = 0;
             for (uint8_t i = 0; i < off_bytes; i++)
                 raw |= (uint64_t)run_data[pos + i] << (i * 8);
-            /* Sign-extend */
-            if (raw & ((uint64_t)1 << (off_bytes * 8 - 1)))
-                raw |= ~(((uint64_t)1 << (off_bytes * 8)) - 1);
+            /*
+             * Sign-extend only widths smaller than the destination.
+             * A full-width (8-byte) offset is already represented as
+             * a complete two's-complement uint64_t bit pattern; shifting
+             * by 64 is undefined in C and can compile into a trap.
+             */
+            if (off_bytes < sizeof(raw)) {
+                uint32_t bits = (uint32_t)off_bytes * 8U;
+                uint64_t sign_bit = UINT64_C(1) << (bits - 1U);
+                if (raw & sign_bit)
+                    raw |= UINT64_MAX << bits;
+            }
             off = (int64_t)raw;
         }
         pos += off_bytes;
