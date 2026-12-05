@@ -1,7 +1,7 @@
 # Nebulon Boot Module (NBM) Master Specification
 
-**Version:** 2.3.1.2
-**Date:** 2026-10-13
+**Version:** 2.3.1.3
+**Date:** 2026-12-05
 **Classification:** INTERNAL
 
 ---
@@ -122,6 +122,26 @@ The internal `NBM_SIGNATURE` and the external `NEB_SIG_BLOCK` are
 `version_major`/`version_minor` are stamped from `NBM_VERSION_MAJOR` /
 `NBM_VERSION_MINOR` in `include/nbm_types.h`. The loader rejects any image
 whose `version_major` differs (`NBM_ERROR_UNSUPPORTED_VERSION`).
+
+### Host ELF input and load model
+
+Boot-executable NBM modules are built from **ELF64 x86-64 ET_DYN**
+position-independent images using `-fPIC -shared -Bsymbolic`. A fixed-address
+`ET_EXEC` image is not a valid load-anywhere NBM module. The CI build checks
+that the boot NBM is `ET_DYN` and has no dynamic relocation records.
+
+`entry_point` is an offset within the NBM image. `preferred_base` is a
+64-bit load-bias value, not a firmware allocation address; it is interpreted
+with modulo-(2^{64}) arithmetic and may encode a negative two's-complement
+bias when the ELF's lowest virtual address is below the NBM image's first
+section-data offset. The loader computes the slide using the same unsigned
+64-bit arithmetic.
+
+PC-relative references within one image are invariant under a uniform load
+slide and must not be adjusted as absolute pointers. Supported absolute and
+relative relocation types are recorded in the NBM relocation table. An input
+relocation type that the builder cannot represent must fail the build; it
+must never be silently discarded.
 
 ## 1.4 Section Descriptor (112 bytes)
 
@@ -329,12 +349,30 @@ with `NBM_ERROR_SIGNATURE`.
 
 ## 1.15 Runtime Context
 
+**Runtime ABI revision: 2.3.1.3.** Stage-2 Nebuloader and every NBM module
+must be built against the same `nbm_context.h`; this runtime ABI revision is
+independent of the on-disk NBM format version.
+
 ```c
+typedef EFI_STATUS (*NBM_NCFG_SET_FAIL_COUNT_FN)(
+    EFI_FILE_PROTOCOL *root,
+    const uint8_t *entry_id,
+    void *ncfg_buffer,
+    uint32_t ncfg_size,
+    uint32_t fail_count
+);
+
 typedef struct {
     EFI_HANDLE       ImageHandle;
     EFI_SYSTEM_TABLE *SystemTable;
     uint8_t          entry_id[16];
     CHAR16           ncfg_path[128];
+
+    EFI_FILE_PROTOCOL *NcfgRoot;
+    void              *ncfg_buffer;
+    uint32_t           ncfg_size;
+    NBM_NCFG_SET_FAIL_COUNT_FN NcfgSetFailCount;
+
     NVTX_LOG_FN      NvtxLog;
     NVTX_LOGFAIL_FN  NvtxLogFail;
     NVTX_SHUTDOWN_FN NvtxShutdown;
@@ -347,8 +385,23 @@ This is the only parameter passed to a module's entry point:
 typedef EFI_STATUS (*NBM_ENTRY_POINT)(NBM_CONTEXT *Context);
 ```
 
-`ExitBootServices()` is performed by the NBM module itself when it is ready.
-All `NVTX_*` pointers are `NULL` when NVTX is unavailable.
+The NCFG root, buffer, size and callback are valid only while UEFI Boot
+Services remain active. The callback updates the mutable failure counter,
+recomputes the NCFG mutable-region checksum and durably writes the signed
+configuration through the already-open boot-volume root. It is a Stage-2
+service pointer using the module's normal C calling convention; it is not an
+EFIAPI function pointer.
+
+The normal boot NBM must verify NCFG and call `NcfgSetFailCount(..., 0)`
+after all boot payloads have been verified and loaded, but **before** its
+final `GetMemoryMap()` / `ExitBootServices()` sequence. This marks the boot
+successful only when the kernel handoff is ready. The Recovery NBM must use
+the same callback and persist the reset before requesting a cold reboot.
+Failure to persist the reset aborts the handoff/recovery rather than silently
+clearing the counter.
+
+All `NVTX_*` pointers are `NULL` when NVTX is unavailable. Modules must
+flush NVTX with `NvtxShutdown` before a recovery-triggered cold reset.
 
 ## 1.16 Loader API
 
