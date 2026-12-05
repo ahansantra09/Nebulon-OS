@@ -363,7 +363,9 @@ other_key_path(char *dst, size_t dst_size, const char *fmt,
     char *p;
 
     snprintf(base, sizeof(base), "%s/signing.%s", NBA_SECKEYDIR, file);
-    p = strstr(base, marker);
+    p = NULL;
+    for(char *q = base; (q = strstr(q, marker)) != NULL; ++q)
+        p = q;
     if (p != NULL) {
         snprintf(dst, dst_size, "%.*s/security/%s/keys/signing.%s",
                  (int)(p - base), base, fmt, file);
