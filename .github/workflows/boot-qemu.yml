@@ -229,6 +229,12 @@ jobs:
           FAULT_NUM=$((FAULT_VA))
           objdump -d --start-address="$((FAULT_NUM - 16))" --stop-address="$((FAULT_NUM + 48))" boot/nbm/build/obj/Nebulon_OS.elf || true
           nm -n boot/nbm/build/obj/Nebulon_OS.elf | awk -v a="$(printf '%016x' "$FAULT_NUM")" '$1 <= a { last=$0 } END { print "nearest_symbol:", last }'
+          echo "===== Relevant NBM verifier symbols ====="
+          nm -n boot/nbm/build/obj/Nebulon_OS.elf | grep -E "nbm_verify_payload|neb_verify_nkrn|verify_sig_block|nxfs_boot_parse_data_runs" || true
+          echo "===== NBM payload verifier disassembly ====="
+          objdump -d --disassemble=nbm_verify_payload boot/nbm/build/obj/Nebulon_OS.elf || true
+          echo "===== NKRN verifier disassembly ====="
+          objdump -d --disassemble=neb_verify_nkrn boot/nbm/build/obj/Nebulon_OS.elf || true
 
       - name: Assemble temporary EFI System Partition
         run: |
