@@ -2011,9 +2011,10 @@ nbm_main(
     NKRN_DRIVER_ENTRY *driver_list = NULL;
     uint32_t driver_list_count = 0;
 
-    /* Static save area for driver metadata — survives pool corruption */
+    /* Static staging area; final list is copied to EfiLoaderData below. */
     static NKRN_DRIVER_ENTRY saved_drivers[MAX_DRIVER_LIST_ENTRIES];
     uint32_t saved_driver_count = 0;
+    NKRN_DRIVER_ENTRY *persistent_driver_list = NULL;
 
     driver_list = (NKRN_DRIVER_ENTRY *)efi_alloc_pool(
         BS, sizeof(NKRN_DRIVER_ENTRY) * MAX_DRIVER_LIST_ENTRIES);
@@ -2125,6 +2126,11 @@ nbm_main(
     } else {
     }
 
+    /* The temporary pool array is no longer needed after metadata staging. */
+    if (driver_list != NULL) {
+        efi_free_pool(BS, driver_list);
+        driver_list = NULL;
+    }
 
     /*
      * =====================================================
@@ -2153,31 +2159,56 @@ nbm_main(
         drv_blob = efi_alloc_loader_data(BS, (UINTN)total_drv_size);
     }
 
-    if (drv_blob) {
+    if (total_drv_size > 0 && drv_blob == NULL) {
+        NB_LOGFAIL("NBM0030", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm",
+                   "driver_migrate", "Unable to reserve persistent driver storage",
+                   EFI_OUT_OF_RESOURCES);
+        return EFI_OUT_OF_RESOURCES;
+    }
 
-        /* Copy each extra driver into the blob, update saved addresses */
+    if (drv_blob != NULL) {
         uint64_t blob_offset = 0;
         for (uint32_t d = 0; d < saved_driver_count; d++) {
             if (saved_drivers[d].address != 0 && saved_drivers[d].size > 0) {
                 uint8_t *dst = (uint8_t *)drv_blob + blob_offset;
-                uint8_t *src = (uint8_t *)(uintptr_t)saved_drivers[d].address;
+                void *original = (void *)(uintptr_t)saved_drivers[d].address;
+                const uint8_t *src = (const uint8_t *)original;
                 for (uint64_t i = 0; i < saved_drivers[d].size; i++)
                     dst[i] = src[i];
                 saved_drivers[d].address = (uint64_t)(uintptr_t)dst;
                 blob_offset += saved_drivers[d].size;
+                efi_free_pool(BS, original);
             }
         }
 
-        /* Copy nxfs.nbdrv blob too (also EfiBootServicesData) */
         if (NxfsDrvBuffer != NULL && NxfsDrvFileSize > 0) {
+            void *original = NxfsDrvBuffer;
             uint8_t *dst = (uint8_t *)drv_blob + blob_offset;
-            uint8_t *src = (uint8_t *)NxfsDrvBuffer;
+            const uint8_t *src = (const uint8_t *)original;
             for (uint64_t i = 0; i < NxfsDrvFileSize; i++)
                 dst[i] = src[i];
             NxfsDrvBuffer = (void *)dst;
+            efi_free_pool(BS, original);
+        }
+    }
+
+    /*
+     * Driver metadata must also survive ExitBootServices. Do not place
+     * 24 entries (24 * 72 bytes) inside NKRN_BOOT_CONTEXT.reserved[224].
+     * Give the kernel a dedicated EfiLoaderData array instead.
+     */
+    if (saved_driver_count > 0) {
+        UINTN list_bytes = (UINTN)saved_driver_count * sizeof(NKRN_DRIVER_ENTRY);
+        persistent_driver_list = (NKRN_DRIVER_ENTRY *)efi_alloc_loader_data(BS, list_bytes);
+        if (persistent_driver_list == NULL) {
+            NB_LOGFAIL("NBM0031", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm",
+                       "driver_migrate", "Unable to reserve persistent driver list",
+                       EFI_OUT_OF_RESOURCES);
+            return EFI_OUT_OF_RESOURCES;
         }
 
-    } else {
+        for (uint32_t d = 0; d < saved_driver_count; d++)
+            persistent_driver_list[d] = saved_drivers[d];
     }
 
 
@@ -2481,6 +2512,7 @@ nbm_main(
      */
 
     NKRN_BOOT_CONTEXT BootContext;
+    memset(&BootContext, 0, sizeof(BootContext));
 
     BootContext.memory_map          = memory_map_buffer;
     BootContext.memory_map_entries  = MemoryMapSize / DescriptorSize;
@@ -2498,18 +2530,9 @@ nbm_main(
     BootContext.nxfs_nbdrv_address  = (UINT64)(uintptr_t)NxfsDrvBuffer;
     BootContext.nxfs_nbdrv_size     = NxfsDrvFileSize;
 
-    /* Store driver list entries in BootContext.reserved[] (already migrated) */
-    {
-        NKRN_DRIVER_ENTRY *ctx_entries = (NKRN_DRIVER_ENTRY *)&BootContext.reserved[0];
-        for (uint32_t d = 0; d < saved_driver_count; d++) {
-            ctx_entries[d].address = saved_drivers[d].address;
-            ctx_entries[d].size = saved_drivers[d].size;
-            for (int c = 0; c < 56; c++)
-                ctx_entries[d].name[c] = saved_drivers[d].name[c];
-        }
-        BootContext.driver_list_address = (uint64_t)(uintptr_t)ctx_entries;
-        BootContext.driver_list_count = (uint64_t)saved_driver_count;
-    }
+    BootContext.driver_list_address =
+        (uint64_t)(uintptr_t)persistent_driver_list;
+    BootContext.driver_list_count = (uint64_t)saved_driver_count;
 
     NB_LOG("NBM0028", NVTX_SEVERITY_INFO, "NBM_", "nbm", "boot_ctx",
            "Boot context built");
