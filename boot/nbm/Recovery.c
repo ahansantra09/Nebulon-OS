@@ -131,6 +131,9 @@ nbm_main(
 
     efi_print(ST, L"  Fail count reset and persisted. Rebooting...\r\n");
 
+    if (Context->NvtxShutdown != NULL)
+        Context->NvtxShutdown();
+
     /*
      * Cold reset the system
      */
