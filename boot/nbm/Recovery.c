@@ -135,7 +135,9 @@ nbm_main(
         Context->NvtxShutdown();
 
     /*
-     * Cold reset the system
+     * Cold reset the system. EFI_RESET_TYPE is an enum whose
+     * EfiResetCold value is zero; passing an arbitrary integer
+     * causes firmware to reject ResetSystem and return to this module.
      */
     {
         EFI_RUNTIME_SERVICES *RT = ST->RuntimeServices;
@@ -144,14 +146,14 @@ nbm_main(
         nebuloader_call_efi(
             (void *)fn,
             4,
-            4,          /* EfiResetCold */
-            0,          /* EFI_SUCCESS */
+            EfiResetCold,
+            EFI_SUCCESS,
             (UINTN)0,
             (void *)0
         );
     }
 
-    /* Fallback: halt */
+    /* ResetSystem should not return. Halt safely if firmware does. */
     for(;;)
     {
         __asm__ __volatile__("hlt");
