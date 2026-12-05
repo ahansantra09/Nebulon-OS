@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SOURCE="boot/nbm/security/src/neb_verify.c"
+          SOURCE="security/crypto/verification/src/neb_verify.c"
           check_anchor() {
             local format="$1" symbol="$2"
             local key="boot/key-management/security/$format/keys/signing.priv.pem"

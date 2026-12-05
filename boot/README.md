@@ -1,6 +1,6 @@
 # Boot Subsystem
 
-This directory contains the UEFI boot chain, boot formats, boot-time crypto, key-management tooling, build rules and boot specifications.
+This directory contains the UEFI boot chain, boot formats, boot-specific policy/orchestration, build rules and boot specifications. Shared cryptographic implementations are owned by the repository-level `security/` subsystem.
 
 ## Current source layout
 
@@ -12,7 +12,7 @@ boot/
 ├── nbm/              Nebulon Boot Module runtime, loader library, crypto,
 │                     signing/encryption tools and normal/recovery modules
 ├── nba/              Nebulon Boot Animation format, encoder, verifier and assets
-├── key-management/   Development key-generation and key-scanning utilities
+├── key-management/   Boot artifact key-generation/provisioning integration
 ├── gnu-efi/          UEFI headers, libraries and build support
 ├── build/            EFI staging/mount workspace (generated)
 ├── .nba/             Legacy/working animation assets; audit before migration
@@ -22,7 +22,11 @@ boot/
 └── VERSION           Boot subsystem version
 ```
 
-The exact source layout is intentionally retained for now. Makefiles refer to these paths, and moving them before adding compatibility targets would risk breaking the currently passing boot pipeline.
+Shared cryptographic source has been moved to `../security/crypto/`. Boot-specific signing, encryption orchestration and key provisioning remain connected through the existing boot Makefiles. Key material is not part of the shared source subsystem.
+
+## Shared security subsystem
+
+The shared security source tree is at the repository root: `security/crypto/verification/` and `security/crypto/encryption/`. Boot consumers link the shared implementations; boot components own only boot-specific trust decisions and sequencing. See `../security/README.md`.
 
 ## TPM key provisioning
 

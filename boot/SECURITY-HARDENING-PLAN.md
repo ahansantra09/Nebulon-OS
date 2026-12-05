@@ -26,7 +26,7 @@ This project is aiming at strong, reviewable security engineering. It must not c
 - The transferer is built from `boot/nebuloader/core/transferer.c` into `boot/nebuloader/build/BOOTX64.EFI`.
 - The transferer reads the Stage-2 payload, validates its NBEN header, decrypts it with AES-256-GCM, verifies the detached Ed25519 signature using the NBM trust anchor, and only then calls UEFI `LoadImage`.
 - The Stage-2 packer is `boot/nebuloader/tools/efi_pack.c`. It signs the raw PE/COFF image and encrypts the signed bytes.
-- Boot-time crypto is currently shared from `boot/nbm/security/` and `boot/nbm/encryption/`, built as `libnbmcrypto.a`.
+- Boot-time crypto is currently shared from `security/crypto/verification/` and `security/crypto/encryption/`, built as `libnbmcrypto.a`.
 - Nebuloader verifies NBT, NCFG, NBA, and NBM signatures with format-specific embedded public keys.
 - NCFG and NBA are currently sign-only formats. NCFG's mutable boot-failure field is intentionally outside the signed region; this needs a separate replay/rollback review.
 - NBM host tools include `nbm-encrypt` and `nbm-decrypt`.

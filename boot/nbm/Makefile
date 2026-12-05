@@ -50,8 +50,8 @@ EFI_CFLAGS := \
 -fno-stack-check \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/gnu-efi/inc \
--I$(ROOT)/boot/nbm/security/include \
--I$(ROOT)/boot/nbm/encryption/include
+-I$(ROOT)/security/crypto/verification/include \
+-I$(ROOT)/security/crypto/encryption/include
 
 
 
@@ -70,8 +70,8 @@ HOST_CFLAGS := \
 -MP \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/gnu-efi/inc \
--I$(ROOT)/boot/nbm/security/include \
--I$(ROOT)/boot/nbm/encryption/include \
+-I$(ROOT)/security/crypto/verification/include \
+-I$(ROOT)/security/crypto/encryption/include \
 -I$(ROOT)/boot/nbm/tools/common/include/security \
 -I$(ROOT)/boot/nbm/tools/common/include/encryption \
 -I$(ROOT)/boot/nbm/tools/common/include/host
@@ -107,7 +107,7 @@ NBM_MODULE_CFLAGS := \
 -fPIC \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/gnu-efi/inc \
--I$(ROOT)/boot/nbm/security/include \
+-I$(ROOT)/security/crypto/verification/include \
 -I$(ROOT)/drivers/nbdrv/include
 
 ifeq ($(BUILD_MODE),debug)
@@ -167,8 +167,8 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 # The flags are freestanding-safe, so this one archive links into
 # both host executables and EFI images.
 
-SEC_DIR := $(ROOT)/boot/nbm/security
-ENC_DIR := $(ROOT)/boot/nbm/encryption
+SEC_DIR := $(ROOT)/security/crypto/verification
+ENC_DIR := $(ROOT)/security/crypto/encryption
 
 CRYPTO_SRC := \
 $(SEC_DIR)/src/ed25519.c \

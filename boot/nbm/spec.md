@@ -13,10 +13,10 @@ This file is the **single authoritative specification** for everything under
 
 | Superseded file | Absorbed into |
 |-----------------|---------------|
-| `boot/nbm/security/host/spec.md` | Part 2 |
-| `boot/nbm/security/host/spec/SECURITY-SPEC.md` | Part 2 |
-| `boot/nbm/encryption/host/spec.md` | Part 3 |
-| `boot/nbm/encryption/guidelines.md` | Part 4 |
+| `security/crypto/verification/host/spec.md` | Part 2 |
+| `security/crypto/verification/host/spec/SECURITY-SPEC.md` | Part 2 |
+| `security/crypto/encryption/host/spec.md` | Part 3 |
+| `security/crypto/encryption/guidelines.md` | Part 4 |
 
 ### What NBM is — and is not
 
@@ -38,8 +38,8 @@ This file is the **single authoritative specification** for everything under
 | Part | Subject | Lives in |
 |------|---------|----------|
 | **1** | Container format, loader API, `mknbm` | `boot/nbm/` |
-| **2** | Signing, verification, keys, anti-rollback | `boot/nbm/security/` |
-| **3** | Encryption, key derivation, keyfiles | `boot/nbm/encryption/` |
+| **2** | Signing, verification, keys, anti-rollback | `security/crypto/verification/` |
+| **3** | Encryption, key derivation, keyfiles | `security/crypto/encryption/` |
 | **4** | Build → deploy → sign → test workflow | `boot/nbm/Makefile`, `boot/nbm/tools/` |
 
 ### Revision history
@@ -754,9 +754,9 @@ pair lives in `security/nbt/`, keyed by format like everything
 else). See `boot/key-management/README.md`.
 
 The Ed25519 public half must equal the bootloader's embedded `TRUSTED_PUBKEY`
-(`boot/nbm/security/src/neb_verify.c`); `make -C boot/nbm test` asserts this
+(`security/crypto/verification/src/neb_verify.c`); `make -C boot/nbm test` asserts this
 invariant on every run. The AES master key is mirrored into
-`boot/nbm/encryption/include/neb_enc_key.h` for the bootloader's decrypt path.
+`security/crypto/encryption/include/neb_enc_key.h` for the bootloader's decrypt path.
 
 `boot/nebuloader/Makefile` runs `scan-keys`
 (`tools/scan_private_key.sh`) to assert no private key has

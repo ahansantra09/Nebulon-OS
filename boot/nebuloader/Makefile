@@ -75,8 +75,8 @@ NBM_INC    := $(ROOT)/boot/nbm/include
 NCFG_INC   := $(ROOT)/boot/ncfg/include
 NVTX_INC   := $(ROOT)/log/include
 NBA_INC    := $(ROOT)/boot/nba/include
-SECURITY_INC := $(ROOT)/boot/nbm/security/include
-BOOT_ENC_INC := $(ROOT)/boot/nbm/encryption/include
+SECURITY_INC := $(ROOT)/security/crypto/verification/include
+BOOT_ENC_INC := $(ROOT)/security/crypto/encryption/include
 
 
 CFLAGS := \
@@ -169,14 +169,15 @@ INFLATE_OBJ  := $(OBJ_DIR)/inflate.o
 # one build rule, no duplicate symbols.
 
 CRYPTO_SRC_DIR := $(ROOT)/boot/nbm
+SECURITY_SRC_DIR := $(ROOT)/security/crypto
 CRYPTO_LIB     := $(CRYPTO_SRC_DIR)/build/lib/libnbmcrypto.a
 
 CRYPTO_DEPS := \
-$(wildcard $(CRYPTO_SRC_DIR)/security/src/*.c) \
-$(wildcard $(CRYPTO_SRC_DIR)/security/src/*.h) \
-$(wildcard $(CRYPTO_SRC_DIR)/security/include/*.h) \
-$(wildcard $(CRYPTO_SRC_DIR)/encryption/*.c) \
-$(wildcard $(CRYPTO_SRC_DIR)/encryption/*.h) \
+$(wildcard $(SECURITY_SRC_DIR)/verification/src/*.c) \
+$(wildcard $(SECURITY_SRC_DIR)/verification/src/*.h) \
+$(wildcard $(SECURITY_SRC_DIR)/verification/include/*.h) \
+$(wildcard $(SECURITY_SRC_DIR)/encryption/src/*.c) \
+$(wildcard $(SECURITY_SRC_DIR)/encryption/include/*.h) \
 $(CRYPTO_SRC_DIR)/Makefile
 
 # Recurse only when a crypto source/header actually changes; the
