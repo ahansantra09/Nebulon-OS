@@ -2108,13 +2108,15 @@ nbm_main(
             }
 
 
-            /* Populate driver list entry */
+            /* Populate a fully initialized driver list entry. */
             NKRN_DRIVER_ENTRY *entry = &driver_list[driver_list_count];
+            for (uint32_t c = 0; c < sizeof(entry->name); c++)
+                entry->name[c] = '\0';
             entry->address = (uint64_t)(uintptr_t)drv_buffer;
             entry->size = drv_size;
-            for (uint32_t c = 0; c < 55 && drv_names[d][c]; c++)
+            for (uint32_t c = 0; c < sizeof(entry->name) - 1 &&
+                                 drv_names[d][c]; c++)
                 entry->name[c] = drv_names[d][c];
-            entry->name[55] = '\0';
 
             /* Also save to static storage (pool may corrupt driver_list) */
             saved_drivers[saved_driver_count] = *entry;
