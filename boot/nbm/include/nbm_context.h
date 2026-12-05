@@ -13,7 +13,7 @@
  * Passed to every NBM module.
  *
  * Specification:
- * NBM v2.3.1.2
+ * NBM v2.3.1.3
  * ============================================================
  */
 
@@ -58,6 +58,13 @@ typedef void (*NVTX_LOGFAIL_FN)(
 typedef void (*NVTX_SHUTDOWN_FN)(void);
 typedef EFI_STATUS (*NBM_TPM_ENFORCE_VERSION_FN)(uint16_t security_version);
 typedef EFI_STATUS (*NBM_TPM_MEASURE_IMAGE_FN)(const void *image, uint64_t image_size, const char *description);
+typedef EFI_STATUS (*NBM_NCFG_SET_FAIL_COUNT_FN)(
+    EFI_FILE_PROTOCOL *root,
+    const uint8_t *entry_id,
+    void *ncfg_buffer,
+    uint32_t ncfg_size,
+    uint32_t fail_count
+);
 
 
 /*
@@ -113,6 +120,17 @@ typedef struct
      * Empty string if no NCFG was loaded.
      */
     CHAR16 ncfg_path[128];
+
+    /*
+     * NCFG persistence services. The root handle, signed/mutable NCFG
+     * buffer and callback remain valid until ExitBootServices. Modules
+     * must reset the failure counter through this callback before the
+     * final memory-map query; they must not perform UEFI file I/O after it.
+     */
+    EFI_FILE_PROTOCOL *NcfgRoot;
+    void *ncfg_buffer;
+    uint32_t ncfg_size;
+    NBM_NCFG_SET_FAIL_COUNT_FN NcfgSetFailCount;
 
 
     /*
