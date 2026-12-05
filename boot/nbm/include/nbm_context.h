@@ -143,14 +143,14 @@ typedef struct
  */
 
 /*
- * NBM entry points execute with the UEFI Microsoft x64 ABI, just like
- * the EFIAPI-qualified nbm_main() implementations. Keep the calling
- * convention on the function-pointer type so nbm_execute() emits the
- * correct register/stack argument layout at the module handoff.
+ * NBM entry points use the Nebulon module ABI: the x86_64 System V
+ * calling convention shared by the freestanding module and libnbm.
+ * They are not firmware entry points; UEFI services are invoked via
+ * the explicit wrapper layer in uefi_wrap.S.
  */
 typedef
 EFI_STATUS
-(EFIAPI *NBM_ENTRY_POINT)
+(*NBM_ENTRY_POINT)
 (
     NBM_CONTEXT *Context
 );
