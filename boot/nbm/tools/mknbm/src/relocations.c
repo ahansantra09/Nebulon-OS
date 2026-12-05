@@ -132,7 +132,27 @@ convert_relocation_type(
 
 
 
+        /*
+         * PC-relative references between locations in the same
+         * NBM image are invariant under a uniform load slide:
+         *
+         *   (S + Delta) + A - (P + Delta) == S + A - P
+         *
+         * Applying the image delta to the encoded displacement
+         * corrupts calls/branches and can redirect execution into
+         * the middle of an instruction. Do not emit a relocation
+         * for R_X86_64_PC32.
+         */
         case R_X86_64_PC32:
+
+            return NBM_RELOC_NONE;
+
+
+        /*
+         * R_X86_64_32 stores an absolute 32-bit address. Unlike
+         * PC32, it must be adjusted by the image load delta.
+         */
+        case R_X86_64_32:
 
             return NBM_RELOC_RELATIVE32;
 
