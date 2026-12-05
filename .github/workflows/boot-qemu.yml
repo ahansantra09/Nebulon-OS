@@ -764,7 +764,7 @@ jobs:
               "nvirtioscsi", "nstorport", "nvolmgr", "nvolsnap", "nata",
           }
 
-          m = re.search(r"^\\[BOOT\\] driver_list=0x([0-9A-Fa-f]+) count=(\\d+)\\s*$", text, re.M)
+          m = re.search(r"^\[BOOT\] driver_list=0x([0-9A-Fa-f]+) count=(\d+)\s*$", text, re.M)
           if not m:
               raise SystemExit("Kernel did not report the persistent driver-list pointer")
           address, count = int(m.group(1), 16), int(m.group(2))
@@ -774,7 +774,7 @@ jobs:
           lines = [line for line in text.splitlines() if "boot driver:" in line]
           found = []
           for line in lines:
-              item = re.search(r"boot driver:\\s+([a-z0-9]+)\\s+addr=(0x[0-9A-Fa-f]+)\\s+size=(0x[0-9A-Fa-f]+)\\s*$", line)
+              item = re.search(r"boot driver:\s+([a-z0-9]+)\s+addr=(0x[0-9A-Fa-f]+)\s+size=(0x[0-9A-Fa-f]+)\s*$", line)
               if not item:
                   raise SystemExit("Driver entry contains malformed or uninitialized name padding: " + repr(line))
               name, driver_address, size = item.groups()
@@ -784,11 +784,11 @@ jobs:
 
           if len(found) != 24 or set(found) != expected:
               raise SystemExit(f"Expected 24 distinct boot drivers; got {len(found)}: {found}")
-          if not re.search(r"Total drivers loaded:\\s*24", text):
+          if not re.search(r"Total drivers loaded:\s*24", text):
               raise SystemExit("Kernel did not load all 24 boot drivers")
-          if not re.search(r"Verify pass:\\s*24\\s+fail:\\s*0", text):
+          if not re.search(r"Verify pass:\s*24\s+fail:\s*0", text):
               raise SystemExit("Kernel driver verification did not report 24 passes and zero failures")
-          if not re.search(r"PnP nodes:\\s*24", text) or not re.search(r"Device objects:\\s*24", text):
+          if not re.search(r"PnP nodes:\s*24", text) or not re.search(r"Device objects:\s*24", text):
               raise SystemExit("Kernel did not register all 24 driver/PnP devices")
           print(f"Verified relocatable NBM, {count} persistent driver entries, 24 loaded drivers, 24 PnP nodes and 24 device objects.")
           PY
