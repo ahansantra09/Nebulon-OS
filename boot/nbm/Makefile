@@ -83,6 +83,12 @@ HOST_CFLAGS := \
 # Used by Nebulon_OS.c and Recovery.c
 # ============================================================
 
+# NBM modules are loaded at arbitrary physical addresses. Link them as
+# self-contained shared ELF images so the builder retains SHT_RELA
+# records and the runtime loader can rebase absolute data/function
+# pointers. A fixed-address ET_EXEC silently loses these relocations.
+NBM_LINK_FLAGS := -shared -Bsymbolic --no-undefined -Ttext=0x100000 -e nbm_main
+
 NBM_MODULE_CFLAGS := \
 -ffreestanding \
 -fno-stack-protector \
@@ -98,8 +104,7 @@ NBM_MODULE_CFLAGS := \
 -fno-exceptions \
 -fno-plt \
 -fcf-protection=none \
--fno-pie \
--fpic \
+-fPIC \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/gnu-efi/inc \
 -I$(ROOT)/boot/nbm/security/include \
@@ -724,7 +729,7 @@ $(OBJ_DIR)/%.o: $(ROOT)/boot/nbm/%.c
 	gcc $(NBM_MODULE_CFLAGS) -c $< -o $@
 
 $(OBJ_DIR)/%.elf: $(OBJ_DIR)/%.o $(OBJ_DIR)/uefi_wrap.o
-	ld -Ttext=0x100000 -e nbm_main $^ -o $@
+	$(LD) $(NBM_LINK_FLAGS) $^ -o $@
 
 # Explicit rule (mirroring Recovery.elf below) so Nebulon_OS.elf is never
 # an implicit-chain intermediate: make must rebuild it when it is missing
@@ -732,7 +737,7 @@ $(OBJ_DIR)/%.elf: $(OBJ_DIR)/%.o $(OBJ_DIR)/uefi_wrap.o
 # skipping the whole chain and shipping a stale .nbm. The link inputs are
 # identical to the generic pattern rule above.
 $(OBJ_DIR)/Nebulon_OS.elf: $(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB)
-	ld -Ttext=0x100000 -e nbm_main \
+	$(LD) $(NBM_LINK_FLAGS) \
 		$(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB) \
 		-o $@
 
@@ -747,7 +752,7 @@ $(OBJ_DIR)/libc_shim.o: $(ROOT)/boot/nbm/libc_shim.c
 # shared libnbmcrypto.a built right here, so there is no cross-module
 # ordering constraint and no staleness window.
 $(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB)
-	ld -Ttext=0x100000 -e nbm_main \
+	$(LD) $(NBM_LINK_FLAGS) \
 		$(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o \
 		$(CRYPTO_LIB) \
 		-o $@
