@@ -747,6 +747,52 @@ jobs:
 
 
 
+      - name: Verify relocatable NBM and persistent kernel driver handoff
+        shell: bash
+        run: |
+          set -euo pipefail
+          readelf -h boot/nbm/build/obj/Nebulon_OS.elf | grep -q 'DYN (Shared object file)'
+          python3 - "$RUNNER_TEMP/qemu-serial.log" <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          text = Path(sys.argv[1]).read_text(errors="replace")
+          expected = {
+              "nahci", "nvirtioblk", "ndisk", "npartition", "nxfs", "nhdd",
+              "nssd", "nblock", "ngpt", "nmbr", "nfat32", "nexfat", "nntfs",
+              "nclasspnp", "nnvme", "nscsi", "nsas", "nusbstor", "nusbuas",
+              "nvirtioscsi", "nstorport", "nvolmgr", "nvolsnap", "nata",
+          }
+
+          m = re.search(r"^\\[BOOT\\] driver_list=0x([0-9A-Fa-f]+) count=(\\d+)\\s*$", text, re.M)
+          if not m:
+              raise SystemExit("Kernel did not report the persistent driver-list pointer")
+          address, count = int(m.group(1), 16), int(m.group(2))
+          if address == 0 or address % 4096 or count != 24:
+              raise SystemExit(f"Invalid driver-list handoff: address=0x{address:x}, count={count}")
+
+          lines = [line for line in text.splitlines() if "boot driver:" in line]
+          found = []
+          for line in lines:
+              item = re.search(r"boot driver:\\s+([a-z0-9]+)\\s+addr=(0x[0-9A-Fa-f]+)\\s+size=(0x[0-9A-Fa-f]+)\\s*$", line)
+              if not item:
+                  raise SystemExit("Driver entry contains malformed or uninitialized name padding: " + repr(line))
+              name, driver_address, size = item.groups()
+              if int(driver_address, 16) == 0 or int(size, 16) == 0:
+                  raise SystemExit(f"Driver {name} has an empty payload")
+              found.append(name)
+
+          if len(found) != 24 or set(found) != expected:
+              raise SystemExit(f"Expected 24 distinct boot drivers; got {len(found)}: {found}")
+          if not re.search(r"Total drivers loaded:\\s*24", text):
+              raise SystemExit("Kernel did not load all 24 boot drivers")
+          if not re.search(r"Verify pass:\\s*24\\s+fail:\\s*0", text):
+              raise SystemExit("Kernel driver verification did not report 24 passes and zero failures")
+          if not re.search(r"PnP nodes:\\s*24", text) or not re.search(r"Device objects:\\s*24", text):
+              raise SystemExit("Kernel did not register all 24 driver/PnP devices")
+          print(f"Verified relocatable NBM, {count} persistent driver entries, 24 loaded drivers, 24 PnP nodes and 24 device objects.")
+          PY
+
       - name: Preserve NBM entry-point diagnostics on success or failure
         if: always()
         shell: bash
@@ -772,11 +818,13 @@ jobs:
           if len(b) < 256:
               raise SystemExit("NBM image shorter than header")
           entry, base = struct.unpack_from("<QQ", b, 24)
-          count = struct.unpack_from("<I", b, 48)[0]
-          table = struct.unpack_from("<Q", b, 56)[0]
+          count, reloc_count = struct.unpack_from("<II", b, 40)
+          table, reloc_table = struct.unpack_from("<QQ", b, 48)
           lines = [f"file_size={len(b)}", f"entry_offset=0x{entry:x}",
                    f"preferred_base=0x{base:x}", f"section_count={count}",
+                   f"relocation_count={reloc_count}",
                    f"section_table_offset=0x{table:x}",
+                   f"relocation_table_offset=0x{reloc_table:x}",
                    f"entry_bytes={b[entry:entry+32].hex()}"]
           if table + count * 112 <= len(b):
               for i in range(count):
