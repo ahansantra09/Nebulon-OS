@@ -688,13 +688,13 @@ NbmExecuteModule(
         DBG_PHEX64((uint64_t)Handle->header->entry_point);
         DBG_PUTS(" target ");
         DBG_PHEX64((uint64_t)(uintptr_t)Handle->entry);
-        DBG_PUTS("\\n");
+        DBG_PUTS("\n");
         for (UINTN i = 0; i < 16; ++i) {
             DBG_PUTS("[NBLD] NBM entry byte ");
             DBG_PHEX64((uint64_t)i);
             DBG_PUTS(" = ");
             DBG_PHEX64((uint64_t)entry_bytes[i]);
-            DBG_PUTS("\\n");
+            DBG_PUTS("\n");
         }
     }
 
