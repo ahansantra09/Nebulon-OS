@@ -752,6 +752,7 @@ jobs:
         run: |
           set -euo pipefail
           readelf -h boot/nbm/build/obj/Nebulon_OS.elf | grep -q 'DYN (Shared object file)'
+          readelf -r boot/nbm/build/obj/Nebulon_OS.elf | grep -q 'There are no relocations'
           python3 - "$RUNNER_TEMP/qemu-serial.log" <<'PY'
           import re, sys
           from pathlib import Path
@@ -792,6 +793,168 @@ jobs:
               raise SystemExit("Kernel did not register all 24 driver/PnP devices")
           print(f"Verified relocatable NBM, {count} persistent driver entries, 24 loaded drivers, 24 PnP nodes and 24 device objects.")
           PY
+
+      - name: Exercise fail-count recovery and cold reboot in QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMG="$RUNNER_TEMP/nebulon-system.img"
+          VARS="$RUNNER_TEMP/OVMF_VARS.fd"
+          CODE="/usr/share/OVMF/OVMF_CODE_4M.ms.fd"
+          SWTPM_SOCKET="$RUNNER_TEMP/swtpm-recovery.sock"
+          SERIAL_LOG="$RUNNER_TEMP/qemu-recovery-serial.log"
+          QEMU_DEBUG="$RUNNER_TEMP/qemu-recovery-debug.log"
+          OVMF_LOG="$RUNNER_TEMP/ovmf-recovery-debug.log"
+          QMP_SOCKET="$RUNNER_TEMP/qmp-recovery.sock"
+          MNT="$RUNNER_TEMP/recovery-esp"
+          LOOP_DEV=""
+          QEMU_PID=""
+          SWTPM_PID=""
+
+          cleanup_recovery() {
+            if [[ -n "$QEMU_PID" ]] && kill -0 "$QEMU_PID" 2>/dev/null; then
+              kill "$QEMU_PID" 2>/dev/null || true
+              wait "$QEMU_PID" 2>/dev/null || true
+            fi
+            if [[ -n "$SWTPM_PID" ]] && kill -0 "$SWTPM_PID" 2>/dev/null; then
+              kill "$SWTPM_PID" 2>/dev/null || true
+              wait "$SWTPM_PID" 2>/dev/null || true
+            fi
+            if mountpoint -q "$MNT" 2>/dev/null; then
+              sudo umount "$MNT" || true
+            fi
+            if [[ -n "$LOOP_DEV" ]]; then
+              sudo losetup -d "$LOOP_DEV" 2>/dev/null || true
+            fi
+          }
+          trap cleanup_recovery EXIT
+
+          [[ -f "$IMG" && -f "$VARS" && -d "$RUNNER_TEMP/swtpm-state" ]]
+          [[ -f "$CODE" ]] || CODE="/usr/share/OVMF/OVMF_CODE.ms.fd"
+          [[ -f "$CODE" ]]
+
+          # Build a correctly signed NCFG whose mutable failure counter
+          # starts at 3. The Recovery NBM must persist it back to zero.
+          cp boot/ncfg/build/boot.ini "$RUNNER_TEMP/boot-recovery.ini"
+          python3 - "$RUNNER_TEMP/boot-recovery.ini" <<'PY'
+          import re, sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          text = p.read_text()
+          text, count = re.subn(
+              r"(?m)^(\\s*fail\\s*=\\s*)\\d+(\\s*)$",
+              r"\\g<1>3\\2",
+              text,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Could not set exactly one Boot.fail value to 3")
+          p.write_text(text)
+          PY
+          boot/ncfg/build/bin/mkncfg "$RUNNER_TEMP/boot-recovery.ini" "$RUNNER_TEMP/boot-recovery.ncfg" --mutable Boot.fail
+          boot/ncfg/build/bin/ncfg-sign -in "$RUNNER_TEMP/boot-recovery.ncfg" -key boot/key-management/security/ncfg/keys/signing.priv.pem
+          boot/ncfg/build/bin/ncfg-verify "$RUNNER_TEMP/boot-recovery.ncfg"
+
+          # Replace the primary NCFG on the ESP with the fail-count test file.
+          LOOP_DEV="$(sudo losetup --find --show --partscan "$IMG")"
+          mkdir -p "$MNT"
+          sudo mount "${LOOP_DEV}p1" "$MNT"
+          mapfile -t NCFG_FILES < <(find "$MNT/EFI/NEBULON/Configuration" -maxdepth 1 -type f -name '*.ncfg')
+          if [[ "${#NCFG_FILES[@]}" -ne 1 ]]; then
+            echo "Expected exactly one primary NCFG file; found ${#NCFG_FILES[@]}"
+            exit 1
+          fi
+          sudo cp "$RUNNER_TEMP/boot-recovery.ncfg" "${NCFG_FILES[0]}"
+          sync
+          sudo umount "$MNT"
+          sudo losetup -d "$LOOP_DEV"
+          LOOP_DEV=""
+
+          # Reuse the provisioned TPM NV key and Secure Boot variables.
+          rm -f "$SWTPM_SOCKET" "$QMP_SOCKET"
+          swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \\
+            --ctrl type=unixio,path="$SWTPM_SOCKET" --tpm2 \\
+            --log file="$RUNNER_TEMP/swtpm-recovery.log" &
+          SWTPM_PID=$!
+          for _ in $(seq 1 50); do
+            [[ -S "$SWTPM_SOCKET" ]] && break
+            sleep 0.1
+          done
+          [[ -S "$SWTPM_SOCKET" ]]
+
+          qemu-system-x86_64 \\
+            -machine q35,smm=on \\
+            -global driver=cfi.pflash01,property=secure,value=on \\
+            -m 512M -cpu qemu64 \\
+            -drive if=pflash,format=raw,unit=0,file="$CODE",readonly=on \\
+            -drive if=pflash,format=raw,unit=1,file="$VARS" \\
+            -drive file="$IMG",format=raw,if=none,id=disk0 \\
+            -device ahci,id=ahci \\
+            -device ide-hd,drive=disk0,bus=ahci.0 \\
+            -boot order=c \\
+            -chardev socket,id=chrtpm,path="$SWTPM_SOCKET" \\
+            -tpmdev emulator,id=tpm0,chardev=chrtpm \\
+            -device tpm-tis,tpmdev=tpm0 \\
+            -display none \\
+            -serial "file:$SERIAL_LOG" \\
+            -debugcon "file:$OVMF_LOG" \\
+            -global isa-debugcon.iobase=0x402 \\
+            -qmp "unix:$QMP_SOCKET,server=on,wait=off" \\
+            -monitor none \\
+            -no-shutdown \\
+            -d guest_errors,unimp,cpu_reset,in_asm,int \\
+            -D "$QEMU_DEBUG" \\
+            >"$RUNNER_TEMP/qemu-recovery.stdout" 2>&1 &
+          QEMU_PID=$!
+
+          booted=0
+          for _ in $(seq 1 120); do
+            if grep -Fq "[KERNEL] entering halt loop" "$SERIAL_LOG" 2>/dev/null; then
+              booted=1
+              break
+            fi
+            if ! kill -0 "$QEMU_PID" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$booted" -ne 1 ]]; then
+            echo "Recovery did not complete a cold reboot into the normal kernel."
+            tail -n 200 "$SERIAL_LOG" 2>/dev/null || true
+            tail -n 120 "$QEMU_DEBUG" 2>/dev/null || true
+            cat "$RUNNER_TEMP/qemu-recovery.stdout" 2>/dev/null || true
+            exit 1
+          fi
+
+          BOOT_COUNT="$(grep -Fc '[NBLD] Transferer started' "$SERIAL_LOG" || true)"
+          if [[ "$BOOT_COUNT" -ne 2 ]]; then
+            echo "Expected one recovery boot and one normal boot; observed $BOOT_COUNT firmware entries."
+            cat "$SERIAL_LOG"
+            exit 1
+          fi
+          echo "Recovery NBM cold-reset once; the following normal boot reached the kernel."
+
+          kill "$QEMU_PID" 2>/dev/null || true
+          wait "$QEMU_PID" 2>/dev/null || true
+          QEMU_PID=""
+          kill "$SWTPM_PID" 2>/dev/null || true
+          wait "$SWTPM_PID" 2>/dev/null || true
+          SWTPM_PID=""
+
+          # The reboot must leave a valid signed NCFG with fail=0.
+          LOOP_DEV="$(sudo losetup --find --show --partscan "$IMG")"
+          sudo mount "${LOOP_DEV}p1" "$MNT"
+          mapfile -t NCFG_FILES < <(find "$MNT/EFI/NEBULON/Configuration" -maxdepth 1 -type f -name '*.ncfg')
+          [[ "${#NCFG_FILES[@]}" -eq 1 ]]
+          CFG_FILE="${NCFG_FILES[0]}"
+          boot/ncfg/build/bin/ncfg-verify "$CFG_FILE"
+          FAIL_VALUE="$(boot/ncfg/build/bin/ncfg-edit "$CFG_FILE" get Boot fail)"
+          printf '%s\\n' "$FAIL_VALUE"
+          printf '%s\\n' "$FAIL_VALUE" | grep -Eq 'fail[[:space:]]*=[[:space:]]*0'
+          sudo umount "$MNT"
+          sudo losetup -d "$LOOP_DEV"
+          LOOP_DEV=""
+          echo "Recovery NCFG signature is valid and Boot.fail is persisted as zero."
 
       - name: Preserve NBM entry-point diagnostics on success or failure
         if: always()
