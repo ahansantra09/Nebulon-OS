@@ -396,11 +396,6 @@ boot_recovery(
     NvtxLog("BOOT0013", NVTX_SEVERITY_WARN, "NBLD", "boot", "recovery",
             "Entering recovery boot path");
 
-    if(info->has_ncfg && info->ncfg_buf != NULL)
-    {
-        NcfgSetFailCount(Root, Entry->id.data, info->ncfg_buf, info->ncfg_size, 0);
-    }
-
     {
         NBM_CONTEXT *RecoveryCtx = AllocateZeroPool(sizeof(NBM_CONTEXT));
         if(RecoveryCtx == NULL)
@@ -408,23 +403,54 @@ boot_recovery(
 
         RecoveryCtx->ImageHandle = ImageHandle;
         RecoveryCtx->SystemTable = SystemTable;
-        RecoveryCtx->ncfg_path[0] = L'\0';
+        RecoveryCtx->NcfgRoot = Root;
+        RecoveryCtx->ncfg_buffer = info->ncfg_buf;
+        RecoveryCtx->ncfg_size = info->ncfg_size;
+        RecoveryCtx->NcfgSetFailCount =
+            (info->has_ncfg && info->ncfg_buf != NULL) ? NcfgSetFailCount : NULL;
+        for(UINT32 i = 0; i < 16; i++)
+            RecoveryCtx->entry_id[i] = Entry->id.data[i];
+        if(info->has_ncfg)
+            NcfgGuidToPath(Entry->id.data, RecoveryCtx->ncfg_path);
+        else
+            RecoveryCtx->ncfg_path[0] = L'\0';
+
         RecoveryCtx->NvtxLog      = nvtx_log_shim;
         RecoveryCtx->NvtxLogFail  = nvtx_logfail_shim;
         RecoveryCtx->NvtxShutdown = NvtxShutdown;
 
         NBM_HANDLE *RecoveryModule = AllocateZeroPool(sizeof(NBM_HANDLE));
-        if(RecoveryModule != NULL)
-        {
-            Status = NbmLoadModule(Root, (CHAR8 *)"manifest/Recovery.nbm", RecoveryModule);
-            if(!EFI_ERROR(Status))
-                NbmExecuteModule(RecoveryModule, RecoveryCtx);
-            NbmUnloadModule(RecoveryModule);
+        if(RecoveryModule == NULL) {
+            FreePool(RecoveryCtx);
+            return EFI_OUT_OF_RESOURCES;
         }
+
+        Status = NbmLoadModule(Root, (CHAR8 *)"manifest/Recovery.nbm", RecoveryModule);
+        if(EFI_ERROR(Status)) {
+            NvtxLogFail("BOOT0014", NVTX_SEVERITY_CRITICAL, "NBLD", "boot",
+                        "recovery_load", "Failed to load recovery module",
+                        (uint32_t)Status);
+            FreePool(RecoveryModule);
+            FreePool(RecoveryCtx);
+            return Status;
+        }
+
+        Status = NbmExecuteModule(RecoveryModule, RecoveryCtx);
+        NbmUnloadModule(RecoveryModule);
+        FreePool(RecoveryModule);
         FreePool(RecoveryCtx);
+
+        /* Recovery.nbm must cold-reset after persisting fail_count=0. */
+        if(!EFI_ERROR(Status)) {
+            NvtxLogFail("BOOT0015", NVTX_SEVERITY_CRITICAL, "NBLD", "boot",
+                        "recovery_return", "Recovery module returned without reset",
+                        EFI_ABORTED);
+            return EFI_ABORTED;
+        }
+        return Status;
     }
 
-    return EFI_SUCCESS;
+
 }
 
 
@@ -640,6 +666,11 @@ boot_nbm:
 
     Context->ImageHandle = ImageHandle;
     Context->SystemTable = SystemTable;
+    Context->NcfgRoot = Root;
+    Context->ncfg_buffer = ncfg.ncfg_buf;
+    Context->ncfg_size = ncfg.ncfg_size;
+    Context->NcfgSetFailCount =
+        (ncfg.has_ncfg && ncfg.ncfg_buf != NULL) ? NcfgSetFailCount : NULL;
 
     for(int i = 0; i < 16; i++)
         Context->entry_id[i] = Entry->id.data[i];
