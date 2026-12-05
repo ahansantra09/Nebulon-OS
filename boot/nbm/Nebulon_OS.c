@@ -641,96 +641,58 @@ static void serial_putc(char c)
  * ============================================================
  */
 
-static int nbm_ncfg_reset_fail_count(void *buf, uint32_t size)
+static EFI_STATUS nbm_persist_fail_count_reset(NBM_CONTEXT *context)
 {
-    if(buf == NULL || size < 64)
-    {
-        return -1;
+    if (context == NULL)
+        return EFI_INVALID_PARAMETER;
+
+    /* NCFG is optional; only configured entries have a failure counter. */
+    if (context->ncfg_buffer == NULL || context->ncfg_size == 0)
+        return EFI_SUCCESS;
+
+    if (context->NcfgRoot == NULL || context->NcfgSetFailCount == NULL)
+        return EFI_SECURITY_VIOLATION;
+
+    NEB_VERIFY_RESULT vrc = neb_verify_ncfg(
+        (const uint8_t *)context->ncfg_buffer,
+        context->ncfg_size
+    );
+    if (vrc != NEB_VERIFY_OK) {
+        NB_LOGFAIL("NBM0032", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                   "ncfg_reset", "NCFG signature rejected before fail-count reset",
+                   (uint32_t)(-vrc));
+        return EFI_SECURITY_VIOLATION;
     }
 
-    NBM_NCFG_HEADER *hdr = (NBM_NCFG_HEADER *)buf;
-
-    /* Validate magic: 0x4647434E "NCFG" */
-    if(hdr->magic != 0x4647434E)
-    {
-        return -1;
+    EFI_STATUS status = context->NcfgSetFailCount(
+        context->NcfgRoot,
+        context->entry_id,
+        context->ncfg_buffer,
+        context->ncfg_size,
+        0
+    );
+    if (EFI_ERROR(status)) {
+        NB_LOGFAIL("NBM0033", NVTX_SEVERITY_CRITICAL, "NBM_", "boot",
+                   "ncfg_reset", "Failed to persist successful-boot counter reset",
+                   (uint32_t)status);
+        return status;
     }
 
-    /* Bounds check */
-    if(hdr->section_offset + hdr->section_count * sizeof(NBM_NCFG_SECTION) > size)
-    {
-        return -1;
-    }
-    if(hdr->key_offset + hdr->key_count * sizeof(NBM_NCFG_KEY) > size)
-    {
-        return -1;
-    }
-    if(hdr->string_offset + hdr->string_size > size)
-    {
-        return -1;
-    }
-    if(hdr->security_offset + 256 > size)
-    {
-        return -1;
+    vrc = neb_verify_ncfg(
+        (const uint8_t *)context->ncfg_buffer,
+        context->ncfg_size
+    );
+    if (vrc != NEB_VERIFY_OK) {
+        NB_LOGFAIL("NBM0034", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                   "ncfg_reset", "NCFG signature invalid after mutable reset",
+                   (uint32_t)(-vrc));
+        return EFI_SECURITY_VIOLATION;
     }
 
-    NBM_NCFG_SECTION *sections =
-        (NBM_NCFG_SECTION *)((uint8_t *)buf + hdr->section_offset);
-    NBM_NCFG_KEY *keys =
-        (NBM_NCFG_KEY *)((uint8_t *)buf + hdr->key_offset);
-    char *strings =
-        (char *)((uint8_t *)buf + hdr->string_offset);
-
-    /* Find the "Boot" section */
-    int boot_found = 0;
-    for(uint32_t s = 0; s < hdr->section_count; s++)
-    {
-        NBM_NCFG_SECTION *sec = &sections[s];
-        if(sec->name_length == 4 &&
-           nbm_memcmp(strings + sec->name_offset, "Boot", 4) == 0)
-        {
-            boot_found = 1;
-            /* Found Boot section - scan its keys for "fail" */
-            for(uint32_t k = 0; k < sec->key_count; k++)
-            {
-                NBM_NCFG_KEY *key = &keys[sec->key_start_index + k];
-                if(key->key_length == 4 &&
-                   nbm_memcmp(strings + key->key_offset, "fail", 4) == 0)
-                {
-                    /* Found fail key - set its value to "0" */
-                    if(key->value_offset < hdr->string_size)
-                    {
-                        strings[key->value_offset] = '0';
-                        /* If value is longer than 1 char, null the rest */
-                        for(uint16_t i = 1; i < key->value_length; i++)
-                        {
-                            if(key->value_offset + i < hdr->string_size)
-                                strings[key->value_offset + i] = '\0';
-                        }
-                        key->value_length = 1;
-                    }
-                    boot_found = 1;
-                    break;
-                }
-            }
-            break;
-        }
-    }
-
-    if(!boot_found)
-        return -1;
-
-    /* Recompute CRC32 over everything before security block */
-    uint32_t crc = nbm_crc32(buf, hdr->security_offset);
-
-    /* Write new CRC32 */
-    NBM_NCFG_SECURITY *sec_block =
-        (NBM_NCFG_SECURITY *)((uint8_t *)buf + hdr->security_offset);
-    sec_block->checksum = crc;
-
-    return 0;
+    NB_LOG("NBM0035", NVTX_SEVERITY_INFO, "NBM_", "boot",
+           "ncfg_reset", "Successful-boot counter reset persisted");
+    return EFI_SUCCESS;
 }
-
 
 /*
  * Kernel path on NXFS partition (N:/Nebulon/System32/nbkrnl.nkrn)
@@ -2462,6 +2424,19 @@ nbm_main(
 
 
     /*
+     * A successful kernel handoff clears the mutable failure counter.
+     * Do this before GetMemoryMap/ExitBootServices, while the NCFG
+     * persistence callback and UEFI file services are still available.
+     */
+    Status = nbm_persist_fail_count_reset(Context);
+    if (EFI_ERROR(Status)) {
+        NB_LOGFAIL("NBM0036", NVTX_SEVERITY_CRITICAL, "NBM_", "boot",
+                   "ncfg_reset", "Could not persist successful boot state",
+                   (uint32_t)Status);
+        return Status;
+    }
+
+    /*
      * =====================================================
      * Step 8: Get memory map (MUST be last boot service call)
      * =====================================================
@@ -2491,20 +2466,6 @@ nbm_main(
 
     NB_LOG("NBM0023", NVTX_SEVERITY_INFO, "NBM_", "nbm", "memmap",
            "Memory map collected");
-
-
-    /*
-     * =====================================================
-     * Step 8.5: Reset NCFG fail count to 0
-     *
-     * This ensures the fail count resets on every successful
-     * boot. If the NBM crashes before this point, the fail
-     * count persists and recovery will trigger after 3 failures.
-     *
-     * NOTE: Skipped during two-stage boot to avoid UEFI calls
-     * after memory map collection which can corrupt OVMF state.
-     * =====================================================
-     */
 
 
     /*
