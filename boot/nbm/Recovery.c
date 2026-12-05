@@ -16,15 +16,6 @@
 
 #include "nbm_context.h"
 
-static void efi_print(EFI_SYSTEM_TABLE *ST, const CHAR16 *message)
-{
-    if (ST == NULL || ST->ConOut == NULL ||
-        ST->ConOut->OutputString == NULL || message == NULL)
-        return;
-
-    uefi_call_wrapper(ST->ConOut->OutputString, 2,
-                      ST->ConOut, (CHAR16 *)message);
-}
 #include <efi.h>
 #include "neb_verify.h"
 
@@ -42,6 +33,16 @@ nebuloader_call_efi(
     unsigned long ArgCount,
     ...
 );
+
+static void efi_print(EFI_SYSTEM_TABLE *ST, const CHAR16 *message)
+{
+    if (ST == NULL || ST->ConOut == NULL ||
+        ST->ConOut->OutputString == NULL || message == NULL)
+        return;
+
+    (void)nebuloader_call_efi((void *)ST->ConOut->OutputString, 2,
+                              ST->ConOut, (CHAR16 *)message);
+}
 
 
 /*
