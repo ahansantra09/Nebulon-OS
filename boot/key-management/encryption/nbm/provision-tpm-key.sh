@@ -4,7 +4,7 @@
 set -euo pipefail
 INDEX="0x01800001"
 COUNTER_INDEX="0x01800002"
-KEYFILE="${1:-boot/key-management/encryption/nbm/keys/encryption.key}"
+KEYFILE="${1:-security/key-management/encryption/nbm/keys/encryption.key}"
 REPLACE="${2:-}"
 if [[ ! -r "$KEYFILE" ]]; then echo "Cannot read key file: $KEYFILE" >&2; exit 1; fi
 # The repository stores the key in its 114-byte NBKM container, not as

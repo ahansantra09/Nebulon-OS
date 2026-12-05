@@ -65,7 +65,7 @@ HOST_CFLAGS := \
 -MP \
 -I$(ROOT)/boot/nba/include \
 -I$(ROOT)/boot/nba/tools/common/include \
--I$(ROOT)/boot/nbm/security/include \
+-I$(ROOT)/security/crypto/verification/include \
 -I$(NBM_COMMON_DIR)/include/security \
 -I$(NBM_COMMON_DIR)/include/host
 
@@ -149,7 +149,7 @@ $(OBJ_DIR)/tools/common/host/hostfile.o
 
 
 # ============================================================
-# Key management (boot/key-management)
+# Key management (security/key-management)
 # ============================================================
 #
 # Keys are organised by FILE FORMAT: every .nba is signed with the
@@ -161,7 +161,7 @@ $(OBJ_DIR)/tools/common/host/hostfile.o
 # security/common/tools/ is the format-agnostic PEM pair writer
 # shared by every per-format keygen (compiled as a bare object).
 
-KEYMGMT_DIR       := $(ROOT)/boot/key-management
+KEYMGMT_DIR       := $(ROOT)/security/key-management
 KEYSEC_COMMON_DIR := $(KEYMGMT_DIR)/security/common
 KEYSEC_NBA_DIR    := $(KEYMGMT_DIR)/security/nba
 
@@ -192,9 +192,9 @@ CRYPTO_SRC_DIR := $(ROOT)/boot/nbm
 CRYPTO_LIB     := $(CRYPTO_SRC_DIR)/build/lib/libnbmcrypto.a
 
 CRYPTO_DEPS := \
-$(wildcard $(CRYPTO_SRC_DIR)/security/src/*.c) \
-$(wildcard $(CRYPTO_SRC_DIR)/security/src/*.h) \
-$(wildcard $(CRYPTO_SRC_DIR)/security/include/*.h) \
+$(wildcard $(ROOT)/security/crypto/verification/src/*.c) \
+$(wildcard $(ROOT)/security/crypto/verification/src/*.h) \
+$(wildcard $(ROOT)/security/crypto/verification/include/*.h) \
 $(CRYPTO_SRC_DIR)/Makefile
 
 $(CRYPTO_LIB): $(CRYPTO_DEPS)
@@ -276,7 +276,7 @@ $(LIB): $(OBJ)
 # ============================================================
 #
 # One rule per tool, each adding ONLY that tool's private include
-# directory (plus the boot/key-management keygen header for the tool
+# directory (plus the security/key-management keygen header for the tool
 # that can generate keys).  Every tool has its own header with
 # distinct names, so a shared include path on HOST_CFLAGS would
 # cross-wire them silently.
@@ -338,10 +338,10 @@ $(OBJ_DIR)/tools/common/%.o: $(NBM_COMMON_DIR)/src/%.c
 
 
 # ============================================================
-# Compile key-management objects (boot/key-management)
+# Compile key-management objects (security/key-management)
 # ============================================================
 #
-# The keygen objects live under boot/key-management/security/<fmt>/tools
+# The keygen objects live under security/key-management/security/<fmt>/tools
 # and are compiled straight into the tool that exposes them - no
 # archive, no copy into boot/nba.
 
