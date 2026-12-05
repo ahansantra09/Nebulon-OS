@@ -204,6 +204,10 @@ jobs:
           nm -u boot/nebuloader/build/nebuloader.so | grep -E "NbmLoadModule|NbmExecuteModule|serial_puts|serial_putc|serial_init|serial_puthex64" && exit 1 || true
           echo "===== NbmLoadModule disassembly ====="
           objdump -d --disassemble=NbmLoadModule boot/nebuloader/build/nebuloader.so | head -n 100
+          echo "===== Nebuloader mapping for QEMU RIP 0x80201A ====="
+          addr2line -f -C -e boot/nebuloader/build/nebuloader.so 0x10201a || true
+          objdump -d --start-address=0x102000 --stop-address=0x102050 boot/nebuloader/build/nebuloader.so || true
+          nm -n boot/nebuloader/build/nebuloader.so | grep -E "nvtx_log_shim|nvtx_logfail_shim|NebTpmEnforceSecurityVersion|NebTpmMeasureVerifiedImage|neb_verify_nkrn" || true
           echo "===== NBM module entry symbol ====="
           nm -n boot/nbm/build/obj/Nebulon_OS.elf | grep -E " nbm_main$" || true
           echo "===== NBM module entry disassembly ====="
