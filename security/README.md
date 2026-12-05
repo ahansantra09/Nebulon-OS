@@ -19,7 +19,7 @@ security/
 
 - `security/crypto/`: shared primitive implementations. Keep these freestanding and independent of UEFI, NBM, the kernel and host tools.
 - `boot/`: boot-chain policy, trust-anchor selection, format-specific verification sequencing, TPM boot integration and boot recovery behavior.
-- `security/key-management/`: legacy development key-generation/provisioning integration. This remains separate during this migration because it contains format-specific material and tooling; do not copy private keys into this source tree.
+- `security/key-management/`: format-specific key generation, signing-key custody and TPM provisioning tools. Keep this separate from reusable cryptographic implementations.
 - Host signing tools remain host-only and must never be linked into EFI runtime images.
 
 ## Security rules

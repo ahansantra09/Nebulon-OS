@@ -6,7 +6,7 @@ Key material and key-generation code for the boot chain, organised by
 ## What lives here
 
 ```
-boot/key-management/
+security/key-management/
 ├── security/
 │   ├── common/tools/  pem.c/h            (shared PEM pair writer)
 │   ├── nbm/
@@ -66,7 +66,7 @@ boot/key-management/
    copied into generated artifacts. Keys already committed to repository
    history must be treated as exposed and rotated before production use.
 3. **Artifact scan.** `make -C boot/nebuloader scan-keys` runs
-   `boot/key-management/scan_private_key.sh` over generated boot build
+   `security/key-management/scan_private_key.sh` over generated boot build
    directories. It detects key-named files and PEM private-key blocks;
    it is a guard against accidental copies, not proof that arbitrary
    embedded binary secrets are absent.
