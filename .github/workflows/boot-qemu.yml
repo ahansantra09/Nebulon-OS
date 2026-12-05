@@ -1051,8 +1051,13 @@ jobs:
             echo "Boot signatures are already current."
           else
             git commit -m "security(boot): refresh NBT and NBA signatures"
-            # Avoid a non-fast-forward failure if another legitimate main
-            # commit landed while the full QEMU regression was running.
+            # The build/test steps leave generated and modified workspace files.
+            # They are no longer needed after all regression checks have passed.
+            # Return the ephemeral runner checkout to the just-created commit
+            # before rebasing, so Git cannot reject the rebase for dirty files.
+            git reset --hard HEAD
+            git clean -fd
+            # Rebase the signature commit on the latest main without force-pushing.
             git fetch origin main
             git rebase origin/main
             git push origin HEAD:main
