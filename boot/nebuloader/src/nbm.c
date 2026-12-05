@@ -671,6 +671,33 @@ NbmExecuteModule(
         return EFI_INVALID_PARAMETER;
     }
 
+    /*
+     * Keep the NBM entry boundary observable in the serial trace.
+     * The loader has already authenticated, decrypted, parsed and
+     * relocated the module; recording the exact target and its first
+     * bytes distinguishes a bad entry offset/image layout from an
+     * instruction-set or module-runtime fault.
+     */
+    if (Handle->header != NULL && Handle->entry != NULL &&
+        Handle->header->entry_point < Handle->image_size) {
+        const volatile uint8_t *entry_bytes =
+            (const volatile uint8_t *)(uintptr_t)Handle->entry;
+        DBG_PUTS("[NBLD] NBM entry image base ");
+        DBG_PHEX64((uint64_t)(uintptr_t)Handle->image);
+        DBG_PUTS(" offset ");
+        DBG_PHEX64((uint64_t)Handle->header->entry_point);
+        DBG_PUTS(" target ");
+        DBG_PHEX64((uint64_t)(uintptr_t)Handle->entry);
+        DBG_PUTS("\\n");
+        for (UINTN i = 0; i < 16; ++i) {
+            DBG_PUTS("[NBLD] NBM entry byte ");
+            DBG_PHEX64((uint64_t)i);
+            DBG_PUTS(" = ");
+            DBG_PHEX64((uint64_t)entry_bytes[i]);
+            DBG_PUTS("\\n");
+        }
+    }
+
     Result =
         nbm_execute(
             Handle,
