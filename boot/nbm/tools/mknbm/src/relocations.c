@@ -143,6 +143,11 @@ convert_relocation_type(
          * the middle of an instruction. Do not emit a relocation
          * for R_X86_64_PC32.
          */
+        case R_X86_64_NONE:
+
+            return NBM_RELOC_NONE;
+
+
         case R_X86_64_PC32:
 
             return NBM_RELOC_NONE;
@@ -166,7 +171,8 @@ convert_relocation_type(
 
         default:
 
-            return NBM_RELOC_NONE;
+            /* Unknown relocations must fail closed in the reader. */
+            return UINT32_MAX;
     }
 }
 
@@ -242,12 +248,21 @@ read_relocation_section(
 
 
         /*
-         * Ignore unsupported relocations
+         * Only explicitly position-invariant or NBM-supported relocation
+         * types may be skipped/recorded. Never silently drop an unknown
+         * relocation: the resulting module could contain a stale pointer.
          */
-        if(nbm_type ==
-           NBM_RELOC_NONE)
-        {
+        if(nbm_type == NBM_RELOC_NONE)
             continue;
+
+        if(nbm_type == UINT32_MAX) {
+            fprintf(stderr,
+                    "mknbm: unsupported ELF relocation type %u at offset 0x%llx (section %u)\\n",
+                    type,
+                    (unsigned long long)rela->r_offset,
+                    section_index);
+            NBM_FREE(entries);
+            return MKNBM_ERROR_UNSUPPORTED;
         }
 
 
