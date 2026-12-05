@@ -50,6 +50,23 @@ jobs:
       - name: Build and run NBM tests
         run: make -C boot/nbm test
 
+      - name: Verify embedded NKRN trust anchor matches signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEY="boot/key-management/security/nkrn/keys/signing.priv.pem"
+          SOURCE="boot/nbm/security/src/neb_verify.c"
+          DERIVED="$RUNNER_TEMP/nkrn-derived-pubkey.bin"
+          EMBEDDED="$RUNNER_TEMP/nkrn-embedded-pubkey.bin"
+          openssl pkey -in "$KEY" -pubout -outform DER |
+            tail -c 32 > "$DERIVED"
+          HEX="$(sed -n '/NKRN_TRUSTED_PUBKEY\[32\]/,/};/p' "$SOURCE" |
+            grep -oE '0x[0-9a-fA-F]{2}' | sed 's/^0x//' | tr -d '\n')"
+          test "${#HEX}" -eq 64
+          printf '%s' "$HEX" | xxd -r -p > "$EMBEDDED"
+          cmp "$DERIVED" "$EMBEDDED"
+          echo "PASS: embedded NKRN Ed25519 trust anchor matches the private signing key's public key."
+
       - name: Build generic NKRN/NBDRV signing and verification tools
         run: make -C boot/key-management/security/common all
 
