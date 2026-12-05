@@ -30,7 +30,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 1
+          # The signature-refresh step may need to rebase its generated commit
+          # if main advances while this long QEMU workflow is running.
+          fetch-depth: 0
 
       - name: Install compiler and QEMU/UEFI test dependencies
         run: |
@@ -1049,6 +1051,10 @@ jobs:
             echo "Boot signatures are already current."
           else
             git commit -m "security(boot): refresh NBT and NBA signatures"
+            # Avoid a non-fast-forward failure if another legitimate main
+            # commit landed while the full QEMU regression was running.
+            git fetch origin main
+            git rebase origin/main
             git push origin HEAD:main
           fi
 
