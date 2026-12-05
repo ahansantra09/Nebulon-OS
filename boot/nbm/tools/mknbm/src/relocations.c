@@ -257,7 +257,7 @@ read_relocation_section(
 
         if(nbm_type == UINT32_MAX) {
             fprintf(stderr,
-                    "mknbm: unsupported ELF relocation type %u at offset 0x%llx (section %u)\\n",
+                    "mknbm: unsupported ELF relocation type %u at offset 0x%llx (section %u)\n",
                     type,
                     (unsigned long long)rela->r_offset,
                     section_index);
