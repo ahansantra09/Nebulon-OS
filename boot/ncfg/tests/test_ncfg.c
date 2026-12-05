@@ -76,7 +76,7 @@
 #endif
 
 #ifndef NCFG_SECKEYDIR
-#define NCFG_SECKEYDIR "boot/key-management/security/ncfg/keys"
+#define NCFG_SECKEYDIR "security/key-management/security/ncfg/keys"
 #endif
 
 #define NCFG_SIG_BLOCK   NEB_SIG_BLOCK_SIZE   /* 160 */
@@ -363,7 +363,9 @@ other_key_path(const char *fmt, const char *file)
     char *p;
 
     snprintf(buf, sizeof(buf), "%s/signing.%s", NCFG_SECKEYDIR, file);
-    p = strstr(buf, marker);
+    p = NULL;
+    for(char *q = buf; (q = strstr(q, marker)) != NULL; ++q)
+        p = q;
     if(p != NULL)
     {
         char rebuilt[512];

@@ -72,7 +72,7 @@
 #endif
 
 #ifndef NBA_SECKEYDIR
-#define NBA_SECKEYDIR "boot/key-management/security/nba/keys"
+#define NBA_SECKEYDIR "security/key-management/security/nba/keys"
 #endif
 
 #ifndef NBA_FRAMES_DIR
