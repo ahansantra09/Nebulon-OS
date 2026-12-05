@@ -1791,7 +1791,6 @@ static EFI_STATUS find_nxfs_partition(
  */
 
 EFI_STATUS
-EFIAPI
 nbm_main(
     NBM_CONTEXT *Context
 )
