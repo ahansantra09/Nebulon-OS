@@ -68,7 +68,7 @@ jobs:
               capture && /};/ { exit }
             ' "$SOURCE" |
               grep -oE '0x[0-9a-fA-F]{2}' |
-              sed 's/^0x//' | tr -d '\\n' > "$RUNNER_TEMP/$format-anchor.hex"
+              sed 's/^0x//' | tr -d '\n' > "$RUNNER_TEMP/$format-anchor.hex"
             test "$(wc -c < "$RUNNER_TEMP/$format-anchor.hex")" -eq 64
             xxd -r -p "$RUNNER_TEMP/$format-anchor.hex" > "$embedded"
             cmp "$derived" "$embedded"
