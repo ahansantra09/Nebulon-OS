@@ -50,22 +50,36 @@ jobs:
       - name: Build and run NBM tests
         run: make -C boot/nbm test
 
-      - name: Verify embedded NKRN trust anchor matches signing key
+      - name: Verify every embedded format trust anchor matches its signing key
         shell: bash
         run: |
           set -euo pipefail
-          KEY="boot/key-management/security/nkrn/keys/signing.priv.pem"
           SOURCE="boot/nbm/security/src/neb_verify.c"
-          DERIVED="$RUNNER_TEMP/nkrn-derived-pubkey.bin"
-          EMBEDDED="$RUNNER_TEMP/nkrn-embedded-pubkey.bin"
-          openssl pkey -in "$KEY" -pubout -outform DER |
-            tail -c 32 > "$DERIVED"
-          HEX="$(sed -n '/NKRN_TRUSTED_PUBKEY\[32\]/,/};/p' "$SOURCE" |
-            grep -oE '0x[0-9a-fA-F]{2}' | sed 's/^0x//' | tr -d '\n')"
-          test "${#HEX}" -eq 64
-          printf '%s' "$HEX" | xxd -r -p > "$EMBEDDED"
-          cmp "$DERIVED" "$EMBEDDED"
-          echo "PASS: embedded NKRN Ed25519 trust anchor matches the private signing key's public key."
+          check_anchor() {
+            local format="$1" symbol="$2"
+            local key="boot/key-management/security/$format/keys/signing.priv.pem"
+            local derived="$RUNNER_TEMP/$format-derived-pubkey.bin"
+            local embedded="$RUNNER_TEMP/$format-embedded-pubkey.bin"
+            openssl pkey -in "$key" -pubout -outform DER |
+              tail -c 32 > "$derived"
+            awk -v sym="$symbol" '
+              $0 ~ "static const uint8_t " sym "\\[32\\]" { capture=1 }
+              capture { print }
+              capture && /};/ { exit }
+            ' "$SOURCE" |
+              grep -oE '0x[0-9a-fA-F]{2}' |
+              sed 's/^0x//' | tr -d '\\n' > "$RUNNER_TEMP/$format-anchor.hex"
+            test "$(wc -c < "$RUNNER_TEMP/$format-anchor.hex")" -eq 64
+            xxd -r -p "$RUNNER_TEMP/$format-anchor.hex" > "$embedded"
+            cmp "$derived" "$embedded"
+            echo "PASS: $format trust anchor matches its Ed25519 signing key."
+          }
+          check_anchor nbm TRUSTED_PUBKEY
+          check_anchor nbt NBT_TRUSTED_PUBKEY
+          check_anchor ncfg NCFG_TRUSTED_PUBKEY
+          check_anchor nba NBA_TRUSTED_PUBKEY
+          check_anchor nbdrv NBDRV_TRUSTED_PUBKEY
+          check_anchor nkrn NKRN_TRUSTED_PUBKEY
 
       - name: Build generic NKRN/NBDRV signing and verification tools
         run: make -C boot/key-management/security/common all
