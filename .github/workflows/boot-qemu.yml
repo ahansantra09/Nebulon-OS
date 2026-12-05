@@ -210,6 +210,25 @@ jobs:
           objdump -d --disassemble=nbm_main boot/nbm/build/obj/Nebulon_OS.elf || true
           echo "===== NBM module relocations ====="
           readelf -r boot/nbm/build/obj/Nebulon_OS.elf | head -n 120
+          echo "===== NBM image address mapping ====="
+          python3 - <<'PY'
+          import struct
+          p = "boot/nbm/build/bin/Nebulon_OS.nbm"
+          b = open(p, "rb").read(256)
+          entry = struct.unpack_from("<Q", b, 24)[0]
+          base = struct.unpack_from("<Q", b, 32)[0]
+          print(f"preferred_base=0x{base:016x} entry_point=0x{entry:016x}")
+          print(f"entry_elf_va=0x{base + entry:016x}")
+          fault_offset = 0x201A
+          print(f"observed_qemu_rip=0x80201a image_offset=0x{fault_offset:x}")
+          print(f"observed_rip_elf_va=0x{base + fault_offset:016x}")
+          PY
+          FAULT_VA="$(python3 -c 'import struct; b=open("boot/nbm/build/bin/Nebulon_OS.nbm","rb").read(40); print(hex(struct.unpack_from("<Q",b,32)[0] + 0x201A))')"
+          echo "===== Symbol/source at QEMU fault offset ====="
+          addr2line -f -C -e boot/nbm/build/obj/Nebulon_OS.elf "$FAULT_VA" || true
+          FAULT_NUM=$((FAULT_VA))
+          objdump -d --start-address="$((FAULT_NUM - 16))" --stop-address="$((FAULT_NUM + 48))" boot/nbm/build/obj/Nebulon_OS.elf || true
+          nm -n boot/nbm/build/obj/Nebulon_OS.elf | awk -v a="$(printf '%016x' "$FAULT_NUM")" '$1 <= a { last=$0 } END { print "nearest_symbol:", last }'
 
       - name: Assemble temporary EFI System Partition
         run: |
