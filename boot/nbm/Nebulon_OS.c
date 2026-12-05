@@ -78,7 +78,11 @@ nbm_verify_payload(
 
     NB_LOG("NBM0046", NVTX_SEVERITY_INFO, "NBM_", "security",
            "payload_verify", "Checking signed boot payload");
+    NB_LOG("NBM0058", NVTX_SEVERITY_INFO, "NBM_", "security",
+           "payload_verify", "Entering payload signature verifier");
     result = verify((const uint8_t *)buffer, (size_t)*file_size);
+    NB_LOG("NBM0059", NVTX_SEVERITY_INFO, "NBM_", "security",
+           "payload_verify", "Payload signature verifier returned");
     if(result != NEB_VERIFY_OK) {
         NB_LOGFAIL("NBM0040", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
                    "payload_verify", neb_verify_result_str(result), (uint32_t)(-result));
