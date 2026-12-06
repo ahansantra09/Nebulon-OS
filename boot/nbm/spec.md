@@ -1,6 +1,6 @@
 # Nebulon Boot Module (NBM) Master Specification
 
-**Version:** 2.3.1.3
+**Version:** 2.3.1.4
 **Date:** 2026-12-05
 **Classification:** INTERNAL
 
@@ -8,7 +8,7 @@
 
 
 
-> **Implementation alignment note (2026-12-06):** This file is the binary-format reference. Its older build/deploy examples and legacy path references are superseded by `boot/README.md`, `boot/Boot-flow.md`, `boot/guidelines.md` and `boot/SECURITY-HARDENING-PLAN.md`. Current key-management source is under `security/key-management/`; shared cryptographic source is under `security/crypto/`. NBM boot files are NBEN-encrypted at runtime and plaintext fallback is rejected. The local `deploy` target still copies plaintext NBMs and is not a valid secure deployment path; use the CI secure staging process until corrected.
+> **Implementation alignment note (2026-12-06):** This file is the binary-format reference. Its older build/deploy examples and legacy path references are superseded by `boot/README.md`, `boot/Boot-flow.md`, `boot/guidelines.md` and `boot/SECURITY-HARDENING-PLAN.md`. Current key-management source is under `security/key-management/`; shared cryptographic source is under `security/crypto/`. NBM and Stage-2 boot artifacts are packaged as NBDE v1 envelopes containing NBEN v2 encrypted payloads. The TPM device identity and PCR 7 policy are required; NBEN-only and plaintext fallback paths are rejected. The local deploy target is not a valid secure deployment path; use the CI secure staging process.
 
 ## Preface
 
@@ -52,6 +52,7 @@ This file is the **single authoritative specification** for everything under
 |---------|------|--------|
 | 1.1 | 2026-09 | Original `boot/nbm/spec.md` |
 | 1.0 / 7.0 / 1.0.0.0 | 2026-09 | Standalone security and encryption specs |
+| **2.3.1.4** | **2026-12-06** | Added TPM monotonic boot-attempt/success callbacks to the NBM runtime ABI; NCFG Boot.fail is now a non-authoritative mirror. NBDE v1 is required for Stage-2 and NBM artifacts. |
 | **2.3.1.2** | **2026-10-13** | Consolidated into this master spec. Format major bumped to **2**, minor to **3** (breaking on-disk change). `module_type` renumbered and stripped of `kernel`. Host tooling consolidated into five NBM-only tools under `boot/nbm/tools/` (`mknbm`, `nbm-sign`, `nbm-verify`, `nbm-encrypt`, `nbm-decrypt`); sign/encrypt removed from the bootloader (verify-only / decrypt-only), `libnbmsign.a` and the `security-host/` + `encryption/host/` trees eliminated. Key material and keygen code live under `security/key-management/` (per file format), not under `boot/nbm/tools/`. |
 
 ---
@@ -353,7 +354,7 @@ with `NBM_ERROR_SIGNATURE`.
 
 ## 1.15 Runtime Context
 
-**Runtime ABI revision: 2.3.1.3.** Stage-2 Nebuloader and every NBM module
+**Runtime ABI revision: 2.3.1.4.** Stage-2 Nebuloader and every NBM module
 must be built against the same `nbm_context.h`; this runtime ABI revision is
 independent of the on-disk NBM format version.
 
@@ -365,6 +366,7 @@ typedef EFI_STATUS (*NBM_NCFG_SET_FAIL_COUNT_FN)(
     uint32_t ncfg_size,
     uint32_t fail_count
 );
+typedef EFI_STATUS (*NBM_TPM_BOOT_SUCCESS_FN)(void);
 
 typedef struct {
     EFI_HANDLE       ImageHandle;
@@ -376,6 +378,7 @@ typedef struct {
     void              *ncfg_buffer;
     uint32_t           ncfg_size;
     NBM_NCFG_SET_FAIL_COUNT_FN NcfgSetFailCount;
+    NBM_TPM_BOOT_SUCCESS_FN TpmRecordBootSuccess;
 
     NVTX_LOG_FN      NvtxLog;
     NVTX_LOGFAIL_FN  NvtxLogFail;
@@ -392,17 +395,23 @@ typedef EFI_STATUS (*NBM_ENTRY_POINT)(NBM_CONTEXT *Context);
 The NCFG root, buffer, size and callback are valid only while UEFI Boot
 Services remain active. The callback updates the mutable failure counter,
 recomputes the NCFG mutable-region checksum and durably writes the signed
-configuration through the already-open boot-volume root. It is a Stage-2
-service pointer using the module's normal C calling convention; it is not an
-EFIAPI function pointer.
+configuration through the already-open boot-volume root. TpmRecordBootSuccess
+commits the TPM monotonic success counter(s) after the verified kernel handoff
+is ready. It is present even when NCFG is absent. Both are Stage-2 service
+pointers using the module's normal C calling convention; neither is an EFIAPI
+function pointer.
 
 The normal boot NBM must verify NCFG and call `NcfgSetFailCount(..., 0)`
 after all boot payloads have been verified and loaded, but **before** its
 final `GetMemoryMap()` / `ExitBootServices()` sequence. This marks the boot
 successful only when the kernel handoff is ready. The Recovery NBM must use
 the same callback and persist the reset before requesting a cold reboot.
-Failure to persist the reset aborts the handoff/recovery rather than silently
-clearing the counter.
+Failure to persist the NCFG mirror or the TPM success counter aborts the
+handoff/recovery rather than silently clearing the counter. TPM NV counters
+at 0x01800008 (attempts) and 0x01800009 (successes) are authoritative; the
+mutable NCFG Boot.fail value is only a display/cache mirror. Recovery is
+selected when attempts minus successes reaches three. The TPM counters are
+monotonic and cannot be rolled back by replacing the NCFG file.
 
 All `NVTX_*` pointers are `NULL` when NVTX is unavailable. Modules must
 flush NVTX with `NvtxShutdown` before a recovery-triggered cold reset.
