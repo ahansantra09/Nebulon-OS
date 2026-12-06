@@ -259,9 +259,9 @@ jobs:
             -pkeyopt rsa_mgf1_md:sha256
           test "$(stat -c %s "$TMP/unwrapped.nbkm")" -eq 114
           test "$(head -c 4 "$TMP/unwrapped.nbkm")" = "NBKM"
-          tail -c +449 "$TMP/test.nbde" > "$TMP/payload.nben"
+          tail -c +449 "$TMP/test.nbde" > "$TMP/payload.nbm.enc"
           boot/nbm/build/bin/nbm-decrypt -key "$TMP/unwrapped.nbkm" \
-            "$TMP/payload.nben" "$TMP/roundtrip.nbm"
+            "$TMP/payload.nbm.enc" "$TMP/roundtrip.nbm"
           cmp "$SOURCE" "$TMP/roundtrip.nbm"
 
           # A different private key must not unwrap this device's secret.
