@@ -4,7 +4,6 @@
 #include <stddef.h>
 #include <string.h>
 #include "neb_tpm.h"
-#include "sha256.h"
 
 
 #define EV_EFI_ACTION 0x00000005U
@@ -19,14 +18,11 @@
 #define TPM_CC_NV_READ     0x0000014EU
 #define TPM_CC_NV_INCREMENT 0x00000134U
 #define TPM_CC_FLUSH_CONTEXT 0x00000165U
-#define TPM_CC_READ_PUBLIC 0x00000173U
 #define TPM_CC_RSA_DECRYPT 0x00000159U
-#define TPM_RH_PW 0x40000009U
-#define TPM_ALG_RSA 0x0001U
-#define TPM_ALG_NULL 0x0010U
 #define TPM_ALG_OAEP 0x0017U
 #define TPM_ALG_SHA256 0x000BU
 #define NEB_TPM_DEVICE_WRAP_HANDLE 0x81010002U
+#define NEB_TPM_DEVICE_ID_NV_INDEX 0x01800007U
 #define NEB_TPM_NBKM_SIZE 114U
 #define NEB_TPM_RSA3072_SIZE 384U
 #define TPM_RH_NULL        0x40000007U
@@ -550,172 +546,48 @@ NebTpmReadEncryptionKey(
 
 
 
-/* Read the TPM-resident RSA public area and convert it to DER SubjectPublicKeyInfo.
- * The DER encoding is identical to OpenSSL's i2d_PUBKEY output, allowing the
- * 16-byte NBDE device identifier to be checked without exporting private data.
- */
-static int
-neb_der_length(uint8_t *out, UINTN *offset, UINTN length)
-{
-    if (length < 128) {
-        out[(*offset)++] = (uint8_t)length;
-        return 0;
-    }
-    if (length <= 0xFF) {
-        out[(*offset)++] = 0x81;
-        out[(*offset)++] = (uint8_t)length;
-        return 0;
-    }
-    if (length <= 0xFFFF) {
-        out[(*offset)++] = 0x82;
-        out[(*offset)++] = (uint8_t)(length >> 8);
-        out[(*offset)++] = (uint8_t)length;
-        return 0;
-    }
-    return -1;
-}
-
-static int
-neb_der_integer(uint8_t *out, UINTN *offset, const uint8_t *value, UINTN size)
-{
-    UINTN first = 0;
-    UINTN length;
-    while (first + 1 < size && value[first] == 0)
-        first++;
-    length = size - first;
-    out[(*offset)++] = 0x02;
-    if ((value[first] & 0x80) != 0)
-        length++;
-    if (length < 128) {
-        out[(*offset)++] = (uint8_t)length;
-    } else if (length <= 255) {
-        out[(*offset)++] = 0x81;
-        out[(*offset)++] = (uint8_t)length;
-    } else if (length <= 0xFFFF) {
-        out[(*offset)++] = 0x82;
-        out[(*offset)++] = (uint8_t)(length >> 8);
-        out[(*offset)++] = (uint8_t)length;
-    } else {
-        return -1;
-    }
-    if ((value[first] & 0x80) != 0)
-        out[(*offset)++] = 0;
-    memcpy(out + *offset, value + first, size - first);
-    *offset += size - first;
-    return 0;
-}
-
 static EFI_STATUS
-neb_tpm_read_device_public(
+neb_tpm_nv_read_device_id(
     NEB_TCG2_PROTOCOL *tcg2,
-    uint8_t der_spki[512],
-    UINTN *der_size)
+    uint32_t session_handle,
+    uint8_t device_id[16])
 {
-    uint8_t command[14], response[1024];
-    UINTN command_size = 0, offset, public_size, p;
+    uint8_t command[35], response[64];
+    UINTN offset = 0;
     uint32_t response_size = sizeof(response);
-    uint16_t type, name_alg, policy_size, sym_alg, scheme, key_bits;
-    uint32_t exponent;
-    uint16_t modulus_size;
-    const uint8_t *modulus;
-    uint8_t rsa_der[512], spki_body[512];
-    UINTN rsa_off = 0, body_off = 0, final_off = 0;
-    static const uint8_t rsa_alg[] = {
-        0x30,0x0D,0x06,0x09,0x2A,0x86,0x48,0x86,0xF7,0x0D,0x01,0x01,0x01,0x05,0x00
-    };
+    uint32_t parameter_size;
+    uint16_t data_size;
     EFI_STATUS status;
 
-    neb_put16(command, &command_size, TPM_ST_NO_SESSIONS);
-    neb_put32(command, &command_size, sizeof(command));
-    neb_put32(command, &command_size, TPM_CC_READ_PUBLIC);
-    neb_put32(command, &command_size, NEB_TPM_DEVICE_WRAP_HANDLE);
-    status = neb_tpm_submit(tcg2, command, (uint32_t)command_size,
+    neb_put16(command, &offset, TPM_ST_SESSIONS);
+    neb_put32(command, &offset, sizeof(command));
+    neb_put32(command, &offset, TPM_CC_NV_READ);
+    neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+    neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+    neb_put32(command, &offset, 9);
+    neb_put32(command, &offset, session_handle);
+    neb_put16(command, &offset, 0);
+    command[offset++] = 0x01; /* continueSession */
+    neb_put16(command, &offset, 0);
+    neb_put16(command, &offset, 16);
+    neb_put16(command, &offset, 0);
+
+    status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
                             response, &response_size);
     if (EFI_ERROR(status))
-        return status;
+        return EFI_SECURITY_VIOLATION;
     if (response_size < 16)
         return EFI_DEVICE_ERROR;
 
-    public_size = neb_get16(response + 10);
-    if (public_size < 16 || public_size > response_size - 12)
+    parameter_size = neb_get32(response + 10);
+    if (parameter_size < 18U || response_size < 14U + parameter_size)
         return EFI_DEVICE_ERROR;
-    p = 12;
-    type = neb_get16(response + p); p += 2;
-    name_alg = neb_get16(response + p); p += 2;
-    p += 4; /* objectAttributes */
-    policy_size = neb_get16(response + p); p += 2;
-    if (p + policy_size + 2 > 12 + public_size)
-        return EFI_DEVICE_ERROR;
-    p += policy_size;
-    if (type != TPM_ALG_RSA || name_alg != TPM_ALG_SHA256)
-        return EFI_UNSUPPORTED;
-
-    sym_alg = neb_get16(response + p); p += 2;
-    if (sym_alg != TPM_ALG_NULL)
-        return EFI_UNSUPPORTED;
-    scheme = neb_get16(response + p); p += 2;
-    if (scheme != TPM_ALG_NULL)
-        return EFI_UNSUPPORTED;
-    key_bits = neb_get16(response + p); p += 2;
-    exponent = neb_get32(response + p); p += 4;
-    if (exponent == 0)
-        exponent = 65537;
-    modulus_size = neb_get16(response + p); p += 2;
-    if (key_bits != 3072 || modulus_size != NEB_TPM_RSA3072_SIZE ||
-        p + modulus_size > 12 + public_size)
+    data_size = neb_get16(response + 14);
+    if (data_size != 16)
         return EFI_SECURITY_VIOLATION;
-    modulus = response + p;
 
-    /* DER RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }. */
-    rsa_der[rsa_off++] = 0x30;
-    {
-        UINTN len_pos = rsa_off++;
-        if (neb_der_integer(rsa_der, &rsa_off, modulus, modulus_size) != 0)
-            return EFI_DEVICE_ERROR;
-        {
-            uint8_t exp_bytes[4] = {
-                (uint8_t)(exponent >> 24), (uint8_t)(exponent >> 16),
-                (uint8_t)(exponent >> 8), (uint8_t)exponent
-            };
-            if (neb_der_integer(rsa_der, &rsa_off, exp_bytes, sizeof(exp_bytes)) != 0)
-                return EFI_DEVICE_ERROR;
-        }
-        if (rsa_off - len_pos - 1 >= 128) {
-            UINTN body_len = rsa_off - len_pos - 1;
-            memmove(rsa_der + len_pos + 2, rsa_der + len_pos + 1, body_len);
-            rsa_der[len_pos] = 0x82;
-            rsa_der[len_pos + 1] = (uint8_t)body_len;
-            rsa_der[len_pos + 2] = (uint8_t)0; /* overwritten below */
-            /* This branch is replaced by the exact two-byte length below. */
-            rsa_der[len_pos + 1] = (uint8_t)(body_len >> 8);
-            rsa_der[len_pos + 2] = (uint8_t)body_len;
-            rsa_off++;
-        } else {
-            rsa_der[len_pos] = (uint8_t)(rsa_off - len_pos - 1);
-        }
-    }
-
-    memcpy(spki_body + body_off, rsa_alg, sizeof(rsa_alg));
-    body_off += sizeof(rsa_alg);
-    spki_body[body_off++] = 0x03;
-    {
-        UINTN bit_len = 1 + rsa_off;
-        if (neb_der_length(spki_body, &body_off, bit_len) != 0)
-            return EFI_DEVICE_ERROR;
-        spki_body[body_off++] = 0;
-        memcpy(spki_body + body_off, rsa_der, rsa_off);
-        body_off += rsa_off;
-    }
-
-    der_spki[final_off++] = 0x30;
-    if (neb_der_length(der_spki, &final_off, body_off) != 0)
-        return EFI_DEVICE_ERROR;
-    memcpy(der_spki + final_off, spki_body, body_off);
-    final_off += body_off;
-    *der_size = final_off;
+    memcpy(device_id, response + 16, 16);
     memset(response, 0, sizeof(response));
-    memset(rsa_der, 0, sizeof(rsa_der));
-    memset(spki_body, 0, sizeof(spki_body));
     return EFI_SUCCESS;
 }
 
@@ -728,34 +600,43 @@ NebTpmUnwrapDeviceKey(
 {
     EFI_STATUS status;
     NEB_TCG2_PROTOCOL *tcg2 = NULL;
-    uint8_t der[512], digest[32];
-    UINTN der_size = 0, offset = 0;
+    uint8_t device_id[16];
     uint8_t command[512], response[256];
+    UINTN offset = 0;
     uint32_t response_size = sizeof(response);
     uint32_t parameter_size;
-    uint16_t plaintext_size;
     uint32_t session_handle = 0;
+    uint16_t plaintext_size;
     UINTN i;
 
     if (wrapped_key == NULL || expected_device_id == NULL ||
         nbkm_keyfile == NULL || wrapped_size != NEB_TPM_RSA3072_SIZE)
         return EFI_INVALID_PARAMETER;
     memset(nbkm_keyfile, 0, NEB_TPM_NBKM_SIZE);
+    memset(device_id, 0, sizeof(device_id));
+
     status = uefi_call_wrapper(BS->LocateProtocol, 3,
         &gNebTcg2ProtocolGuid, NULL, (VOID **)&tcg2);
     if (EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL)
         return EFI_NOT_FOUND;
 
-    status = neb_tpm_read_device_public(tcg2, der, &der_size);
+    /* Read the public-key ID from PCR7-protected TPM NV, not from the package. */
+    status = neb_tpm_start_policy_session(tcg2, &session_handle);
     if (EFI_ERROR(status))
         goto done;
-    neb_sha256(der, der_size, digest);
-    if (memcmp(digest, expected_device_id, 16) != 0) {
+    status = neb_tpm_policy_pcr7(tcg2, session_handle);
+    if (!EFI_ERROR(status))
+        status = neb_tpm_nv_read_device_id(tcg2, session_handle, device_id);
+    neb_tpm_flush_session(tcg2, session_handle);
+    session_handle = 0;
+    if (EFI_ERROR(status))
+        goto done;
+    if (memcmp(device_id, expected_device_id, sizeof(device_id)) != 0) {
         status = EFI_SECURITY_VIOLATION;
         goto done;
     }
 
-    /* The TPM object is userwithpolicy: PCR 7 must match its creation policy. */
+    /* The TPM RSA object itself also requires the same PCR7 policy. */
     status = neb_tpm_start_policy_session(tcg2, &session_handle);
     if (EFI_ERROR(status))
         goto done;
@@ -770,7 +651,7 @@ NebTpmUnwrapDeviceKey(
     neb_put32(command, &offset, 9); /* authorizationSize */
     neb_put32(command, &offset, session_handle);
     neb_put16(command, &offset, 0); /* nonce */
-    command[offset++] = 0;          /* session attributes */
+    command[offset++] = 0x01;       /* continueSession */
     neb_put16(command, &offset, 0); /* hmac */
     neb_put16(command, &offset, wrapped_size);
     memcpy(command + offset, wrapped_key, wrapped_size);
@@ -810,10 +691,12 @@ done:
         neb_tpm_flush_session(tcg2, session_handle);
     if (EFI_ERROR(status))
         memset(nbkm_keyfile, 0, NEB_TPM_NBKM_SIZE);
-    for (i = 0; i < sizeof(der); ++i) ((volatile uint8_t *)der)[i] = 0;
-    for (i = 0; i < sizeof(digest); ++i) ((volatile uint8_t *)digest)[i] = 0;
-    for (i = 0; i < sizeof(command); ++i) ((volatile uint8_t *)command)[i] = 0;
-    for (i = 0; i < sizeof(response); ++i) ((volatile uint8_t *)response)[i] = 0;
+    for (i = 0; i < sizeof(device_id); ++i)
+        ((volatile uint8_t *)device_id)[i] = 0;
+    for (i = 0; i < sizeof(command); ++i)
+        ((volatile uint8_t *)command)[i] = 0;
+    for (i = 0; i < sizeof(response); ++i)
+        ((volatile uint8_t *)response)[i] = 0;
     return status;
 }
 
