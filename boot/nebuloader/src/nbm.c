@@ -442,14 +442,11 @@ NbmLoadModule(
             is_nbde = 1;
             encrypted_data += 448;
             encrypted_size -= 448;
-        } else if (memcmp(encrypted_data, "NBEN", 4) == 0) {
-            /* Development compatibility only; production migration removes this path. */
-            Status = NebTpmReadEncryptionKey(master_key, master_salt);
-            if (EFI_ERROR(Status)) {
-                FreePool(ImageBuffer);
-                return EFI_SECURITY_VIOLATION;
-            }
         } else {
+            /* Plain NBEN without a device-bound NBDE envelope is no longer accepted. */
+            FreePool(ImageBuffer);
+            return EFI_SECURITY_VIOLATION;
+        }
             FreePool(ImageBuffer);
             return EFI_SECURITY_VIOLATION;
         }
