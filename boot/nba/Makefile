@@ -29,7 +29,7 @@
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 
 
-# The recursion rule for boot/nbm's libnebcrypto.a lives between the
+# The recursion rule for security/crypto's libnebcrypto.a lives between the
 # variable blocks below, so name the default goal explicitly instead
 # of relying on rule order.
 .DEFAULT_GOAL := all
@@ -414,7 +414,7 @@ $(NBA_VERIFY): $(NBA_VERIFY_OBJ) $(NBAVERIFY_COMMON) $(CRYPTO_LIB)
 # ============================================================
 #
 # boot/nba/tests/test_nba.c is the one NBA test entry point.  It runs
-# the libnba/libnbmcrypto checks in-process and then exercises the
+# the libnba/libnebcrypto checks in-process and then exercises the
 # real tool binaries in boot/nba/build/bin (mknba, nba-gen,
 # nba-view, nba-sign, nba-verify) as child processes, with positive
 # and negative cases for each.
