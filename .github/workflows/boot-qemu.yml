@@ -182,8 +182,11 @@ jobs:
       - name: Sign NBM modules for boot-time verification
         run: make -C boot/nbm sign-modules
 
-      - name: Confirm encrypted NBM tool is built
-        run: test -x boot/nbm/build/bin/nbm-encrypt
+      - name: Confirm encrypted NBM tools are built
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x boot/nbm/build/bin/nbm-encrypt
           test -x boot/nbm/build/bin/nbm-device-package
 
       - name: Exercise encrypted NBM round-trip and tamper rejection
