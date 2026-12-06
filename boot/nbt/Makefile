@@ -542,12 +542,15 @@ deploy: all
 UNIFIED_TOOL := $(BIN_DIR)/nbt
 
 $(OBJ_DIR)/tools/mknbt/src/mknbt.o: $(TOOLS_DIR)/mknbt/src/mknbt.c $(ROOT)/boot/nbt/Makefile
+	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_create -I$(TOOLS_DIR)/mknbt/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nbt-sign/src/nbt_sign.o: $(TOOLS_DIR)/nbt-sign/src/nbt_sign.c $(ROOT)/boot/nbt/Makefile
+	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_sign -I$(TOOLS_DIR)/nbt-sign/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nbt-verify/src/nbt_verify.o: $(TOOLS_DIR)/nbt-verify/src/nbt_verify.c $(ROOT)/boot/nbt/Makefile
+	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_verify -I$(TOOLS_DIR)/nbt-verify/include -c $< -o $@
 
 $(UNIFIED_TOOL): $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbt/main.c
@@ -571,4 +574,5 @@ install: all
 
 # Extra private key-generation header for the unified NBT signer.
 $(OBJ_DIR)/tools/nbt-sign/src/nbt_sign.o: $(TOOLS_DIR)/nbt-sign/src/nbt_sign.c $(ROOT)/boot/nbt/Makefile
+	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_sign -I$(TOOLS_DIR)/nbt-sign/include -I$(KEYSEC_NBT_DIR)/tools -c $< -o $@

@@ -581,18 +581,23 @@ deploy: verify
 UNIFIED_TOOL := $(BIN_DIR)/nba
 
 $(OBJ_DIR)/tools/mknba/src/mknba.o: $(TOOLS_DIR)/mknba/src/mknba.c $(ROOT)/boot/nba/Makefile
+	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_build -I$(TOOLS_DIR)/mknba/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nba-gen/src/nba_gen.o: $(TOOLS_DIR)/nba-gen/src/nba_gen.c $(ROOT)/boot/nba/Makefile
+	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_generate -I$(TOOLS_DIR)/nba-gen/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nba-view/src/nba_view.o: $(TOOLS_DIR)/nba-view/src/nba_view.c $(ROOT)/boot/nba/Makefile
+	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_view -I$(TOOLS_DIR)/nba-view/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nba-sign/src/nba_sign.o: $(TOOLS_DIR)/nba-sign/src/nba_sign.c $(ROOT)/boot/nba/Makefile
+	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_sign -I$(TOOLS_DIR)/nba-sign/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nba-verify/src/nba_verify.o: $(TOOLS_DIR)/nba-verify/src/nba_verify.c $(ROOT)/boot/nba/Makefile
+	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_verify -I$(TOOLS_DIR)/nba-verify/include -c $< -o $@
 
 $(UNIFIED_TOOL): $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nba/main.c
@@ -622,4 +627,5 @@ install: all
 
 # Extra private key-generation header for the unified NBA signer.
 $(OBJ_DIR)/tools/nba-sign/src/nba_sign.o: $(TOOLS_DIR)/nba-sign/src/nba_sign.c $(ROOT)/boot/nba/Makefile
+	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_sign -I$(TOOLS_DIR)/nba-sign/include -I$(KEYSEC_NBA_DIR)/tools -c $< -o $@
