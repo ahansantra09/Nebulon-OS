@@ -336,19 +336,11 @@ efi_main(
         payload_size -= 448;
         is_nbde = 1;
         neb_serial_puts("[NBLD] device-bound Stage-2 key unwrapped\n");
-    } else if (memcmp(payload_data, "NBEN", 4) == 0) {
-        /* Legacy development compatibility; new images use NBDE v1. */
-        neb_serial_puts("[NBLD] legacy shared-key Stage-2 compatibility path\n");
-        neb_serial_puts("[NBLD] TPM key lookup begin\n");
-        Status = NebTpmReadEncryptionKey(master_key, master_salt);
-        if (EFI_ERROR(Status)) {
-            neb_serial_puts("[NBLD] TPM key lookup status ");
-            neb_serial_puthex64(Status);
-            neb_serial_puts("\n");
-            FreePool(neb_data);
-            return EFI_SECURITY_VIOLATION;
-        }
     } else {
+        /* Plain NBEN without a device-bound NBDE envelope is no longer accepted. */
+        FreePool(neb_data);
+        return EFI_SECURITY_VIOLATION;
+    }
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }
