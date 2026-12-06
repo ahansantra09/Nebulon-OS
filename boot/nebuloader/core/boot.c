@@ -416,6 +416,7 @@ boot_recovery(
         RecoveryCtx->ncfg_size = info->ncfg_size;
         RecoveryCtx->NcfgSetFailCount =
             (info->has_ncfg && info->ncfg_buf != NULL) ? NcfgSetFailCount : NULL;
+        RecoveryCtx->TpmRecordBootSuccess = NebTpmRecordBootSuccess;
         for(UINT32 i = 0; i < 16; i++)
             RecoveryCtx->entry_id[i] = Entry->id.data[i];
         if(info->has_ncfg)
@@ -536,6 +537,7 @@ execute_boot_entry(
 {
     EFI_STATUS Status;
     NCFG_BOOT_INFO ncfg;
+    uint32_t tpm_fail_count = 0;
 
     if(depth >= MAX_RECURSION_DEPTH)
     {
@@ -557,8 +559,22 @@ execute_boot_entry(
     }
     DBG_PUTS("[NBLD] NCFG parsed\n");
 
-    /* Check fail threshold */
-    if(ncfg.has_ncfg && ncfg.fail_count >= 3)
+    /* TPM monotonic counters are authoritative; NCFG Boot.fail is only a mirror. */
+    Status = NebTpmGetBootFailureCount(&tpm_fail_count);
+    if (EFI_ERROR(Status)) {
+        NvtxLogFail("BOOT0020", NVTX_SEVERITY_CRITICAL, "NBLD", "security",
+                    "tpm_boot_state", "TPM boot-failure state unavailable",
+                    (uint32_t)Status);
+        if (ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
+        return EFI_SECURITY_VIOLATION;
+    }
+    if (ncfg.has_ncfg && ncfg.fail_count != tpm_fail_count) {
+        NvtxLog("BOOT0021", NVTX_SEVERITY_WARN, "NBLD", "security",
+                "boot_fail_mirror", "NCFG Boot.fail differs from TPM authoritative state");
+    }
+
+    /* Three unacknowledged boot attempts force recovery. */
+    if(tpm_fail_count >= 3)
     {
         Status = boot_recovery(ImageHandle, SystemTable, Root, Table, Entry, &ncfg);
         if(ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
@@ -639,10 +655,25 @@ boot_nbm:
 
     DBG_PUTS("[NBLD] NBM path copied safely\n");
 
-    /* Increment fail counter before loading NBM */
-    if(ncfg.has_ncfg && ncfg.ncfg_buf != NULL)
-    {
-        NcfgSetFailCount(Root, Entry->id.data, ncfg.ncfg_buf, ncfg.ncfg_size, ncfg.fail_count + 1);
+    /* Increment the TPM attempt counter before loading NBM. A failed load
+     * leaves attempts > successes, so the next boot can enter recovery. */
+    Status = NebTpmRecordBootAttempt();
+    if (EFI_ERROR(Status)) {
+        NvtxLogFail("BOOT0022", NVTX_SEVERITY_CRITICAL, "NBLD", "security",
+                    "tpm_boot_attempt", "Could not record TPM boot attempt",
+                    (uint32_t)Status);
+        if (ncfg.ncfg_buf != NULL) FreePool(ncfg.ncfg_buf);
+        return EFI_SECURITY_VIOLATION;
+    }
+    if(ncfg.has_ncfg && ncfg.ncfg_buf != NULL) {
+        EFI_STATUS mirror_status = NcfgSetFailCount(
+            Root, Entry->id.data, ncfg.ncfg_buf, ncfg.ncfg_size,
+            tpm_fail_count + 1
+        );
+        if (EFI_ERROR(mirror_status)) {
+            NvtxLog("BOOT0023", NVTX_SEVERITY_WARN, "NBLD", "boot",
+                    "boot_fail_mirror", "Could not update mutable NCFG fail-count mirror");
+        }
     }
 
     /* Load and execute NBM */
@@ -693,6 +724,7 @@ boot_nbm:
     Context->NvtxShutdown = NvtxShutdown;
     Context->TpmEnforceSecurityVersion = nbm_tpm_enforce_security_version;
     Context->TpmMeasureVerifiedImage = NebTpmMeasureVerifiedImage;
+    Context->TpmRecordBootSuccess = NebTpmRecordBootSuccess;
 
     NvtxLog("BOOT0005", NVTX_SEVERITY_INFO, "NBM_", "boot", "nbm_exec",
             "Executing boot module");
