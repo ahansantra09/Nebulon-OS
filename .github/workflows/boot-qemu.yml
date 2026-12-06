@@ -62,7 +62,11 @@ jobs:
             SOCKET="$TMP/tpm-$DEVICE.sock"
             OUT="$TMP/device-$DEVICE"
             mkdir -p "$STATE"
-            swtpm_setup --tpm2 --tpmstate "dir=$STATE"
+            chmod 0700 "$STATE"
+            # swtpm_setup validates access as the invoking CI account.
+            # Keep the state directory explicitly owned and traversable by it.
+            chown "$(id -u):$(id -g)" "$STATE"
+            swtpm_setup --tpm2 --tpmstate "dir=$STATE" --runas "$(id -un)"
             swtpm socket --tpmstate "dir=$STATE" \
               --server "type=unixio,path=$SOCKET" \
               --ctrl "type=unixio,path=$SOCKET.ctrl" --tpm2 \
