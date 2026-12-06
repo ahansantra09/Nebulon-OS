@@ -520,9 +520,11 @@ static EFI_STATUS nbm_persist_fail_count_reset(NBM_CONTEXT *context)
     if (context == NULL)
         return EFI_INVALID_PARAMETER;
 
-    /* NCFG is optional; only configured entries have a failure counter. */
+    /* TPM monotonic state is authoritative even when this entry has no NCFG. */
+    if (context->TpmRecordBootSuccess == NULL)
+        return EFI_SECURITY_VIOLATION;
     if (context->ncfg_buffer == NULL || context->ncfg_size == 0)
-        return EFI_SUCCESS;
+        return context->TpmRecordBootSuccess();
 
     if (context->NcfgRoot == NULL || context->NcfgSetFailCount == NULL)
         return EFI_SECURITY_VIOLATION;
@@ -564,7 +566,15 @@ static EFI_STATUS nbm_persist_fail_count_reset(NBM_CONTEXT *context)
     }
 
     NB_LOG("NBM0035", NVTX_SEVERITY_INFO, "NBM_", "boot",
-           "ncfg_reset", "Successful-boot counter reset persisted");
+           "ncfg_reset", "Mutable NCFG failure counter reset persisted");
+
+    status = context->TpmRecordBootSuccess();
+    if (EFI_ERROR(status)) {
+        NB_LOGFAIL("NBM0036", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                   "tpm_boot_success", "Failed to commit TPM boot-success counter",
+                   (uint32_t)status);
+        return status;
+    }
     return EFI_SUCCESS;
 }
 
