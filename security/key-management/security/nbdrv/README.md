@@ -2,7 +2,7 @@
 
 - Algorithm: Ed25519
 - Key generation: version 1
-- Trust anchor: embedded in `boot/nbm/security/src/neb_verify.c`
+- Trust anchor: embedded in `security/crypto/verification/src/neb_verify.c`
 - Purpose: authenticate every NBDRV driver payload before it is handed to NKRN.
 
 The private key is temporarily stored in this private repository at the user's
