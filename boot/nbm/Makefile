@@ -145,69 +145,20 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 
 
 # ============================================================
-# Freestanding crypto — libnbmcrypto.a
+# Shared boot crypto is owned by security/crypto.
 # ============================================================
-#
-# Every boot-time cryptographic primitive now lives under
-# boot/nbm/ (security/ for signing & verification, encryption/
-# for AES-GCM/HKDF). They are compiled ONCE into a single
-# archive that every consumer links:
-#
-#   mknbm, test_nbm     host tool and unit tests
-#   libnbm.a users      nebuloader (which links CRYPTO_LIB too)
-#   nebuloader.efi      stage 1 transferer + stage 2
-#   Recovery.elf        the NBM recovery module
-#
-# libnbm.a deliberately does NOT contain these objects: it used
-# to, which forced every EFI consumer to either double-define the
-# symbols or to compile its own private copies. Keeping crypto in
-# its own archive makes the ownership unambiguous — one copy, one
-# build rule, one set of flags.
-#
-# The flags are freestanding-safe, so this one archive links into
-# both host executables and EFI images.
 
-SEC_DIR := $(ROOT)/security/crypto/verification
-ENC_DIR := $(ROOT)/security/crypto/encryption
-
-CRYPTO_SRC := \
-$(SEC_DIR)/src/ed25519.c \
-$(SEC_DIR)/src/sha256.c \
-$(SEC_DIR)/src/sha512.c \
-$(SEC_DIR)/src/neb_verify.c \
-$(ENC_DIR)/src/aes256.c \
-$(ENC_DIR)/src/gcm.c \
-$(ENC_DIR)/src/hkdf.c \
-$(ENC_DIR)/src/neb_enc_boot.c
-
-CRYPTO_SEC_OBJ := $(patsubst $(SEC_DIR)/src/%.c,$(OBJ_DIR)/crypto/sec/%.o,\
-                  $(filter $(SEC_DIR)/src/%,$(CRYPTO_SRC)))
-
-CRYPTO_ENC_OBJ := $(patsubst $(ENC_DIR)/src/%.c,$(OBJ_DIR)/crypto/enc/%.o,\
-                  $(filter $(ENC_DIR)/src/%,$(CRYPTO_SRC)))
-
-CRYPTO_OBJ := $(CRYPTO_SEC_OBJ) $(CRYPTO_ENC_OBJ)
-
-CRYPTO_LIB := $(LIB_DIR)/libnbmcrypto.a
-
-CRYPTO_CFLAGS := \
--std=c17 \
--Wall \
--Wextra \
--g \
--MMD \
--MP \
--fpic \
--fshort-wchar \
--mno-red-zone \
--fno-stack-protector \
--fno-stack-check \
--ffreestanding \
--I$(SEC_DIR)/include \
--I$(SEC_DIR)/src \
--I$(ENC_DIR)/include
-
-
+CRYPTO_SRC_DIR := $(ROOT)/security/crypto
+CRYPTO_LIB := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
+CRYPTO_DEPS := $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.c) \
+               $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.h) \
+               $(wildcard $(CRYPTO_SRC_DIR)/verification/include/*.h) \
+               $(wildcard $(CRYPTO_SRC_DIR)/encryption/src/*.c) \
+               $(wildcard $(CRYPTO_SRC_DIR)/encryption/src/*.h) \
+               $(wildcard $(CRYPTO_SRC_DIR)/encryption/include/*.h) \
+               $(CRYPTO_SRC_DIR)/Makefile
+$(CRYPTO_LIB): $(CRYPTO_DEPS)
+	$(MAKE) -C $(CRYPTO_SRC_DIR) all
 
 # ============================================================
 # HOST-ONLY signing objects (builder)
@@ -397,7 +348,7 @@ NBM_SIGN_KEY  := $(ROOT)/security/key-management/security/nbm/keys/signing.priv.
 # Targets
 # ============================================================
 
-.PHONY: all dirs clean rebuild deploy modules sign-modules install test libnbmcrypto
+.PHONY: all dirs clean rebuild deploy modules sign-modules install test
 
 # Build outputs (.elf chain) are real artifacts - never let make
 # delete them as intermediates after a build.
@@ -405,13 +356,8 @@ NBM_SIGN_KEY  := $(ROOT)/security/key-management/security/nbm/keys/signing.priv.
 
 all: dirs $(LIB) $(CRYPTO_LIB) $(MKNBM) $(NBM_TOOL_BINS) modules
 
-# Standalone entry point so boot/nebuloader can ask for just the
-# shared crypto archive with a sub-make, without building modules.
-libnbmcrypto: dirs $(CRYPTO_LIB)
-
 -include $(OBJ:.o=.d)
 -include $(MKNBM_OBJ:.o=.d)
--include $(CRYPTO_OBJ:.o=.d)
 -include $(SIGN_OBJ:.o=.d)
 -include $(NBM_TOOL_OBJ:.o=.d)
 -include $(TOOL_COMMON_OBJ:.o=.d)
@@ -441,47 +387,6 @@ $(OBJ_DIR)/src/%.o: $(SRC_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(EFI_CFLAGS) \
-	-c $< \
-	-o $@
-
-
-
-# ============================================================
-# Compile freestanding crypto objects
-# ============================================================
-
-$(OBJ_DIR)/crypto/sec/%.o: $(SEC_DIR)/src/%.c
-	@mkdir -p $(dir $@)
-	$(CC) \
-	$(CRYPTO_CFLAGS) \
-	-c $< \
-	-o $@
-
-$(OBJ_DIR)/crypto/enc/%.o: $(ENC_DIR)/src/%.c
-	@mkdir -p $(dir $@)
-	$(CC) \
-	$(CRYPTO_CFLAGS) \
-	-c $< \
-	-o $@
-
-
-
-# ============================================================
-# Build libnbmcrypto.a
-# ============================================================
-#
-# The one archive holding all boot-time crypto. See the
-# CRYPTO_SRC block above for the list of consumers.
-
-$(CRYPTO_LIB): $(CRYPTO_OBJ)
-	$(AR) rcs \
-	$@ \
-	$(CRYPTO_OBJ)
-
-$(OBJ_DIR)/crypto/sign/%.o: $(TOOLS_DIR)/common/src/security/%.c
-	@mkdir -p $(dir $@)
-	$(CC) \
-	$(SIGN_CFLAGS) \
 	-c $< \
 	-o $@
 
