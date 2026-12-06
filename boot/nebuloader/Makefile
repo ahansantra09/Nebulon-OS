@@ -363,31 +363,11 @@ $(BUILD_DIR)/nebuloader.efi: $(BUILD_DIR)/nebuloader.so
 # ============================================================
 
 
-deploy: all scan-keys efi-pack
-	@set -euo pipefail; \
-	: "$$${AUTHENTICODE_SIGNED_STAGE2:?Set AUTHENTICODE_SIGNED_STAGE2 to the Authenticode-signed Stage-2 PE image}"; \
-	: "$$${STAGE2_SIGNING_KEY:?Set STAGE2_SIGNING_KEY to the dedicated Nebuloader Ed25519 private key}"; \
-	: "$$${STAGE2_ENCRYPTION_KEY:?Set STAGE2_ENCRYPTION_KEY to the development encryption key file}"; \
-	if [ ! -f "$(IMG)" ]; then echo "Error: disk image not found: $(IMG)"; exit 1; fi; \
-	for f in "$$AUTHENTICODE_SIGNED_STAGE2" "$$STAGE2_SIGNING_KEY" "$$STAGE2_ENCRYPTION_KEY" "$(NBT_FILE)"; do \
-	  if [ ! -s "$$f" ]; then echo "Error: required deployment input missing or empty: $$f"; exit 1; fi; \
-	done; \
-	if [ "$$STAGE2_SIGNING_KEY" = "$(SEC_DIR)/security/nbm/keys/signing.priv.pem" ]; then \
-	  echo "Error: Stage-2 must use its dedicated signing identity, not the NBM key."; exit 1; \
-	fi; \
-	TMP_DIR=$$(mktemp -d); LOOP_DEV=""; MNT="$(ROOT)/boot/build/mnt_efi"; MOUNTED=0; \
-	cleanup() { if [ "$$MOUNTED" -eq 1 ]; then sudo umount "$$MNT" || true; fi; if [ -n "$$LOOP_DEV" ]; then sudo losetup -d "$$LOOP_DEV" || true; fi; rm -rf "$$TMP_DIR"; }; \
-	trap cleanup EXIT; \
-	"$(EFI_PACK_BIN)" "$$AUTHENTICODE_SIGNED_STAGE2" "$$TMP_DIR/nebuloader.efi" "$$STAGE2_SIGNING_KEY" "$$STAGE2_ENCRYPTION_KEY"; \
-	LOOP_DEV=$$(sudo losetup -Pf --show "$(IMG)"); mkdir -p "$$MNT"; \
-	sudo mount "$$LOOP_DEV"p1 "$$MNT"; MOUNTED=1; \
-	sudo mkdir -p "$$MNT/EFI/BOOT" "$$MNT/EFI/NEBULON/log"; \
-	sudo install -m 0644 "$(BUILD_DIR)/BOOTX64.EFI" "$$MNT/EFI/BOOT/BOOTX64.EFI"; \
-	sudo install -m 0644 "$$TMP_DIR/nebuloader.efi" "$$MNT/EFI/NEBULON/nebuloader.efi"; \
-	sudo install -m 0644 "$(NBT_FILE)" "$$MNT/EFI/NEBULON/nebulon.nbt"; \
-	sudo mkdir -p "$$MNT/EFI/NEBULON/manifest" "$$MNT/EFI/NEBULON/Configuration"; \
-	sync; sudo umount "$$MNT"; MOUNTED=0; sudo losetup -d "$$LOOP_DEV"; LOOP_DEV=""; \
-	echo "Encrypted Stage-2 deployment complete. Stage-2 signing identity is separate from NBM.";
+deploy: all scan-keys
+	@echo "ERROR: Nebuloader deployment is disabled until the dedicated Stage-2 trust anchor and verifier are implemented."
+	@echo "Refusing to deploy plaintext or an image signed with the NBM identity."
+	@echo "The CI packaging path remains the only supported end-to-end boot image path."
+	@exit 1;
 
 
 # ============================================================

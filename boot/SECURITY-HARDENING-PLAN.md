@@ -182,7 +182,7 @@ The current main tip subsequently received a signature-refresh commit. The evide
 
 ### D. Build and documentation
 
-- [ ] Make local deployment use the same secure packagers as CI.
+- [ ] Make local deployment use the same secure packagers as CI (NBM packaging is fixed; Stage-2 remains deliberately blocked pending its dedicated verifier anchor).
 - [x] Add compiler-generated header dependency files to Nebuloader UEFI/wrapper objects.
 - [ ] Keep source tree, build graph, artifact layout and documentation in agreement.
 - [ ] Re-run the complete workflow on the current main tip after documentation and subsequent code changes.
@@ -208,3 +208,12 @@ The local NBM deployment target now runs the existing NBM encryptor for both nor
 The Nebuloader deployment target no longer copies the raw Stage-2 PE. It requires an Authenticode-signed Stage-2 input, a dedicated Stage-2 Ed25519 key, and an encryption key, then invokes `efi-pack` before copying the NBEN container. It explicitly rejects reuse of the NBM signing-key path. Until the dedicated Stage-2 key and its boot-time public trust anchor are implemented, this target intentionally refuses deployment rather than silently reusing the NBM identity.
 
 Nebuloader compilation now emits and includes GCC dependency files for UEFI and wrapper objects, so header changes trigger the appropriate rebuilds.
+
+
+### Deployment target safety note
+
+The NBM local deploy target now signs then encrypts both normal and recovery modules before installing them. It uses the existing shared development encryption key and therefore is not the final per-device release flow.
+
+The Nebuloader local deploy target is deliberately fail-closed. Although the host `efi-pack` tool can create an encrypted Stage-2 container, the current boot verifier still selects the NBM trust anchor for EFI Stage-2. Merely signing with a new Stage-2 key would therefore produce a package that the current transferer rejects. Deployment remains disabled until a distinct Stage-2 trust anchor and verifier path are added and tested.
+
+Nebuloader UEFI/wrapper compilation now emits and includes GCC dependency files, preventing stale objects after header changes.

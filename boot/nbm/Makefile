@@ -813,7 +813,7 @@ deploy: sign-modules $(BIN_DIR)/nbm-encrypt
 	@set -euo pipefail; \
 	if [ ! -f "$(IMG)" ]; then echo "Error: disk image not found: $(IMG)"; exit 1; fi; \
 	if [ ! -f "$(KEYENC_NBM_DIR)/keys/encryption.key" ]; then echo "Error: development encryption key missing: $(KEYENC_NBM_DIR)/keys/encryption.key"; exit 1; fi; \
-	GUID=$($(NBT_TOOL) list "$(NBT_FILE)" 2>/dev/null | awk '/^ID/ { gsub(/[[:space:]]/, "", $3); print $3; exit }'); \
+	GUID=$$(($(NBT_TOOL) list "$(NBT_FILE)" 2>/dev/null | awk '/^ID/ { gsub(/[[:space:]]/, "", $3); print $3; exit }'); \
 	if [ -z "$GUID" ]; then echo "Error: could not detect partition GUID from NBT."; exit 1; fi; \
 	TMP_DIR=$(mktemp -d); LOOP_DEV=""; MNT="$(ROOT)/boot/build/mnt_efi"; MOUNTED=0; \
 	cleanup() { if [ "$MOUNTED" -eq 1 ]; then sudo umount "$MNT" || true; fi; if [ -n "$LOOP_DEV" ]; then sudo losetup -d "$LOOP_DEV" || true; fi; rm -rf "$TMP_DIR"; }; \
@@ -825,6 +825,6 @@ deploy: sign-modules $(BIN_DIR)/nbm-encrypt
 	sudo mkdir -p "$MNT/EFI/NEBULON/manifest"; \
 	sudo install -m 0644 "$TMP_DIR/Nebulon_OS.nbm" "$MNT/EFI/NEBULON/manifest/{$GUID}.nbm"; \
 	sudo install -m 0644 "$TMP_DIR/Recovery.nbm" "$MNT/EFI/NEBULON/manifest/Recovery.nbm"; \
-	sudo find "$MNT/EFI/NEBULON/manifest/" -name "*.nbm" ! -name "{\$GUID}.nbm" ! -name "Recovery.nbm" -exec rm -f {} +; \
+	sudo find "$$MNT/EFI/NEBULON/manifest/" -maxdepth 1 -type f -name "*.nbm" -delete; \
 	sync; sudo umount "$MNT"; MOUNTED=0; sudo losetup -d "$LOOP_DEV"; LOOP_DEV=""; \
 	echo "Encrypted NBM deployment complete (development key; not production provisioning).";
