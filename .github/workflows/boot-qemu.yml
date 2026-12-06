@@ -148,6 +148,7 @@ jobs:
           make -C libraries/util list
           make -C libraries/util test
           make -C security/crypto
+          make -C security/crypto test
           test -s security/crypto/build/lib/libnebcrypto.a
           test -s libraries/util/build/lib/libutil.a
 

@@ -1,280 +1,115 @@
-/*
- * gcm.c - Freestanding AES-256-GCM Implementation
- *
- * Galois/Counter Mode authenticated encryption for UEFI boot.
- * Based on NIST SP 800-38D.
- * No stdlib, no heap, no OpenSSL.
- *
- * Nebulon Security Module v7.0
- */
-
+/* Freestanding AES-256-GCM authenticated decryption; no heap or OpenSSL. */
 #include "gcm.h"
 #include "aes256.h"
 #include <string.h>
 
-extern void *malloc(unsigned long size);
-extern void free(void *ptr);
-
-/* ============================================================
- * GHASH over GF(2^128)
- *
- * Uses bit-by-bit multiplication for correctness.
- * GF(2^128) polynomial: x^128 + x^7 + x^2 + x + 1
- * ============================================================ */
-
-static void ghash_init_key(GCM_CTX *ctx, const uint8_t key[AES256_KEY_SIZE])
-{
-    uint8_t zero[GCM_BLOCK_SIZE];
-    size_t i;
-    for(i = 0; i < GCM_BLOCK_SIZE; i++)
-        zero[i] = 0;
-
-    aes256_expand_key(key, ctx->expanded_key);
-    aes256_encrypt_block(zero, ctx->expanded_key);
-    memcpy(ctx->H, zero, GCM_BLOCK_SIZE);
+static void wipe(void *p, size_t n) {
+    volatile uint8_t *v = (volatile uint8_t *)p;
+    while (n--) *v++ = 0;
 }
-
-/*
- * GHASH multiplication: X * H over GF(2^128)
- * X and H are 128-bit values in big-endian byte order.
- */
-static void ghash_mul(uint8_t result[GCM_BLOCK_SIZE],
-                      const uint8_t X[GCM_BLOCK_SIZE],
-                      const uint8_t H[GCM_BLOCK_SIZE])
-{
-    uint8_t V[16];
-    uint8_t Z[16];
-    int i, j;
-
-    memcpy(V, H, 16);
-    memset(Z, 0, 16);
-
-    for(i = 0; i < 16; i++)
-    {
-        for(j = 0; j < 8; j++)
+static void inc32(uint8_t c[16]) {
+    int i;
+    for (i=15;i>=12;--i) if (++c[i] != 0) break;
+}
+static void ghash_mul(uint8_t out[16], const uint8_t x[16], const uint8_t h[16]) {
+    uint8_t v[16], z[16];
+    int i,j,k;
+    memcpy(v,h,16); memset(z,0,16);
+    for(i=0;i<16;i++) for(j=0;j<8;j++) {
+        if(x[i] & (uint8_t)(0x80U >> j))
+            for(k=0;k<16;k++) z[k]^=v[k];
         {
-            if(X[i] & (0x80 >> j))
-            {
-                /* Z = Z XOR V */
-                Z[0]  ^= V[0];  Z[1]  ^= V[1];  Z[2]  ^= V[2];  Z[3]  ^= V[3];
-                Z[4]  ^= V[4];  Z[5]  ^= V[5];  Z[6]  ^= V[6];  Z[7]  ^= V[7];
-                Z[8]  ^= V[8];  Z[9]  ^= V[9];  Z[10] ^= V[10]; Z[11] ^= V[11];
-                Z[12] ^= V[12]; Z[13] ^= V[13]; Z[14] ^= V[14]; Z[15] ^= V[15];
-            }
-
-            /* V = V >> 1 */
-            uint8_t carry = V[15] & 1;
-            int k;
-            for(k = 15; k > 0; k--)
-                V[k] = (V[k] >> 1) | (V[k-1] << 7);
-            V[0] >>= 1;
-
-            /* If carry, XOR reduction polynomial */
-            if(carry)
-                V[0] ^= 0xe1;  /* x^128 + x^7 + x^2 + x + 1 */
+            uint8_t carry=(uint8_t)(v[15]&1U);
+            for(k=15;k>0;k--) v[k]=(uint8_t)((v[k]>>1)|(v[k-1]<<7));
+            v[0]>>=1;
+            if(carry) v[0]^=0xe1U;
         }
     }
-
-    memcpy(result, Z, 16);
+    memcpy(out,z,16); wipe(v,16); wipe(z,16);
 }
-
-/* ============================================================
- * GCM Init
- * ============================================================ */
-
-void gcm_init(GCM_CTX *ctx,
-              const uint8_t key[AES256_KEY_SIZE],
-              const uint8_t nonce[GCM_NONCE_SIZE])
-{
+static void gh_block(GCM_CTX *c,const uint8_t b[16]) {
+    uint8_t x[16]; size_t i;
+    for(i=0;i<16;i++) x[i]=c->ghash_acc[i]^b[i];
+    ghash_mul(c->ghash_acc,x,c->H); wipe(x,16);
+}
+static void init_h(GCM_CTX *c,const uint8_t key[32]) {
+    uint8_t z[16]={0};
+    aes256_expand_key(key,c->expanded_key);
+    aes256_encrypt_block(z,c->expanded_key);
+    memcpy(c->H,z,16); wipe(z,16);
+}
+void gcm_init(GCM_CTX *c,const uint8_t key[32],const uint8_t nonce[12]) {
+    if(!c||!key||!nonce) return;
+    memset(c,0,sizeof(*c)); init_h(c,key);
+    memcpy(c->J0,nonce,12); c->J0[15]=1;
+}
+void gcm_update_aad(GCM_CTX *c,const uint8_t *aad,size_t len) {
     size_t i;
-
-    /* Compute hash subkey H = AES_K(0^128) */
-    ghash_init_key(ctx, key);
-
-    /* Compute J0 = nonce || 0x00000001 (counter=1) */
-    for(i = 0; i < 12; i++)
-        ctx->J0[i] = nonce[i];
-    ctx->J0[12] = 0;
-    ctx->J0[13] = 0;
-    ctx->J0[14] = 0;
-    ctx->J0[15] = 1;
-
-    /* Init GHASH accumulator */
-    memset(ctx->ghash_acc, 0, GCM_BLOCK_SIZE);
-    ctx->buf_len = 0;
-    ctx->aad_len = 0;
-    ctx->ct_len = 0;
-}
-
-/* ============================================================
- * GHASH Processing
- * ============================================================ */
-
-static void ghash_update_block(GCM_CTX *ctx, const uint8_t block[GCM_BLOCK_SIZE])
-{
-    /* acc = (acc XOR block) * H */
-    uint8_t xored[16];
-    size_t i;
-    for(i = 0; i < 16; i++)
-        xored[i] = ctx->ghash_acc[i] ^ block[i];
-    ghash_mul(ctx->ghash_acc, xored, ctx->H);
-}
-
-void gcm_update_aad(GCM_CTX *ctx, const uint8_t *aad, size_t len)
-{
-    size_t i;
-    ctx->aad_len = len;
-
-    for(i = 0; i < len; i++)
-    {
-        ctx->buf[ctx->buf_len++] = aad[i];
-        if(ctx->buf_len == GCM_BLOCK_SIZE)
-        {
-            ghash_update_block(ctx, ctx->buf);
-            ctx->buf_len = 0;
-        }
+    if(!c||(len&&!aad)) return;
+    if((uint64_t)len>(UINT64_MAX/8U)-c->aad_len) { c->aad_len=UINT64_MAX; return; }
+    c->aad_len+=(uint64_t)len;
+    for(i=0;i<len;i++) {
+        c->buf[c->buf_len++]=aad[i];
+        if(c->buf_len==16) { gh_block(c,c->buf); c->buf_len=0; }
     }
 }
-
-static void ghash_finalize(GCM_CTX *ctx, uint8_t tag[GCM_BLOCK_SIZE])
-{
-    uint8_t len_block[16];
-    size_t i;
-
-    /* Process remaining buffer */
-    if(ctx->buf_len > 0)
-    {
-        for(i = ctx->buf_len; i < GCM_BLOCK_SIZE; i++)
-            ctx->buf[i] = 0;
-        ghash_update_block(ctx, ctx->buf);
+static void gh_final(GCM_CTX *c,uint8_t tag[16]) {
+    uint8_t lengths[16]; uint64_t a=c->aad_len*8U, t=c->ct_len*8U; size_t i;
+    if(c->buf_len) {
+        memset(c->buf+c->buf_len,0,16-c->buf_len);
+        gh_block(c,c->buf); c->buf_len=0;
     }
-
-    /* Append lengths block: AAD_len || CT_len (in bits) */
-    uint64_t aad_bits = ctx->aad_len * 8;
-    uint64_t ct_bits  = ctx->ct_len * 8;
-
-    for(i = 0; i < 8; i++)
-    {
-        len_block[i]     = (uint8_t)(aad_bits >> (56 - i * 8));
-        len_block[8 + i] = (uint8_t)(ct_bits >> (56 - i * 8));
+    for(i=0;i<8;i++) {
+        lengths[i]=(uint8_t)(a>>(56U-(unsigned)i*8U));
+        lengths[8+i]=(uint8_t)(t>>(56U-(unsigned)i*8U));
     }
-
-    ghash_update_block(ctx, len_block);
-    memcpy(tag, ctx->ghash_acc, GCM_BLOCK_SIZE);
+    gh_block(c,lengths); memcpy(tag,c->ghash_acc,16); wipe(lengths,16);
 }
-
-/* ============================================================
- * GCM Decrypt
- * ============================================================ */
-
-int gcm_decrypt(GCM_CTX *ctx,
-                const uint8_t *ciphertext, uint8_t *plaintext,
-                size_t len, const uint8_t tag[GCM_TAG_SIZE])
-{
-    uint8_t counter[GCM_BLOCK_SIZE];
-    uint8_t enc_counter[GCM_BLOCK_SIZE];
-    uint8_t computed_tag[GCM_TAG_SIZE];
-    size_t i, j;
-    uint8_t diff = 0;
-
-    memcpy(counter, ctx->J0, GCM_BLOCK_SIZE);
-
-    /* Increment counter to J0+1 (first keystream block) */
-    {
-        int k;
-        for(k = GCM_BLOCK_SIZE - 1; k > 0; k--)
-        {
-            if(++counter[k] != 0) break;
-        }
+int gcm_decrypt(GCM_CTX *c,const uint8_t *ct,uint8_t *pt,size_t len,const uint8_t tag[16]) {
+    uint8_t counter[16]={0}, stream[16]={0}, calc[16]={0}, ej0[16]={0}, diff=0;
+    size_t i,j;
+    if(!c||!tag||(len&&(!ct||!pt))||len>GCM_MAX_PLAINTEXT||
+       (uint64_t)len>UINT64_MAX/8U||c->aad_len>UINT64_MAX/8U) {
+        if(pt&&len&&len<=GCM_MAX_PLAINTEXT) wipe(pt,len);
+        return -1;
     }
-
-    /* Process AAD (pad if needed) */
-    if(ctx->aad_len > 0 && ctx->buf_len > 0)
-    {
-        for(i = ctx->buf_len; i < GCM_BLOCK_SIZE; i++)
-            ctx->buf[i] = 0;
-        ghash_update_block(ctx, ctx->buf);
-        ctx->buf_len = 0;
+    /* Authenticate AAD and ciphertext before producing any plaintext. */
+    if(c->aad_len&&c->buf_len) {
+        memset(c->buf+c->buf_len,0,16-c->buf_len);
+        gh_block(c,c->buf); c->buf_len=0;
     }
-
-    /* Decrypt ciphertext blocks and update GHASH */
-    for(i = 0; i < len; i += GCM_BLOCK_SIZE)
-    {
-        /* Update GHASH with ciphertext before decrypting */
-        size_t block_len = (len - i < GCM_BLOCK_SIZE) ? (len - i) : GCM_BLOCK_SIZE;
-
-        for(j = 0; j < GCM_BLOCK_SIZE; j++)
-            ctx->buf[j] = (j < block_len) ? ciphertext[i + j] : 0;
-
-        ghash_update_block(ctx, ctx->buf);
-
-        /* Decrypt: copy counter to enc_counter, then encrypt enc_counter in-place */
-        memcpy(enc_counter, counter, GCM_BLOCK_SIZE);
-        aes256_encrypt_block(enc_counter, ctx->expanded_key);
-
-        for(j = 0; j < block_len; j++)
-            plaintext[i + j] = ciphertext[i + j] ^ enc_counter[j];
-
-        /* Increment counter */
-        {
-            int k;
-            for(k = GCM_BLOCK_SIZE - 1; k > 0; k--)
-            {
-                if(++counter[k] != 0) break;
-            }
-        }
+    for(i=0;i<len;i+=16) {
+        size_t n=(len-i<16)?len-i:16;
+        memset(c->buf,0,16); memcpy(c->buf,ct+i,n); gh_block(c,c->buf);
     }
-
-    ctx->ct_len = len;
-
-    /* Compute expected tag */
-    ghash_finalize(ctx, computed_tag);
-
-    uint8_t enc_j0[GCM_BLOCK_SIZE];
-    memcpy(enc_j0, ctx->J0, GCM_BLOCK_SIZE);
-    aes256_encrypt_block(enc_j0, ctx->expanded_key);
-
-    for(i = 0; i < GCM_TAG_SIZE; i++)
-        computed_tag[i] ^= enc_j0[i];
-
-    /* Constant-time tag comparison */
-    for(i = 0; i < GCM_TAG_SIZE; i++)
-        diff |= computed_tag[i] ^ tag[i];
-
-    /* Zero computed tag */
-    for(i = 0; i < GCM_TAG_SIZE; i++)
-        computed_tag[i] = 0;
-
-    return (diff == 0) ? 0 : -1;
+    c->ct_len=(uint64_t)len; gh_final(c,calc);
+    memcpy(ej0,c->J0,16); aes256_encrypt_block(ej0,c->expanded_key);
+    for(i=0;i<16;i++) { calc[i]^=ej0[i]; diff|=(uint8_t)(calc[i]^tag[i]); }
+    if(diff) {
+        if(pt&&len) wipe(pt,len);
+        wipe(counter,16); wipe(stream,16); wipe(calc,16); wipe(ej0,16); wipe(c,sizeof(*c));
+        return -1;
+    }
+    memcpy(counter,c->J0,16); inc32(counter);
+    for(i=0;i<len;i+=16) {
+        size_t n=(len-i<16)?len-i:16;
+        memcpy(stream,counter,16); aes256_encrypt_block(stream,c->expanded_key);
+        for(j=0;j<n;j++) pt[i+j]=ct[i+j]^stream[j];
+        inc32(counter);
+    }
+    wipe(counter,16); wipe(stream,16); wipe(calc,16); wipe(ej0,16); wipe(c,sizeof(*c));
+    return 0;
 }
-
-/* ============================================================
- * One-shot API
- * ============================================================ */
-
-int gcm_decrypt_one_shot(
-    const uint8_t key[AES256_KEY_SIZE],
-    const uint8_t nonce[GCM_NONCE_SIZE],
-    const uint8_t *aad, size_t aad_len,
-    const uint8_t *ciphertext, size_t ct_len,
-    uint8_t *plaintext,
-    const uint8_t tag[GCM_TAG_SIZE])
-{
-    GCM_CTX *ctx;
-    int rc;
-
-    ctx = (GCM_CTX *)malloc(sizeof(GCM_CTX));
-    if(!ctx) return -1;
-
-    gcm_init(ctx, key, nonce);
-
-    if(aad && aad_len > 0)
-        gcm_update_aad(ctx, aad, aad_len);
-
-    rc = gcm_decrypt(ctx, ciphertext, plaintext, ct_len, tag);
-
-    memset(ctx, 0, sizeof(GCM_CTX));
-    free(ctx);
-
-    return rc;
+int gcm_decrypt_one_shot(const uint8_t key[32],const uint8_t nonce[12],
+ const uint8_t *aad,size_t aad_len,const uint8_t *ct,size_t ct_len,
+ uint8_t *pt,const uint8_t tag[16]) {
+    GCM_CTX c; int rc;
+    if(!key||!nonce||!tag||(aad_len&&!aad)||(ct_len&&(!ct||!pt))||
+       ct_len>GCM_MAX_PLAINTEXT||(uint64_t)aad_len>UINT64_MAX/8U) {
+        if(pt&&ct_len&&ct_len<=GCM_MAX_PLAINTEXT) wipe(pt,ct_len);
+        return -1;
+    }
+    memset(&c,0,sizeof(c)); gcm_init(&c,key,nonce);
+    if(aad_len) gcm_update_aad(&c,aad,aad_len);
+    rc=gcm_decrypt(&c,ct,pt,ct_len,tag); wipe(&c,sizeof(c)); return rc;
 }

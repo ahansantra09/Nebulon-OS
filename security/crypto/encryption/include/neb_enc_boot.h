@@ -83,7 +83,9 @@ int neb_enc_boot_validate_header(
  * out_size: size of output buffer
  * bytes_written: actual plaintext size written
  *
- * Returns NEB_ENC_OK on success.
+ * Returns NEB_ENC_OK on success. GCM authentication completes before plaintext
+ * is exposed; failed authentication clears the output range. The GCM context
+ * is stack-owned and no heap allocator is used.
  */
 int neb_enc_boot_decrypt(
     const uint8_t master_key[NEB_ENC_BOOT_KEY_SIZE],
