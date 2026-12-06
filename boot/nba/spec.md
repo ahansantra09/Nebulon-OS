@@ -1,5 +1,8 @@
 # Nebulon Boot Animation (NBA) Specification
 
+
+> **Implementation alignment note (2026-12-06):** This document remains the binary-format reference. Current boot flow, trust policy, key-management paths, build order and deployment status are maintained in `boot/README.md`, `boot/Boot-flow.md`, `boot/guidelines.md` and `boot/SECURITY-HARDENING-PLAN.md`. Shared cryptographic source is under `security/crypto/`; key-management source is under `security/key-management/`. Current runtime policy requires encrypted NBEN containers for Stage-2 and NBM; plaintext fallback is rejected. The convenience deploy targets currently copy plaintext outputs and are not secure deployment paths.
+
 ## Overview
 
 Nebulon Boot Animation (NBA) defines the binary `.nba` file format for
@@ -103,12 +106,12 @@ only their rectangles on top of the previous state.
 the NBA format:
 
 ```
-boot/key-management/security/nba/keys/signing.priv.pem   (0600)
-boot/key-management/security/nba/keys/signing.pub.pem
+security/key-management/security/nba/keys/signing.priv.pem   (0600)
+security/key-management/security/nba/keys/signing.pub.pem
 ```
 
 The matching raw public key is embedded in the bootloader as
-`NBA_TRUSTED_PUBKEY` (`boot/nbm/security/src/neb_verify.c`),
+`NBA_TRUSTED_PUBKEY` (`security/crypto/verification/src/neb_verify.c`),
 accessed through `neb_verify_nba_trusted_pubkey()` — distinct from
 the `.nbm`, `.nbt` and `.ncfg` anchors, so a signature for one format
 is never accepted for another.
@@ -265,7 +268,7 @@ installed into the repository root `tools/`:
 | `nba-verify` | Check a signature. By default it runs `neb_verify_nba()` — the very routine the loader runs — so `PASS` means the boot will accept the file. `-key <pub.pem>` verifies against an explicit key instead. Exit 0 = pass, 1 = fail, 2 = usage/geometry/I-O error. |
 
 The key generation code itself lives in
-`boot/key-management/security/nba/tools/`; `nba-sign -keygen` links
+`security/key-management/security/nba/tools/`; `nba-sign -keygen` links
 it.
 
 ## Build
