@@ -45,7 +45,7 @@ AR := ar
 # ncfg-view, ncfg-sign, ncfg-verify) and the master test.
 #
 # Host crypto (Ed25519 signing, PEM keys, file helpers) lives once
-# in boot/nbm/tools/common/ - the same sources nbm-sign links - and
+# in security/host/ - the same sources nbm-sign links - and
 # is compiled straight into the NCFG binaries here.  Single
 # implementation, no copies in boot/ncfg/tools/ (mirrors how
 # boot/nbm/Makefile compiles security/key-management sources).
@@ -62,7 +62,7 @@ HOST_CFLAGS := \
 -MMD \
 -MP \
 -I$(ROOT)/boot/ncfg/include \
--I$(ROOT)/boot/ncfg/tools/common/include \
+-I$(ROOT)/boot/ncfg/security/host/include \
 -I$(ROOT)/security/crypto/verification/include \
 -I$(ROOT)/boot/security/verification/include \
 -I$(ROOT)/boot/security/encryption/include \
@@ -112,8 +112,8 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 #   ncfg-sign   sign .ncfg           (Ed25519, appends NEB_SIG_BLOCK)
 #   ncfg-verify verify .ncfg         (boot trust anchor, or explicit key)
 #
-# Shared support (tool version string) lives in tools/common;
-# shared host crypto is compiled from boot/nbm/tools/common (above).
+# Shared support (tool version string) lives in security/host;
+# shared host crypto is compiled from security/host (above).
 
 MKNCFG_SRC     := $(wildcard $(TOOLS_DIR)/mkncfg/src/*.c)
 NCFG_EDIT_SRC  := $(wildcard $(TOOLS_DIR)/ncfg-edit/src/*.c)
@@ -130,21 +130,21 @@ NCFG_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/ncfg-verify/src/%.c,$(OBJ_DIR)/tools/
 
 
 # ============================================================
-# Shared host tool support objects (from boot/nbm/tools/common)
+# Shared host tool support objects (from security/host)
 # ============================================================
 #
 # The exact subset each tool links - nothing unused in any binary.
 # No intermediate archive anywhere in the link.
 
 NCFGSIGN_COMMON := \
-$(OBJ_DIR)/tools/common/security/neb_sign.o \
-$(OBJ_DIR)/tools/common/security/pemkey.o \
-$(OBJ_DIR)/tools/common/host/hostfile.o
+$(OBJ_DIR)/security/host/security/neb_sign.o \
+$(OBJ_DIR)/security/host/security/pemkey.o \
+$(OBJ_DIR)/security/host/host/hostfile.o
 
 NCFGVERIFY_COMMON := \
-$(OBJ_DIR)/tools/common/security/neb_sign.o \
-$(OBJ_DIR)/tools/common/security/pemkey.o \
-$(OBJ_DIR)/tools/common/host/hostfile.o
+$(OBJ_DIR)/security/host/security/neb_sign.o \
+$(OBJ_DIR)/security/host/security/pemkey.o \
+$(OBJ_DIR)/security/host/host/hostfile.o
 
 
 
@@ -323,10 +323,10 @@ $(OBJ_DIR)/tools/ncfg-verify/src/%.o: $(TOOLS_DIR)/ncfg-verify/src/%.c
 
 
 # ============================================================
-# Compile shared host tool objects (boot/nbm/tools/common)
+# Compile shared host tool objects (security/host)
 # ============================================================
 
-$(OBJ_DIR)/tools/common/%.o: $(HOST_COMMON_DIR)/src/%.c
+$(OBJ_DIR)/security/host/%.o: $(HOST_COMMON_DIR)/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \

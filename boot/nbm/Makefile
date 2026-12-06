@@ -49,6 +49,7 @@ EFI_CFLAGS := \
 -fno-stack-protector \
 -fno-stack-check \
 -I$(ROOT)/boot/nbm/include \
+-I$(TOOLS_DIR)/include \
 -I$(ROOT)/boot/gnu-efi/inc \
 -I$(ROOT)/security/crypto/verification/include \
 -I$(ROOT)/boot/security/verification/include \

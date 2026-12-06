@@ -65,7 +65,7 @@ EFI_CFLAGS := \
 # and the master test.
 #
 # Host crypto (Ed25519 signing, PEM keys, file helpers) lives once
-# in boot/nbm/tools/common/ - the same sources nbm-sign links - and
+# in security/host/ - the same sources nbm-sign links - and
 # are compiled straight into the NBT binaries here.  Single
 # implementation, no copies in boot/nbt/tools/ (mirrors how
 # boot/nbm/Makefile compiles security/key-management sources).
@@ -130,7 +130,7 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 #   nbt-verify  verify a .nbt  (boot trust anchor, or explicit key)
 #
 # Shared support (tool version string) lives in tools/common;
-# shared host crypto is compiled from boot/nbm/tools/common (above).
+# shared host crypto is compiled from security/host (above).
 
 MKNBT_SRC    := $(wildcard $(TOOLS_DIR)/mknbt/src/*.c)
 NBT_SIGN_SRC := $(wildcard $(TOOLS_DIR)/nbt-sign/src/*.c)
@@ -143,7 +143,7 @@ NBT_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/nbt-verify/src/%.c,$(OBJ_DIR)/tools/nb
 
 
 # ============================================================
-# Shared host tool support objects (from boot/nbm/tools/common)
+# Shared host tool support objects (from security/host)
 # ============================================================
 #
 # The exact subset each tool links - nothing unused in any binary.
@@ -315,7 +315,7 @@ $(OBJ_DIR)/tools/nbt-verify/src/%.o: $(TOOLS_DIR)/nbt-verify/src/%.c
 
 
 # ============================================================
-# Compile shared host tool objects (boot/nbm/tools/common)
+# Compile shared host tool objects (security/host)
 # ============================================================
 
 $(OBJ_DIR)/tools/common/%.o: $(HOST_COMMON_DIR)/src/%.c

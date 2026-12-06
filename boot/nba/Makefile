@@ -47,7 +47,7 @@ AR := ar
 # Used by libnba.a, the NBA host tools and the master test.
 #
 # Host crypto (Ed25519 signing, PEM keys, file helpers) lives once
-# in boot/nbm/tools/common/ - the same sources nbm-sign links - and
+# in security/host/ - the same sources nbm-sign links - and
 # is compiled straight into the NBA binaries here.  Single
 # implementation, no copies in boot/nba/tools/ (mirrors how
 # boot/ncfg/Makefile does it).
@@ -115,7 +115,7 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 #   nba-verify verify .nba (boot trust anchor, or explicit key)
 #
 # Shared support (tool version string) lives in tools/common;
-# shared host crypto is compiled from boot/nbm/tools/common (above).
+# shared host crypto is compiled from security/host (above).
 
 MKNBA_SRC     := $(wildcard $(TOOLS_DIR)/mknba/src/*.c)
 NBAGEN_SRC    := $(wildcard $(TOOLS_DIR)/nba-gen/src/*.c)
@@ -132,7 +132,7 @@ NBA_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/nba-verify/src/%.c,$(OBJ_DIR)/tools/nb
 
 
 # ============================================================
-# Shared host tool support objects (from boot/nbm/tools/common)
+# Shared host tool support objects (from security/host)
 # ============================================================
 #
 # The exact subset each tool links - nothing unused in any binary.
@@ -325,7 +325,7 @@ $(OBJ_DIR)/tools/nba-verify/src/%.o: $(TOOLS_DIR)/nba-verify/src/%.c
 
 
 # ============================================================
-# Compile shared host tool objects (boot/nbm/tools/common)
+# Compile shared host tool objects (security/host)
 # ============================================================
 
 $(OBJ_DIR)/tools/common/%.o: $(HOST_COMMON_DIR)/src/%.c
