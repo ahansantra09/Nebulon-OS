@@ -1,112 +1,76 @@
-# ================================================================
-#  nbdrv - Nebulon Driver Framework
-#
-#  Builds: libnbdrv.a, mknbdrv, dumpnbdrv, tests
-# ================================================================
-
-ROOT      := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
-TOOLS_DIR := $(CURDIR)/tools
-BUILD     := $(CURDIR)/build
-OBJ_DIR   := $(BUILD)/obj
-BIN_DIR   := $(BUILD)/bin
-LIB_DIR   := $(BUILD)/lib
-
-CC        := gcc
-CFLAGS    := -std=c17 -Wall -Wextra -Werror -I$(CURDIR)/include -g -O2
+# NBDRV framework and unified host utility.
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
+TOOLS_DIR := $(ROOT)/drivers/nbdrv/tools
+BUILD := $(ROOT)/drivers/nbdrv/build
+OBJ_DIR := $(BUILD)/obj
+BIN_DIR := $(BUILD)/bin
+LIB_DIR := $(BUILD)/lib
+CC := gcc
+AR := ar
+CFLAGS := -std=c17 -Wall -Wextra -Werror -I$(ROOT)/drivers/nbdrv/include -g -O2
 HOST_COMMON := $(ROOT)/security/host
 CRYPTO_DIR := $(ROOT)/security/crypto
 BOOTSEC_DIR := $(ROOT)/boot/security
 CRYPTO_LIB := $(CRYPTO_DIR)/build/lib/libnebcrypto.a
 BOOTSEC_LIB := $(BOOTSEC_DIR)/build/lib/libnebbootsec.a
-HOST_SIGN_SRC := $(TOOLS_DIR)/nbdrv.c $(HOST_COMMON)/src/security/neb_sign.c $(HOST_COMMON)/src/security/pemkey.c $(HOST_COMMON)/src/host/hostfile.c
-HOST_SIGN_CFLAGS := -std=c17 -Wall -Wextra -Werror -g -I$(CURDIR)/include \
-                    -I$(HOST_COMMON)/include/security -I$(HOST_COMMON)/include/host \
-                    -I$(BOOTSEC_DIR)/verification/include \
-                    -I$(CRYPTO_DIR)/verification/include
-AR        := ar
-ARFLAGS   := rcs
-
-# Framework sources
-FW_SRCS   := src/source.c src/device.c src/io.c src/queue.c \
-             src/interrupt.c src/dma.c src/power.c src/utils.c \
-             src/refcount.c src/device_stack.c src/io_manager.c \
-             src/pnp.c src/driver_registry.c
-FW_OBJS   := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(FW_SRCS))
-FW_LIB    := $(LIB_DIR)/libnbdrv.a
-
-# Tools
-MK_TOOL   := $(BIN_DIR)/mknbdrv
+HOST_SIGN_CFLAGS := $(CFLAGS) -I$(HOST_COMMON)/include/security -I$(HOST_COMMON)/include/host -I$(BOOTSEC_DIR)/verification/include -I$(CRYPTO_DIR)/verification/include
+HOST_SIGN_SRC := $(HOST_COMMON)/src/security/neb_sign.c $(HOST_COMMON)/src/security/pemkey.c $(HOST_COMMON)/src/host/hostfile.c
+FW_SRCS := $(wildcard $(ROOT)/drivers/nbdrv/src/*.c)
+FW_OBJS := $(patsubst $(ROOT)/drivers/nbdrv/src/%.c,$(OBJ_DIR)/framework/%.o,$(FW_SRCS))
+FW_LIB := $(LIB_DIR)/libnbdrv.a
+NBDRV_TOOL := $(BIN_DIR)/nbdrv
+MK_TOOL := $(BIN_DIR)/mknbdrv
 DUMP_TOOL := $(BIN_DIR)/dumpnbdrv
-SIGN_TOOL := $(BIN_DIR)/nbdrv
+BUILD_OBJ := $(OBJ_DIR)/tools/mknbdrv.o
+DUMP_OBJ := $(OBJ_DIR)/tools/dumpnbdrv.o
+SIGN_OBJ := $(OBJ_DIR)/tools/nbdrv_sign.o
+DISPATCH_OBJ := $(OBJ_DIR)/tools/nbdrv_main.o
+TEST_FMT := $(BUILD)/test_nbdrv_format
+TEST_FW := $(BUILD)/test_nbdrv
 
-# Tests
-TEST_FMT  := $(BUILD)/test_nbdrv_format
-TEST_FW   := $(BUILD)/test_nbdrv
-
-.PHONY: all clean install test tools
-
+.PHONY: all clean install test tools test-format test-framework list rebuild
 all: $(FW_LIB) tools
-	@echo "nbdrv: all built"
-	@echo "  libnbdrv.a  $(FW_LIB)"
-	@echo "  mknbdrv     $(MK_TOOL)"
-	@echo "  dumpnbdrv   $(DUMP_TOOL)"
-
-# ---- Framework library ----
-$(OBJ_DIR):
-	mkdir -p $(OBJ_DIR)
-
-$(LIB_DIR):
-	mkdir -p $(LIB_DIR)
-
-$(BIN_DIR):
-	mkdir -p $(BIN_DIR)
-
-$(OBJ_DIR)/%.o: src/%.c | $(OBJ_DIR)
+tools: $(NBDRV_TOOL) $(MK_TOOL) $(DUMP_TOOL)
+dirs:
+	mkdir -p $(OBJ_DIR)/framework $(OBJ_DIR)/tools $(BIN_DIR) $(LIB_DIR)
+$(OBJ_DIR)/framework/%.o: $(ROOT)/drivers/nbdrv/src/%.c | dirs
 	$(CC) $(CFLAGS) -c $< -o $@
-
-$(FW_LIB): $(FW_OBJS) | $(LIB_DIR)
-	$(AR) $(ARFLAGS) $@ $(FW_OBJS)
-	@echo "Built: $@"
-
-# ---- Tools ----
-tools: $(MK_TOOL) $(DUMP_TOOL) $(SIGN_TOOL)
-
-$(MK_TOOL): $(TOOLS_DIR)/mknbdrv.c | $(BIN_DIR)
-	$(CC) $(CFLAGS) -o $@ $< -lm
-	@echo "Built: $@"
-
-$(DUMP_TOOL): $(TOOLS_DIR)/dumpnbdrv.c | $(BIN_DIR)
-	$(CC) $(CFLAGS) -o $@ $< -lm
-	@echo "Built: $@"
-
+$(FW_LIB): $(FW_OBJS) | dirs
+	$(AR) rcs $@ $^
+$(BUILD_OBJ): $(TOOLS_DIR)/mknbdrv.c | dirs
+	$(CC) $(CFLAGS) -Dmain=nbdrv_cmd_build -c $< -o $@
+$(DUMP_OBJ): $(TOOLS_DIR)/dumpnbdrv.c | dirs
+	$(CC) $(CFLAGS) -Dmain=nbdrv_cmd_dump -c $< -o $@
+$(SIGN_OBJ): $(TOOLS_DIR)/nbdrv.c | dirs
+	$(CC) $(HOST_SIGN_CFLAGS) -Dmain=nbdrv_cmd_signverify -c $< -o $@
+$(DISPATCH_OBJ): $(TOOLS_DIR)/nbdrv_main.c | dirs
+	$(CC) $(CFLAGS) -c $< -o $@
 $(CRYPTO_LIB):
 	$(MAKE) -C $(CRYPTO_DIR) all
-
 $(BOOTSEC_LIB): $(CRYPTO_LIB)
 	$(MAKE) -C $(BOOTSEC_DIR) all
 
-$(SIGN_TOOL): $(HOST_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) | $(BIN_DIR)
-	$(CC) $(HOST_SIGN_CFLAGS) $(HOST_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
-	@echo "Built: $@"
+# Only nbdrv is linked. Historic command names are compatibility symlinks.
+$(NBDRV_TOOL): $(BUILD_OBJ) $(DUMP_OBJ) $(SIGN_OBJ) $(DISPATCH_OBJ) $(HOST_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) | dirs
+	$(CC) $(HOST_SIGN_CFLAGS) $(BUILD_OBJ) $(DUMP_OBJ) $(SIGN_OBJ) $(DISPATCH_OBJ) $(HOST_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lm -lcrypto -o $@
+$(MK_TOOL): $(NBDRV_TOOL)
+	ln -sf nbdrv $@
+$(DUMP_TOOL): $(NBDRV_TOOL)
+	ln -sf nbdrv $@
 
-# ---- Tests ----
 test: test-format test-framework
-
 test-format: $(FW_LIB)
-	$(CC) $(CFLAGS) -I$(CURDIR)/include tests/test_nbdrv_format.c -o $(TEST_FMT)
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers/nbdrv/include $(ROOT)/drivers/nbdrv/tests/test_nbdrv_format.c -o $(TEST_FMT)
 	$(TEST_FMT)
-
 test-framework: $(FW_LIB)
-	$(CC) $(CFLAGS) tests/test_nbdrv.c -L$(LIB_DIR) -lnbdrv -o $(TEST_FW)
+	$(CC) $(CFLAGS) $(ROOT)/drivers/nbdrv/tests/test_nbdrv.c -L$(LIB_DIR) -lnbdrv -o $(TEST_FW)
 	$(TEST_FW)
-
-# ---- Install ----
-install: $(FW_LIB) tools
-	cp $(FW_LIB) $(ROOT)/tools/
-	cp $(MK_TOOL) $(ROOT)/tools/
-	cp $(DUMP_TOOL) $(ROOT)/tools/
-	@echo "Installed: libnbdrv.a, mknbdrv, dumpnbdrv -> $(ROOT)/tools/"
-
-# ---- Clean ----
+install: $(FW_LIB) $(NBDRV_TOOL)
+	mkdir -p $(ROOT)/tools
+	install -m 0644 $(FW_LIB) $(ROOT)/tools/libnbdrv.a
+	install -m 0755 $(NBDRV_TOOL) $(ROOT)/tools/nbdrv
+list:
+	@printf '%s\n' '$(FW_LIB)' '$(NBDRV_TOOL)' 'compatibility aliases: $(MK_TOOL) $(DUMP_TOOL)'
 clean:
 	rm -rf $(BUILD)
+rebuild: clean all

@@ -1,0 +1,7 @@
+# Generated host tools (one unified executable per format).
+/boot/nbm/build/bin/*
+/boot/nbt/build/bin/*
+/boot/ncfg/build/bin/*
+/boot/nba/build/bin/*
+/kernel/nkrn/build/bin/*
+/drivers/nbdrv/build/bin/*
