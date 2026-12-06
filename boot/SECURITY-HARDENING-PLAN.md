@@ -1,157 +1,200 @@
-# Nebulon Boot Security and Hardening Plan
+# Nebulon OS Boot Security — Verified Status and Completion Plan
 
-Status: architecture baseline and gap assessment
-Scope: `boot/` only. Kernel and driver source trees are explicitly out of scope.
-Branch policy: changes land directly on `main`; do not create feature branches.
-Compatibility rule: no source or directory moves until the current boot tests and path dependencies are inventoried and a move plan exists.
+**Snapshot:** 2026-12-06  
+**Branch policy:** `main` only; no feature branches.  
+**Scope:** OS-side boot security and boot-side payload verification. Kernel/driver source changes and host-side security are excluded.
+
+This document is intentionally evidence-based. “Implemented” means source exists and is connected to the path described; “CI-tested” means the current workflow executes a corresponding test; “production-ready” is a separate and much higher bar.
 
 ## 1. Security objective
 
-The intended boot trust policy is:
+Nebulon is targeting a Windows-class secure boot and OS protection model:
 
-- `EFI/BOOT/BOOTX64.EFI` is the sole Nebulon executable intentionally left unsigned.
-- The transferer is only a valid trust root when the platform firmware authenticates it with UEFI Secure Boot. If Secure Boot is disabled or the Nebulon signing certificate is not enrolled in firmware db, the chain has no authenticated firmware root.
-- Every subsequent executable and security-sensitive boot object is authenticated before parsing, mapping, or execution.
-- `nebuloader.efi` and every `.nbm` are encrypted at rest with authenticated encryption and are signature-verified after decryption, before UEFI loads or maps executable content.
-- Encryption is confidentiality, not authenticity. AES-GCM authentication and a separate publisher signature are both required.
-- Boot policy must fail closed on missing signatures, unknown keys, malformed encryption headers, authentication failures, revoked keys, and rollback versions.
-- TPM-backed key release and measured boot must be bound to a documented PCR policy. A software vTPM is a development/test implementation, not a substitute for a physical TPM.
+- Firmware-authenticated first stage.
+- Signed and verified boot chain.
+- Encrypted/authenticated Nebuloader and every NBM.
+- TPM 2.0-backed key release and anti-rollback.
+- Measured boot.
+- Authenticated kernel and driver payloads.
+- Recovery that cannot bypass the trust chain.
+- Explicit key identity, rotation, revocation and recovery procedures.
 
-This project is aiming at strong, reviewable security engineering. It must not claim government certification or a government-grade assurance level until a threat model, independent review, cryptographic implementation audit, penetration testing, and applicable certification are complete.
+The intended Nebulon signing policy is that `BOOTX64.EFI` is the only EFI executable without a Nebulon detached Ed25519 signature. It is still required to carry a firmware-trusted PE Authenticode signature. It must never be described as an unsigned firmware image.
 
-## 2. Current repository facts (main branch audit)
+“Windows-class” is a target, not a certification claim. No government-grade or production assurance claim is justified without independent security review, hardware testing, threat-model validation and applicable certification.
 
-### Existing mechanisms
+## 2. Verified implementation facts
 
-- The transferer is built from `boot/nebuloader/core/transferer.c` into `boot/nebuloader/build/BOOTX64.EFI`.
-- The transferer reads the Stage-2 payload, validates its NBEN header, decrypts it with AES-256-GCM, verifies the detached Ed25519 signature using the NBM trust anchor, and only then calls UEFI `LoadImage`.
-- The Stage-2 packer is `boot/nebuloader/tools/efi_pack.c`. It signs the raw PE/COFF image and encrypts the signed bytes.
-- Boot-time crypto is currently shared from `security/crypto/verification/` and `security/crypto/encryption/`, built as `libnbmcrypto.a`.
-- Nebuloader verifies NBT, NCFG, NBA, and NBM signatures with format-specific embedded public keys.
-- NCFG and NBA are currently sign-only formats. NCFG's mutable boot-failure field is intentionally outside the signed region; this needs a separate replay/rollback review.
-- NBM host tools include `nbm-encrypt` and `nbm-decrypt`.
+### 2.1 Transferer and Stage-2
 
-### Security gaps confirmed by source inspection
+Source: `boot/nebuloader/core/transferer.c`, `boot/nebuloader/tools/efi_pack.c`, `boot/nebuloader/Makefile`.
 
-1. The transferer source is unsigned by design. Its comment correctly says firmware Secure Boot must authenticate it, but the repository does not currently provision/enroll Nebulon's Secure Boot keys. Secure Boot disabled means no authenticated first stage.
-2. The NBM build target `sign-modules` signs and verifies `Nebulon_OS.nbm` and `Recovery.nbm`, but does not encrypt them.
-3. The NBM loader accepts both NBEN-wrapped and plain NBM files. It decrypts only when the NBEN magic is present. This violates a strict encrypted-only policy.
-4. The current NBM decryption path uses a compile-time embedded master key. Anyone able to extract the boot binary can recover it; encryption with this key does not provide robust confidentiality against an offline attacker.
-5. The current Stage-2 packer and transferer use the same NBM signing trust anchor. A dedicated Stage-2 key identity and rotation policy should be considered before production.
-6. TPM key release uses TPM NV index `0x01800001` with a SHA-256 PCR 7 `POLICYREAD` session. Provisioning is performed on the target machine with `security/key-management/encryption/nbm/provision-tpm-key.sh`; there is no embedded-key fallback. PCR 7 mismatch, missing TPM, missing NV index, or TPM command failure blocks boot. Firmware/db changes require intentional re-provisioning. TPM provisioning is device-specific; a CI disk image must be provisioned against its own TPM before it can boot.
-7. The boot QEMU workflow currently creates a temporary 256 MiB `nebulon-system.img`; it does not produce the requested 25 GB release/test image artifact.
-8. The boot workflow stages the two NBM files as ordinary `.nbm` files. Because encryption is not mandatory at the loader boundary, the successful QEMU boot does not prove encrypted-NBM boot.
-9. The NBM kernel-loading source must be reviewed for kernel image authentication. This plan does not modify the kernel source tree; any boot-side verification changes must remain under `boot/`.
+- Transferer requires NBEN Stage-2 container, EFI file type, valid flags, zero reserved fields and exact size relationships.
+- TPM key release is mandatory for Stage-2 decryption.
+- AES-256-GCM/HKDF-SHA256 is used.
+- The decrypted image is checked with the Nebulon Ed25519 EFI verifier.
+- Signed security version is checked against TPM NV counter `0x01800002`.
+- The detached trailer is stripped before UEFI `LoadImage`.
+- `efi-pack` signs the raw PE with the Ed25519 key currently used for NBM, then encrypts it as EFI type.
+- CI additionally Authenticode-signs the transferer and Stage-2 PE with a temporary test certificate so OVMF Secure Boot accepts them.
 
-## 3. Required trust chain
+**Important identity gap:** Stage-2 currently reuses the NBM Ed25519 signing identity. A dedicated Stage-2 publisher key and key-version/revocation lifecycle are not implemented.
 
-Target chain:
+### 2.2 NBM encryption and verification
 
-1. UEFI firmware verifies the unsigned-by-Nebulon `BOOTX64.EFI` using enrolled Secure Boot policy.
-2. Transferer obtains the Stage-2 decryption key from TPM-sealed provisioning, validates the encrypted container, decrypts, validates the Stage-2 publisher signature, enforces security version/rollback policy, then loads it.
-3. Nebuloader validates the NBT signature and its format/version/policy bounds before trusting any path or entry.
-4. Nebuloader validates the selected NCFG signature and policy. Mutable fields are narrowly defined, integrity-protected, and cannot modify trust decisions.
-5. Nebuloader validates the NBA signature before rendering it. Animation failure must not weaken boot authentication.
-6. Nebuloader opens the selected NBM container, requires NBEN (no plaintext fallback), validates header bounds and file type, obtains the correct TPM-authorized key, decrypts/authenticates AES-GCM, verifies the NBM publisher signature, checks security version, and only then maps/executes it.
-7. NBM verifies the kernel and any boot executable payload before execution. This must be implemented only in boot-side code for this workstream; kernel/driver source trees remain untouched.
-8. Each stage extends a documented measurement into TPM PCRs before transferring control. The event log must be replayable and agree with PCR values.
-9. Every verification failure is fail-closed, logged with a stable public error code, and routed to a controlled recovery path that itself is authenticated.
+Source: `boot/nebuloader/src/nbm.c`, `boot/nbm/src/nbm_load.c`, `boot/nbm/src/nbm_signature.c`.
 
-## 4. vTPM and TPM design boundary
+The current loader is encrypted-only. It:
 
-- Use TPM 2.0 interfaces and commands, not a home-grown cryptographic substitute.
-- In QEMU, use OVMF with a software TPM backend (for example, swtpm) to exercise TPM2 protocol discovery, PCR extension, quote/event-log consistency, and sealed-key policy.
-- In production hardware, the same boot policy should use a physical TPM 2.0. A vTPM's isolation and persistence depend on the hypervisor and host; it does not protect against a malicious host.
-- Do not embed the production decryption master key in `neb_enc_key.h`, the transferer, Nebuloader, or any public binary. The boot code should request an authorized TPM-unsealed key. Define recovery and re-provisioning before enforcing sealing.
-- Define PCR allocation, measured event formats, key hierarchy, sealing policy, PCR reset behavior, firmware update behavior, recovery behavior, and anti-rollback NV counters before enabling mandatory TPM enforcement.
+1. Rejects a missing or malformed NBEN header.
+2. Requires NBM file type and expected flags.
+3. Validates reserved fields and bounded sizes.
+4. Reads the TPM-protected master key and HKDF salt.
+5. Authenticates/decrypts AES-256-GCM.
+6. Verifies the external Ed25519 NEB signature.
+7. Enforces the TPM security version.
+8. Measures the verified image into PCR 4.
+9. Passes the plaintext to the NBM parser/loader.
 
-## 5. Folder-structure policy
+The NBM library independently checks its internal signature when the NBM header marks the image as signed. **The previous claim that the current loader accepts plaintext NBM files is stale and is withdrawn.**
 
-Do not immediately move existing directories. The current Makefiles use many absolute repository-root paths and shared crypto objects. A bulk move can silently break build dependencies, signing, packaging, or tests.
+### 2.3 NBT, NCFG and NBA
 
-First create a stable conceptual separation, then migrate one subsystem at a time with compatibility Makefile targets:
+- NBT: Ed25519 detached signature verified before parsing.
+- NCFG: Ed25519 detached signature verified before parsing; the mutable region is outside the signed region.
+- NBA: Ed25519 detached signature verified before frame decoding.
+- These formats are signed, not encrypted. This is intentional in the current format policy; they do not contain executable code in the same sense as NBM.
+- NCFG `Boot.fail` is deliberately mutable and CRC-refreshed. CRC is not a cryptographic authenticator, so this state can be modified offline. The policy effect is primarily boot selection/availability, but it must be hardened before production.
 
-- `boot/firmware/`: transferer source, UEFI entry assets, firmware trust policy.
-- `boot/loader/`: Nebuloader source and UEFI wrappers.
-- `boot/formats/nbt/`, `boot/formats/ncfg/`, `boot/formats/nba/`, `boot/formats/nbm/`: format parsers, validators, format tools and tests.
-- `boot/crypto/`: shared freestanding cryptographic primitives and host wrappers, separated by target environment.
-- `boot/security/`: trust anchors, signature policy, revocation, key identifiers, security-version policy, TPM interfaces and measured-boot policy.
-- `security/key-management/`: development-only provisioning tools and non-production test keys. Production private keys must not be stored in Git.
-- `boot/packaging/`: deterministic ESP/NXFS/GPT image assembly and manifest generation.
-- `boot/tests/`: unit, malformed-input, tamper, rollback, TPM, integration and QEMU tests.
-- Generated outputs stay under each module's `build/` or a single ignored `out/` tree. Never commit generated disk images or private keys as ordinary source assets.
+### 2.4 Kernel and driver payloads
 
-The first implementation pass should add documentation and build/test gates without moving source files. Any later move must preserve old Makefile entry points until all CI jobs prove compatibility.
+Source: `boot/nbm/Nebulon_OS.c` and the CI workflow.
 
-## 6. 25 GB system disk image target
+The NBM kernel loader verifies NKRN and NBDRV detached signatures, checks their security versions and measures them through TPM callbacks before handoff. CI builds and signs the kernel and 24 driver payloads, checks tamper rejection and validates the persistent driver-list handoff.
 
-The release/test image should be a sparse 25 GiB raw GPT disk image created in CI and retained as a workflow artifact.
+Kernel and driver source trees remain out of scope for source modification in this workstream.
 
-Proposed partition plan (exact partition sizes to be finalized in the image-builder implementation):
+## 3. TPM and vTPM implementation
 
-- EFI System Partition: 512 MiB FAT32.
-- NXFS system partition: remaining usable space, with a stable installation/partition GUID.
-- GPT primary and backup headers validated after assembly.
-- EFI contents: transferer, encrypted and signed Stage-2, signed NBT, signed NCFG, signed NBA assets, encrypted and signed normal/recovery NBM containers, boot policy metadata and append-only boot measurement/event log.
-- NXFS contents: the kernel payload and later boot-time assets. This workstream does not modify kernel or driver source directories.
+Source: `boot/nebuloader/core/tpm.c`, `boot/nebuloader/include/neb_tpm.h`, `security/key-management/encryption/nbm/provision-tpm-key.sh`.
 
-The image must be tested in QEMU with OVMF and swtpm. CI must verify partition geometry, filesystem formatting, all signatures, encryption/authentication, expected file placement, TPM measurements, and the serial boot milestones. A successful build alone is not a successful boot test.
+| Object | Current implementation |
+|---|---|
+| TPM NV `0x01800001` | 64 bytes: 32-byte master key + 32-byte HKDF salt |
+| TPM NV `0x01800002` | 8-byte monotonic security-version counter |
+| PCR 7 | SHA-256 policy for protected NV access |
+| PCR 4 | Firmware and Nebulon verified-image measurement |
 
-## 7. Implementation sequence and acceptance gates
+The provisioning script validates the 114-byte NBKM v1 container, checks the key ID against SHA-256(master key), captures PCR 7, creates the policy, provisions the key+salt NV index and initializes the rollback counter.
 
-### Phase A — baseline and documentation
-- Freeze current working boot-chain baseline.
-- Document source layout, build dependencies, artifact formats, trust anchors and current gaps.
-- No source moves; no kernel or driver source edits.
+The UEFI TPM implementation creates a policy session, applies PCR 7, reads the key material and clears transient buffers. Missing TPM, missing NV data or a policy failure blocks encrypted boot; no embedded-key/plaintext fallback is present in the transferer or NBM loader.
 
-### Phase B — strict signed/encrypted artifact pipeline
-- Add deterministic signing then encryption for both normal and recovery NBM files.
-- Require encrypted NBM containers at runtime; remove plaintext fallback.
-- Enforce file type, version, reserved fields, size limits, and exact plaintext/ciphertext size relationships before allocation.
-- Verify AES-GCM authentication, then publisher signature, then security version, then map/execute.
-- Add negative tests for plaintext, wrong file type, modified header, bad tag, bad signature, truncated input, oversized lengths and revoked/old versions.
-- Stage the encrypted outputs, not the plaintext build products.
+The current anti-rollback implementation uses one global counter. It is not yet a set of independent counters per format/component. Version coordination is therefore required across all signed artifacts.
 
-### Phase C — firmware trust and measured boot
-- Specify firmware Secure Boot enrollment and db/dbx update lifecycle.
-- Add TPM2 protocol discovery and measured boot event extension.
-- Test with OVMF+swtpm; validate event-log replay against PCRs.
-- Do not make TPM mandatory until recovery and provisioning are tested.
+A QEMU swtpm is a vTPM test backend. It proves protocol and state-machine integration in the VM; it does not prove physical TPM isolation or protection from a hostile hypervisor.
 
-### Phase D — TPM-sealed encryption keys
-- [x] Replace embedded master-key use with TPM NV key release under a documented SHA-256 PCR 7 policy.
-- [x] Provision the master key and matching HKDF salt as one 64-byte TPM NV payload; validate NBKM metadata and key ID before provisioning.
-- [x] Add target-machine provisioning and explicit `--replace` re-key behavior; no embedded or plaintext fallback exists.
-- [ ] Complete positive/negative QEMU TPM tests, PCR mismatch tests, and a signed recovery-key ceremony before production use.
+## 4. Encryption and key-management assessment
 
-### Phase E — 25 GiB disk image and regression
-- [x] Add sparse 25 GiB GPT raw image assembly and artifact packaging to CI.
-- [x] Add ESP/NXFS geometry and disk-image validation to CI.
-- [ ] Obtain a green full boot run after the TPM key/salt handoff change.
-- [ ] Verify normal and recovery paths, PCR readback, signature checks and negative cases under QEMU+OVMF+swtpm.
-- [ ] Upload a bootable image and test logs with checksums and a manifest only from a green run.
+### Implemented
 
-### Phase F — safe structural cleanup
-- Move one source subsystem at a time into the target conceptual layout.
-- Preserve Makefile compatibility wrappers during migration.
-- Run all unit, signing, encryption, TPM and QEMU tests after each move.
-- Remove compatibility paths only after all consumers are migrated.
+- AES-256-GCM with a 128-bit authentication tag.
+- HKDF-SHA256 per-file key derivation using the NBEN key identifier, file type and flags.
+- NBEN header validation and strict type checks in the UEFI consumers.
+- TPM NV storage for master key and salt.
+- Key and salt clearing in the transferer and NBM loader after use.
+- Independent format signing anchors for NBM, NBT, NCFG and NBA.
 
-## 8. Out of scope
+### Remaining OS-side key risks
 
-- Kernel source implementation or kernel architecture changes.
-- Driver source implementation or driver architecture changes.
-- Host operating-system protection, host TPM protection, hypervisor hardening, and host-side anti-tamper controls.
-- Production certification claims.
+1. The current NBKM master-key file is a shared development key input to packaging and provisioning. Provisioning the same material into each TPM protects access through that TPM policy, but does not make the underlying master key unique per device.
+2. Stage-2 and NBM currently share an Ed25519 signing identity. This couples their revocation and compromise domains.
+3. The current key model needs explicit key-version acceptance, revocation semantics and recovery-key ceremony, not only key generation.
+4. A single TPM rollback counter couples versions across formats.
+5. The format-signing keys currently represent a development signing set. The OS trust model needs a documented root/intermediate or per-purpose authority hierarchy and a recovery procedure.
+6. The NBEN GCM call currently supplies no associated data. The authenticated ciphertext/tag protects the payload; the header is validated structurally but is not bound as GCM AAD. Bind immutable header fields as AAD in a versioned format revision before production.
+
+The public salt in `security/crypto/encryption/include/neb_enc_key.h` is not the master key. The master key is read from TPM NV at boot.
+
+## 5. Build and deployment reality
+
+The subsystem Makefiles build the libraries and tools. The CI workflow is currently the only inspected complete secure packaging path.
+
+**Two local deploy targets are incompatible with encrypted-only boot:**
+
+- `make -C boot/nebuloader deploy` copies raw `nebuloader.efi`.
+- `make -C boot/nbm deploy` copies signed but plaintext `.nbm` files.
+
+The transferer and NBM loader reject these outputs. CI avoids the mismatch by running `efi-pack` for Stage-2 and `nbm-encrypt` for normal and recovery NBMs before constructing the ESP.
+
+Nebuloader's object rules also do not currently show compiler-generated dependency-file inclusion comparable to the other subsystem Makefiles; header changes can leave stale objects in incremental builds. A clean CI build mitigates this for CI, but local incremental build correctness still needs work.
+
+## 6. Current CI evidence
+
+Workflow: `.github/workflows/boot-qemu.yml`.
+
+Latest inspected successful run: [47513703619](https://github.com/ahansantra09/Nebulon-OS/actions/runs/47513703619), head commit `b10627245ad63b475fda73a8d6548a6e990a7f57`.
+
+The successful job ran:
+
+- NBM, NBT, NCFG and NBA test suites.
+- Embedded signing-anchor/key consistency checks.
+- Encrypted NBM round-trip for normal and recovery images.
+- GCM tag tampering, wrong file type and truncated-container rejection.
+- Temporary OVMF Secure Boot certificate enrollment and Authenticode checks.
+- swtpm missing-key fail-closed test, PCR 7-bound provisioning and subsequent boot.
+- 25 GiB GPT image assembly with FAT32 ESP and NXFS.
+- QEMU boot to kernel handoff, PCR 4 measurement and PCR readback.
+- Kernel/driver signature and tamper checks.
+- 24-driver handoff verification.
+- Recovery NBM cold reboot followed by normal boot and persistent fail-counter reset.
+- 25 GiB disk artifact and diagnostics upload.
+
+Artifacts from that run were present at inspection: `nebulon-system-25GiB` and `nebulon-nbm-entry-diagnostics`.
+
+The current main tip subsequently received a signature-refresh commit. The evidence above applies to the successful workflow run's head commit; a fresh run against the exact current main tip is still needed.
+
+## 7. Remaining acceptance work
+
+### A. Trust chain and artifact pipeline
+
+- [ ] Create a dedicated Stage-2 Ed25519 signing identity and embed its public anchor.
+- [ ] Keep the transferer Authenticode-signed by the firmware trust store; document production PK/KEK/db enrollment and dbx revocation.
+- [ ] Correct both local deploy targets so they package encrypted Stage-2 and encrypted normal/recovery NBMs, or make them refuse unsafe plaintext deployment.
+- [ ] Bind immutable NBEN header fields as GCM AAD in a versioned container revision.
+- [ ] Add a boot-time corrupted-NBM image test that proves rejection before execution.
+
+### B. TPM, rollback and recovery
+
+- [ ] Add explicit PCR 7 mismatch tests.
+- [ ] Add NV index corruption, missing-index, wrong-policy and interrupted-provisioning tests.
+- [ ] Define per-component or coordinated release rollback semantics; avoid accidental cross-format version coupling.
+- [ ] Authenticate mutable NCFG recovery state or move it to TPM-backed state with replay protection.
+- [ ] Define recovery-key rotation and lost-TPM recovery without bypassing signature verification.
+- [ ] Validate the same provisioning and boot policy on physical TPM 2.0 hardware.
+
+### C. Key lifecycle
+
+- [ ] Replace the shared development encryption master-key model with per-installation key provisioning/derivation.
+- [ ] Separate Stage-2, NBM, NBT, NCFG, NBA, NKRN and NBDRV signing authorities where compromise domains differ.
+- [ ] Define key identifiers, key versions, revocation lists, overlap windows and re-sign/re-encrypt migration.
+- [ ] Add key-rotation and revoked-key negative tests.
+
+### D. Build and documentation
+
+- [ ] Make local deployment use the same secure packagers as CI.
+- [ ] Add compiler dependency generation to Nebuloader objects.
+- [ ] Keep source tree, build graph, artifact layout and documentation in agreement.
+- [ ] Re-run the complete workflow on the current main tip after documentation and subsequent code changes.
+
+## 8. Explicit exclusions
+
+- GitHub private-repository protection, Actions secrets, repository permissions and developer-host hardening.
+- Host OS, host TPM, hypervisor security and host-side anti-tamper.
+- Kernel and driver source implementation changes.
+- Claims of Windows certification, Common Criteria certification or government-grade certification.
 
 ## 9. Definition of done
 
-The boot workstream is complete only when:
-- The only intentionally unsigned Nebulon EFI executable is the transferer, and firmware Secure Boot authentication is tested and documented.
-- Every later executable and boot-critical object is signed and verified before use.
-- Stage-2 and all NBM files are encrypted at rest and authenticated before execution.
-- Production key material is not embedded in binaries or stored in Git.
-- TPM2 measured boot and TPM-sealed key release pass both positive and negative tests using QEMU+swtpm and are designed for physical TPM2.
-- Rollback, revocation, recovery, malformed input and tampering tests pass.
-- A reproducible 25 GiB GPT+FAT32+NXFS image is generated, boot-tested, checksummed and retained as a CI artifact.
-- No kernel or driver source tree was modified in this boot-only workstream.
+Boot security is complete only when the full firmware-to-kernel chain is authenticated, Stage-2 and every NBM are encrypted and authenticated, the correct TPM-authorized key is required, rollback/revocation/recovery behavior is tested, mutable boot state cannot be abused to bypass trust, and a reproducible 25 GiB image passes positive and negative QEMU+swtpm tests plus physical TPM/Secure Boot validation.
+
+A successful build or a successful normal boot alone is not sufficient.
