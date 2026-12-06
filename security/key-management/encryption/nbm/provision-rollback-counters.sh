@@ -31,8 +31,8 @@ tpm2_createpolicy --policy-pcr -l sha256:7 -f "$TMP/pcr7.bin" -L "$TMP/pcr7.poli
 test -s "$TMP/pcr7.policy"
 
 EXISTING=0
-for entry in "\${COUNTERS[@]}"; do
-  idx="\${entry%%:*}"
+for entry in "${COUNTERS[@]}"; do
+  idx="${entry%%:*}"
   tpm2_nvreadpublic "$idx" >/dev/null 2>&1 && EXISTING=1 || true
 done
 
@@ -42,9 +42,9 @@ if [[ "$EXISTING" -eq 1 ]]; then
   exit 1
 fi
 
-for entry in "\${COUNTERS[@]}"; do
-  idx="\${entry%%:*}"
-  label="\${entry#*:}"
+for entry in "${COUNTERS[@]}"; do
+  idx="${entry%%:*}"
+  label="${entry#*:}"
   tpm2_nvdefine -C o -s 8 -L "$TMP/pcr7.policy" \
     -a "nt=counter|policyread|policywrite|no_da" "$idx"
   tpm2_startauthsession --policy-session -S "$TMP/rollback.session"
