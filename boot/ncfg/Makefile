@@ -62,7 +62,7 @@ HOST_CFLAGS := \
 -MMD \
 -MP \
 -I$(ROOT)/boot/ncfg/include \
--I$(ROOT)/boot/ncfg/security/host/include \
+-I$(ROOT)/boot/ncfg/tools/common/include \
 -I$(ROOT)/security/crypto/verification/include \
 -I$(ROOT)/boot/security/verification/include \
 -I$(ROOT)/boot/security/encryption/include \
@@ -112,7 +112,7 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 #   ncfg-sign   sign .ncfg           (Ed25519, appends NEB_SIG_BLOCK)
 #   ncfg-verify verify .ncfg         (boot trust anchor, or explicit key)
 #
-# Shared support (tool version string) lives in security/host;
+# Shared support (tool version string) lives in tools/common;
 # shared host crypto is compiled from security/host (above).
 
 MKNCFG_SRC     := $(wildcard $(TOOLS_DIR)/mkncfg/src/*.c)
@@ -137,9 +137,9 @@ NCFG_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/ncfg-verify/src/%.c,$(OBJ_DIR)/tools/
 # No intermediate archive anywhere in the link.
 
 NCFGSIGN_COMMON := \
-$(OBJ_DIR)/security/host/security/neb_sign.o \
+$(OBJ_DIR)/tools/common/security/neb_sign.o \
 $(OBJ_DIR)/security/host/security/pemkey.o \
-$(OBJ_DIR)/security/host/host/hostfile.o
+$(OBJ_DIR)/tools/common/host/hostfile.o
 
 NCFGVERIFY_COMMON := \
 $(OBJ_DIR)/security/host/security/neb_sign.o \
@@ -326,7 +326,7 @@ $(OBJ_DIR)/tools/ncfg-verify/src/%.o: $(TOOLS_DIR)/ncfg-verify/src/%.c
 # Compile shared host tool objects (security/host)
 # ============================================================
 
-$(OBJ_DIR)/security/host/%.o: $(HOST_COMMON_DIR)/src/%.c
+$(OBJ_DIR)/tools/common/%.o: $(HOST_COMMON_DIR)/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
