@@ -112,6 +112,8 @@ NBM_MODULE_CFLAGS := \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/gnu-efi/inc \
 -I$(ROOT)/security/crypto/verification/include \
+-I$(ROOT)/boot/security/verification/include \
+-I$(ROOT)/boot/security/encryption/include \
 -I$(ROOT)/drivers/nbdrv/include
 
 ifeq ($(BUILD_MODE),debug)
