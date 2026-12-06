@@ -157,12 +157,12 @@ INFLATE_OBJ  := $(OBJ_DIR)/inflate.o
 
 
 # ============================================================
-# Shared crypto — libnbmcrypto.a
+# Shared crypto — libnebcrypto.a
 # ============================================================
 #
 # All boot-time crypto (ed25519, sha256/512, neb_verify, aes256,
 # gcm, hkdf, neb_enc_boot) now lives under boot/nbm/ and is
-# compiled once into libnbmcrypto.a by boot/nbm's Makefile.
+# compiled once into libnebcrypto.a by security/crypto/Makefile.
 #
 # This replaces four things this Makefile used to do: compile a
 # private t_*.o copy for the transferer, compile a second private
@@ -170,9 +170,9 @@ INFLATE_OBJ  := $(OBJ_DIR)/inflate.o
 # back out of this build directory for Recovery.elf. One archive,
 # one build rule, no duplicate symbols.
 
-CRYPTO_SRC_DIR := $(ROOT)/boot/nbm
+CRYPTO_SRC_DIR := $(ROOT)/security/crypto
 SECURITY_SRC_DIR := $(ROOT)/security/crypto
-CRYPTO_LIB     := $(CRYPTO_SRC_DIR)/build/lib/libnbmcrypto.a
+CRYPTO_LIB     := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
 
 CRYPTO_DEPS := \
 $(wildcard $(SECURITY_SRC_DIR)/verification/src/*.c) \
@@ -185,7 +185,7 @@ $(CRYPTO_SRC_DIR)/Makefile
 # Recurse only when a crypto source/header actually changes; the
 # sub-make then applies its own fine-grained dependency tracking.
 $(CRYPTO_LIB): $(CRYPTO_DEPS)
-	$(MAKE) -C $(CRYPTO_SRC_DIR) libnbmcrypto
+	$(MAKE) -C $(CRYPTO_SRC_DIR) all
 
 
 # ============================================================
