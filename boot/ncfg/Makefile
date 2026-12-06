@@ -363,50 +363,6 @@ $(OBJ_DIR)/keymgmt/security/common/%.o: $(KEYSEC_COMMON_DIR)/tools/%.c
 
 
 # ============================================================
-# Build NCFG host tools
-# ============================================================
-#
-# mkncfg / ncfg-edit / ncfg-view link libncfg.a so the editor and
-# the loader share one implementation of the parser/validator.
-# ncfg-sign additionally links libncfg.a (structural gate + CRC
-# refresh before signing) plus the keygen objects; ncfg-verify links
-# libnebcrypto.a so its default check IS the bootloader's verifier.
-
-$(MKNCFG): $(MKNCFG_OBJ) $(LIB)
-	$(CC) \
-	$^ \
-	-o $@
-
-$(NCFG_EDIT): $(NCFG_EDIT_OBJ) $(LIB)
-	$(CC) \
-	$^ \
-	-o $@
-
-$(NCFG_VIEW): $(NCFG_VIEW_OBJ) $(LIB)
-	$(CC) \
-	$^ \
-	-o $@
-
-$(NCFG_SIGN): $(NCFG_SIGN_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB)
-	$(CC) \
-	$(NCFG_SIGN_OBJ) \
-	$(KEYSEC_NCFG_OBJ) \
-	$(NCFGSIGN_COMMON) \
-	$(LIB) \
-	-lcrypto \
-	-o $@
-
-$(NCFG_VERIFY): $(NCFG_VERIFY_OBJ) $(NCFGVERIFY_COMMON) $(BOOTSEC_LIB) $(CRYPTO_LIB)
-	$(CC) \
-	$(NCFG_VERIFY_OBJ) \
-	$(NCFGVERIFY_COMMON) \
-	$(BOOTSEC_LIB) $(CRYPTO_LIB) \
-	-lcrypto \
-	-o $@
-
-
-
-# ============================================================
 # Master test suite (single compiled C binary)
 # ============================================================
 #
@@ -435,24 +391,6 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NCFGSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) 
 
 test: all $(MASTER_TEST_BIN)
 	$(MASTER_TEST_BIN)
-
-
-
-# ============================================================
-# Install tools to Nebulon-OS root
-# ============================================================
-#
-# The master test is built directly into tests/, so it is not
-# copied here.
-
-install: all
-	@echo "Installing NCFG tools..."
-	cp $(MKNCFG) $(INSTALL_TOOLS)/mkncfg
-	cp $(NCFG_EDIT) $(INSTALL_TOOLS)/ncfg-edit
-	cp $(NCFG_VIEW) $(INSTALL_TOOLS)/ncfg-view
-	cp $(NCFG_SIGN) $(INSTALL_TOOLS)/ncfg-sign
-	cp $(NCFG_VERIFY) $(INSTALL_TOOLS)/ncfg-verify
-	@echo "NCFG install complete."
 
 
 
@@ -592,9 +530,6 @@ $(OBJ_DIR)/tools/ncfg-view/src/ncfg_view.o: $(TOOLS_DIR)/ncfg-view/src/ncfg_view
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_view -I$(TOOLS_DIR)/ncfg-view/include -c $< -o $@
 
-$(OBJ_DIR)/tools/ncfg-sign/src/ncfg_sign.o: $(TOOLS_DIR)/ncfg-sign/src/ncfg_sign.c $(ROOT)/boot/ncfg/Makefile
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_sign -I$(TOOLS_DIR)/ncfg-sign/include -c $< -o $@
 
 $(OBJ_DIR)/tools/ncfg-verify/src/ncfg_verify.o: $(TOOLS_DIR)/ncfg-verify/src/ncfg_verify.c $(ROOT)/boot/ncfg/Makefile
 	@mkdir -p $(dir $@)
@@ -603,7 +538,6 @@ $(OBJ_DIR)/tools/ncfg-verify/src/ncfg_verify.o: $(TOOLS_DIR)/ncfg-verify/src/ncf
 $(UNIFIED_TOOL): $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ) $(NCFG_VERIFY_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/ncfg/main.c
 	$(CC) $(TOOLS_DIR)/ncfg/main.c $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ) $(NCFG_VERIFY_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
-all: $(UNIFIED_TOOL)
 
 $(BIN_DIR)/mkncfg: $(UNIFIED_TOOL)
 	ln -sf ncfg $@

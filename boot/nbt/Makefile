@@ -355,40 +355,6 @@ $(OBJ_DIR)/keymgmt/security/common/%.o: $(KEYSEC_COMMON_DIR)/tools/%.c
 
 
 # ============================================================
-# Build NBT host tools
-# ============================================================
-#
-# mknbt links libnbt.a so the editor and the loader share one
-# implementation of the parser/validator.  nbt-sign additionally
-# links libnbt.a (structural gate before signing) plus the keygen
-# objects; nbt-verify links libnebcrypto.a so its default check IS
-# the bootloader's verifier.
-
-$(MKNBT): $(MKNBT_OBJ) $(LIB)
-	$(CC) \
-	$^ \
-	-o $@
-
-$(NBT_SIGN): $(NBT_SIGN_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB)
-	$(CC) \
-	$(NBT_SIGN_OBJ) \
-	$(KEYSEC_NBT_OBJ) \
-	$(NBTSIGN_COMMON) \
-	$(LIB) \
-	-lcrypto \
-	-o $@
-
-$(NBT_VERIFY): $(NBT_VERIFY_OBJ) $(NBTVERIFY_COMMON) $(BOOTSEC_LIB) $(CRYPTO_LIB)
-	$(CC) \
-	$(NBT_VERIFY_OBJ) \
-	$(NBTVERIFY_COMMON) \
-	$(BOOTSEC_LIB) $(CRYPTO_LIB) \
-	-lcrypto \
-	-o $@
-
-
-
-# ============================================================
 # Master test suite (single compiled C binary)
 # ============================================================
 #
@@ -417,22 +383,6 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBTSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $
 
 test: all $(MASTER_TEST_BIN)
 	$(MASTER_TEST_BIN)
-
-
-
-# ============================================================
-# Install tools to Nebulon-OS root
-# ============================================================
-#
-# The master test is built directly into tests/, so it is not
-# copied here.
-
-install: all
-	@echo "Installing NBT tools..."
-	cp $(MKNBT) $(INSTALL_TOOLS)/mknbt
-	cp $(NBT_SIGN) $(INSTALL_TOOLS)/nbt-sign
-	cp $(NBT_VERIFY) $(INSTALL_TOOLS)/nbt-verify
-	@echo "NBT install complete."
 
 
 
@@ -545,9 +495,6 @@ $(OBJ_DIR)/tools/mknbt/src/cli.o: $(TOOLS_DIR)/mknbt/src/cli.c $(ROOT)/boot/nbt/
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_create -I$(TOOLS_DIR)/mknbt/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nbt-sign/src/nbt_sign.o: $(TOOLS_DIR)/nbt-sign/src/nbt_sign.c $(ROOT)/boot/nbt/Makefile
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_sign -I$(TOOLS_DIR)/nbt-sign/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nbt-verify/src/nbt_verify.o: $(TOOLS_DIR)/nbt-verify/src/nbt_verify.c $(ROOT)/boot/nbt/Makefile
 	@mkdir -p $(dir $@)
@@ -556,7 +503,6 @@ $(OBJ_DIR)/tools/nbt-verify/src/nbt_verify.o: $(TOOLS_DIR)/nbt-verify/src/nbt_ve
 $(UNIFIED_TOOL): $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbt/main.c
 	$(CC) $(TOOLS_DIR)/nbt/main.c $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
-all: $(UNIFIED_TOOL)
 
 $(BIN_DIR)/mknbt: $(UNIFIED_TOOL)
 	ln -sf nbt $@

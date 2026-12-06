@@ -442,24 +442,6 @@ $(LIB): $(OBJ)
 
 
 # ============================================================
-# Build mknbm tool
-# ============================================================
-#
-# Linked against libnbm.a so the builder and the loader share one
-# implementation of the checksum, the canonical digest and the
-# Ed25519 signer.
-
-$(MKNBM): $(MKNBM_OBJ) $(SIGN_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
-	$(CC) \
-	$(MKNBM_OBJ) \
-	$(SIGN_OBJ) \
-	$(LIB) \
-	$(BOOTSEC_LIB) $(CRYPTO_LIB) \
-	-o $@
-
-
-
-# ============================================================
 # Compile shared host tool objects (tools/common)
 # ============================================================
 
@@ -515,12 +497,6 @@ $(OBJ_DIR)/tools/nbm-decrypt/src/%.o: $(TOOLS_DIR)/nbm-decrypt/src/%.c
 	-c $< \
 	-o $@
 
-$(OBJ_DIR)/tools/nbm-device-package/src/main.o: $(TOOLS_DIR)/nbm-device-package/src/main.c
-	@mkdir -p $(dir $@)
-	$(CC) \
-	$(HOST_CFLAGS) \
-	-c $< \
-	-o $@
 
 
 
@@ -557,59 +533,6 @@ $(OBJ_DIR)/keymgmt/encryption/nbm/%.o: $(KEYENC_NBM_DIR)/tools/%.c
 	-I$(KEYENC_NBM_DIR)/tools \
 	-c $< \
 	-o $@
-
-
-
-# ============================================================
-# Build NBM host tools
-# ============================================================
-#
-# Signing tools link libnbm.a so a signed image is validated by the
-# same structural checks the loader uses; nbm-verify additionally
-# links libnebcrypto.a so its default check IS the bootloader's
-# verifier. The encryption tools link only the host encryption
-# objects plus OpenSSL: signing is never in their path and
-# encryption is never in the bootloader's.
-
-$(BIN_DIR)/nbm-sign: $(NBM_SIGN_OBJ) $(KEYSEC_NBM_OBJ) $(NBMSIGN_COMMON) $(LIB)
-	$(CC) \
-	$(NBM_SIGN_OBJ) \
-	$(KEYSEC_NBM_OBJ) \
-	$(NBMSIGN_COMMON) \
-	$(LIB) \
-	-lcrypto \
-	-o $@
-
-$(BIN_DIR)/nbm-verify: $(NBM_VERIFY_OBJ) $(NBMVERIFY_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
-	$(CC) \
-	$(NBM_VERIFY_OBJ) \
-	$(NBMVERIFY_COMMON) \
-	$(LIB) \
-	$(BOOTSEC_LIB) $(CRYPTO_LIB) \
-	-lcrypto \
-	-o $@
-
-$(BIN_DIR)/nbm-encrypt: $(NBM_ENC_OBJ) $(KEYENC_NBM_OBJ) $(NBMENC_COMMON)
-	$(CC) \
-	$(NBM_ENC_OBJ) \
-	$(KEYENC_NBM_OBJ) \
-	$(NBMENC_COMMON) \
-	-lcrypto \
-	-o $@
-
-$(BIN_DIR)/nbm-decrypt: $(NBM_DEC_OBJ) $(NBMDEC_COMMON)
-	$(CC) \
-	$(NBM_DEC_OBJ) \
-	$(NBMDEC_COMMON) \
-	-lcrypto \
-	-o $@
-
-$(BIN_DIR)/nbm-device-package: $(NBM_DEVICE_PACKAGE_OBJ)
-	$(CC) \
-	$(NBM_DEVICE_PACKAGE_OBJ) \
-	-lcrypto \
-	-o $@
-
 
 
 
@@ -708,20 +631,6 @@ $(BIN_DIR)/%.nbm: $(OBJ_DIR)/%.elf $(MKNBM)
 
 
 # ============================================================
-# Install tools and tests to Nebulon-OS root
-# ============================================================
-
-install: all
-	@echo "Installing NBM tools..."
-	cp $(MKNBM) $(INSTALL_TOOLS)/mknbm
-	@echo "NBM install complete."
-
-
-
-
-
-
-# ============================================================
 # Clean
 # ============================================================
 
@@ -789,17 +698,11 @@ $(OBJ_DIR)/tools/mknbm/src/cli.o: $(TOOLS_DIR)/mknbm/src/cli.c $(ROOT)/boot/nbm/
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_build -I$(TOOLS_DIR)/mknbm/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nbm-sign/src/nbm_sign.o: $(TOOLS_DIR)/nbm-sign/src/nbm_sign.c $(ROOT)/boot/nbm/Makefile
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_sign -I$(TOOLS_DIR)/nbm-sign/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nbm-verify/src/nbm_verify.o: $(TOOLS_DIR)/nbm-verify/src/nbm_verify.c $(ROOT)/boot/nbm/Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_verify -I$(TOOLS_DIR)/nbm-verify/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nbm-encrypt/src/nbm_encrypt.o: $(TOOLS_DIR)/nbm-encrypt/src/nbm_encrypt.c $(ROOT)/boot/nbm/Makefile
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_encrypt -I$(TOOLS_DIR)/nbm-encrypt/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nbm-decrypt/src/nbm_decrypt.o: $(TOOLS_DIR)/nbm-decrypt/src/nbm_decrypt.c $(ROOT)/boot/nbm/Makefile
 	@mkdir -p $(dir $@)
@@ -812,7 +715,6 @@ $(OBJ_DIR)/tools/nbm-device-package/src/main.o: $(TOOLS_DIR)/nbm-device-package/
 $(UNIFIED_TOOL): $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbm/main.c
 	$(CC) $(TOOLS_DIR)/nbm/main.c $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
-all: $(UNIFIED_TOOL)
 
 $(BIN_DIR)/mknbm: $(UNIFIED_TOOL)
 	ln -sf nbm $@

@@ -365,58 +365,6 @@ $(OBJ_DIR)/keymgmt/security/common/%.o: $(KEYSEC_COMMON_DIR)/tools/%.c
 
 
 # ============================================================
-# Build NBA host tools
-# ============================================================
-#
-# mknba / nba-gen / nba-view link libnba.a (validator + error
-# strings).  mknba additionally needs libpng16 + zlib for the PNG
-# decode path; nba-gen needs zlib + libm for its synthetic encoder.
-# nba-sign links libnba.a (structural gate before hashing) plus the
-# keygen objects; nba-verify links libnebcrypto.a so its default
-# check IS the bootloader's verifier - no libnba.a: it checks the
-# signature, not the file.
-
-$(MKNBA): $(MKNBA_OBJ) $(LIB)
-	$(CC) \
-	$(MKNBA_OBJ) \
-	$(LIB) \
-	-lpng16 \
-	-lz \
-	-o $@
-
-$(NBA_GEN): $(NBAGEN_OBJ) $(LIB)
-	$(CC) \
-	$(NBAGEN_OBJ) \
-	$(LIB) \
-	-lz \
-	-lm \
-	-o $@
-
-$(NBA_VIEW): $(NBA_VIEW_OBJ) $(LIB)
-	$(CC) \
-	$^ \
-	-o $@
-
-$(NBA_SIGN): $(NBA_SIGN_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB)
-	$(CC) \
-	$(NBA_SIGN_OBJ) \
-	$(KEYSEC_NBA_OBJ) \
-	$(NBASIGN_COMMON) \
-	$(LIB) \
-	-lcrypto \
-	-o $@
-
-$(NBA_VERIFY): $(NBA_VERIFY_OBJ) $(NBAVERIFY_COMMON) $(BOOTSEC_LIB) $(CRYPTO_LIB)
-	$(CC) \
-	$(NBA_VERIFY_OBJ) \
-	$(NBAVERIFY_COMMON) \
-	$(BOOTSEC_LIB) $(CRYPTO_LIB) \
-	-lcrypto \
-	-o $@
-
-
-
-# ============================================================
 # Master test suite (single compiled C binary)
 # ============================================================
 #
@@ -446,24 +394,6 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $
 
 test: all $(MASTER_TEST_BIN)
 	$(MASTER_TEST_BIN)
-
-
-
-# ============================================================
-# Install tools to Nebulon-OS root
-# ============================================================
-#
-# The master test is built directly into tests/, so it is not
-# copied here.
-
-install: all
-	@echo "Installing NBA tools..."
-	cp $(MKNBA) $(INSTALL_TOOLS)/mknba
-	cp $(NBA_GEN) $(INSTALL_TOOLS)/nba-gen
-	cp $(NBA_VIEW) $(INSTALL_TOOLS)/nba-view
-	cp $(NBA_SIGN) $(INSTALL_TOOLS)/nba-sign
-	cp $(NBA_VERIFY) $(INSTALL_TOOLS)/nba-verify
-	@echo "NBA install complete."
 
 
 
@@ -592,9 +522,6 @@ $(OBJ_DIR)/tools/nba-view/src/nba_view.o: $(TOOLS_DIR)/nba-view/src/nba_view.c $
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_view -I$(TOOLS_DIR)/nba-view/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nba-sign/src/nba_sign.o: $(TOOLS_DIR)/nba-sign/src/nba_sign.c $(ROOT)/boot/nba/Makefile
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_sign -I$(TOOLS_DIR)/nba-sign/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nba-verify/src/nba_verify.o: $(TOOLS_DIR)/nba-verify/src/nba_verify.c $(ROOT)/boot/nba/Makefile
 	@mkdir -p $(dir $@)
@@ -603,7 +530,6 @@ $(OBJ_DIR)/tools/nba-verify/src/nba_verify.o: $(TOOLS_DIR)/nba-verify/src/nba_ve
 $(UNIFIED_TOOL): $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nba/main.c
 	$(CC) $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lpng16 -lz -lm -lcrypto -o $@
 
-all: $(UNIFIED_TOOL)
 
 $(BIN_DIR)/mknba: $(UNIFIED_TOOL)
 	ln -sf nba $@
