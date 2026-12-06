@@ -12,7 +12,7 @@ WRAP_HANDLE="${NEB_TPM_WRAP_HANDLE:-0x81010002}"
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
-for tool in tpm2_getcap tpm2_createprimary tpm2_evictcontrol tpm2_create tpm2_load tpm2_readpublic openssl sha256sum; do
+for tool in tpm2_getcap tpm2_createprimary tpm2_evictcontrol tpm2_create tpm2_load tpm2_readpublic tpm2_startauthsession tpm2_policypcr tpm2_flushcontext openssl sha256sum; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "Required utility missing: $tool" >&2
     exit 1
@@ -44,8 +44,16 @@ tpm2_evictcontrol -C o -c "$TMP/parent.ctx" "$PARENT_HANDLE" >/dev/null
 # firmware TPMs (and swtpm) have a deliberately limited transient-object pool.
 tpm2_flushcontext -t
 
+# Bind decrypt authorization to the machine's current SHA-256 PCR 7 state.
+# Nebuloader repeats PolicyPCR at boot; a different PCR 7 state cannot unwrap.
+tpm2_startauthsession --policy-session -S "$TMP/pcr7-policy.ctx" >/dev/null
+tpm2_policypcr -S "$TMP/pcr7-policy.ctx" -l sha256:7 \
+  -L "$TMP/pcr7-policy.digest" >/dev/null
+tpm2_flushcontext "$TMP/pcr7-policy.ctx"
+
 tpm2_create -C "$PARENT_HANDLE" -G rsa3072 -g sha256 \
-  -a "fixedtpm|fixedparent|sensitivedataorigin|userwithauth|decrypt|noda" \
+  -L "$TMP/pcr7-policy.digest" \
+  -a "fixedtpm|fixedparent|sensitivedataorigin|userwithpolicy|decrypt|noda" \
   -u "$TMP/wrapping.pub" -r "$TMP/wrapping.priv" >/dev/null
 
 tpm2_load -C "$PARENT_HANDLE" -u "$TMP/wrapping.pub" \
@@ -70,6 +78,7 @@ Parent persistent handle: $PARENT_HANDLE
 Wrapping persistent handle: $WRAP_HANDLE
 Algorithm: RSA-3072 / OAEP-SHA-256 (consumer must enforce OAEP-SHA-256)
 Private key: generated and retained by TPM; never exported
+Authorization: SHA-256 PCR 7 policy; no password-only unwrap
 Public key: device-wrapping-public.pem
 Device key ID: $(cat "$OUT_DIR/device-key-id")
 EOF
