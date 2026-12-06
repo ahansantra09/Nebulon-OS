@@ -621,5 +621,5 @@ install: all
 	@echo "NCFG install complete."
 
 # Extra private key-generation header for the unified NCFG signer.
-$(OBJ_DIR)/tools/ncfg-sign/src/ncfg_sign.o: $(TOOLS_DIR)/ncfg-sign/src/ncfg_sign.c $(TOOLS_DIR)/ncfg/../ncfg/Makefile
+$(OBJ_DIR)/tools/ncfg-sign/src/ncfg_sign.o: $(TOOLS_DIR)/ncfg-sign/src/ncfg_sign.c $(ROOT)/boot/ncfg/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_sign -I$(TOOLS_DIR)/ncfg-sign/include -I$(KEYSEC_NCFG_DIR)/tools -c $< -o $@

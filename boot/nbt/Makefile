@@ -570,5 +570,5 @@ install: all
 	@echo "NBT install complete."
 
 # Extra private key-generation header for the unified NBT signer.
-$(OBJ_DIR)/tools/nbt-sign/src/nbt_sign.o: $(TOOLS_DIR)/nbt-sign/src/nbt_sign.c $(TOOLS_DIR)/nbt/../nbt/Makefile
+$(OBJ_DIR)/tools/nbt-sign/src/nbt_sign.o: $(TOOLS_DIR)/nbt-sign/src/nbt_sign.c $(ROOT)/boot/nbt/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_sign -I$(TOOLS_DIR)/nbt-sign/include -I$(KEYSEC_NBT_DIR)/tools -c $< -o $@

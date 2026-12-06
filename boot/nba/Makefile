@@ -621,5 +621,5 @@ install: all
 	@echo "NBA install complete."
 
 # Extra private key-generation header for the unified NBA signer.
-$(OBJ_DIR)/tools/nba-sign/src/nba_sign.o: $(TOOLS_DIR)/nba-sign/src/nba_sign.c $(TOOLS_DIR)/nba/../nba/Makefile
+$(OBJ_DIR)/tools/nba-sign/src/nba_sign.o: $(TOOLS_DIR)/nba-sign/src/nba_sign.c $(ROOT)/boot/nba/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_sign -I$(TOOLS_DIR)/nba-sign/include -I$(KEYSEC_NBA_DIR)/tools -c $< -o $@

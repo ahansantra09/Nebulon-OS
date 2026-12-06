@@ -903,8 +903,8 @@ install: all
 	@echo "NBM install complete."
 
 # Extra private key-generation headers for the unified NBM entrypoints.
-$(OBJ_DIR)/tools/nbm-sign/src/nbm_sign.o: $(TOOLS_DIR)/nbm-sign/src/nbm_sign.c $(TOOLS_DIR)/nbm/../nbm/Makefile
+$(OBJ_DIR)/tools/nbm-sign/src/nbm_sign.o: $(TOOLS_DIR)/nbm-sign/src/nbm_sign.c $(ROOT)/boot/nbm/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_sign -I$(TOOLS_DIR)/nbm-sign/include -I$(KEYSEC_NBM_DIR)/tools -c $< -o $@
 
-$(OBJ_DIR)/tools/nbm-encrypt/src/nbm_encrypt.o: $(TOOLS_DIR)/nbm-encrypt/src/nbm_encrypt.c $(TOOLS_DIR)/nbm/../nbm/Makefile
+$(OBJ_DIR)/tools/nbm-encrypt/src/nbm_encrypt.o: $(TOOLS_DIR)/nbm-encrypt/src/nbm_encrypt.c $(ROOT)/boot/nbm/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_encrypt -I$(TOOLS_DIR)/nbm-encrypt/include -I$(KEYENC_NBM_DIR)/tools -c $< -o $@
