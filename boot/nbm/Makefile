@@ -551,7 +551,7 @@ $(OBJ_DIR)/keymgmt/encryption/nbm/%.o: $(KEYENC_NBM_DIR)/tools/%.c
 #
 # Signing tools link libnbm.a so a signed image is validated by the
 # same structural checks the loader uses; nbm-verify additionally
-# links libnbmcrypto.a so its default check IS the bootloader's
+# links libnebcrypto.a so its default check IS the bootloader's
 # verifier. The encryption tools link only the host encryption
 # objects plus OpenSSL: signing is never in their path and
 # encryption is never in the bootloader's.
@@ -603,7 +603,7 @@ $(BIN_DIR)/nbm-device-package: $(NBM_DEVICE_PACKAGE_OBJ)
 # ============================================================
 #
 # boot/nbm/tests/test_nbm.c is the one NBM test entry point. It runs the
-# libnbm/libnbmcrypto unit checks in-process and then exercises the
+# libnbm/libnebcrypto unit checks in-process and then exercises the
 # real tool binaries in boot/nbm/build/bin (mknbm, nbm-sign,
 # nbm-verify, nbm-encrypt, nbm-decrypt) as child processes, with
 # positive and negative cases for each. It replaces the old
@@ -679,7 +679,7 @@ $(OBJ_DIR)/libc_shim.o: $(ROOT)/boot/nbm/libc_shim.c
 # build directory. That forced a specific module build order, and a
 # recovery image could silently link against a stale neb_verify.o —
 # i.e. verify modules with the wrong trust anchor. It now links the
-# shared libnbmcrypto.a built right here, so there is no cross-module
+# shared libnebcrypto.a built by security/crypto, so there is no cross-module
 # ordering constraint and no staleness window.
 $(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB)
 	$(LD) $(NBM_LINK_FLAGS) \
