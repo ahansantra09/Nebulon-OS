@@ -83,10 +83,13 @@ The current implementation has separate TPM NV monotonic counters for Stage-2, N
 
 ## Current Nebulon migration status
 
-- Legacy signing PEMs and the shared NBKM development key are still present in the repository tree; they are not production-safe.
-- Stage-2 currently shares the NBM verifier anchor and packager identity.
-- The current NBEN v1 format has no per-device wrapped-DEK envelope.
-- The current TPM path releases a fixed 32-byte key plus 32-byte salt from NV index 0x01800001.
-- QEMU/swtpm regression passing does not validate physical TPM provisioning, production HSM custody, or fleet revocation.
+- Stage-2 and NBM use separate signing identities and role-specific verification anchors.
+- NBDE v1 wraps NBEN v2 payloads for both Stage-2 (artifact type 2) and NBM (artifact type 1).
+- Each boot artifact receives a fresh NBKM key file. The device TPM holds a unique RSA-3072 decrypt-only private object at handle 0x81010002; only its public key is exported.
+- The device key ID is stored in PCR 7-protected TPM NV index 0x01800007. The TPM RSA object itself also requires the PCR 7 policy.
+- The current transferer and NBM loader reject NBEN-only and plaintext artifacts. The old shared NBKM development key file remains in the repository for archival/transition purposes but is not consumed by the current boot path.
+- TPM NV indices 0x01800002 through 0x01800006 hold per-artifact rollback counters. Indices 0x01800008 and 0x01800009 hold monotonic boot-attempt and boot-success counters; NCFG Boot.fail is only a mutable mirror.
+- QEMU/swtpm has exercised Stage-2 NBDE, normal NBM NBDE, recovery NBM NBDE, and TPM-authoritative recovery. This does not validate physical TPM provisioning, production HSM custody, or fleet revocation.
+- Device wrapping-key rotation is not yet an automated dual-slot migration. The current provisioner refuses to overwrite existing persistent handles or the device-ID NV index; production rotation needs an authenticated overlap/recovery ceremony and a tested repackaging rollout.
 
-These items remain migration blockers. Do not delete/retire old keys until the replacement trust chain and all release artifacts have passed the migration gates in BOOT-KEY-MIGRATION.md.
+These items remain production gates. Do not delete/retire old signing identities or the archived development key until replacement trust metadata, physical TPM validation, rollback behavior, key rotation and recovery have passed the migration gates in BOOT-KEY-MIGRATION.md.
