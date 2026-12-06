@@ -1,14 +1,24 @@
 # Boot key migration and rotation plan
 
-## Status
+## Status — 2026-12-06
 
-This document defines the safe migration sequence for Nebulon's current boot encryption and signing identities.
+This document tracks the actual `main` implementation. It distinguishes development/CI success from production readiness.
 
-- The legacy one-time rotation workflow was removed because it referenced obsolete source paths and generated an embedded AES master-key header. It must not be reintroduced.
-- The current NBKM v1 file is a shared development encryption key input. The current TPM provisioning script copies that same master key and salt into each target TPM NV index. This is PCR-policy protected, but it is not per-installation unique.
-- Stage-2 currently uses the NBM Ed25519 trust anchor. A dedicated Stage-2 signing identity and verifier anchor are still required.
-- Existing keys have **not** been retired. No replacement production key set has been provisioned or tested on physical hardware.
-- Existing QEMU/swtpm CI success validates the current integration path only; it does not prove device-unique keying or physical TPM behavior.
+### Implemented on main
+
+- Stage-2 has a dedicated Ed25519 trust anchor and signing identity, separate from NBM. The CI anchor-consistency check verifies both identities.
+- Firmware `BOOTX64.EFI` is Authenticode-signed in the OVMF test path; the Nebulon Stage-2 image is also Nebulon-signed and encrypted before packaging.
+- NBEN v2 authenticates the complete fixed 64-byte header as AES-256-GCM additional authenticated data (AAD).
+- TPM anti-rollback uses separate NV counter indices for Stage-2, NBM, NBT, NCFG and NBA.
+- The current QEMU/swtpm workflow run #224 passed its listed build, signature, encryption/tamper, boot, recovery and 25 GiB image steps. It ran on commit `329433f7f75e9d6869e990890e7bc45d9e16abeb`; current `main` subsequently advanced to `292108314caca40cbd770fb67ce5161ad7095adb`. A successful run against that exact tip is still required.
+
+### Still incomplete
+
+- NBKM v1 remains a shared development encryption-key input. The provisioning script copies the same master key and salt into each target TPM NV index. PCR 7 policy protects access, but this is **not device-unique encryption**.
+- The device-specific public-key envelope and TPM private-key unwrap protocol are not implemented. Do not reinterpret the existing 64-byte TPM NV payload or silently change the NBEN v2 layout.
+- The mutable `Boot.fail` value is stored in the mutable NCFG region. Its signature exclusion allows legitimate updates, but the value is not independently authenticated or replay-protected by TPM state. A hostile party with disk-write access can tamper with or replay it. TPM-backed recovery state remains required.
+- The dedicated Stage-2 development key and other development signing keys remain in the private development repository. They are not production credentials and must not be used for a production release.
+- Production key rotation/revocation and physical TPM 2.0 validation remain incomplete.
 
 ## Required trust domains
 
@@ -34,20 +44,20 @@ Do not replace the shared NBKM key with another shared secret, and do not compil
 5. At boot, the transferer/loader asks the TPM to unwrap the DEK using the non-exportable private key. The TPM key must be policy-bound to the approved PCR state. No plaintext fallback is allowed.
 6. Key rotation provisions a new TPM object and new envelope first. Old keys remain accepted only during an explicitly bounded transition window; removal occurs only after cold-boot, recovery, tamper and rollback tests pass.
 
-The current firmware reads a fixed 64-byte key+salt payload from NV index `0x01800001`. This format cannot by itself implement the above envelope design. The TPM command interface, NBEN header/envelope, packager and runtime loader must be changed together and versioned. Do not silently reinterpret the existing NV payload.
+The current firmware reads a fixed 64-byte key+salt payload from NV index `0x01800001`. This format cannot by itself implement the above envelope design. The TPM command interface, NBEN envelope, packager and runtime loader must be changed together and versioned. Do not silently reinterpret the existing NV payload.
 
 ## Safe migration order
 
-1. Add a dedicated Stage-2 public trust anchor and key-generation/signing path. Keep the existing Stage-2/NBM anchor accepted only for an explicitly versioned compatibility window.
-2. Add the versioned device-key envelope and TPM unwrap path. Keep NBKM v1 parsing isolated as a development/test compatibility path; never make it a fallback in production.
+1. **Completed in development:** dedicated Stage-2 public trust anchor and signing path are present and separate from NBM. Production custody and rotation are still pending.
+2. **Next implementation block:** add the versioned device-key envelope and TPM unwrap path. Keep NBKM v1 isolated as a development/test compatibility path; never make it a production fallback.
 3. Add vTPM negative tests: wrong TPM identity, missing wrapping object, PCR 7 mismatch, malformed envelope, altered metadata, invalid GCM tag, wrong artifact type, rollback, provisioning interruption and recovery boot.
-4. Run clean builds, format tests, QEMU/OVMF Secure Boot, swtpm integration, recovery cold reboot and 25 GiB image packaging.
+4. Run clean builds, format tests, QEMU/OVMF Secure Boot, swtpm integration, recovery cold reboot and 25 GiB image packaging against the exact current `main` commit.
 5. Validate provisioning and recovery on a physical TPM with Secure Boot enabled. Record TPM vendor/firmware and PCR profile.
-6. Only after all preceding checks pass, revoke the old shared NBKM key and old signing keys, re-sign/re-encrypt release artifacts, and remove obsolete public anchors. Do not assume deleting a file removes historical copies from Git history.
+6. Only after all preceding checks pass, revoke the old shared NBKM key and old development signing keys, re-sign/re-encrypt release artifacts, and remove obsolete public anchors. Do not assume deleting a file removes historical copies from Git history.
 
 ## Production custody
 
-Production key storage, operator controls, rotation, revocation, and offline-device limitations are specified in [PRODUCTION-KEY-OPERATIONS.md](PRODUCTION-KEY-OPERATIONS.md). That policy is part of this migration: production private keys must never be committed to Git or injected as ordinary build artifacts. The current checked-in development keys must be replaced through a controlled key ceremony before any production release.
+Production key storage, operator controls, rotation, revocation, and offline-device limitations are specified in [PRODUCTION-KEY-OPERATIONS.md](PRODUCTION-KEY-OPERATIONS.md). Production private keys must never be committed to Git or injected as ordinary build artifacts. The current checked-in development keys must be replaced through a controlled key ceremony before any production release.
 
 ## Explicit non-goals
 
