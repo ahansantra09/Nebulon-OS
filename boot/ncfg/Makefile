@@ -138,13 +138,13 @@ NCFG_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/ncfg-verify/src/%.c,$(OBJ_DIR)/tools/
 
 NCFGSIGN_COMMON := \
 $(OBJ_DIR)/tools/common/security/neb_sign.o \
-$(OBJ_DIR)/security/host/security/pemkey.o \
+$(OBJ_DIR)/tools/common/security/pemkey.o \
 $(OBJ_DIR)/tools/common/host/hostfile.o
 
 NCFGVERIFY_COMMON := \
-$(OBJ_DIR)/security/host/security/neb_sign.o \
-$(OBJ_DIR)/security/host/security/pemkey.o \
-$(OBJ_DIR)/security/host/host/hostfile.o
+$(OBJ_DIR)/tools/common/security/neb_sign.o \
+$(OBJ_DIR)/tools/common/security/pemkey.o \
+$(OBJ_DIR)/tools/common/host/hostfile.o
 
 
 
