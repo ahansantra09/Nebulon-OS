@@ -159,7 +159,8 @@ The current main tip subsequently received a signature-refresh commit. The evide
 
 - [ ] Create a dedicated Stage-2 Ed25519 signing identity and embed its public anchor.
 - [ ] Keep the transferer Authenticode-signed by the firmware trust store; document production PK/KEK/db enrollment and dbx revocation.
-- [ ] Correct both local deploy targets so they package encrypted Stage-2 and encrypted normal/recovery NBMs, or make them refuse unsafe plaintext deployment.
+- [x] Correct the NBM local deploy target to encrypt normal and recovery modules before copying them to the ESP (development key only; device-specific envelopes remain pending).
+- [x] Correct the Nebuloader local deploy target to require an Authenticode-signed Stage-2 input, a dedicated Stage-2 signing key distinct from the NBM key, and an encryption key; it packages Stage-2 before deployment and refuses unsafe implicit/plaintext deployment.
 - [ ] Bind immutable NBEN header fields as GCM AAD in a versioned container revision.
 - [ ] Add a boot-time corrupted-NBM image test that proves rejection before execution.
 
@@ -182,7 +183,7 @@ The current main tip subsequently received a signature-refresh commit. The evide
 ### D. Build and documentation
 
 - [ ] Make local deployment use the same secure packagers as CI.
-- [ ] Add compiler dependency generation to Nebuloader objects.
+- [x] Add compiler-generated header dependency files to Nebuloader UEFI/wrapper objects.
 - [ ] Keep source tree, build graph, artifact layout and documentation in agreement.
 - [ ] Re-run the complete workflow on the current main tip after documentation and subsequent code changes.
 
@@ -198,3 +199,12 @@ The current main tip subsequently received a signature-refresh commit. The evide
 Boot security is complete only when the full firmware-to-kernel chain is authenticated, Stage-2 and every NBM are encrypted and authenticated, the correct TPM-authorized key is required, rollback/revocation/recovery behavior is tested, mutable boot state cannot be abused to bypass trust, and a reproducible 25 GiB image passes positive and negative QEMU+swtpm tests plus physical TPM/Secure Boot validation.
 
 A successful build or a successful normal boot alone is not sufficient.
+
+
+## 10. Deployment/build fixes committed on main
+
+The local NBM deployment target now runs the existing NBM encryptor for both normal and recovery modules and copies only the encrypted outputs to the EFI System Partition. It uses the checked-in development encryption key only; this is not per-device provisioning and is not production-safe.
+
+The Nebuloader deployment target no longer copies the raw Stage-2 PE. It requires an Authenticode-signed Stage-2 input, a dedicated Stage-2 Ed25519 key, and an encryption key, then invokes `efi-pack` before copying the NBEN container. It explicitly rejects reuse of the NBM signing-key path. Until the dedicated Stage-2 key and its boot-time public trust anchor are implemented, this target intentionally refuses deployment rather than silently reusing the NBM identity.
+
+Nebuloader compilation now emits and includes GCC dependency files for UEFI and wrapper objects, so header changes trigger the appropriate rebuilds.
