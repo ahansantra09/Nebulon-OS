@@ -70,8 +70,11 @@ typedef struct {
     uint16_t  file_type;            /* NBM, EFI, KERNEL, etc. */
     uint16_t  flags;                /* Signed, compressed, etc. */
     uint16_t  reserved;             /* Padding */
-    uint8_t   reserved2[16];        /* Future use */
-} NEB_ENC_HEADER;                   /* Total: 64 bytes */
+    uint8_t   reserved2[20];        /* Future use; completes the 64-byte header */
+} NEB_ENC_HEADER;
+
+_Static_assert(sizeof(NEB_ENC_HEADER) == NEB_ENC_HEADER_SIZE,
+               "NBEN host header must be exactly 64 bytes");
 #pragma pack(pop)
 
 /* ================================================================
