@@ -12,7 +12,7 @@ DEVICE_ID_INDEX="0x01800007"
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
-for tool in tpm2_getcap tpm2_createprimary tpm2_evictcontrol tpm2_create tpm2_load tpm2_readpublic tpm2_startauthsession tpm2_policypcr tpm2_flushcontext openssl sha256sum; do
+for tool in tpm2_getcap tpm2_createprimary tpm2_evictcontrol tpm2_create tpm2_load tpm2_readpublic tpm2_startauthsession tpm2_policypcr tpm2_flushcontext tpm2_nvreadpublic tpm2_nvdefine tpm2_nvwrite openssl sha256sum; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "Required utility missing: $tool" >&2
     exit 1
