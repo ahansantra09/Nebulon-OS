@@ -1126,28 +1126,22 @@ encryption checks run inside the master suite (`make -C boot/nbm test`).
 | PBKDF2 iterations | 100,000 |
 | GCM tag size | 16 bytes |
 | GCM nonce size | 12 bytes |
-| Keyfile size | 112 bytes |
+| Keyfile size | 114 bytes |
 | Encrypted header size | 64 bytes |
 
-## 3.12 Current Limitations
+## 3.12 Current Implementation Status and Limitations
 
-1. **Decryptor not wired into the bootloader** — `neb_enc_boot.c` implements
-   AES-256-GCM decryption, but `nebuloader` does not yet call it; the loader
-   currently reads plaintext files.
-2. **NXFS kernel not encrypted** — the kernel on partition 2 is not
-   encrypted.
-3. **No hardware-backed master key** — the key is file-based rather than
-   TPM-sealed.
+The older limitations text in this section is obsolete and is replaced by this source-verified status:
 
-### Wiring boot-time decryption
+1. **Boot-time NBM decryption is wired into Nebuloader.** `boot/nebuloader/src/nbm.c` requires an NBEN container, rejects plaintext fallback, obtains the key and salt from TPM NV, authenticates/decrypts AES-256-GCM, verifies the external NEB signature and enforces the TPM security version before handing plaintext to the NBM parser.
+2. **The TPM key release path exists.** `boot/nebuloader/core/tpm.c` reads the 64-byte key+salt payload from NV index `0x01800001` under a SHA-256 PCR 7 policy. NV index `0x01800002` is the monotonic security-version counter.
+3. **The current key is not per-device unique.** The NBKM input used by the packager and provisioning script is a shared development key file. Writing the same key material into separate TPMs does not make the master key unique per installation.
+4. **The kernel payload is not currently encrypted.** NKRN is signed and verified by boot-side code, but the current CI image stages it as a signed plaintext payload on NXFS.
+5. **Physical TPM and production Secure Boot validation remain outstanding.** QEMU+swtpm exercises the vTPM integration but is not physical hardware assurance.
+6. **NBEN header AAD is not currently used.** The GCM API is called with no associated data. The header is checked structurally, but immutable header fields should be bound as AAD in a versioned format revision.
 
-Into `NbmLoadModule()` in `nebuloader`:
-
-1. After reading the NBM file into `ImageBuffer`
-2. Call `neb_enc_boot_decrypt(ImageBuffer, ImageSize, &plaintext, &plain_size)`
-3. Use `plaintext` for signature verification and loading
-4. Free the encrypted buffer
-
+See `boot/SECURITY-HARDENING-PLAN.md` for the current completion gates.
+ 
 ## 3.13 Build
 
 ```bash
