@@ -1,153 +1,123 @@
 # Nebuloader Specification
 
-## Overview
+**Implementation snapshot:** 2026-12-06  
+**Scope:** x86_64 UEFI transferer and Stage-2 boot manager.
 
-The Nebuloader is a two-stage UEFI application pair responsible for
-loading and executing Nebulon-OS boot modules. It follows the
-Windows-style `BOOTX64.EFI` / `bootmgfw.efi` architecture:
+This specification describes the current source layout and runtime contract. The authoritative operational sequence and current gaps are also recorded in `boot/Boot-flow.md` and `boot/SECURITY-HARDENING-PLAN.md`.
 
-- **Stage 1**: `BOOTX64.EFI` (Transferer) — thin shim
-- **Stage 2**: `nebuloader.efi` (Nebuloader) — full boot logic
+## 1. Components
 
-The Transferer and the raw Stage-2 build artifact are PE/COFF EFI images
-for x86_64 UEFI. The deployed Stage-2 file is signed and then wrapped in
-an `NBEN` AES-256-GCM payload; the Transferer restores the PE/COFF image
-before calling `LoadImage()`.
+| Component | Source | Build output | Runtime role |
+|---|---|---|---|
+| Transferer | `core/transferer.c` | `build/BOOTX64.EFI` | Reads, decrypts and verifies Stage-2 |
+| Nebuloader | `core/boot.c` plus `src/*.c` | `build/nebuloader.efi` | Boot selection and format orchestration |
+| TPM integration | `core/tpm.c`, `include/neb_tpm.h` | Linked into both EFI images | PCR7 key release, rollback counter, PCR4 measurement |
+| Stage-2 packer | `tools/efi_pack.c` | `build/bin/efi-pack` | Build-time signature and NBEN encryption |
 
-## Transferer (`BOOTX64.EFI`)
+## 2. Stage 1 — Transferer
 
-### Purpose
+**ESP path:** `EFI/BOOT/BOOTX64.EFI`
 
-Standard UEFI boot entry at `\\EFI\\BOOT\\BOOTX64.EFI`. It reads the
-Stage-2 payload from `\\EFI\\NEBULON\\nebuloader.efi`, authenticates it,
-and transfers control to it.
+The transferer is intentionally not signed with Nebulon's detached Ed25519 format. It must still be signed with PE Authenticode by a certificate trusted by UEFI Secure Boot. Secure Boot disabled or an untrusted certificate means the chain has no authenticated first stage.
 
-### Behavior
+### Runtime sequence
 
-1. Obtains `EFI_LOADED_IMAGE_PROTOCOL` from its own image handle.
-2. Opens `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL` on the same device (ESP).
-3. Reads the Stage-2 payload and validates the `NBEN` encrypted-file header.
-4. Decrypts AES-256-GCM using the EFI file-type key derivation context.
-5. Verifies the appended Ed25519 `NEB_SIG_BLOCK` against the embedded
-   `TRUSTED_PUBKEY` using `neb_verify_efi()`.
-6. Constructs an `EFI_DEVICE_PATH` for
-   `\\EFI\\NEBULON\\nebuloader.efi`.
-7. Calls `BS->LoadImage()` with the authenticated plaintext as
-   `SourceBuffer`.
-8. Calls `BS->StartImage()`.
+1. Obtain the loaded-image handle and open the same ESP through Simple File System.
+2. Read `EFI/NEBULON/nebuloader.efi` with a bounded file-size check.
+3. Require a valid NBEN header, EFI file type, expected flags, zero reserved fields and exact ciphertext/plaintext size relationships.
+4. Read the 32-byte master key and 32-byte HKDF salt from TPM NV index `0x01800001` using a SHA-256 PCR7 policy session.
+5. Decrypt and authenticate AES-256-GCM using HKDF-SHA256-derived per-file key material.
+6. Clear transient master-key, salt and derived-key buffers.
+7. Verify the Nebulon Ed25519 detached signature using `neb_verify_efi()`.
+8. Enforce the signed security version against TPM NV rollback counter `0x01800002`.
+9. Strip the detached Nebulon signature trailer from the in-memory PE image.
+10. Call UEFI `LoadImage()` and `StartImage()`.
 
-The transferer does not display UI. It rejects missing, malformed,
-unencrypted, unauthenticated, or undecryptable Stage-2 payloads without
-modifying the ESP.
+No plaintext fallback exists. A missing TPM key, PCR policy failure, malformed header, failed GCM authentication, invalid signature or rollback rejection stops boot.
 
-### Trust boundary
+The CI workflow Authenticode-signs the transferer and the raw Stage-2 PE with a temporary certificate enrolled in temporary OVMF Secure Boot variables. This is test enrollment, not production firmware key enrollment.
 
-The transferer itself is not signed by Nebulon. It is only authenticated
-when platform firmware enforces UEFI Secure Boot and trusts the signing key
-for `BOOTX64.EFI`. Nebulon Secure Boot key enrollment/provisioning is not
-yet implemented. If Secure Boot is disabled, the boot chain has no
-authenticated root even though Stage 2 and subsequent boot artifacts are
-verified. Do not describe the transferer as a self-authenticating root of
-trust.
+## 3. Stage 2 — Nebuloader
 
-### Dependencies
+**Deployed path:** `EFI/NEBULON/nebuloader.efi`  
+**Deployed representation:** NBEN container, not the raw PE build output.
 
-- gnu-efi: `crt0-efi-x86_64.o`, `libgnuefi`, `libefi`
-- `libnbmcrypto.a`: Ed25519/SHA verification and AES-256-GCM/HKDF decryption
-- Host-side `efi-pack` signs the raw Stage-2 image and encrypts it as `NEB_ENC_FILE_EFI`.
+Nebuloader owns boot orchestration:
 
-### Build Output
+- Read and verify NBT before parsing entries.
+- Resolve and verify the selected NCFG before parsing its boot policy.
+- Enforce signed security versions and measure verified boot data.
+- Verify NBA before decoding frames.
+- Load only encrypted NBEN NBM files.
+- Report boot failures through NVTX.
 
-| Artifact | Path | Size |
-|---|---|---|
-| `BOOTX64.EFI` | `\EFI\BOOT\BOOTX64.EFI` | ~60 KB |
+### Boot selection
 
----
+The current implementation interprets NCFG `Boot` values as follows:
 
-## Nebuloader (`nebuloader.efi`)
-
-### Purpose
-
-Full Nebulon boot manager. Verifies and reads NBT (Ed25519,
-fail-closed), resolves and verifies NCFG (`neb_verify_ncfg`,
-fail-closed), validates boot configuration, loads and executes NBM
-modules. Provides NVTX logging and NBA splash support: the `.nba`
-animation is verified against `NBA_TRUSTED_PUBKEY` before a single
-frame is decoded, and a bad or missing signature halts display with
-`EFI_SECURITY_VIOLATION` (fail closed).
-
-### Source Files
-
-| File | Description |
+| Condition | Action |
 |---|---|
-| `core/boot.c` | Main `efi_main` entry, NBT/NCFG/NBM orchestration (an NCFG signature failure halts with `EFI_SECURITY_VIOLATION`; a missing/unparseable config stays soft) |
-| `src/nbt.c` | NBT UEFI file I/O wrapper (verifies the `NEB_SIG_BLOCK` via `neb_verify_nbt` before parsing) |
-| `src/nbm.c` | NBM load/execute wrapper |
-| `src/ncfg.c` | NCFG read/write wrapper (`NcfgSetFailCount` increments `Boot.fail` in the mutable region only — never breaks the signature) |
-| `src/nvtx_wrapper.c` | NVTX logging shim (`calloc`/`malloc`/`free`/`realloc` → `AllocatePool`) |
-| `src/nba.c` | NBA splash display (reads `EFI/NEBULON/display` or the embedded blob, verifies the `NEB_SIG_BLOCK` via `neb_verify_nba` before decoding — fail closed) |
-| `src/inflate.c` | Decompressor for compressed assets |
+| `Boot.fail >= 3` | Select recovery NBT entry (priority `-1`) |
+| `Boot.boot = recovery` | Select recovery |
+| `Boot.boot = special` | Resolve configured GUID in NBT; recursion is bounded |
+| `Boot.boot = normal` or empty | Load the normal NBM selected by NBT |
 
-### Linked Libraries
+The mutable `Boot.fail` field is outside the NCFG signed region and is CRC-refreshed after updates. CRC is not cryptographic authentication. Offline tampering of this state remains a hardening item.
 
-| Library | Description |
+## 4. NBM runtime boundary
+
+`src/nbm.c` requires NBEN magic and a valid NBM encryption header. It rejects plaintext, wrong file type, invalid flags, non-zero reserved bytes and invalid lengths before allocating the plaintext buffer.
+
+After TPM key release and AES-GCM authentication, it verifies the external NEB Ed25519 signature, enforces the TPM security version and measures the verified NBM in PCR4. The NBM library then parses and relocates the image. When the NBM internal `NBM_FLAG_SIGNED` flag is set, the internal Ed25519 signature is also verified.
+
+## 5. TPM interface
+
+| TPM item | Purpose |
 |---|---|
-| `libnbt.a` | NBT parsing/serialization |
-| `libnbm.a` | NBM parsing/relocation/execution |
-| `libnbmcrypto.a` | Freestanding Ed25519/SHA verification (`neb_verify_*`) |
-| `libnvtx.a` | NVTX boot log writer |
-| `libnba.a` | NBA parsing/validation (shared with the host tools) |
+| NV `0x01800001` | 32-byte AES master key + 32-byte HKDF salt |
+| NV `0x01800002` | 8-byte monotonic security-version counter |
+| SHA-256 PCR7 | NV key-release and rollback policy |
+| PCR4 | UEFI/Nebulon verified-image measurement |
 
-### NBM Context Setup
+The rollback counter is currently global across signed artifact types. Independent per-component rollback channels are not implemented.
 
-The nebuloader populates an `NBM_CONTEXT` before calling `nbm_main()`:
+## 6. Build and package
 
-```c
-typedef struct {
-    EFI_HANDLE       ImageHandle;   // Original UEFI image handle
-    EFI_SYSTEM_TABLE *SystemTable;  // EFI System Table pointer
-    uint8_t          entry_id[16];  // NBT entry GUID bytes
-    CHAR16           ncfg_path[128]; // Full NCFG file path (wide)
-    NVTX_LOG_FN      NvtxLog;       // NVTX log callback (NULL-safe)
-    NVTX_LOGFAIL_FN  NvtxLogFail;   // NVTX logfail callback (NULL-safe)
-    NVTX_SHUTDOWN_FN NvtxShutdown;  // NVTX shutdown callback (NULL-safe)
-} NBM_CONTEXT;
+```sh
+make -C boot/nbm clean all
+make -C boot/nbt clean all
+make -C boot/ncfg clean all
+make -C boot/nba clean all
+make -C boot/nebuloader clean all
+make -C boot/nebuloader efi-pack
 ```
 
-### Build Output
+The raw `build/nebuloader.efi` output is not ready for the ESP. The packer requires an Authenticode-signed input PE, an Ed25519 private key and an NBKM encryption-key file. It produces the NBEN encrypted container expected by the transferer.
 
-| Artifact | Path | Size |
-|---|---|---|
-| `nebuloader.efi` | `\EFI\NEBULON\nebuloader.efi` | ~145 KB |
+**Local deployment warning:** `make -C boot/nebuloader deploy` currently copies the raw plaintext Stage-2 PE and is incompatible with the transferer's encrypted-only policy. The CI workflow uses the packer explicitly and is the current secure packaging reference.
 
----
+## 7. Build dependencies
 
-## File Layout on EFI System Partition
+The Nebuloader Makefile links:
 
-```
-\EFI\BOOT\BOOTX64.EFI              ← Transferer (Stage 1)
-\EFI\NEBULON\nebuloader.efi        ← Nebuloader (Stage 2)
-\EFI\NEBULON\nebulon.nbt           ← Nebulon Boot Table
-\EFI\NEBULON\manifest\{GUID}.nbm   ← Boot module
-\EFI\NEBULON\manifest\Recovery.nbm ← Recovery module
-\EFI\NEBULON\Configuration\{GUID}.ncfg ← Boot configuration
-\EFI\NEBULON\log\Boot.nvtx         ← NVTX boot log
-```
+- `libnbt.a`
+- `libnbm.a`
+- UEFI-compiled NVTX runtime
+- `libnba.a`
+- `libnbmcrypto.a`
+- GNU-EFI startup objects and libraries
 
-## Build Flags
+The crypto archive is produced by the NBM Makefile from shared sources under repository-level `security/crypto/`.
 
-```
--ffreestanding -fshort-wchar -mno-red-zone -mno-mmx -mno-sse -mno-sse2
--fno-stack-protector -fno-stack-check -fno-asynchronous-unwind-tables
--fno-unwind-tables -fno-exceptions -fno-plt -fcf-protection=none
--fno-pie -fpic -Wall -Wextra -O2
-```
+The current Nebuloader object rules do not consistently generate/include compiler dependency files. Header changes can therefore leave stale objects during incremental local builds; clean CI builds avoid relying on stale objects.
 
-## ABI
+## 8. Remaining production gates
 
-All UEFI calls go through gnu-efi's `uefi_call_wrapper()` (SysV → MS x64).
-
-## Error Handling
-
-Transferer: returns `EFI_STATUS` from `LoadImage`/`StartImage`.
-Nebuloader: logs errors via NVTX; does not return on fatal errors.
+- Dedicated Stage-2 signing identity (currently shares NBM signing key).
+- Production firmware Secure Boot key enrollment and revocation lifecycle.
+- Per-installation unique encryption key provisioning.
+- PCR7 mismatch, TPM NV corruption and interruption/recovery negative tests.
+- Physical TPM2 and physical Secure Boot validation.
+- Authenticated mutable NCFG recovery state.
+- Correct local deploy target that packages NBEN Stage-2 and NBEN NBM artifacts.
+- Complete incremental dependency tracking.
