@@ -856,7 +856,7 @@ deploy: sign-modules $(BIN_DIR)/nbm-encrypt
 
 UNIFIED_TOOL := $(BIN_DIR)/nbm
 
-$(OBJ_DIR)/tools/mknbm/src/mknbm.o: $(TOOLS_DIR)/mknbm/src/mknbm.c $(ROOT)/boot/nbm/Makefile
+$(OBJ_DIR)/tools/mknbm/src/cli.o: $(TOOLS_DIR)/mknbm/src/cli.c $(ROOT)/boot/nbm/Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_build -I$(TOOLS_DIR)/mknbm/include -c $< -o $@
 

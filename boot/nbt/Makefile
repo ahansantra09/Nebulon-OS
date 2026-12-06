@@ -541,7 +541,7 @@ deploy: all
 
 UNIFIED_TOOL := $(BIN_DIR)/nbt
 
-$(OBJ_DIR)/tools/mknbt/src/mknbt.o: $(TOOLS_DIR)/mknbt/src/mknbt.c $(ROOT)/boot/nbt/Makefile
+$(OBJ_DIR)/tools/mknbt/src/cli.o: $(TOOLS_DIR)/mknbt/src/cli.c $(ROOT)/boot/nbt/Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_create -I$(TOOLS_DIR)/mknbt/include -c $< -o $@
 
