@@ -1000,7 +1000,7 @@ Master Key (32 bytes, stored in keyfile)
 
 ```
 +---------------------------+
-| NEB_ENC_KEYFILE           |  112 bytes
+| NEB_ENC_KEYFILE           |  114 bytes
 +---------------------------+
 ```
 
