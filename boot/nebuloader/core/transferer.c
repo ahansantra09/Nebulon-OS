@@ -22,6 +22,7 @@
 #include "neb_verify.h"
 #include "neb_enc_boot.h"
 #include "neb_tpm.h"
+#include "sha256.h"
 
 #define NEB_MAX_LOADER_SIZE (32U * 1024U * 1024U)
 
@@ -248,66 +249,163 @@ efi_main(
         return EFI_SECURITY_VIOLATION;
     }
 
-    const NEB_ENC_BOOT_HEADER *hdr =
-        (const NEB_ENC_BOOT_HEADER *)neb_data;
+    const uint8_t *payload_data = (const uint8_t *)neb_data;
+    UINTN payload_size = neb_size;
+    uint8_t master_key[32] = {0};
+    uint8_t master_salt[32] = {0};
+    uint8_t nbkm[114] = {0};
+    uint8_t key_hash[32] = {0};
+    const NEB_ENC_BOOT_HEADER *hdr;
+    uint32_t plain_size32;
+    uint32_t bytes_written = 0;
+    uint8_t *plain_buf = NULL;
+    int dec_rc;
+    int is_nbde = 0;
 
-    if (hdr->magic[0] != 'N' || hdr->magic[1] != 'B' ||
-        hdr->magic[2] != 'E' || hdr->magic[3] != 'N' ||
+    if (neb_size < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
+        neb_size > NEB_MAX_LOADER_SIZE || neb_size > UINT32_MAX) {
+        FreePool(neb_data);
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    if (memcmp(payload_data, "NBDE", 4) == 0) {
+        uint64_t declared_payload_size = 0;
+        uint16_t version = (uint16_t)(payload_data[4] | ((uint16_t)payload_data[5] << 8));
+        uint16_t algorithm = (uint16_t)(payload_data[6] | ((uint16_t)payload_data[7] << 8));
+        uint16_t artifact_type = (uint16_t)(payload_data[8] | ((uint16_t)payload_data[9] << 8));
+        uint16_t header_size = (uint16_t)(payload_data[10] | ((uint16_t)payload_data[11] << 8));
+        uint16_t wrapped_size = (uint16_t)(payload_data[28] | ((uint16_t)payload_data[29] << 8));
+
+        if (neb_size < 448U + NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
+            version != 1 || algorithm != 1 || artifact_type != 2 ||
+            header_size != 64 || wrapped_size != 384 ||
+            payload_data[30] != 0 || payload_data[31] != 0) {
+            FreePool(neb_data);
+            return EFI_SECURITY_VIOLATION;
+        }
+        for (UINTN i = 40; i < 64; ++i) {
+            if (payload_data[i] != 0) {
+                FreePool(neb_data);
+                return EFI_SECURITY_VIOLATION;
+            }
+        }
+        for (UINTN i = 0; i < 8; ++i)
+            declared_payload_size |= ((uint64_t)payload_data[32 + i]) << (i * 8);
+        if (declared_payload_size != (uint64_t)(neb_size - 448U)) {
+            FreePool(neb_data);
+            return EFI_SECURITY_VIOLATION;
+        }
+
+        Status = NebTpmUnwrapDeviceKey(payload_data + 64, wrapped_size,
+                                       payload_data + 12, nbkm);
+        if (EFI_ERROR(Status)) {
+            FreePool(neb_data);
+            return EFI_SECURITY_VIOLATION;
+        }
+
+        if (memcmp(nbkm, "NBKM", 4) != 0 ||
+            nbkm[4] != 1 || nbkm[5] != 0 ||
+            nbkm[6] != 1 || nbkm[7] != 0 ||
+            nbkm[8] != 32 || nbkm[9] != 0) {
+            memset(nbkm, 0, sizeof(nbkm));
+            FreePool(neb_data);
+            return EFI_SECURITY_VIOLATION;
+        }
+        for (UINTN i = 82; i < sizeof(nbkm); ++i) {
+            if (nbkm[i] != 0) {
+                memset(nbkm, 0, sizeof(nbkm));
+                FreePool(neb_data);
+                return EFI_SECURITY_VIOLATION;
+            }
+        }
+        neb_sha256(nbkm + 50, 32, key_hash);
+        if (memcmp(key_hash, nbkm + 10, 8) != 0) {
+            memset(nbkm, 0, sizeof(nbkm));
+            memset(key_hash, 0, sizeof(key_hash));
+            FreePool(neb_data);
+            return EFI_SECURITY_VIOLATION;
+        }
+        memcpy(master_salt, nbkm + 18, sizeof(master_salt));
+        memcpy(master_key, nbkm + 50, sizeof(master_key));
+        payload_data += 448;
+        payload_size -= 448;
+        is_nbde = 1;
+    } else if (memcmp(payload_data, "NBEN", 4) == 0) {
+        /* Legacy development compatibility; new images use NBDE v1. */
+        neb_serial_puts("[NBLD] legacy shared-key Stage-2 compatibility path\n");
+        neb_serial_puts("[NBLD] TPM key lookup begin\n");
+        Status = NebTpmReadEncryptionKey(master_key, master_salt);
+        if (EFI_ERROR(Status)) {
+            neb_serial_puts("[NBLD] TPM key lookup status ");
+            neb_serial_puthex64(Status);
+            neb_serial_puts("\n");
+            FreePool(neb_data);
+            return EFI_SECURITY_VIOLATION;
+        }
+    } else {
+        FreePool(neb_data);
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    if (payload_size < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
+        payload_size > UINT32_MAX) {
+        memset(master_key, 0, sizeof(master_key));
+        memset(master_salt, 0, sizeof(master_salt));
+        memset(nbkm, 0, sizeof(nbkm));
+        FreePool(neb_data);
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    hdr = (const NEB_ENC_BOOT_HEADER *)payload_data;
+    if (neb_enc_boot_validate_header(hdr, (uint32_t)payload_size) != NEB_ENC_OK ||
         hdr->file_type != NEB_ENC_FILE_EFI ||
         hdr->plaintext_size == 0 ||
         hdr->plaintext_size > NEB_MAX_LOADER_SIZE ||
         hdr->plaintext_size != hdr->ciphertext_size ||
-        hdr->ciphertext_size !=
-            (uint32_t)neb_size - NEB_ENC_BOOT_HEADER_SIZE -
-            NEB_ENC_BOOT_TAG_SIZE ||
         hdr->flags != 0x0001U ||
-        hdr->reserved != 0 ||
-        neb_enc_boot_validate_header(hdr, (uint32_t)neb_size) != NEB_ENC_OK)
-    {
-        /* Reject invalid or unencrypted loaders without modifying the ESP. */
+        hdr->reserved != 0) {
+        memset(master_key, 0, sizeof(master_key));
+        memset(master_salt, 0, sizeof(master_salt));
+        memset(nbkm, 0, sizeof(nbkm));
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }
+    for (UINTN i = 0; i < sizeof(hdr->reserved2); ++i) {
+        if (hdr->reserved2[i] != 0) {
+            memset(master_key, 0, sizeof(master_key));
+            memset(master_salt, 0, sizeof(master_salt));
+            memset(nbkm, 0, sizeof(nbkm));
+            FreePool(neb_data);
+            return EFI_SECURITY_VIOLATION;
+        }
+    }
 
-    uint32_t plain_size32 = hdr->plaintext_size;
-    uint8_t *plain_buf = AllocatePool(plain_size32);
-    if (!plain_buf)
-    {
+    plain_size32 = hdr->plaintext_size;
+    plain_buf = AllocatePool(plain_size32);
+    if (!plain_buf) {
+        memset(master_key, 0, sizeof(master_key));
+        memset(master_salt, 0, sizeof(master_salt));
+        memset(nbkm, 0, sizeof(nbkm));
         FreePool(neb_data);
         return EFI_OUT_OF_RESOURCES;
     }
 
-    uint8_t master_key[32];
-    uint8_t master_salt[32];
-    neb_serial_puts("[NBLD] TPM key lookup begin\n");
-    Status = NebTpmReadEncryptionKey(master_key, master_salt);
-    if (EFI_ERROR(Status))
-    {
-        neb_serial_puts("[NBLD] TPM key lookup status ");
-        neb_serial_puthex64(Status);
-        neb_serial_puts("\n");
-        neb_serial_puts("[NBLD] TPM encryption key not provisioned or PCR policy rejected\n");
-        for (UINTN i = 0; i < sizeof(master_key); i++) {
-            ((volatile uint8_t *)master_key)[i] = 0;
-            ((volatile uint8_t *)master_salt)[i] = 0;
-        }
-        FreePool(plain_buf);
-        FreePool(neb_data);
-        return EFI_SECURITY_VIOLATION;
-    }
-    neb_serial_puts("[NBLD] TPM encryption key and salt released\n");
-
-    uint32_t bytes_written = 0;
-    int dec_rc = neb_enc_boot_decrypt(
-        master_key, master_salt, neb_data, (uint32_t)neb_size,
+    if (is_nbde)
+        neb_serial_puts("[NBLD] device-bound Stage-2 key unwrapped\n");
+    dec_rc = neb_enc_boot_decrypt(
+        master_key, master_salt, payload_data, (uint32_t)payload_size,
         plain_buf, plain_size32, &bytes_written
     );
-    for (UINTN key_i = 0; key_i < sizeof(master_key); key_i++) {
+    for (UINTN key_i = 0; key_i < sizeof(master_key); ++key_i) {
         ((volatile uint8_t *)master_key)[key_i] = 0;
         ((volatile uint8_t *)master_salt)[key_i] = 0;
     }
-    if (dec_rc != NEB_ENC_OK || bytes_written != plain_size32)
-    {
+    for (UINTN key_i = 0; key_i < sizeof(nbkm); ++key_i)
+        ((volatile uint8_t *)nbkm)[key_i] = 0;
+    for (UINTN key_i = 0; key_i < sizeof(key_hash); ++key_i)
+        ((volatile uint8_t *)key_hash)[key_i] = 0;
+
+    if (dec_rc != NEB_ENC_OK || bytes_written != plain_size32) {
         neb_serial_puts("[NBLD] Stage-2 decrypt/authentication failed\n");
         FreePool(plain_buf);
         FreePool(neb_data);
