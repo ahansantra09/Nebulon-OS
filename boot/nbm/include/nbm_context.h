@@ -13,7 +13,7 @@
  * Passed to every NBM module.
  *
  * Specification:
- * NBM v2.3.1.3
+ * NBM v2.3.1.4
  * ============================================================
  */
 
@@ -58,6 +58,7 @@ typedef void (*NVTX_LOGFAIL_FN)(
 typedef void (*NVTX_SHUTDOWN_FN)(void);
 typedef EFI_STATUS (*NBM_TPM_ENFORCE_VERSION_FN)(uint16_t security_version);
 typedef EFI_STATUS (*NBM_TPM_MEASURE_IMAGE_FN)(const void *image, uint64_t image_size, const char *description);
+typedef EFI_STATUS (*NBM_TPM_BOOT_SUCCESS_FN)(void);
 typedef EFI_STATUS (*NBM_NCFG_SET_FAIL_COUNT_FN)(
     EFI_FILE_PROTOCOL *root,
     const uint8_t *entry_id,
@@ -146,6 +147,7 @@ typedef struct
     NVTX_SHUTDOWN_FN NvtxShutdown;
     NBM_TPM_ENFORCE_VERSION_FN TpmEnforceSecurityVersion;
     NBM_TPM_MEASURE_IMAGE_FN TpmMeasureVerifiedImage;
+    NBM_TPM_BOOT_SUCCESS_FN TpmRecordBootSuccess;
 
 } NBM_CONTEXT;
 
