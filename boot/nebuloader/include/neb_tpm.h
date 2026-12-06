@@ -4,13 +4,6 @@
 #include <efi.h>
 #include <stdint.h>
 
-/*
- * Read the encryption master key from TPM NV index 0x01800001.
- * The index must enforce a SHA-256 PCR 7 policy (POLICYREAD).
- * No software/embedded fallback is permitted.
- */
-
-
 /* Unwrap one NBKM v1 keyfile using the device-resident RSA-3072 TPM key. */
 EFI_STATUS NebTpmUnwrapDeviceKey(
     const uint8_t *wrapped_key,
