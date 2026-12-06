@@ -184,9 +184,48 @@ jobs:
           check_anchor nbt NBT_TRUSTED_PUBKEY
           check_anchor ncfg NCFG_TRUSTED_PUBKEY
           check_anchor nba NBA_TRUSTED_PUBKEY
+          check_anchor nkrn NKRN_TRUSTED_PUBKEY
+          check_anchor nbdrv NBDRV_TRUSTED_PUBKEY
 
       - name: Build all driver payloads
         run: make -C drivers ROOT="$GITHUB_WORKSPACE" clean all
+      - name: Build NKRN and NBDRV format tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -C kernel/nkrn signing-tool
+          test -x kernel/nkrn/build/bin/nkrn
+          test -x drivers/nbdrv/build/bin/nbdrv
+
+      - name: Sign and verify NKRN kernel and all NBDRV payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/nebulon-signed-payloads"
+          mkdir -p "$OUT"
+          kernel/nkrn/build/bin/nkrn sign \
+            --input kernel/file/nbkrnl/nbkrnl.nkrn \
+            --output "$OUT/nbkrnl.nkrn" \
+            --key security/key-management/security/nkrn/keys/signing.priv.pem
+          kernel/nkrn/build/bin/nkrn verify "$OUT/nbkrnl.nkrn"
+
+          shopt -s nullglob
+          SOURCES=(drivers/output/*.nbdrv)
+          if [[ "${#SOURCES[@]}" -ne 24 ]]; then
+            echo "Expected 24 NBDRV source payloads; found ${#SOURCES[@]}."
+            exit 1
+          fi
+          for SOURCE in "${SOURCES[@]}"; do
+            NAME="$(basename "$SOURCE")"
+            drivers/nbdrv/build/bin/nbdrv sign \
+              --input "$SOURCE" \
+              --output "$OUT/$NAME" \
+              --key security/key-management/security/nbdrv/keys/signing.priv.pem
+            drivers/nbdrv/build/bin/nbdrv verify "$OUT/$NAME"
+          done
+          SIGNED=( "$OUT"/*.nbdrv )
+          test "${#SIGNED[@]}" -eq 24
+          echo "PASS: NKRN and all 24 NBDRV payloads are signed and accepted by the boot verifier."
       - name: Sign NBM modules for boot-time verification
         run: make -C boot/nbm sign-modules
 
@@ -530,22 +569,20 @@ jobs:
           make -C filesystems/nxfs ROOT="$GITHUB_WORKSPACE" CFLAGS="-Wall -Wextra -Werror -Wno-error=use-after-free -g -O2 -I$GITHUB_WORKSPACE/filesystems/nxfs/include" tools
           NXFS_TOOL="$GITHUB_WORKSPACE/filesystems/nxfs/build/bin/nxfs_tool"
 
-          # Temporary: NKRN/NBDRV signing and verification CI checks are
-          # intentionally disabled pending dedicated format-specific tools.
-          # Keep the raw build outputs in the NXFS image so disk-image and
-          # boot-layout tests continue to exercise the same payload files.
           PAYLOADS="$RUNNER_TEMP/nebulon-boot-payloads"
+          SIGNED_PAYLOADS="$RUNNER_TEMP/nebulon-signed-payloads"
           mkdir -p "$PAYLOADS"
-          cp kernel/file/nbkrnl/nbkrnl.nkrn "$PAYLOADS/nbkrnl.nkrn"
+          test -s "$SIGNED_PAYLOADS/nbkrnl.nkrn"
+          cp "$SIGNED_PAYLOADS/nbkrnl.nkrn" "$PAYLOADS/nbkrnl.nkrn"
 
           shopt -s nullglob
-          DRIVER_SOURCES=(drivers/output/*.nbdrv)
+          DRIVER_SOURCES=("$SIGNED_PAYLOADS"/*.nbdrv)
           if [[ "${#DRIVER_SOURCES[@]}" -ne 24 ]]; then
-            echo "Expected 24 built NBDRV drivers; found ${#DRIVER_SOURCES[@]}."
+            echo "Expected 24 signed NBDRV drivers; found ${#DRIVER_SOURCES[@]}."
             exit 1
           fi
           cp "${DRIVER_SOURCES[@]}" "$PAYLOADS/"
-          echo "Temporary NKRN/NBDRV signing and verification checks skipped; raw payloads staged."
+          echo "Signed NKRN and all 24 signed NBDRV payloads staged for NXFS."
 
           "$NXFS_TOOL" format -f -l "N:" "$NXFS_PART"
           "$NXFS_TOOL" copy-in "$NXFS_PART" \

@@ -4,7 +4,7 @@
 #  Builds: libnbdrv.a, mknbdrv, dumpnbdrv, tests
 # ================================================================
 
-ROOT      := /home/ahansantra09/Nebulon-OS
+ROOT      := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 TOOLS_DIR := $(CURDIR)/tools
 BUILD     := $(CURDIR)/build
 OBJ_DIR   := $(BUILD)/obj
@@ -13,6 +13,16 @@ LIB_DIR   := $(BUILD)/lib
 
 CC        := gcc
 CFLAGS    := -std=c17 -Wall -Wextra -Werror -I$(CURDIR)/include -g -O2
+HOST_COMMON := $(ROOT)/security/host
+CRYPTO_DIR := $(ROOT)/security/crypto
+BOOTSEC_DIR := $(ROOT)/boot/security
+CRYPTO_LIB := $(CRYPTO_DIR)/build/lib/libnebcrypto.a
+BOOTSEC_LIB := $(BOOTSEC_DIR)/build/lib/libnebbootsec.a
+HOST_SIGN_SRC := $(TOOLS_DIR)/nbdrv.c $(HOST_COMMON)/src/security/neb_sign.c $(HOST_COMMON)/src/security/pemkey.c $(HOST_COMMON)/src/host/hostfile.c
+HOST_SIGN_CFLAGS := -std=c17 -Wall -Wextra -Werror -g -I$(CURDIR)/include \
+                    -I$(HOST_COMMON)/include/security -I$(HOST_COMMON)/include/host \
+                    -I$(BOOTSEC_DIR)/verification/include \
+                    -I$(CRYPTO_DIR)/verification/include
 AR        := ar
 ARFLAGS   := rcs
 
@@ -27,6 +37,7 @@ FW_LIB    := $(LIB_DIR)/libnbdrv.a
 # Tools
 MK_TOOL   := $(BIN_DIR)/mknbdrv
 DUMP_TOOL := $(BIN_DIR)/dumpnbdrv
+SIGN_TOOL := $(BIN_DIR)/nbdrv
 
 # Tests
 TEST_FMT  := $(BUILD)/test_nbdrv_format
@@ -58,7 +69,7 @@ $(FW_LIB): $(FW_OBJS) | $(LIB_DIR)
 	@echo "Built: $@"
 
 # ---- Tools ----
-tools: $(MK_TOOL) $(DUMP_TOOL)
+tools: $(MK_TOOL) $(DUMP_TOOL) $(SIGN_TOOL)
 
 $(MK_TOOL): $(TOOLS_DIR)/mknbdrv.c | $(BIN_DIR)
 	$(CC) $(CFLAGS) -o $@ $< -lm
@@ -66,6 +77,16 @@ $(MK_TOOL): $(TOOLS_DIR)/mknbdrv.c | $(BIN_DIR)
 
 $(DUMP_TOOL): $(TOOLS_DIR)/dumpnbdrv.c | $(BIN_DIR)
 	$(CC) $(CFLAGS) -o $@ $< -lm
+	@echo "Built: $@"
+
+$(CRYPTO_LIB):
+	$(MAKE) -C $(CRYPTO_DIR) all
+
+$(BOOTSEC_LIB): $(CRYPTO_LIB)
+	$(MAKE) -C $(BOOTSEC_DIR) all
+
+$(SIGN_TOOL): $(HOST_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) | $(BIN_DIR)
+	$(CC) $(HOST_SIGN_CFLAGS) $(HOST_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 	@echo "Built: $@"
 
 # ---- Tests ----

@@ -2,7 +2,7 @@
 
 - Algorithm: Ed25519
 - Key generation: version 1
-- Trust anchor: embedded in `security/crypto/verification/src/neb_verify.c`
+- Trust anchor: embedded in `boot/security/verification/src/neb_verify.c`
 - Purpose: authenticate the NKRN kernel image before it is mapped or executed.
 
 The private key is temporarily stored in this private repository at the user's

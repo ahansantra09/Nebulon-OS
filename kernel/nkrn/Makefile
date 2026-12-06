@@ -2,7 +2,7 @@
 # NKRN (Nebulon Kernel Binary) - Build System
 # ============================================================
 
-ROOT      := /home/ahansantra09/Nebulon-OS
+ROOT      := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 IMG       := $(ROOT)/vm/nebulon.img
 NXFS_TOOL := $(ROOT)/filesystems/nxfs/build/bin/nxfs_tool
 NXFS_OFF  := 2002944
@@ -17,7 +17,11 @@ EFI_CFLAGS := -std=c17 -Wall -Wextra -g -fpic -fshort-wchar \
               -Iinclude
 
 # Host tool flags
-HOST_CFLAGS := -std=c17 -Wall -Wextra -g -Iinclude -Itools/mknkrn
+HOST_CFLAGS := -std=c17 -Wall -Wextra -Werror -g -Iinclude -Itools/mknkrn \
+               -I$(ROOT)/security/host/include/security \
+               -I$(ROOT)/security/host/include/host \
+               -I$(ROOT)/boot/security/verification/include \
+               -I$(ROOT)/security/crypto/verification/include
 
 # Directories
 BUILD_DIR := build
@@ -35,17 +39,26 @@ TOOL_OBJ  := $(patsubst tools/mknkrn/%.c,$(OBJ_DIR)/tools/mknkrn/%.o,$(TOOL_SRC)
 # Outputs
 LIB       := $(LIB_DIR)/libnkrn.a
 MKNKRN    := $(BIN_DIR)/mknkrn
+NKRN_TOOL := $(BIN_DIR)/nkrn
+HOST_COMMON := $(ROOT)/security/host
+CRYPTO_DIR := $(ROOT)/security/crypto
+BOOTSEC_DIR := $(ROOT)/boot/security
+CRYPTO_LIB := $(CRYPTO_DIR)/build/lib/libnebcrypto.a
+BOOTSEC_LIB := $(BOOTSEC_DIR)/build/lib/libnebbootsec.a
+NKRN_SIGN_SRC := tools/nkrn/main.c $(HOST_COMMON)/src/security/neb_sign.c $(HOST_COMMON)/src/security/pemkey.c $(HOST_COMMON)/src/host/hostfile.c
 
 # Test
 TEST_BIN  := $(BUILD_DIR)/test_nkrn
 
-.PHONY: all library tool test install clean rebuild
+.PHONY: all library tool signing-tool test install clean rebuild
 
-all: library tool
+all: library tool signing-tool
 
 library: $(LIB)
 
 tool: $(MKNKRN)
+
+signing-tool: $(NKRN_TOOL)
 
 -include $(LIB_OBJ:.o=.d)
 -include $(TOOL_OBJ:.o=.d)
@@ -87,6 +100,17 @@ $(LIB): $(LIB_OBJ)
 
 $(MKNKRN): $(TOOL_OBJ)
 	$(CC) $^ -o $@
+
+$(CRYPTO_LIB):
+	$(MAKE) -C $(CRYPTO_DIR) all
+
+$(BOOTSEC_LIB): $(CRYPTO_LIB)
+	$(MAKE) -C $(BOOTSEC_DIR) all
+
+$(NKRN_TOOL): $(NKRN_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+	mkdir -p $(BIN_DIR)
+	$(CC) $(HOST_CFLAGS) -I$(ROOT)/boot/security/encryption/include \
+		$(NKRN_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
 # ============================================================
 # Test
