@@ -8,6 +8,7 @@ umask 077
 OUT_DIR="${1:-./device-provisioning}"
 PARENT_HANDLE="0x81010001"
 WRAP_HANDLE="0x81010002"
+DEVICE_ID_INDEX="0x01800007"
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
@@ -22,7 +23,8 @@ done
 # a controlled rotation operation and must not happen implicitly.
 PERSISTENT_HANDLES="$(tpm2_getcap handles-persistent 2>/dev/null || true)"
 if grep -Fqi "$PARENT_HANDLE" <<<"$PERSISTENT_HANDLES" ||
-   grep -Fqi "$WRAP_HANDLE" <<<"$PERSISTENT_HANDLES"; then
+   grep -Fqi "$WRAP_HANDLE" <<<"$PERSISTENT_HANDLES" ||
+   tpm2_nvreadpublic "$DEVICE_ID_INDEX" >/dev/null 2>&1; then
   echo "A configured Nebulon persistent TPM handle already exists; refusing overwrite." >&2
   echo "Choose unused handles or perform a separately reviewed rotation." >&2
   exit 1
@@ -67,8 +69,15 @@ tpm2_readpublic -c "$WRAP_HANDLE" -f pem -o "$OUT_DIR/device-wrapping-public.pem
 openssl pkey -pubin -in "$OUT_DIR/device-wrapping-public.pem" \
   -outform DER -out "$TMP/device-public.der"
 openssl dgst -sha256 -binary "$TMP/device-public.der" |
-  od -An -tx1 -N16 | tr -d ' \n' > "$OUT_DIR/device-key-id"
+  head -c 16 > "$TMP/device-key-id.bin"
+od -An -tx1 "$TMP/device-key-id.bin" | tr -d ' \n' > "$OUT_DIR/device-key-id"
 printf '\n' >> "$OUT_DIR/device-key-id"
+
+# Persist the public-key identifier under the same PCR 7 read policy.
+tpm2_nvdefine -C o -s 16 -L "$TMP/pcr7-policy.digest" \
+  -a "policyread|ownerwrite|no_da" "$DEVICE_ID_INDEX" >/dev/null
+tpm2_nvwrite -C o -i "$TMP/device-key-id.bin" "$DEVICE_ID_INDEX" >/dev/null
+tpm2_nvreadpublic "$DEVICE_ID_INDEX" >/dev/null
 
 chmod 0644 "$OUT_DIR/device-wrapping-public.pem" "$OUT_DIR/device-key-id"
 cat > "$OUT_DIR/provisioning.txt" <<EOF
@@ -87,4 +96,5 @@ echo "Device wrapping identity provisioned."
 echo "Public key: $OUT_DIR/device-wrapping-public.pem"
 echo "Device key ID: $(cat "$OUT_DIR/device-key-id")"
 echo "Persistent TPM handles: $PARENT_HANDLE / $WRAP_HANDLE"
+echo "Device key ID stored in PCR7-protected NV index $DEVICE_ID_INDEX."
 echo "No NBKM shared key was copied or modified."
