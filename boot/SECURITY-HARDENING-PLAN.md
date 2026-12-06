@@ -111,7 +111,7 @@ A QEMU swtpm is a vTPM test backend. It proves protocol and state-machine integr
 3. The current key model needs explicit key-version acceptance, revocation semantics and recovery-key ceremony, not only key generation.
 4. A single TPM rollback counter couples versions across formats.
 5. The format-signing keys currently represent a development signing set. The OS trust model needs a documented root/intermediate or per-purpose authority hierarchy and a recovery procedure.
-6. The NBEN GCM call currently supplies no associated data. The authenticated ciphertext/tag protects the payload; the header is validated structurally but is not bound as GCM AAD. Bind immutable header fields as AAD in a versioned format revision before production.
+6. NBEN format version 2 authenticates the complete fixed 64-byte header as AES-256-GCM additional authenticated data (AAD). Host encryption/decryption and the freestanding UEFI decryptor use the same header bytes. Compile-time assertions enforce a 64-byte host and boot header. CI run #215 passed the full QEMU boot chain after this change. The format revision still needs explicit cross-implementation known-answer tests and canonical serialization review before production.
 
 The public salt in `security/crypto/encryption/include/neb_enc_key.h` is not the master key. The master key is read from TPM NV at boot.
 
@@ -121,10 +121,7 @@ The subsystem Makefiles build the libraries and tools. The CI workflow is curren
 
 **Two local deploy targets are incompatible with encrypted-only boot:**
 
-- `make -C boot/nebuloader deploy` copies raw `nebuloader.efi`.
-- `make -C boot/nbm deploy` copies signed but plaintext `.nbm` files.
-
-The transferer and NBM loader reject these outputs. CI avoids the mismatch by running `efi-pack` for Stage-2 and `nbm-encrypt` for normal and recovery NBMs before constructing the ESP.
+Those deployment defects were addressed on `main`: the NBM deploy target signs and encrypts normal/recovery modules; the Nebuloader deploy target is fail-closed until a distinct Stage-2 trust anchor is wired into the verifier. CI uses `efi-pack` and `nbm-encrypt` before constructing the ESP.
 
 Nebuloader's object rules also do not currently show compiler-generated dependency-file inclusion comparable to the other subsystem Makefiles; header changes can leave stale objects in incremental builds. A clean CI build mitigates this for CI, but local incremental build correctness still needs work.
 
@@ -161,7 +158,7 @@ The current main tip subsequently received a signature-refresh commit. The evide
 - [ ] Keep the transferer Authenticode-signed by the firmware trust store; document production PK/KEK/db enrollment and dbx revocation.
 - [x] Correct the NBM local deploy target to encrypt normal and recovery modules before copying them to the ESP (development key only; device-specific envelopes remain pending).
 - [x] Correct the Nebuloader local deploy target to require an Authenticode-signed Stage-2 input, a dedicated Stage-2 signing key distinct from the NBM key, and an encryption key; it packages Stage-2 before deployment and refuses unsafe implicit/plaintext deployment.
-- [ ] Bind immutable NBEN header fields as GCM AAD in a versioned container revision.
+- [x] Bind the fixed NBEN v2 header as GCM AAD; full QEMU boot passed in CI run [#215](https://github.com/ahansantra09/Nebulon-OS/actions/runs/47609688495).
 - [ ] Add a boot-time corrupted-NBM image test that proves rejection before execution.
 
 ### B. TPM, rollback and recovery
