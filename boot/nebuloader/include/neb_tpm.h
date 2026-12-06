@@ -9,7 +9,7 @@
  * The index must enforce a SHA-256 PCR 7 policy (POLICYREAD).
  * No software/embedded fallback is permitted.
  */
-EFI_STATUS NebTpmReadEncryptionKey(uint8_t key[32], uint8_t salt[32]);
+
 
 /* Unwrap one NBKM v1 keyfile using the device-resident RSA-3072 TPM key. */
 EFI_STATUS NebTpmUnwrapDeviceKey(
