@@ -42,6 +42,56 @@ jobs:
             libssl-dev zlib1g-dev libpng-dev \
             qemu-system-x86 ovmf gdisk dosfstools swtpm swtpm-tools tpm2-tools sbsigntool python3-virt-firmware
 
+      - name: Verify device-unique TPM wrapping-key provisioning
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP="$RUNNER_TEMP/device-key-provisioning"
+          mkdir -p "$TMP"
+          PIDS=()
+          cleanup() {
+            for pid in "${PIDS[@]:-}"; do
+              kill "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+            done
+          }
+          trap cleanup EXIT
+
+          for DEVICE in A B; do
+            STATE="$TMP/state-$DEVICE"
+            SOCKET="$TMP/tpm-$DEVICE.sock"
+            OUT="$TMP/device-$DEVICE"
+            mkdir -p "$STATE"
+            swtpm_setup --tpm2 --tpmstate "dir=$STATE"
+            swtpm socket --tpmstate "dir=$STATE" \
+              --server "type=unixio,path=$SOCKET" \
+              --ctrl "type=unixio,path=$SOCKET.ctrl" --tpm2 \
+              --log "file=$TMP/swtpm-$DEVICE.log",level=20 &
+            PIDS+=("$!")
+            for _ in $(seq 1 100); do
+              [[ -S "$SOCKET" ]] && break
+              sleep 0.1
+            done
+            test -S "$SOCKET"
+            export TPM2TOOLS_TCTI="swtpm:path=$SOCKET"
+            tpm2_startup -c
+            bash security/key-management/encryption/nbm/provision-device-wrapping-key.sh "$OUT"
+            tpm2_readpublic -c 0x81010002 >/dev/null
+            test -s "$OUT/device-wrapping-public.pem"
+            test -s "$OUT/device-key-id"
+          done
+
+          cmp -s "$TMP/device-A/device-wrapping-public.pem" \
+                 "$TMP/device-B/device-wrapping-public.pem" && {
+            echo "Two independent TPMs unexpectedly produced the same public key."
+            exit 1
+          }
+          cmp -s "$TMP/device-A/device-key-id" "$TMP/device-B/device-key-id" && {
+            echo "Two independent TPMs unexpectedly produced the same device key ID."
+            exit 1
+          }
+          echo "PASS: two independent TPMs provisioned distinct non-exportable wrapping identities."
+
       - name: Bootstrap dedicated Stage-2 signing identity (development only)
         shell: bash
         run: |
