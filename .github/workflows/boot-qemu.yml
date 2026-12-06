@@ -815,6 +815,14 @@ jobs:
             timeout 60s bash security/key-management/encryption/nbm/provision-device-wrapping-key.sh \
               "$RUNNER_TEMP/device-wrapping"
 
+          # Replace the compatibility NBEN files on the ESP with device-bound
+          # NBDE packages. Each NBM gets its own fresh NBKM key; the same TPM
+          # identity can unwrap both, but another TPM cannot.
+          NBDE_MNT="$RUNNER_TEMP/esp-nbde"
+          mkdir -p "$NBDE_MNT"
+          NBDE_LOOP="$(sudo losetup --find --show --partscan "$RUNNER_TEMP/nebulon-system.img")"
+          sudo mount "${NBDE_LOOP}p1" "$NBDE_MNT"
+
           # Wrap the already signed/encrypted Stage-2 payload to this TPM.
           NBDE_STAGE2="$RUNNER_TEMP/device-wrapping/nebuloader.nbde"
           boot/nbm/build/bin/nbm-device-package \
@@ -824,13 +832,6 @@ jobs:
             --output "$NBDE_STAGE2"
           sudo install -m 0644 "$NBDE_STAGE2" "$NBDE_MNT/EFI/NEBULON/nebuloader.efi"
 
-          # Replace the compatibility NBEN files on the ESP with device-bound
-          # NBDE packages. Each NBM gets its own fresh NBKM key; the same TPM
-          # identity can unwrap both, but another TPM cannot.
-          NBDE_MNT="$RUNNER_TEMP/esp-nbde"
-          mkdir -p "$NBDE_MNT"
-          NBDE_LOOP="$(sudo losetup --find --show --partscan "$RUNNER_TEMP/nebulon-system.img")"
-          sudo mount "${NBDE_LOOP}p1" "$NBDE_MNT"
           NBT_LIST="$(boot/nbt/build/bin/mknbt list "$NBDE_MNT/EFI/NEBULON/nebulon.nbt")"
           mapfile -t NBDE_PATHS < <(printf '%s\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
           if [[ "${#NBDE_PATHS[@]}" -ne 2 ]]; then
