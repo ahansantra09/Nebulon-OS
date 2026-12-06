@@ -734,6 +734,7 @@ NebTpmUnwrapDeviceKey(
     uint32_t response_size = sizeof(response);
     uint32_t parameter_size;
     uint16_t plaintext_size;
+    uint32_t session_handle = 0;
     UINTN i;
 
     if (wrapped_key == NULL || expected_device_id == NULL ||
@@ -754,13 +755,20 @@ NebTpmUnwrapDeviceKey(
         goto done;
     }
 
-    /* TPM2_RSA_Decrypt with an empty-password authorization session. */
+    /* The TPM object is userwithpolicy: PCR 7 must match its creation policy. */
+    status = neb_tpm_start_policy_session(tcg2, &session_handle);
+    if (EFI_ERROR(status))
+        goto done;
+    status = neb_tpm_policy_pcr7(tcg2, session_handle);
+    if (EFI_ERROR(status))
+        goto done;
+
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, 0);
     neb_put32(command, &offset, TPM_CC_RSA_DECRYPT);
     neb_put32(command, &offset, NEB_TPM_DEVICE_WRAP_HANDLE);
     neb_put32(command, &offset, 9); /* authorizationSize */
-    neb_put32(command, &offset, TPM_RH_PW);
+    neb_put32(command, &offset, session_handle);
     neb_put16(command, &offset, 0); /* nonce */
     command[offset++] = 0;          /* session attributes */
     neb_put16(command, &offset, 0); /* hmac */
@@ -798,6 +806,8 @@ NebTpmUnwrapDeviceKey(
     status = EFI_SUCCESS;
 
 done:
+    if (session_handle != 0)
+        neb_tpm_flush_session(tcg2, session_handle);
     if (EFI_ERROR(status))
         memset(nbkm_keyfile, 0, NEB_TPM_NBKM_SIZE);
     for (i = 0; i < sizeof(der); ++i) ((volatile uint8_t *)der)[i] = 0;
