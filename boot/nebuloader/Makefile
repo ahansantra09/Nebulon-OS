@@ -86,6 +86,8 @@ CFLAGS := \
     -I$(ROOT)/boot/nebuloader/include \
     -I$(NVTX_INC) \
     -I$(NBA_INC) \
+    -I$(ROOT)/security/crypto/verification/include \
+    -I$(ROOT)/security/crypto/encryption/include \
     -I$(SECURITY_INC) \
     -I$(BOOT_ENC_INC) \
     -I$(GNU_EFI_DIR)/inc \
