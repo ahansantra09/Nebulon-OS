@@ -9,6 +9,8 @@ COUNTERS=(
   "0x01800004:NBT"
   "0x01800005:NCFG"
   "0x01800006:NBA"
+  "0x01800008:BootAttempts"
+  "0x01800009:BootSuccesses"
 )
 
 for tool in tpm2_pcrread tpm2_createpolicy tpm2_nvdefine tpm2_nvreadpublic \
@@ -55,5 +57,5 @@ done
 
 echo "All rollback counters are bound to the current SHA-256 PCR 7 state."
 echo "No shared NBKM key was written to TPM NV."
-echo "Counters: NBM 0x01800002, Stage-2 0x01800003, NBT 0x01800004, NCFG 0x01800005, NBA 0x01800006."
+echo "Counters: NBM 0x01800002, Stage-2 0x01800003, NBT 0x01800004, NCFG 0x01800005, NBA 0x01800006, BootAttempts 0x01800008, BootSuccesses 0x01800009."
 echo "Firmware/db changes require controlled re-provisioning."
