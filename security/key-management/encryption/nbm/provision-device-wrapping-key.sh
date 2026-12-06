@@ -39,6 +39,10 @@ tpm2_createprimary -C o -G rsa -g sha256 \
   -c "$TMP/parent.ctx" >/dev/null
 
 tpm2_evictcontrol -C o -c "$TMP/parent.ctx" "$PARENT_HANDLE" >/dev/null
+# The persistent parent is now addressable by handle. Release the transient
+# primary context before asking the TPM to create/load its RSA child; small
+# firmware TPMs (and swtpm) have a deliberately limited transient-object pool.
+tpm2_flushcontext -t
 
 tpm2_create -C "$PARENT_HANDLE" -G rsa3072 -g sha256 \
   -a "fixedtpm|fixedparent|sensitivedataorigin|userwithauth|decrypt|noda" \
@@ -48,6 +52,8 @@ tpm2_load -C "$PARENT_HANDLE" -u "$TMP/wrapping.pub" \
   -r "$TMP/wrapping.priv" -c "$TMP/wrapping.ctx" >/dev/null
 
 tpm2_evictcontrol -C o -c "$TMP/wrapping.ctx" "$WRAP_HANDLE" >/dev/null
+# Keep the persistent handle, not a duplicate transient object context.
+tpm2_flushcontext -t
 tpm2_readpublic -c "$WRAP_HANDLE" -f pem -o "$OUT_DIR/device-wrapping-public.pem" >/dev/null
 
 # Derive a stable, non-secret identifier from the DER SubjectPublicKeyInfo.
