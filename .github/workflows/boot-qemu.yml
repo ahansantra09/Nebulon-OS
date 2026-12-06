@@ -946,6 +946,25 @@ jobs:
           cmp "$RUNNER_TEMP/pcr7-before.bin" "$RUNNER_TEMP/pcr7-after.bin"
           test -n "$(od -An -tx1 -v "$RUNNER_TEMP/pcr4-after.bin" | tr -d ' 0\\n')"
           echo "Host-side PCR readback verified PCR7 matches the provisioned policy and PCR4 is non-zero after NBM measurement."
+          # Simulate three failed handoffs by advancing the TPM attempt counter
+          # without advancing the success counter. NCFG Boot.fail remains zero;
+          # the next firmware boot must enter recovery from TPM state alone.
+          ATTEMPT_TMP="$RUNNER_TEMP/boot-attempt-test"
+          mkdir -p "$ATTEMPT_TMP"
+          for attempt in 1 2 3; do
+            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+              tpm2_startauthsession --policy-session -S "$ATTEMPT_TMP/attempt.session"
+            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+              tpm2_policypcr -S "$ATTEMPT_TMP/attempt.session" \
+                -l sha256:7 -f "$RUNNER_TEMP/pcr7-after.bin"
+            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+              tpm2_nvincrement -C 0x01800008 \
+                -P "session:$ATTEMPT_TMP/attempt.session" 0x01800008
+            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+              tpm2_flushcontext "$ATTEMPT_TMP/attempt.session"
+          done
+          echo "Advanced TPM boot-attempt counter three times; NCFG Boot.fail remains non-authoritative."
+
 
           echo "===== TRANSFERER PE/COFF HEADER ====="
           objdump -p boot/nebuloader/build/BOOTX64.EFI
@@ -1057,8 +1076,8 @@ jobs:
           [[ -f "$CODE" ]] || CODE="/usr/share/OVMF/OVMF_CODE.ms.fd"
           [[ -f "$CODE" ]]
 
-          # Build a correctly signed NCFG whose mutable failure counter
-          # starts at 3. The Recovery NBM must persist it back to zero.
+          # Build a correctly signed NCFG with Boot.fail set to zero. The TPM's
+          # monotonic attempt/success difference (three) must trigger recovery.
           cp boot/ncfg/build/boot.ini "$RUNNER_TEMP/boot-recovery.ini"
           python3 - "$RUNNER_TEMP/boot-recovery.ini" <<'PY'
           import re, sys
@@ -1067,12 +1086,12 @@ jobs:
           text = p.read_text()
           text, count = re.subn(
               r"(?m)^(\s*fail\s*=\s*)\d+(\s*)$",
-              r"\g<1>3\2",
+              r"\g<1>0\2",
               text,
               count=1,
           )
           if count != 1:
-              raise SystemExit("Could not set exactly one Boot.fail value to 3")
+              raise SystemExit("Could not set exactly one Boot.fail value to 0")
           p.write_text(text)
           PY
           boot/ncfg/build/bin/mkncfg "$RUNNER_TEMP/boot-recovery.ini" "$RUNNER_TEMP/boot-recovery.ncfg" --mutable Boot.fail
@@ -1186,7 +1205,7 @@ jobs:
           sudo umount "$MNT"
           sudo losetup -d "$LOOP_DEV"
           LOOP_DEV=""
-          echo "Recovery NCFG signature is valid and Boot.fail is persisted as zero."
+          echo "TPM failure threshold triggered recovery with Boot.fail=0; recovery cleared TPM pending attempts and persisted the NCFG mirror as zero."
 
       - name: Preserve NBM entry-point diagnostics on success or failure
         if: always()
