@@ -63,10 +63,8 @@ jobs:
             OUT="$TMP/device-$DEVICE"
             mkdir -p "$STATE"
             chmod 0700 "$STATE"
-            # swtpm_setup validates access as the invoking CI account.
-            # Keep the state directory explicitly owned and traversable by it.
-            chown "$(id -u):$(id -g)" "$STATE"
-            swtpm_setup --tpm2 --tpmstate "dir=$STATE"
+            # Run setup as root so it can safely drop privileges to the CI user.
+            sudo swtpm_setup --runas "$(id -un)" --tpm2 --tpmstate "dir=$STATE"
             swtpm socket --tpmstate "dir=$STATE" \
               --server "type=unixio,path=$SOCKET" \
               --ctrl "type=unixio,path=$SOCKET.ctrl" --tpm2 \
