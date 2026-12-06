@@ -10,6 +10,7 @@
 #include "neb_enc_boot.h"
 #include "debug.h"
 #include "neb_tpm.h"
+#include "sha256.h"
 
 
 #define NBM_PATH_PREFIX L"\\EFI\\NEBULON\\"
@@ -349,99 +350,182 @@ NbmLoadModule(
     }
 
     /*
-     * Encrypted-only policy: plaintext NBM fallback is forbidden.
-     * Validate the complete fixed header and all allocation bounds
-     * before trusting plaintext_size or allocating memory.
+     * Encrypted-only policy: accept either the legacy NBEN-v2 development
+     * path or the NBDE-v1 per-device envelope. Plaintext NBM is never accepted.
      */
     {
+        const uint8_t *encrypted_data = (const uint8_t *)ImageBuffer;
+        UINTN encrypted_size = ImageSize;
         const NEB_ENC_BOOT_HEADER *ench;
-        uint8_t nben_magic[4] = { 'N', 'B', 'E', 'N' };
-        uint32_t plain_size;
-        uint32_t bytes_written = 0;
+        uint8_t master_key[32], master_salt[32];
+        uint8_t nbkm[114];
+        uint8_t key_hash[32];
+        uint32_t plain_size, bytes_written = 0;
         VOID *plain_buf;
         int drc;
         UINTN i;
+        int is_nbde = 0;
 
-        if(ImageSize < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
-           ImageSize > UINT32_MAX)
-        {
+        memset(master_key, 0, sizeof(master_key));
+        memset(master_salt, 0, sizeof(master_salt));
+        memset(nbkm, 0, sizeof(nbkm));
+        memset(key_hash, 0, sizeof(key_hash));
+
+        if (ImageSize < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
+            ImageSize > UINT32_MAX) {
             FreePool(ImageBuffer);
             return EFI_SECURITY_VIOLATION;
         }
 
-        ench = (const NEB_ENC_BOOT_HEADER *)ImageBuffer;
-        for(i = 0; i < sizeof(nben_magic); i++)
-        {
-            if(ench->magic[i] != nben_magic[i])
-            {
+        if (memcmp(encrypted_data, "NBDE", 4) == 0) {
+            uint64_t payload_size;
+            uint16_t version = (uint16_t)(encrypted_data[4] | ((uint16_t)encrypted_data[5] << 8));
+            uint16_t algorithm = (uint16_t)(encrypted_data[6] | ((uint16_t)encrypted_data[7] << 8));
+            uint16_t artifact_type = (uint16_t)(encrypted_data[8] | ((uint16_t)encrypted_data[9] << 8));
+            uint16_t header_size = (uint16_t)(encrypted_data[10] | ((uint16_t)encrypted_data[11] << 8));
+            uint16_t wrapped_size = (uint16_t)(encrypted_data[28] | ((uint16_t)encrypted_data[29] << 8));
+
+            if (ImageSize < 448U + NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
+                version != 1 || algorithm != 1 || artifact_type != 1 ||
+                header_size != 64 || wrapped_size != 384 ||
+                encrypted_data[30] != 0 || encrypted_data[31] != 0) {
                 FreePool(ImageBuffer);
                 return EFI_SECURITY_VIOLATION;
             }
-        }
+            for (i = 40; i < 64; ++i) {
+                if (encrypted_data[i] != 0) {
+                    FreePool(ImageBuffer);
+                    return EFI_SECURITY_VIOLATION;
+                }
+            }
+            payload_size = 0;
+            for (i = 0; i < 8; ++i)
+                payload_size |= ((uint64_t)encrypted_data[32 + i]) << (i * 8);
+            if (payload_size != (uint64_t)(ImageSize - 448U)) {
+                FreePool(ImageBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
 
-        if(neb_enc_boot_validate_header(ench, (uint32_t)ImageSize) != NEB_ENC_OK ||
-           ench->file_type != NEB_ENC_FILE_NBM ||
-           ench->flags != 0x0001U ||
-           ench->reserved != 0)
-        {
+            Status = NebTpmUnwrapDeviceKey(
+                encrypted_data + 64, wrapped_size,
+                encrypted_data + 12, nbkm);
+            if (EFI_ERROR(Status)) {
+                FreePool(ImageBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
+
+            /* Validate the exact NBKM v1 structure before using key material. */
+            if (memcmp(nbkm, "NBKM", 4) != 0 ||
+                nbkm[4] != 1 || nbkm[5] != 0 ||
+                nbkm[6] != 1 || nbkm[7] != 0 ||
+                nbkm[8] != 32 || nbkm[9] != 0) {
+                memset(nbkm, 0, sizeof(nbkm));
+                FreePool(ImageBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
+            for (i = 82; i < sizeof(nbkm); ++i) {
+                if (nbkm[i] != 0) {
+                    memset(nbkm, 0, sizeof(nbkm));
+                    FreePool(ImageBuffer);
+                    return EFI_SECURITY_VIOLATION;
+                }
+            }
+            neb_sha256(nbkm + 50, 32, key_hash);
+            if (memcmp(key_hash, nbkm + 10, 8) != 0) {
+                memset(nbkm, 0, sizeof(nbkm));
+                memset(key_hash, 0, sizeof(key_hash));
+                FreePool(ImageBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
+            memcpy(master_salt, nbkm + 18, 32);
+            memcpy(master_key, nbkm + 50, 32);
+            is_nbde = 1;
+            encrypted_data += 448;
+            encrypted_size -= 448;
+        } else if (memcmp(encrypted_data, "NBEN", 4) == 0) {
+            /* Development compatibility only; production migration removes this path. */
+            Status = NebTpmReadEncryptionKey(master_key, master_salt);
+            if (EFI_ERROR(Status)) {
+                FreePool(ImageBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
+        } else {
             FreePool(ImageBuffer);
             return EFI_SECURITY_VIOLATION;
         }
 
-        for(i = 0; i < sizeof(ench->reserved2); i++)
-        {
-            if(ench->reserved2[i] != 0)
-            {
+        if (encrypted_size < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
+            encrypted_size > UINT32_MAX) {
+            memset(master_key, 0, sizeof(master_key));
+            memset(master_salt, 0, sizeof(master_salt));
+            memset(nbkm, 0, sizeof(nbkm));
+            FreePool(ImageBuffer);
+            return EFI_SECURITY_VIOLATION;
+        }
+
+        ench = (const NEB_ENC_BOOT_HEADER *)encrypted_data;
+        if (neb_enc_boot_validate_header(ench, (uint32_t)encrypted_size) != NEB_ENC_OK ||
+            ench->file_type != NEB_ENC_FILE_NBM ||
+            ench->flags != 0x0001U ||
+            ench->reserved != 0) {
+            memset(master_key, 0, sizeof(master_key));
+            memset(master_salt, 0, sizeof(master_salt));
+            memset(nbkm, 0, sizeof(nbkm));
+            FreePool(ImageBuffer);
+            return EFI_SECURITY_VIOLATION;
+        }
+        for (i = 0; i < sizeof(ench->reserved2); ++i) {
+            if (ench->reserved2[i] != 0) {
+                memset(master_key, 0, sizeof(master_key));
+                memset(master_salt, 0, sizeof(master_salt));
+                memset(nbkm, 0, sizeof(nbkm));
                 FreePool(ImageBuffer);
                 return EFI_SECURITY_VIOLATION;
             }
         }
 
         plain_size = ench->plaintext_size;
-        if(plain_size == 0 || plain_size > NBM_MAX_FILE_SIZE)
-        {
+        if (plain_size == 0 || plain_size > NBM_MAX_FILE_SIZE) {
+            memset(master_key, 0, sizeof(master_key));
+            memset(master_salt, 0, sizeof(master_salt));
+            memset(nbkm, 0, sizeof(nbkm));
             FreePool(ImageBuffer);
             return EFI_BAD_BUFFER_SIZE;
         }
 
         plain_buf = AllocatePool(plain_size);
-        if(plain_buf == NULL)
-        {
+        if (plain_buf == NULL) {
+            memset(master_key, 0, sizeof(master_key));
+            memset(master_salt, 0, sizeof(master_salt));
+            memset(nbkm, 0, sizeof(nbkm));
             FreePool(ImageBuffer);
             return EFI_OUT_OF_RESOURCES;
         }
 
-        uint8_t master_key[32];
-        uint8_t master_salt[32];
-        Status = NebTpmReadEncryptionKey(master_key, master_salt);
-        if(EFI_ERROR(Status))
-        {
-            FreePool(plain_buf);
-            FreePool(ImageBuffer);
-            DBG_PUTS("[NBLD] TPM encryption key unavailable or PCR policy rejected\n");
-            return EFI_SECURITY_VIOLATION;
-        }
-
         drc = neb_enc_boot_decrypt(
             master_key, master_salt,
-            (const uint8_t *)ImageBuffer, (uint32_t)ImageSize,
+            encrypted_data, (uint32_t)encrypted_size,
             (uint8_t *)plain_buf, plain_size,
             &bytes_written
         );
-        for(i = 0; i < sizeof(master_key); i++) {
+        for (i = 0; i < sizeof(master_key); ++i) {
             ((volatile uint8_t *)master_key)[i] = 0;
             ((volatile uint8_t *)master_salt)[i] = 0;
         }
+        for (i = 0; i < sizeof(nbkm); ++i)
+            ((volatile uint8_t *)nbkm)[i] = 0;
+        for (i = 0; i < sizeof(key_hash); ++i)
+            ((volatile uint8_t *)key_hash)[i] = 0;
 
-        if(drc != NEB_ENC_OK || bytes_written != plain_size)
-        {
-            for(i = 0; i < plain_size; i++)
+        if (drc != NEB_ENC_OK || bytes_written != plain_size) {
+            for (i = 0; i < plain_size; ++i)
                 ((volatile uint8_t *)plain_buf)[i] = 0;
             FreePool(plain_buf);
             FreePool(ImageBuffer);
             return EFI_SECURITY_VIOLATION;
         }
 
+        (void)is_nbde;
         FreePool(ImageBuffer);
         ImageBuffer = plain_buf;
         ImageSize = (UINTN)bytes_written;
