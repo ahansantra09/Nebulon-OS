@@ -64,7 +64,8 @@ jobs:
             mkdir -p "$STATE"
             chmod 0700 "$STATE"
             # Run setup as root so it can safely drop privileges to the CI user.
-            sudo swtpm_setup --runas "$(id -un)" --tpm2 --tpmstate "dir=$STATE"
+            sudo swtpm_setup --runas root --tpm2 --tpmstate "dir=$STATE"
+            sudo chown -R "$(id -u):$(id -g)" "$STATE"
             swtpm socket --tpmstate "dir=$STATE" \
               --server "type=unixio,path=$SOCKET" \
               --ctrl "type=unixio,path=$SOCKET.ctrl" --tpm2 \
