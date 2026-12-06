@@ -1,5 +1,8 @@
 # Nebulon Binary File Formats — Full Specification v7.1
 
+
+> **Implementation alignment note (2026-12-06):** This document remains the binary-format reference. Current boot flow, trust policy, key-management paths, build order and deployment status are maintained in `boot/README.md`, `boot/Boot-flow.md`, `boot/guidelines.md` and `boot/SECURITY-HARDENING-PLAN.md`. Shared cryptographic source is under `security/crypto/`; key-management source is under `security/key-management/`. Current runtime policy requires encrypted NBEN containers for Stage-2 and NBM; plaintext fallback is rejected. The convenience deploy targets currently copy plaintext outputs and are not secure deployment paths.
+
 > **Nebulon Engineering Standard**  
 > **Classification: INTERNAL**  
 > **Version: 7.1**  
@@ -454,7 +457,7 @@ NBT_SECURITY; the NEB_SIG_BLOCK trailer is **not** part of the table
 > appended by `nbt-sign` and verified by the loader
 > (`neb_verify_nbt()`) against `NBT_TRUSTED_PUBKEY` — the .nbt
 > format's own Ed25519 pair, from
-> `boot/key-management/security/nbt/keys/`. The in-file signature
+> `security/key-management/security/nbt/keys/`. The in-file signature
 > field stays reserved.
 
 ### 4.8 String Table
@@ -1268,7 +1271,7 @@ For each file loaded during boot:
 > path, not the encoder). Shared NBM host code lives in
 > `boot/nbm/tools/common/` (compiled into the NBT, NCFG and NBA tools
 > too — one signing implementation); keys and their generation live
-> under `boot/key-management/` (per file format — `security/nbm/`,
+> under `security/key-management/` (per file format — `security/nbm/`,
 > `security/nbt/`, `security/ncfg/` and `security/nba/` for the
 > signing pairs, `encryption/nbm/` for the master key).
 > `nbm-verify`, `nbt-verify`, `ncfg-verify` and `nba-verify` are the
