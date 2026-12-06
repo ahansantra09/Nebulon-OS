@@ -579,33 +579,29 @@ static int
 neb_der_integer(uint8_t *out, UINTN *offset, const uint8_t *value, UINTN size)
 {
     UINTN first = 0;
-    UINTN length_offset;
+    UINTN length;
     while (first + 1 < size && value[first] == 0)
         first++;
+    length = size - first;
     out[(*offset)++] = 0x02;
-    length_offset = *offset;
-    (*offset)++;
-    if (value[first] & 0x80)
+    if ((value[first] & 0x80) != 0)
+        length++;
+    if (length < 128) {
+        out[(*offset)++] = (uint8_t)length;
+    } else if (length <= 255) {
+        out[(*offset)++] = 0x81;
+        out[(*offset)++] = (uint8_t)length;
+    } else if (length <= 0xFFFF) {
+        out[(*offset)++] = 0x82;
+        out[(*offset)++] = (uint8_t)(length >> 8);
+        out[(*offset)++] = (uint8_t)length;
+    } else {
+        return -1;
+    }
+    if ((value[first] & 0x80) != 0)
         out[(*offset)++] = 0;
     memcpy(out + *offset, value + first, size - first);
     *offset += size - first;
-    {
-        UINTN integer_length = *offset - length_offset - 1;
-        uint8_t encoded[4];
-        UINTN encoded_offset = 0;
-        if (integer_length < 128) {
-            out[length_offset] = (uint8_t)integer_length;
-        } else if (integer_length <= 255) {
-            encoded[encoded_offset++] = 0x81;
-            encoded[encoded_offset++] = (uint8_t)integer_length;
-            memmove(out + length_offset + 1 + encoded_offset,
-                    out + length_offset + 1, integer_length);
-            memcpy(out + length_offset, encoded, encoded_offset);
-            *offset += encoded_offset - 1;
-        } else {
-            return -1;
-        }
-    }
     return 0;
 }
 
