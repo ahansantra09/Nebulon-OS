@@ -529,3 +529,42 @@ deploy: all
 	sync; \
 	sudo umount $(ROOT)/boot/build/mnt_efi; \
 	sudo losetup -d "$${LOOP_DEV}"
+
+
+
+# ============================================================
+# Unified NBT CLI: one executable with format subcommands.
+# Existing operation implementations are linked as renamed entrypoints.
+# Legacy build/bin names are symlink aliases for existing test harnesses;
+# install exports only the unified executable.
+# ============================================================
+
+UNIFIED_TOOL := $(BIN_DIR)/nbt
+
+$(OBJ_DIR)/tools/mknbt/src/mknbt.o: $(TOOLS_DIR)/mknbt/src/mknbt.c boot/nbt/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_create -I$(TOOLS_DIR)/mknbt/include -c $< -o $@
+
+$(OBJ_DIR)/tools/nbt-sign/src/nbt_sign.o: $(TOOLS_DIR)/nbt-sign/src/nbt_sign.c boot/nbt/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_sign -I$(TOOLS_DIR)/nbt-sign/include -c $< -o $@
+
+$(OBJ_DIR)/tools/nbt-verify/src/nbt_verify.o: $(TOOLS_DIR)/nbt-verify/src/nbt_verify.c boot/nbt/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_verify -I$(TOOLS_DIR)/nbt-verify/include -c $< -o $@
+
+$(UNIFIED_TOOL): $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbt/main.c
+	$(CC) $(TOOLS_DIR)/nbt/main.c $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB) -lcrypto -o $@
+
+all: $(UNIFIED_TOOL)
+
+$(BIN_DIR)/mknbt: $(UNIFIED_TOOL)
+	ln -sf nbt $@
+
+$(BIN_DIR)/nbt-sign: $(UNIFIED_TOOL)
+	ln -sf nbt $@
+
+$(BIN_DIR)/nbt-verify: $(UNIFIED_TOOL)
+	ln -sf nbt $@
+
+install: all
+	@echo "Installing unified NBT tool..."
+	install -m 0755 $(UNIFIED_TOOL) $(INSTALL_TOOLS)/nbt
+	@echo "NBT install complete."

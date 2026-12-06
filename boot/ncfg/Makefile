@@ -568,3 +568,54 @@ deploy: verify
 	sync; \
 	sudo umount $(ROOT)/boot/build/mnt_efi; \
 	sudo losetup -d "$${LOOP_DEV}"
+
+
+
+# ============================================================
+# Unified NCFG CLI: one executable with format subcommands.
+# Existing operation implementations are linked as renamed entrypoints.
+# Legacy build/bin names are symlink aliases for existing test harnesses;
+# install exports only the unified executable.
+# ============================================================
+
+UNIFIED_TOOL := $(BIN_DIR)/ncfg
+
+$(OBJ_DIR)/tools/mkncfg/src/mkncfg.o: $(TOOLS_DIR)/mkncfg/src/mkncfg.c boot/ncfg/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_build -I$(TOOLS_DIR)/mkncfg/include -c $< -o $@
+
+$(OBJ_DIR)/tools/ncfg-edit/src/ncfg_edit.o: $(TOOLS_DIR)/ncfg-edit/src/ncfg_edit.c boot/ncfg/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_edit -I$(TOOLS_DIR)/ncfg-edit/include -c $< -o $@
+
+$(OBJ_DIR)/tools/ncfg-view/src/ncfg_view.o: $(TOOLS_DIR)/ncfg-view/src/ncfg_view.c boot/ncfg/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_view -I$(TOOLS_DIR)/ncfg-view/include -c $< -o $@
+
+$(OBJ_DIR)/tools/ncfg-sign/src/ncfg_sign.o: $(TOOLS_DIR)/ncfg-sign/src/ncfg_sign.c boot/ncfg/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_sign -I$(TOOLS_DIR)/ncfg-sign/include -c $< -o $@
+
+$(OBJ_DIR)/tools/ncfg-verify/src/ncfg_verify.o: $(TOOLS_DIR)/ncfg-verify/src/ncfg_verify.c boot/ncfg/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_verify -I$(TOOLS_DIR)/ncfg-verify/include -c $< -o $@
+
+$(UNIFIED_TOOL): $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ) $(NCFG_VERIFY_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/ncfg/main.c
+	$(CC) $(TOOLS_DIR)/ncfg/main.c $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ) $(NCFG_VERIFY_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB) $(CRYPTO_LIB) -lcrypto -o $@
+
+all: $(UNIFIED_TOOL)
+
+$(BIN_DIR)/mkncfg: $(UNIFIED_TOOL)
+	ln -sf ncfg $@
+
+$(BIN_DIR)/ncfg-edit: $(UNIFIED_TOOL)
+	ln -sf ncfg $@
+
+$(BIN_DIR)/ncfg-view: $(UNIFIED_TOOL)
+	ln -sf ncfg $@
+
+$(BIN_DIR)/ncfg-sign: $(UNIFIED_TOOL)
+	ln -sf ncfg $@
+
+$(BIN_DIR)/ncfg-verify: $(UNIFIED_TOOL)
+	ln -sf ncfg $@
+
+install: all
+	@echo "Installing unified NCFG tool..."
+	install -m 0755 $(UNIFIED_TOOL) $(INSTALL_TOOLS)/ncfg
+	@echo "NCFG install complete."

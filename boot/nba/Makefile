@@ -568,3 +568,54 @@ deploy: verify
 	sync; \
 	sudo umount $(ROOT)/boot/build/mnt_efi; \
 	sudo losetup -d "$${LOOP_DEV}"
+
+
+
+# ============================================================
+# Unified NBA CLI: one executable with format subcommands.
+# Existing operation implementations are linked as renamed entrypoints.
+# Legacy build/bin names are symlink aliases for existing test harnesses;
+# install exports only the unified executable.
+# ============================================================
+
+UNIFIED_TOOL := $(BIN_DIR)/nba
+
+$(OBJ_DIR)/tools/mknba/src/mknba.o: $(TOOLS_DIR)/mknba/src/mknba.c boot/nba/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_build -I$(TOOLS_DIR)/mknba/include -c $< -o $@
+
+$(OBJ_DIR)/tools/nba-gen/src/nba_gen.o: $(TOOLS_DIR)/nba-gen/src/nba_gen.c boot/nba/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_generate -I$(TOOLS_DIR)/nba-gen/include -c $< -o $@
+
+$(OBJ_DIR)/tools/nba-view/src/nba_view.o: $(TOOLS_DIR)/nba-view/src/nba_view.c boot/nba/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_view -I$(TOOLS_DIR)/nba-view/include -c $< -o $@
+
+$(OBJ_DIR)/tools/nba-sign/src/nba_sign.o: $(TOOLS_DIR)/nba-sign/src/nba_sign.c boot/nba/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_sign -I$(TOOLS_DIR)/nba-sign/include -c $< -o $@
+
+$(OBJ_DIR)/tools/nba-verify/src/nba_verify.o: $(TOOLS_DIR)/nba-verify/src/nba_verify.c boot/nba/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_verify -I$(TOOLS_DIR)/nba-verify/include -c $< -o $@
+
+$(UNIFIED_TOOL): $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nba/main.c
+	$(CC) $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(CRYPTO_LIB) -lpng16 -lz -lm -lcrypto -o $@
+
+all: $(UNIFIED_TOOL)
+
+$(BIN_DIR)/mknba: $(UNIFIED_TOOL)
+	ln -sf nba $@
+
+$(BIN_DIR)/nba-gen: $(UNIFIED_TOOL)
+	ln -sf nba $@
+
+$(BIN_DIR)/nba-view: $(UNIFIED_TOOL)
+	ln -sf nba $@
+
+$(BIN_DIR)/nba-sign: $(UNIFIED_TOOL)
+	ln -sf nba $@
+
+$(BIN_DIR)/nba-verify: $(UNIFIED_TOOL)
+	ln -sf nba $@
+
+install: all
+	@echo "Installing unified NBA tool..."
+	install -m 0755 $(UNIFIED_TOOL) $(INSTALL_TOOLS)/nba
+	@echo "NBA install complete."
