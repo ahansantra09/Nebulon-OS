@@ -1,205 +1,208 @@
-# Nebulon-OS Boot Flow
+# Nebulon OS Boot Flow
 
-## Overview
+**Implementation snapshot:** 2026-12-06  
+**Primary sources:** `boot/nebuloader/core/transferer.c`, `boot/nebuloader/core/boot.c`, `boot/nebuloader/core/tpm.c`, `boot/nebuloader/src/nbt.c`, `ncfg.c`, `nbm.c`, `nba.c`, and `boot/nbm/Nebulon_OS.c`.
 
-Nebulon-OS uses a Windows-style two-stage UEFI boot architecture.
-The firmware loads a thin transferer, which loads the full nebuloader,
-which resolves boot configuration and executes a boot module (NBM),
-which loads the kernel and drivers from an NXFS partition.
+This document records the implemented flow and separates it from unfinished production policy.
 
-## Boot Chain
+## 1. High-level chain
 
-```
-UEFI Firmware
-  └─ BOOTX64.EFI (transferer)
-       └─ nebuloader.efi (stage 2)
-            └─ NBM (Nebulon_OS.nbm)
-                 └─ kernel (nbkrnl.nkrn)
-```
-
-## Stage 1 — Transferer
-
-**File:** `\EFI\BOOT\BOOTX64.EFI`
-
-The UEFI firmware loads this as the default boot entry. It is a minimal
-EFI application (~60 KB) that does one thing: load and start
-`\EFI\NEBULON\nebuloader.efi` from the same ESP via `BS->LoadImage()`
-and `BS->StartImage()`. Produces no screen output. If `nebuloader.efi`
-is missing, the firmware handles the error.
-
-## Stage 2 — Nebuloader
-
-**File:** `\EFI\NEBULON\nebuloader.efi`
-
-Full boot manager (~145 KB). Responsibilities:
-
-1. Opens the ESP filesystem and initializes the NVTX boot log
-   (`\EFI\NEBULON\log\Boot.nvtx`).
-2. Reads and parses the Nebulon Boot Table (`\EFI\NEBULON\nebulon.nbt`).
-3. Finds the boot entry with `priority == 1` (the default boot target).
-4. Reads and verifies the NCFG configuration file for that entry
-   (`\EFI\NEBULON\Configuration\{GUID}.ncfg`). The `NEB_SIG_BLOCK`
-   trailer is checked with `neb_verify_ncfg` against the embedded
-   `NCFG_TRUSTED_PUBKEY` — a signature failure halts the boot
-   (fail-closed); a missing or unparseable file stays soft.
-5. Evaluates the boot decision (see below).
-6. Loads and executes the NBM module specified by the NBT entry.
-7. Calls `NvtxShutdown()` to flush remaining log events.
-
-### Boot Decision
-
-The nebuloader checks the NCFG `[Boot]` section:
-
-| Condition | Action |
-|-----------|--------|
-| `fail >= 3` | Boot recovery NBM (`Recovery.nbm`) |
-| `boot = "recovery"` | Boot recovery NBM |
-| `boot = "special"` | Parse `special` field as GUID, find that entry in NBT, recurse (max depth 64) |
-| `boot = "normal"` (or empty) | Load the NBM path from the NBT entry |
-
-Before loading the NBM, the fail counter is incremented (`fail + 1`).
-If the NBM succeeds (returns to nebuloader or calls ExitBootServices),
-the fail counter is reset to 0.
-
-### NBM Context
-
-The nebuloader populates an `NBM_CONTEXT` struct and passes it to
-`nbm_main()`:
-
-| Field | Source |
-|-------|--------|
-| `ImageHandle` | UEFI image handle |
-| `SystemTable` | EFI System Table |
-| `entry_id[16]` | NBT entry GUID bytes |
-| `ncfg_path[128]` | `\EFI\NEBULON\Configuration\{GUID}.ncfg` (wide) |
-| `NvtxLog` | NVTX log callback (NULL-safe) |
-| `NvtxLogFail` | NVTX logfail callback (NULL-safe) |
-| `NvtxShutdown` | NVTX shutdown callback (NULL-safe) |
-
-## NBM — Nebulon Boot Module
-
-**File:** `\EFI\NEBULON\manifest\{GUID}.nbm`
-
-The NBM is the final UEFI-stage component. It loads the kernel and
-drivers from the NXFS partition, collects firmware information, calls
-`ExitBootServices`, and jumps to the kernel.
-
-### NBM Steps
-
-| Step | Description |
-|------|-------------|
-| 1 | Find NXFS partition (partition 2) via Block I/O protocol, read GPT, match type GUID |
-| 2 | Read NVL header from sector 0 of the NXFS partition |
-| 3 | Resolve kernel path (`/Nebulon/System32/nbkrnl.nkrn`) via NXFS MFT traversal |
-| 4 | Read kernel file from NXFS into pool-allocated buffer |
-| 4.5 | Read nxfs.nbdrv from NXFS (`/Nebulon/System32/drivers/nxfs.nbdrv`) |
-| 4.6 | Read 9 additional .nbdrv drivers from NXFS (npci, nlog, nahci, nstorport, nstorage, ndisk, npartmgr, nvolmgr, nmount) |
-| 4.7 | Migrate all driver data to `EfiLoaderData` (single `AllocatePages` call — must happen before `GetMemoryMap`) |
-| 5 | Parse kernel as ELF64, apply R_X86_64_RELATIVE relocations, reallocate buffer if needed |
-| 6 | Get framebuffer info from GOP |
-| 7 | Find ACPI RSDP from UEFI configuration tables |
-| 8 | Get UEFI memory map |
-| 9 | Build `NKRN_BOOT_CONTEXT` (memory map, RSDP, framebuffer, kernel, drivers) |
-| 10 | Call `ExitBootServices` |
-| 11 | Jump to kernel entry point |
-
-### NKRN Boot Context
-
-Passed to the kernel via register `rdi`:
-
-| Field | Description |
-|-------|-------------|
-| `memory_map` | Pointer to UEFI memory map |
-| `memory_map_entries` | Number of memory map entries |
-| `rsdp_address` | ACPI RSDP physical address |
-| `framebuffer_address` | Linear framebuffer base |
-| `framebuffer_width/height/pitch/format` | Display info |
-| `kernel_address` | Kernel ELF buffer address |
-| `kernel_size` | Kernel buffer size |
-| `nxfs_nbdrv_address/size` | NXFS driver binary |
-| `driver_list_address` | Pointer to `NKRN_DRIVER_ENTRY` array in `reserved[]` |
-| `driver_list_count` | Number of driver entries |
-
-### Driver List Entries
-
-Each entry (72 bytes) contains:
-
-| Field | Size | Description |
-|-------|------|-------------|
-| `address` | 8 | Driver binary address (in `EfiLoaderData`) |
-| `size` | 8 | Driver binary size |
-| `name` | 56 | Driver name (null-terminated) |
-
-## Kernel
-
-**File:** `/Nebulon/System32/nbkrnl.nkrn` (ELF64, PIE, linked at 0x100000)
-
-### Kernel Steps
-
-| Step | Description |
-|------|-------------|
-| 0 | Entry point verification |
-| 1 | Install minimal IDT (256 vectors → `cli; hlt` stubs) |
-| 2 | Initialize kernel lock |
-| 3 | Initialize driver manager |
-| 4 | Initialize I/O manager |
-| 5 | Populate `NB_KERNEL_IFACE` (log, alloc, lock, time, I/O, MMIO, physical mapping) |
-| 6 | Read boot info from `NKRN_BOOT_CONTEXT` |
-| 7 | Initialize kernel heap |
-| 8 | Initialize IDE block I/O (port I/O to 0x1F0/0x170) |
-| 9 | Enumerate PCI bus |
-| 10 | Load and initialize all drivers (nxfs + 9 extra) |
-| 11 | Report initialization complete |
-
-### Driver Loading (Kernel Side)
-
-1. Load `nxfs.nbdrv` from `BootContext.nxfs_nbdrv_address` (ELF64 parser, PLT/GOT resolver, call `nb_driver_entry`)
-2. For each entry in `BootContext.driver_list_address[0..count]`:
-   - Parse ELF64, resolve PLT/GOT symbols
-   - Call `nb_driver_entry(driver_object, kernel_iface)`
-3. All drivers must return `NB_STATUS_SUCCESS` or are marked failed
-
-## File Layout on EFI System Partition
-
-```
-\EFI\BOOT\BOOTX64.EFI                         ← Stage 1
-\EFI\NEBULON\nebuloader.efi                    ← Stage 2
-\EFI\NEBULON\nebulon.nbt                       ← Boot table
-\EFI\NEBULON\manifest\{GUID}.nbm               ← Boot module
-\EFI\NEBULON\manifest\Recovery.nbm             ← Recovery module
-\EFI\NEBULON\Configuration\{GUID}.ncfg         ← Configuration
-\EFI\NEBULON\log\Boot.nvtx                     ← Boot log
+```text
+UEFI firmware (Secure Boot enabled)
+  |
+  | Authenticode verifies BOOTX64.EFI against firmware db
+  v
+EFI/BOOT/BOOTX64.EFI  [Stage-1 transferer]
+  |
+  | Read NBEN-wrapped Stage-2 from ESP
+  | TPM2 PCR7-policy NV key release
+  | AES-256-GCM authenticate + decrypt
+  | Verify Nebulon Ed25519 NEB_SIG_BLOCK
+  | Enforce security version
+  | Strip detached trailer; UEFI LoadImage/StartImage
+  v
+EFI/NEBULON/nebuloader.efi  [Stage-2]
+  |
+  +--> verify NBT signature --> parse boot entries
+  |
+  +--> choose default/recovery/special entry
+  |
+  +--> verify NCFG signature + version --> parse boot policy
+  |
+  +--> verify NBA signature before decoding animation
+  |
+  +--> read NBEN-wrapped NBM
+         |
+         | reject plaintext / malformed header
+         | TPM2 PCR7-policy key release
+         | AES-256-GCM authenticate + decrypt
+         | verify external Ed25519 NEB signature
+         | enforce TPM security version
+         | measure verified NBM in PCR4
+         v
+      NBM parser/loader
+         |
+         | verify internal NBM signature when SIGNED flag is set
+         | validate/relocate/load module
+         v
+      Nebulon_OS NBM
+         |
+         | read NXFS partition
+         | verify NKRN and NBDRV signatures
+         | enforce security versions
+         | extend PCR4 measurements
+         | construct persistent driver list + boot context
+         v
+      ExitBootServices --> kernel entry
 ```
 
-## NXFS Partition Layout
+## 2. Stage 0 — UEFI firmware
 
+The firmware discovers the removable-media path `EFI/BOOT/BOOTX64.EFI`.
+
+The transferer is intentionally not signed with Nebulon's detached Ed25519 format. It is **not intended to be unsigned in the firmware sense**: UEFI Secure Boot must authenticate its PE/COFF Authenticode signature using a certificate trusted by firmware `db`. If Secure Boot is disabled or the signing certificate is not trusted, the first stage has no authenticated root.
+
+The CI workflow generates a short-lived test certificate, enrolls it into a temporary OVMF Secure Boot variable store, signs the transferer and verifies it with `sbverify`. This validates the test chain, not production key enrollment.
+
+## 3. Stage 1 — Transferer
+
+**Source:** `boot/nebuloader/core/transferer.c`  
+**Build output:** `boot/nebuloader/build/BOOTX64.EFI`  
+**ESP path:** `EFI/BOOT/BOOTX64.EFI`
+
+The transferer:
+
+1. Obtains its loaded-image handle and opens the same device's Simple File System.
+2. Reads `EFI/NEBULON/nebuloader.efi` with a bounded file-size check.
+3. Requires an NBEN container with EFI file type, supported flags, zero reserved fields and exact size relationships.
+4. Reads the 32-byte master key and 32-byte HKDF salt from TPM NV index `0x01800001` through a SHA-256 PCR 7 policy session.
+5. Decrypts/authenticates the payload with AES-256-GCM and HKDF-SHA256. Key buffers are cleared after use.
+6. Verifies the Nebulon Ed25519 detached signature with `neb_verify_efi()`.
+7. Enforces the signed security version against TPM NV rollback index `0x01800002`.
+8. Removes the Nebulon detached trailer from the in-memory PE image and calls UEFI `LoadImage()` and `StartImage()`.
+
+Failure to read the TPM key, validate the NBEN header, authenticate GCM, verify the signature or satisfy rollback policy stops the chain. There is no plaintext Stage-2 fallback.
+
+The UEFI `LoadImage()` call remains subject to firmware Secure Boot policy. CI Authenticode-signs the decrypted Stage-2 PE image as well as the transferer.
+
+## 4. Stage 2 — Nebuloader
+
+**Source:** `boot/nebuloader/core/boot.c` and `boot/nebuloader/src/`  
+**Raw build output:** `boot/nebuloader/build/nebuloader.efi`  
+**Deployed file:** NBEN-wrapped output produced by `efi-pack`.
+
+Nebuloader performs boot orchestration:
+
+- Reads NBT, verifies its detached signature, then parses entries.
+- Resolves the selected entry's NCFG path and verifies the NCFG signature before parsing policy.
+- Enforces the signed security version and measures verified configuration data.
+- Verifies the NBA signature before decoding or displaying animation data.
+- Loads only NBEN-wrapped NBM files.
+- Uses NVTX for structured boot events and public error reporting.
+
+### Boot selection and recovery
+
+The current boot code uses the NCFG `Boot` section:
+
+| Condition | Current behavior |
+|---|---|
+| `Boot.fail >= 3` | Select the recovery entry (NBT priority `-1`) |
+| `Boot.boot = recovery` | Select recovery |
+| `Boot.boot = special` | Resolve the configured GUID in NBT, bounded by maximum recursion depth |
+| `Boot.boot = normal` or empty | Load the selected normal NBM |
+
+The failure counter is stored in the NCFG mutable region. That region is intentionally outside the detached signature; the boot code updates it and refreshes the file CRC. This supports recovery but is not cryptographic authentication of the mutable counter. Its offline-tamper and rollback properties remain a security gap.
+
+## 5. NBM loading
+
+**Source:** `boot/nebuloader/src/nbm.c` and `boot/nbm/src/`.
+
+The current loader explicitly requires:
+
+- NBEN magic and a valid 64-byte encryption header.
+- NBM file type and the expected flags.
+- Zero reserved bytes and valid size bounds.
+- TPM key release under the PCR 7 policy.
+- Successful AES-256-GCM authentication and exact plaintext length.
+- A valid external Ed25519 NBM signature.
+- An accepted TPM security version.
+- PCR 4 measurement of the verified NBM.
+
+Plaintext NBM files are rejected. There is no fallback path.
+
+The NBM library separately checks its internal signature when the NBM header declares `NBM_FLAG_SIGNED`; the external NEB signature is verified by Nebuloader before `nbm_load()`.
+
+## 6. Kernel and driver payload verification
+
+**Source:** `boot/nbm/Nebulon_OS.c`.
+
+The NBM reads the NXFS system partition and verifies the detached signatures of the kernel payload and driver payloads before using them. It also enforces their security versions and measures verified payloads through the NBM context TPM callbacks. The kernel and driver source trees are outside this boot-only workstream; the boot-side verification boundary is in scope.
+
+The CI workflow signs the NKRN image and 24 NBDRV images, verifies them, performs tamper checks, then stages them in NXFS. It checks that the boot handoff includes 24 driver entries and that the kernel reports 24 successful driver verifications.
+
+## 7. TPM indices and PCR use
+
+| TPM object | Current use |
+|---|---|
+| NV `0x01800001` | 64-byte payload: 32-byte AES master key followed by 32-byte HKDF salt |
+| NV `0x01800002` | 8-byte monotonic security-version counter |
+| SHA-256 PCR 7 | PolicyRead/PolicyWrite authorization for the NV objects; bound to firmware Secure Boot measurements |
+| PCR 4 | UEFI image measurement and Nebulon verified-image measurements |
+
+The current counter is shared across artifact types, not independently versioned per component. All artifacts in a boot set must therefore be versioned consistently. A component-specific rollback design is still needed before independent update channels are introduced.
+
+QEMU uses OVMF plus swtpm. This is a vTPM test environment; it does not provide the same isolation as a physical TPM against a hostile hypervisor or host.
+
+## 8. ESP and NXFS layout
+
+```text
+EFI System Partition (FAT32)
+└── EFI/
+    ├── BOOT/
+    │   └── BOOTX64.EFI
+    └── NEBULON/
+        ├── nebuloader.efi       NBEN encrypted container
+        ├── nebulon.nbt          signed boot table
+        ├── manifest/
+        │   ├── {GUID}.nbm       NBEN encrypted container
+        │   └── Recovery.nbm     NBEN encrypted container
+        ├── Configuration/
+        │   └── {GUID}.ncfg      signed configuration
+        ├── display              signed NBA data, when deployed
+        └── log/
+            └── Boot.nvtx
+
+NXFS system partition (N:)
+└── Nebulon/
+    └── System32/
+        ├── nbkrnl.nkrn           signed kernel payload
+        └── drivers/
+            └── *.nbdrv           signed driver payloads
 ```
-/Nebulon/System32/nbkrnl.nkrn                  ← Kernel (ELF64)
-/Nebulon/System32/drivers/nxfs.nbdrv            ← NXFS driver
-/Nebulon/System32/drivers/npci.nbdrv            ← PCI driver
-/Nebulon/System32/drivers/nlog.nbdrv            ← Logging driver
-/Nebulon/System32/drivers/nahci.nbdrv           ← AHCI driver
-/Nebulon/System32/drivers/nstorport.nbdrv       ← Storage port driver
-/Nebulon/System32/drivers/nstorage.nbdrv        ← Storage driver
-/Nebulon/System32/drivers/ndisk.nbdrv           ← Disk driver
-/Nebulon/System32/drivers/npartmgr.nbdrv        ← Partition manager
-/Nebulon/System32/drivers/nvolmgr.nbdrv         ← Volume manager
-/Nebulon/System32/drivers/nmount.nbdrv          ← Mount driver
-```
 
-## Disk Image
+The CI disk is 25 GiB raw GPT, with a 512 MiB FAT32 ESP and the remaining usable space assigned to NXFS. The partition-2 GUID is derived from the normal NBT entry as implemented by the workflow.
 
-| Partition | Type | Size | Content |
-|-----------|------|------|---------|
-| 1 | FAT32 (EFI) | 1 GB | ESP — BOOTX64.EFI, nebuloader, NBT, NBM, NCFG |
-| 2 | NXFS | ~25 GB | Kernel, drivers |
+## 9. Important local deployment caveat
 
-## Recovery Mechanism
+The current convenience targets are not yet aligned with this chain:
 
-The NCFG file tracks a `fail` counter. Each boot attempt increments
-it before loading the NBM — the counter lives in the mutable region
-of the signed configuration (`Boot.fail`, flagged `NCFG_KEY_MUTABLE`),
-so the in-place patch plus a CRC refresh leaves the `NEB_SIG_BLOCK`
-signature valid. If the NBM succeeds, the counter resets
-to 0. If the counter reaches 3, the nebuloader loads `Recovery.nbm`
-instead of the normal boot module.
+- `make -C boot/nebuloader deploy` copies the raw, plaintext `nebuloader.efi`.
+- `make -C boot/nbm deploy` copies signed but plaintext `.nbm` files.
+
+Both outputs are rejected by the current encrypted-only runtime. The CI workflow performs the required Stage-2 packing and NBM encryption explicitly. These local targets must be corrected before they can be described as secure deployment commands.
+
+## 10. Validation evidence and limitations
+
+The latest inspected successful CI run (run `47513703619`) completed the build, four format test suites, encrypted NBM round-trip/tamper/truncation/wrong-type checks, Secure Boot test signing, TPM provisioning, QEMU kernel handoff, PCR readback, recovery cold reboot, and 25 GiB image packaging.
+
+Not yet proven by that run:
+
+- Production firmware Secure Boot key enrollment and revocation lifecycle.
+- Physical TPM 2.0 behavior on real hardware.
+- PCR 7 mismatch negative boot test.
+- Independent Stage-2 signing identity.
+- Per-device unique encryption master-key provisioning.
+- Cryptographic authentication of mutable NCFG recovery state.
+- A full boot-time tampered-NBM rejection test using a deliberately corrupted ESP image.
+
+A successful QEMU run is strong integration evidence, not a production certification.
