@@ -341,9 +341,6 @@ efi_main(
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }
-        FreePool(neb_data);
-        return EFI_SECURITY_VIOLATION;
-    }
 
     if (payload_size < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
         payload_size > UINT32_MAX) {
