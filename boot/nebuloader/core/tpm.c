@@ -32,6 +32,8 @@
 #define NEB_TPM_ROLLBACK_NBT_NV_INDEX    0x01800004U
 #define NEB_TPM_ROLLBACK_NCFG_NV_INDEX   0x01800005U
 #define NEB_TPM_ROLLBACK_NBA_NV_INDEX    0x01800006U
+#define NEB_TPM_BOOT_ATTEMPTS_NV_INDEX    0x01800008U
+#define NEB_TPM_BOOT_SUCCESSES_NV_INDEX   0x01800009U
 
 #pragma pack(push, 1)
 typedef struct {
@@ -584,6 +586,132 @@ done:
     for (i = 0; i < sizeof(response); ++i)
         ((volatile uint8_t *)response)[i] = 0;
     return status;
+}
+
+static EFI_STATUS
+neb_tpm_read_policy_counter(
+    NEB_TCG2_PROTOCOL *tcg2,
+    uint32_t nv_index,
+    uint64_t *value)
+{
+    EFI_STATUS status;
+    uint32_t session_handle = 0;
+
+    status = neb_tpm_start_policy_session(tcg2, &session_handle);
+    if (EFI_ERROR(status))
+        return status;
+    status = neb_tpm_policy_pcr7(tcg2, session_handle);
+    if (!EFI_ERROR(status))
+        status = neb_tpm_nv_read_rollback_counter(tcg2, session_handle,
+                                                  nv_index, value);
+    neb_tpm_flush_session(tcg2, session_handle);
+    return status;
+}
+
+static EFI_STATUS
+neb_tpm_increment_policy_counter(
+    NEB_TCG2_PROTOCOL *tcg2,
+    uint32_t nv_index)
+{
+    EFI_STATUS status;
+    uint32_t session_handle = 0;
+
+    status = neb_tpm_start_policy_session(tcg2, &session_handle);
+    if (EFI_ERROR(status))
+        return status;
+    status = neb_tpm_policy_pcr7(tcg2, session_handle);
+    if (!EFI_ERROR(status))
+        status = neb_tpm_nv_increment_rollback_counter(tcg2, session_handle,
+                                                       nv_index);
+    neb_tpm_flush_session(tcg2, session_handle);
+    return status;
+}
+
+static EFI_STATUS
+neb_tpm_locate_tcg2(NEB_TCG2_PROTOCOL **tcg2)
+{
+    EFI_STATUS status;
+    *tcg2 = NULL;
+    status = uefi_call_wrapper(BS->LocateProtocol, 3,
+        &gNebTcg2ProtocolGuid, NULL, (VOID **)tcg2);
+    if (EFI_ERROR(status) || *tcg2 == NULL || (*tcg2)->SubmitCommand == NULL)
+        return EFI_NOT_FOUND;
+    return EFI_SUCCESS;
+}
+
+EFI_STATUS
+NebTpmGetBootFailureCount(uint32_t *failure_count)
+{
+    EFI_STATUS status;
+    NEB_TCG2_PROTOCOL *tcg2 = NULL;
+    uint64_t attempts = 0, successes = 0, difference;
+
+    if (failure_count == NULL)
+        return EFI_INVALID_PARAMETER;
+    *failure_count = 0;
+    status = neb_tpm_locate_tcg2(&tcg2);
+    if (EFI_ERROR(status))
+        return status;
+
+    status = neb_tpm_read_policy_counter(tcg2, NEB_TPM_BOOT_ATTEMPTS_NV_INDEX,
+                                         &attempts);
+    if (EFI_ERROR(status))
+        return status;
+    status = neb_tpm_read_policy_counter(tcg2, NEB_TPM_BOOT_SUCCESSES_NV_INDEX,
+                                         &successes);
+    if (EFI_ERROR(status))
+        return status;
+    if (successes > attempts)
+        return EFI_SECURITY_VIOLATION;
+
+    difference = attempts - successes;
+    *failure_count = difference > UINT32_MAX ? UINT32_MAX : (uint32_t)difference;
+    return EFI_SUCCESS;
+}
+
+EFI_STATUS
+NebTpmRecordBootAttempt(void)
+{
+    EFI_STATUS status;
+    NEB_TCG2_PROTOCOL *tcg2 = NULL;
+
+    status = neb_tpm_locate_tcg2(&tcg2);
+    if (EFI_ERROR(status))
+        return status;
+    return neb_tpm_increment_policy_counter(tcg2,
+                                             NEB_TPM_BOOT_ATTEMPTS_NV_INDEX);
+}
+
+EFI_STATUS
+NebTpmRecordBootSuccess(void)
+{
+    EFI_STATUS status;
+    NEB_TCG2_PROTOCOL *tcg2 = NULL;
+    uint64_t attempts = 0, successes = 0;
+
+    status = neb_tpm_locate_tcg2(&tcg2);
+    if (EFI_ERROR(status))
+        return status;
+    status = neb_tpm_read_policy_counter(tcg2, NEB_TPM_BOOT_ATTEMPTS_NV_INDEX,
+                                         &attempts);
+    if (EFI_ERROR(status))
+        return status;
+    status = neb_tpm_read_policy_counter(tcg2, NEB_TPM_BOOT_SUCCESSES_NV_INDEX,
+                                         &successes);
+    if (EFI_ERROR(status))
+        return status;
+    if (successes > attempts)
+        return EFI_SECURITY_VIOLATION;
+
+    /* Catch up all pending attempts after a verified NBM handoff/recovery. */
+    while (successes < attempts) {
+        status = neb_tpm_increment_policy_counter(tcg2,
+                                                   NEB_TPM_BOOT_SUCCESSES_NV_INDEX);
+        if (EFI_ERROR(status))
+            return status;
+        ++successes;
+    }
+    return EFI_SUCCESS;
 }
 
 EFI_STATUS
