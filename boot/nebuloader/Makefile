@@ -34,7 +34,7 @@ ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 BUILD_MODE ?= release
 
 
-# The libnbmcrypto rule below is defined before `all:` so that the
+# The libnebcrypto rule below is defined before `all:` so that the
 # shared archive exists ahead of every link step. That would
 # otherwise make it make's implicit default goal, so pin `all`.
 .DEFAULT_GOAL := all
