@@ -68,7 +68,8 @@ jobs:
             swtpm socket --tpmstate "dir=$STATE" \
               --server "type=unixio,path=$SOCKET" \
               --ctrl "type=unixio,path=$SOCKET.ctrl" --tpm2 \
-              --log "file=$TMP/swtpm-$DEVICE.log",level=20 &
+              --log "file=$TMP/swtpm-$DEVICE.log",level=20 \\
+              --flags not-need-init,startup-clear &
             PIDS+=("$!")
             for _ in $(seq 1 100); do
               [[ -S "$SOCKET" ]] && break
@@ -76,7 +77,6 @@ jobs:
             done
             test -S "$SOCKET"
             export TPM2TOOLS_TCTI="swtpm:path=$SOCKET"
-            tpm2_startup -c
             bash security/key-management/encryption/nbm/provision-device-wrapping-key.sh "$OUT"
             tpm2_readpublic -c 0x81010002 >/dev/null
             test -s "$OUT/device-wrapping-public.pem"
