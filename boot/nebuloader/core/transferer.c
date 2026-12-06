@@ -296,9 +296,14 @@ efi_main(
             return EFI_SECURITY_VIOLATION;
         }
 
+        neb_serial_puts("[NBLD] device-bound Stage-2 key lookup begin\n");
         Status = NebTpmUnwrapDeviceKey(payload_data + 64, wrapped_size,
                                        payload_data + 12, nbkm);
         if (EFI_ERROR(Status)) {
+            neb_serial_puts("[NBLD] TPM encryption key not provisioned or PCR policy rejected\n");
+            neb_serial_puts("[NBLD] device key lookup status ");
+            neb_serial_puthex64(Status);
+            neb_serial_puts("\n");
             FreePool(neb_data);
             return EFI_SECURITY_VIOLATION;
         }
@@ -330,6 +335,7 @@ efi_main(
         payload_data += 448;
         payload_size -= 448;
         is_nbde = 1;
+        neb_serial_puts("[NBLD] device-bound Stage-2 key unwrapped\n");
     } else if (memcmp(payload_data, "NBEN", 4) == 0) {
         /* Legacy development compatibility; new images use NBDE v1. */
         neb_serial_puts("[NBLD] legacy shared-key Stage-2 compatibility path\n");
@@ -390,8 +396,6 @@ efi_main(
         return EFI_OUT_OF_RESOURCES;
     }
 
-    if (is_nbde)
-        neb_serial_puts("[NBLD] device-bound Stage-2 key unwrapped\n");
     dec_rc = neb_enc_boot_decrypt(
         master_key, master_salt, payload_data, (uint32_t)payload_size,
         plain_buf, plain_size32, &bytes_written
