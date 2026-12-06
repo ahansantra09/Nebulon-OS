@@ -53,7 +53,7 @@ tpm2_flushcontext "$TMP/pcr7-policy.ctx"
 
 tpm2_create -C "$PARENT_HANDLE" -G rsa3072 -g sha256 \
   -L "$TMP/pcr7-policy.digest" \
-  -a "fixedtpm|fixedparent|sensitivedataorigin|userwithpolicy|decrypt|noda" \
+  -a "fixedtpm|fixedparent|sensitivedataorigin|decrypt|noda" \
   -u "$TMP/wrapping.pub" -r "$TMP/wrapping.priv" >/dev/null
 
 tpm2_load -C "$PARENT_HANDLE" -u "$TMP/wrapping.pub" \
@@ -78,7 +78,7 @@ Parent persistent handle: $PARENT_HANDLE
 Wrapping persistent handle: $WRAP_HANDLE
 Algorithm: RSA-3072 / OAEP-SHA-256 (consumer must enforce OAEP-SHA-256)
 Private key: generated and retained by TPM; never exported
-Authorization: SHA-256 PCR 7 policy; no password-only unwrap
+Authorization: SHA-256 PCR 7 policy (authPolicy; no authValue bypass)
 Public key: device-wrapping-public.pem
 Device key ID: $(cat "$OUT_DIR/device-key-id")
 EOF
