@@ -184,6 +184,7 @@ jobs:
 
       - name: Confirm encrypted NBM tool is built
         run: test -x boot/nbm/build/bin/nbm-encrypt
+          test -x boot/nbm/build/bin/nbm-device-package
 
       - name: Exercise encrypted NBM round-trip and tamper rejection
         shell: bash
@@ -232,6 +233,67 @@ jobs:
             fi
           done
           echo "Encrypted NBM round-trip, GCM tamper, wrong-type and truncation tests passed."
+
+      - name: Exercise NBDE v1 packaging and OAEP key binding
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP="$RUNNER_TEMP/nbde-tests"
+          mkdir -p "$TMP"
+          SOURCE="boot/nbm/build/bin/Nebulon_OS.nbm"
+          TOOL="boot/nbm/build/bin/nbm-device-package"
+
+          # First use a disposable software RSA key so CI can verify the
+          # complete OAEP unwrap + NBEN v2 decrypt round-trip.
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TMP/test-device.priv.pem"
+          openssl pkey -in "$TMP/test-device.priv.pem" -pubout -out "$TMP/test-device.pub.pem"
+          "$TOOL" --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm-encrypt" \
+            --device-public-key "$TMP/test-device.pub.pem" --input "$SOURCE" --output "$TMP/test.nbde"
+          dd if="$TMP/test.nbde" of="$TMP/wrapped.nbkm" bs=1 skip=64 count=384 status=none
+          openssl pkeyutl -decrypt -inkey "$TMP/test-device.priv.pem" \
+            -in "$TMP/wrapped.nbkm" -out "$TMP/unwrapped.nbkm" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
+            -pkeyopt rsa_mgf1_md:sha256
+          test "$(stat -c %s "$TMP/unwrapped.nbkm")" -eq 114
+          test "$(head -c 4 "$TMP/unwrapped.nbkm")" = "NBKM"
+          tail -c +449 "$TMP/test.nbde" > "$TMP/payload.nben"
+          boot/nbm/build/bin/nbm-decrypt -key "$TMP/unwrapped.nbkm" \
+            "$TMP/payload.nben" "$TMP/roundtrip.nbm"
+          cmp "$SOURCE" "$TMP/roundtrip.nbm"
+
+          # A different private key must not unwrap this device's secret.
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TMP/wrong-device.priv.pem"
+          if openssl pkeyutl -decrypt -inkey "$TMP/wrong-device.priv.pem" \
+            -in "$TMP/wrapped.nbkm" -out "$TMP/wrong.nbkm" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
+            -pkeyopt rsa_mgf1_md:sha256; then
+            echo "Wrong device private key unexpectedly unwrapped NBKM."
+            exit 1
+          fi
+
+          # Package against both independently provisioned TPM public keys.
+          for DEVICE in A B; do
+            "$TOOL" --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm-encrypt" \
+              --device-public-key "$RUNNER_TEMP/device-key-provisioning/device-$DEVICE/device-wrapping-public.pem" \
+              --input "$SOURCE" --output "$TMP/device-$DEVICE.nbde"
+          done
+          python3 - "$TMP" "$RUNNER_TEMP/device-key-provisioning" <<'PY'
+          import hashlib, pathlib, struct, sys
+          out, provisioning = map(pathlib.Path, sys.argv[1:])
+          for device in ("A", "B"):
+              package = (out / f"device-{device}.nbde").read_bytes()
+              expected = bytes.fromhex((provisioning / f"device-{device}" / "device-key-id").read_text().strip())
+              assert len(package) >= 448
+              assert package[:4] == b"NBDE"
+              assert struct.unpack_from("<HHHH", package, 4) == (1, 1, 1, 64)
+              assert package[12:28] == expected
+              assert struct.unpack_from("<H", package, 28)[0] == 384
+              payload_size = struct.unpack_from("<Q", package, 32)[0]
+              assert len(package) == 448 + payload_size
+              assert package[448:452] == b"NBEN"
+          assert (out / "device-A.nbde").read_bytes()[12:28] != (out / "device-B.nbde").read_bytes()[12:28]
+          print("PASS: NBDE v1 RSA-OAEP unwrap, NBEN v2 round-trip, wrong-key rejection, and TPM identity binding.")
+          PY
 
       - name: Build and run NBT tests
         run: make -C boot/nbt test
