@@ -286,6 +286,7 @@ ncfg_read_and_parse(
                 "NCFG signature verified");
         {
             EFI_STATUS rollback_status = NebTpmEnforceSecurityVersion(
+                NEB_TPM_ARTIFACT_NCFG,
                 neb_verify_security_version((const uint8_t *)info->ncfg_buf,
                                             info->ncfg_size));
             if (EFI_ERROR(rollback_status)) {
@@ -876,6 +877,7 @@ efi_main(
                 "NBT signature verified");
         {
             EFI_STATUS rollback_status = NebTpmEnforceSecurityVersion(
+                NEB_TPM_ARTIFACT_NBT,
                 neb_verify_security_version((const uint8_t *)Table.table, Table.size));
             if (EFI_ERROR(rollback_status))
                 return EFI_SECURITY_VIOLATION;

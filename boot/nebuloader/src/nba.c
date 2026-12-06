@@ -1092,6 +1092,7 @@ NbaDisplayShow(
     }
 
     Status = NebTpmEnforceSecurityVersion(
+        NEB_TPM_ARTIFACT_NBA,
         neb_verify_security_version((const uint8_t *)blob, (size_t)ReadSize));
     if(EFI_ERROR(Status)) {
         FreePool(blob);
@@ -1145,6 +1146,7 @@ NbaDisplayEmbedded(void)
     }
 
     EFI_STATUS rollback_status = NebTpmEnforceSecurityVersion(
+        NEB_TPM_ARTIFACT_NBA,
         neb_verify_security_version((const uint8_t *)blob, (size_t)blob_size));
     if(EFI_ERROR(rollback_status))
         return EFI_SECURITY_VIOLATION;

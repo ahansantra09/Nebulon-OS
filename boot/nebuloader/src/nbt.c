@@ -164,6 +164,7 @@ NbtOpenFromFile(
 
     {
         EFI_STATUS rollback_status = NebTpmEnforceSecurityVersion(
+            NEB_TPM_ARTIFACT_NBT,
             neb_verify_security_version((const uint8_t *)RawBuffer, Size));
         if (EFI_ERROR(rollback_status)) {
             FreePool(RawBuffer);
