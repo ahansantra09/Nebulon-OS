@@ -1,5 +1,8 @@
 # Nebulon Boot Table (NBT) Specification
 
+
+> **Implementation alignment note (2026-12-06):** This document remains the binary-format reference. Current boot flow, trust policy, key-management paths, build order and deployment status are maintained in `boot/README.md`, `boot/Boot-flow.md`, `boot/guidelines.md` and `boot/SECURITY-HARDENING-PLAN.md`. Shared cryptographic source is under `security/crypto/`; key-management source is under `security/key-management/`. Current runtime policy requires encrypted NBEN containers for Stage-2 and NBM; plaintext fallback is rejected. The convenience deploy targets currently copy plaintext outputs and are not secure deployment paths.
+
 ## Overview
 
 The Nebulon Boot Table (NBT) defines the binary `.nbt` file format
@@ -130,7 +133,7 @@ trailer — the same mechanism and layout as `.nbm` (see
   block whose hash no longer matches its payload (file edited after
   signing) is refused instead of silently re-signed.
 - **Key:** one Ed25519 pair per file format. `.nbt` files are signed
-  with `boot/key-management/security/nbt/keys/signing.priv.pem`,
+  with `security/key-management/security/nbt/keys/signing.priv.pem`,
   never the `.nbm` pair. `nbt-sign -keygen <basename>` generates a
   fresh pair; the bootloader only honours its embedded anchor.
 - **Boot verification:** nebuloader's `NbtOpenFromFile` calls
@@ -138,7 +141,7 @@ trailer — the same mechanism and layout as `.nbm` (see
   before parsing; unsigned, tampered or foreign-key-signed tables
   are refused with `EFI_SECURITY_VIOLATION`. The anchor
   `NBT_TRUSTED_PUBKEY` lives in
-  `boot/nbm/security/src/neb_verify.c` next to the `.nbm` anchor.
+  `security/crypto/verification/src/neb_verify.c` next to the `.nbm` anchor.
 - **`nbt-verify`** runs the same check on a host machine by default
   (its PASS means the loader will accept the table), or an explicit
   public key with `-key`.
@@ -257,7 +260,7 @@ nbt-sign -keygen <basename>
 Signs a `.nbt` (Ed25519, appends the 160-byte `NEB_SIG_BLOCK`).
 Accepts `.nbt` files only — `.nbm`, NCFG and EFI images are
 rejected by design; the keygen objects come from
-`boot/key-management/security/nbt/tools/` (+ the shared PEM writer
+`security/key-management/security/nbt/tools/` (+ the shared PEM writer
 in `security/common/tools/`).
 
 ### nbt-verify — `tools/nbt-verify/{include/{cli.h,verify.h},src/{cli.c,verify.c,nbt_verify.c}}`
