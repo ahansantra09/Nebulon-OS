@@ -33,8 +33,8 @@ Subsequent commits remove the legacy shared-key provisioning path and NBEN compa
 ### Remaining before production
 
 - Re-run the full workflow after removal of legacy shared-key provisioning and NBEN fallbacks.
-- Add explicit negative CI tests for PCR 7 mismatch, wrong TPM, missing device-ID NV index, malformed NBDE headers, GCM tampering and signature tampering.
-- Implement authenticated, replay-resistant mutable recovery state for Boot.fail. The current NCFG mutable field must not be trusted as the sole recovery authority.
+- Add explicit negative CI tests for PCR 7 mismatch, missing device-ID NV index, malformed NBDE headers and signature tampering. Wrong-device OAEP rejection and NBEN GCM tampering are already covered by host tests.
+- Extend TPM failure accounting into the kernel so failures after ExitBootServices are recorded; the current bootloader only records verified pre-handoff success.
 - Complete key rotation/revocation and interrupted-provisioning recovery procedures.
 - Validate on physical TPM 2.0 devices with Secure Boot enabled and record TPM vendor, firmware and PCR profile.
 - Move production signing private keys to offline/HSM custody. The development keys in this private repository are not production credentials.
@@ -66,11 +66,13 @@ The old shared encryption.key file is no longer consumed by the current boot pat
 
 ## Rollback counters
 
-Independent TPM NV counters are provisioned for NBM, Stage-2, NBT, NCFG and NBA at indices 0x01800002 through 0x01800006. The dedicated provision-rollback-counters.sh script provisions only these counters; it does not copy a shared NBKM key into TPM NV.
+Independent TPM NV counters are provisioned for NBM, Stage-2, NBT, NCFG and NBA at indices 0x01800002 through 0x01800006. BootAttempts and BootSuccesses use 0x01800008 and 0x01800009. The dedicated provision-rollback-counters.sh script provisions only these counters; it does not copy a shared NBKM key into TPM NV.
 
 ## Mutable recovery state
 
-Boot.fail is mutable NCFG data. Its signature exclusion allows legitimate updates, but it is not yet independently authenticated and replay-resistant. The remaining design must make TPM-protected recovery state authoritative, reject disk-only rollback/replay, and preserve a controlled recovery path. Do not claim this portion complete until a TPM-backed state update and negative replay tests pass.
+Implemented for the bootloader handoff path. TPM NV monotonic counters at 0x01800008 (attempts) and 0x01800009 (successes) are authoritative; the recovery count is attempts minus successes. Nebuloader increments attempts before loading the selected NBM. A verified NBM handoff calls the Stage-2 TpmRecordBootSuccess callback before ExitBootServices; the Recovery NBM uses the same callback to catch up pending failures before cold reboot. Recovery is entered after three unacknowledged attempts. NCFG Boot.fail remains a mutable display/cache mirror and cannot independently force or suppress recovery. Replaying or editing the NCFG file cannot roll back TPM counter state.
+
+Remaining limitation: failures after ExitBootServices, including a later kernel crash, are not yet recorded by a kernel TPM driver. That belongs to the postponed kernel/driver stage. Physical TPM validation and negative PCR/replay tests are also still required.
 
 ## Production custody
 
