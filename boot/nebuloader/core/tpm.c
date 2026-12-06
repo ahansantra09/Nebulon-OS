@@ -20,6 +20,7 @@
 #define TPM_CC_FLUSH_CONTEXT 0x00000165U
 #define TPM_RH_NULL        0x40000007U
 #define NEB_TPM_KEY_NV_INDEX 0x01800001U
+#define NEB_TPM_ROLLBACK_NBM_NV_INDEX 0x01800002U
 #define NEB_TPM_ROLLBACK_STAGE2_NV_INDEX 0x01800003U
 #define NEB_TPM_ROLLBACK_NBT_NV_INDEX    0x01800004U
 #define NEB_TPM_ROLLBACK_NCFG_NV_INDEX   0x01800005U
@@ -441,7 +442,7 @@ neb_tpm_nv_increment_rollback_counter(
     neb_put32(command, &offset, sizeof(command));
     neb_put32(command, &offset, TPM_CC_NV_INCREMENT);
     neb_put32(command, &offset, nv_index);
-    neb_put32(command, &offset, NEB_TPM_ROLLBACK_NV_INDEX);
+    neb_put32(command, &offset, nv_index);
     neb_put32(command, &offset, 9);
     neb_put32(command, &offset, session_handle);
     neb_put16(command, &offset, 0);
@@ -542,7 +543,7 @@ NebTpmEnforceSecurityVersion(NEB_TPM_ARTIFACT artifact, uint16_t security_versio
 
     switch (artifact) {
         case NEB_TPM_ARTIFACT_STAGE2: counter_index = NEB_TPM_ROLLBACK_STAGE2_NV_INDEX; break;
-        case NEB_TPM_ARTIFACT_NBM:    counter_index = NEB_TPM_ROLLBACK_NV_INDEX; break;
+        case NEB_TPM_ARTIFACT_NBM:    counter_index = NEB_TPM_ROLLBACK_NBM_NV_INDEX; break;
         case NEB_TPM_ARTIFACT_NBT:    counter_index = NEB_TPM_ROLLBACK_NBT_NV_INDEX; break;
         case NEB_TPM_ARTIFACT_NCFG:   counter_index = NEB_TPM_ROLLBACK_NCFG_NV_INDEX; break;
         case NEB_TPM_ARTIFACT_NBA:    counter_index = NEB_TPM_ROLLBACK_NBA_NV_INDEX; break;
