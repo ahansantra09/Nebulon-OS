@@ -25,6 +25,7 @@
 #define NEB_TPM_DEVICE_ID_NV_INDEX 0x01800007U
 #define NEB_TPM_NBKM_SIZE 114U
 #define NEB_TPM_RSA3072_SIZE 384U
+#define NEB_TPM_NONCE_SIZE 32U
 #define TPM_RH_NULL        0x40000007U
 #define NEB_TPM_ROLLBACK_NBM_NV_INDEX 0x01800002U
 #define NEB_TPM_ROLLBACK_STAGE2_NV_INDEX 0x01800003U
@@ -205,25 +206,25 @@ neb_tpm_submit(
 static EFI_STATUS
 neb_tpm_get_random(
     NEB_TCG2_PROTOCOL *tcg2,
-    uint8_t random_bytes[NEB_TPM_MASTER_KEY_SIZE])
+    uint8_t random_bytes[NEB_TPM_NONCE_SIZE])
 {
     uint32_t collected = 0;
 
     if (random_bytes == NULL)
         return EFI_INVALID_PARAMETER;
 
-    memset(random_bytes, 0, NEB_TPM_MASTER_KEY_SIZE);
+    memset(random_bytes, 0, NEB_TPM_NONCE_SIZE);
 
     /*
      * TPM2_GetRandom is permitted to return fewer bytes than requested.
      * Accumulate bounded non-empty responses until the nonce is complete.
      */
-    while (collected < NEB_TPM_MASTER_KEY_SIZE) {
+    while (collected < NEB_TPM_NONCE_SIZE) {
         uint8_t command[12];
         uint8_t response[64];
         UINTN offset = 0;
         uint32_t response_size = sizeof(response);
-        uint16_t requested = (uint16_t)(NEB_TPM_MASTER_KEY_SIZE - collected);
+        uint16_t requested = (uint16_t)(NEB_TPM_NONCE_SIZE - collected);
         uint16_t received;
         EFI_STATUS status;
 
@@ -235,19 +236,19 @@ neb_tpm_get_random(
         status = neb_tpm_submit(tcg2, command, sizeof(command),
                                 response, &response_size);
         if (EFI_ERROR(status)) {
-            memset(random_bytes, 0, NEB_TPM_MASTER_KEY_SIZE);
+            memset(random_bytes, 0, NEB_TPM_NONCE_SIZE);
             return status;
         }
 
         if (response_size < 12) {
-            memset(random_bytes, 0, NEB_TPM_MASTER_KEY_SIZE);
+            memset(random_bytes, 0, NEB_TPM_NONCE_SIZE);
             return EFI_DEVICE_ERROR;
         }
 
         received = neb_get16(response + 10);
         if (received == 0 || received > requested ||
             response_size < (uint32_t)(12U + received)) {
-            memset(random_bytes, 0, NEB_TPM_MASTER_KEY_SIZE);
+            memset(random_bytes, 0, NEB_TPM_NONCE_SIZE);
             return EFI_DEVICE_ERROR;
         }
 
@@ -266,7 +267,7 @@ neb_tpm_start_policy_session(
 {
     uint8_t command[64];
     uint8_t response[128];
-    uint8_t nonce[NEB_TPM_MASTER_KEY_SIZE];
+    uint8_t nonce[NEB_TPM_NONCE_SIZE];
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
     EFI_STATUS status;
