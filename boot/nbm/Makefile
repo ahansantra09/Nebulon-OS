@@ -149,6 +149,8 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 # ============================================================
 
 CRYPTO_SRC_DIR := $(ROOT)/security/crypto
+SEC_DIR := $(CRYPTO_SRC_DIR)/verification
+ENC_DIR := $(CRYPTO_SRC_DIR)/encryption
 CRYPTO_LIB := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
 CRYPTO_DEPS := $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.c) \
                $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.h) \
@@ -391,6 +393,13 @@ $(OBJ_DIR)/src/%.o: $(SRC_DIR)/%.c
 	-o $@
 
 
+
+$(OBJ_DIR)/crypto/sign/%.o: $(TOOLS_DIR)/common/src/security/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(SIGN_CFLAGS) \
+	-c $< \
+	-o $@
 
 # ============================================================
 # Compile mknbm host objects
