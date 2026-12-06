@@ -55,7 +55,7 @@ OBJ_DIR   := $(BUILD_DIR)/obj
 BIN_DIR   := $(BUILD_DIR)/bin
 
 # Host-only packer for the encrypted, signed Stage-2 EFI payload.
-HOST_COMMON := $(ROOT)/boot/nbm/tools/common
+HOST_COMMON := $(ROOT)/security/host
 EFI_PACK_BIN := $(BIN_DIR)/efi-pack
 EFI_PACK_SOURCES := \
     $(ROOT)/boot/nebuloader/tools/efi_pack.c \
@@ -75,8 +75,8 @@ NBM_INC    := $(ROOT)/boot/nbm/include
 NCFG_INC   := $(ROOT)/boot/ncfg/include
 NVTX_INC   := $(ROOT)/log/include
 NBA_INC    := $(ROOT)/boot/nba/include
-SECURITY_INC := $(ROOT)/security/crypto/verification/include
-BOOT_ENC_INC := $(ROOT)/security/crypto/encryption/include
+SECURITY_INC := $(ROOT)/boot/security/verification/include
+BOOT_ENC_INC := $(ROOT)/boot/security/encryption/include
 
 
 CFLAGS := \
@@ -162,7 +162,7 @@ INFLATE_OBJ  := $(OBJ_DIR)/inflate.o
 #
 # All boot-time crypto (ed25519, sha256/512, neb_verify, aes256,
 # gcm, hkdf, neb_enc_boot) now lives under boot/nbm/ and is
-# compiled once into libnebcrypto.a by security/crypto/Makefile.
+# generic primitives are in libnebcrypto.a; boot policy is in libnebbootsec.a.
 #
 # This replaces four things this Makefile used to do: compile a
 # private t_*.o copy for the transferer, compile a second private
@@ -171,8 +171,13 @@ INFLATE_OBJ  := $(OBJ_DIR)/inflate.o
 # one build rule, no duplicate symbols.
 
 CRYPTO_SRC_DIR := $(ROOT)/security/crypto
-SECURITY_SRC_DIR := $(ROOT)/security/crypto
+SECURITY_SRC_DIR := $(ROOT)/boot/security
 CRYPTO_LIB     := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
+BOOTSEC_SRC_DIR := $(ROOT)/boot/security
+BOOTSEC_LIB := $(BOOTSEC_SRC_DIR)/build/lib/libnebbootsec.a
+BOOTSEC_DEPS := $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/verification/include/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/include/*.h) $(BOOTSEC_SRC_DIR)/Makefile
+$(BOOTSEC_LIB): $(BOOTSEC_DEPS) $(CRYPTO_LIB)
+	$(MAKE) -C $(BOOTSEC_SRC_DIR) all
 
 CRYPTO_DEPS := \
 $(wildcard $(SECURITY_SRC_DIR)/verification/src/*.c) \
@@ -247,13 +252,13 @@ $(TRANSFERER_OBJ): $(TRANSFERER_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 
-$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(CRYPTO_LIB)
+$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
 		-T$(GNU_EFI_DIR)/gnuefi/elf_x86_64_efi.lds \
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
-		$(TRANSFERER_OBJ) $(TPM_OBJ) $(CRYPTO_LIB) \
+		$(TRANSFERER_OBJ) $(TPM_OBJ) $(CRYPTO_LIB) $(BOOTSEC_LIB) \
 		-o $@ -lgnuefi -lefi
 
 
@@ -328,10 +333,10 @@ $(NVTX_LIB): $(NVTX_RUNTIME_OBJ)
 NEBULOADER_OBJS := $(BOOT_OBJ) $(NBT_OBJ) $(NBM_OBJ) $(TPM_OBJ) $(NCFG_OBJ) \
                    $(NCFG_LDR_OBJ) $(NVTX_OBJ) $(NBA_OBJ) $(INFLATE_OBJ)
 
-# $(CRYPTO_LIB) is listed last on purpose: libnbm.a references the
+# $(CRYPTO_LIB) $(BOOTSEC_LIB) is listed last on purpose: libnbm.a references the
 # ed25519/SHA symbols, so an archive providing them must be scanned
 # after libnbm.a or those members will not be pulled in.
-$(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK) $(CRYPTO_LIB)
+$(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK) $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
@@ -339,7 +344,7 @@ $(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB)
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
 		$(NEBULOADER_OBJS) \
 		$(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK) \
-		$(CRYPTO_LIB) \
+		$(CRYPTO_LIB) $(BOOTSEC_LIB) \
 		-o $@ -lgnuefi -lefi
 
 

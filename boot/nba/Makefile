@@ -53,7 +53,7 @@ AR := ar
 # boot/ncfg/Makefile does it).
 # ============================================================
 
-NBM_COMMON_DIR := $(ROOT)/boot/nbm/tools/common
+HOST_COMMON_DIR := $(ROOT)/security/host
 
 HOST_CFLAGS := \
 -std=c17 \
@@ -66,8 +66,10 @@ HOST_CFLAGS := \
 -I$(ROOT)/boot/nba/include \
 -I$(ROOT)/boot/nba/tools/common/include \
 -I$(ROOT)/security/crypto/verification/include \
--I$(NBM_COMMON_DIR)/include/security \
--I$(NBM_COMMON_DIR)/include/host
+-I$(ROOT)/boot/security/verification/include \
+-I$(ROOT)/boot/security/encryption/include \
+-I$(HOST_COMMON_DIR)/include/security \
+-I$(HOST_COMMON_DIR)/include/host
 
 
 
@@ -183,6 +185,11 @@ $(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o
 
 CRYPTO_SRC_DIR := $(ROOT)/security/crypto
 CRYPTO_LIB := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
+BOOTSEC_SRC_DIR := $(ROOT)/boot/security
+BOOTSEC_LIB := $(BOOTSEC_SRC_DIR)/build/lib/libnebbootsec.a
+BOOTSEC_DEPS := $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/verification/include/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/include/*.h) $(BOOTSEC_SRC_DIR)/Makefile
+$(BOOTSEC_LIB): $(BOOTSEC_DEPS) $(CRYPTO_LIB)
+	$(MAKE) -C $(BOOTSEC_SRC_DIR) all
 CRYPTO_DEPS := \
 $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.c) \
 $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.h) \
@@ -321,7 +328,7 @@ $(OBJ_DIR)/tools/nba-verify/src/%.o: $(TOOLS_DIR)/nba-verify/src/%.c
 # Compile shared host tool objects (boot/nbm/tools/common)
 # ============================================================
 
-$(OBJ_DIR)/tools/common/%.o: $(NBM_COMMON_DIR)/src/%.c
+$(OBJ_DIR)/tools/common/%.o: $(HOST_COMMON_DIR)/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
@@ -399,11 +406,11 @@ $(NBA_SIGN): $(NBA_SIGN_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB)
 	-lcrypto \
 	-o $@
 
-$(NBA_VERIFY): $(NBA_VERIFY_OBJ) $(NBAVERIFY_COMMON) $(CRYPTO_LIB)
+$(NBA_VERIFY): $(NBA_VERIFY_OBJ) $(NBAVERIFY_COMMON) $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	$(CC) \
 	$(NBA_VERIFY_OBJ) \
 	$(NBAVERIFY_COMMON) \
-	$(CRYPTO_LIB) \
+	$(CRYPTO_LIB) $(BOOTSEC_LIB) \
 	-lcrypto \
 	-o $@
 
@@ -422,7 +429,7 @@ $(NBA_VERIFY): $(NBA_VERIFY_OBJ) $(NBAVERIFY_COMMON) $(CRYPTO_LIB)
 MASTER_TEST_SRC := $(ROOT)/boot/nba/tests/test_nba.c
 MASTER_TEST_BIN := $(INSTALL_TESTS)/test_nba
 
-$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBASIGN_COMMON) $(LIB) $(CRYPTO_LIB)
+$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBASIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(filter-out -MMD -MP,$(HOST_CFLAGS)) \
@@ -433,7 +440,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBASIGN_COMMON) $(LIB) $(CRYPTO_LIB)
 	$< \
 	$(NBASIGN_COMMON) \
 	$(LIB) \
-	$(CRYPTO_LIB) \
+	$(CRYPTO_LIB) $(BOOTSEC_LIB) \
 	-lcrypto \
 	-o $@
 
@@ -593,8 +600,8 @@ $(OBJ_DIR)/tools/nba-verify/src/nba_verify.o: $(TOOLS_DIR)/nba-verify/src/nba_ve
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_verify -I$(TOOLS_DIR)/nba-verify/include -c $< -o $@
 
-$(UNIFIED_TOOL): $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nba/main.c
-	$(CC) $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(CRYPTO_LIB) -lpng16 -lz -lm -lcrypto -o $@
+$(UNIFIED_TOOL): $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB) $(TOOLS_DIR)/nba/main.c
+	$(CC) $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB) -lpng16 -lz -lm -lcrypto -o $@
 
 all: $(UNIFIED_TOOL)
 

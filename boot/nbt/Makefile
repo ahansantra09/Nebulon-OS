@@ -71,7 +71,7 @@ EFI_CFLAGS := \
 # boot/nbm/Makefile compiles security/key-management sources).
 # ============================================================
 
-NBM_COMMON_DIR := $(ROOT)/boot/nbm/tools/common
+HOST_COMMON_DIR := $(ROOT)/security/host
 
 HOST_CFLAGS := \
 -std=c17 \
@@ -83,8 +83,10 @@ HOST_CFLAGS := \
 -I$(ROOT)/boot/nbt/include \
 -I$(ROOT)/boot/nbt/tools/common/include \
 -I$(ROOT)/security/crypto/verification/include \
--I$(NBM_COMMON_DIR)/include/security \
--I$(NBM_COMMON_DIR)/include/host
+-I$(ROOT)/boot/security/verification/include \
+-I$(ROOT)/boot/security/encryption/include \
+-I$(HOST_COMMON_DIR)/include/security \
+-I$(HOST_COMMON_DIR)/include/host
 
 
 
@@ -194,6 +196,11 @@ $(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o
 
 CRYPTO_SRC_DIR := $(ROOT)/security/crypto
 CRYPTO_LIB := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
+BOOTSEC_SRC_DIR := $(ROOT)/boot/security
+BOOTSEC_LIB := $(BOOTSEC_SRC_DIR)/build/lib/libnebbootsec.a
+BOOTSEC_DEPS := $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/verification/include/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/include/*.h) $(BOOTSEC_SRC_DIR)/Makefile
+$(BOOTSEC_LIB): $(BOOTSEC_DEPS) $(CRYPTO_LIB)
+	$(MAKE) -C $(BOOTSEC_SRC_DIR) all
 CRYPTO_DEPS := \
 $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.c) \
 $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.h) \
@@ -311,7 +318,7 @@ $(OBJ_DIR)/tools/nbt-verify/src/%.o: $(TOOLS_DIR)/nbt-verify/src/%.c
 # Compile shared host tool objects (boot/nbm/tools/common)
 # ============================================================
 
-$(OBJ_DIR)/tools/common/%.o: $(NBM_COMMON_DIR)/src/%.c
+$(OBJ_DIR)/tools/common/%.o: $(HOST_COMMON_DIR)/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
@@ -371,11 +378,11 @@ $(NBT_SIGN): $(NBT_SIGN_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB)
 	-lcrypto \
 	-o $@
 
-$(NBT_VERIFY): $(NBT_VERIFY_OBJ) $(NBTVERIFY_COMMON) $(CRYPTO_LIB)
+$(NBT_VERIFY): $(NBT_VERIFY_OBJ) $(NBTVERIFY_COMMON) $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	$(CC) \
 	$(NBT_VERIFY_OBJ) \
 	$(NBTVERIFY_COMMON) \
-	$(CRYPTO_LIB) \
+	$(CRYPTO_LIB) $(BOOTSEC_LIB) \
 	-lcrypto \
 	-o $@
 
@@ -394,7 +401,7 @@ $(NBT_VERIFY): $(NBT_VERIFY_OBJ) $(NBTVERIFY_COMMON) $(CRYPTO_LIB)
 MASTER_TEST_SRC := $(ROOT)/boot/nbt/tests/test_nbt.c
 MASTER_TEST_BIN := $(INSTALL_TESTS)/test_nbt
 
-$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB)
+$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(filter-out -MMD -MP,$(HOST_CFLAGS)) \
@@ -404,7 +411,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB)
 	$< \
 	$(NBTSIGN_COMMON) \
 	$(LIB) \
-	$(CRYPTO_LIB) \
+	$(CRYPTO_LIB) $(BOOTSEC_LIB) \
 	-lcrypto \
 	-o $@
 
@@ -546,8 +553,8 @@ $(OBJ_DIR)/tools/nbt-verify/src/nbt_verify.o: $(TOOLS_DIR)/nbt-verify/src/nbt_ve
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_verify -I$(TOOLS_DIR)/nbt-verify/include -c $< -o $@
 
-$(UNIFIED_TOOL): $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbt/main.c
-	$(CC) $(TOOLS_DIR)/nbt/main.c $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB) -lcrypto -o $@
+$(UNIFIED_TOOL): $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB) $(TOOLS_DIR)/nbt/main.c
+	$(CC) $(TOOLS_DIR)/nbt/main.c $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB) -lcrypto -o $@
 
 all: $(UNIFIED_TOOL)
 

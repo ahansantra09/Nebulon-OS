@@ -51,7 +51,11 @@ EFI_CFLAGS := \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/gnu-efi/inc \
 -I$(ROOT)/security/crypto/verification/include \
--I$(ROOT)/security/crypto/encryption/include
+-I$(ROOT)/boot/security/verification/include \
+-I$(ROOT)/boot/security/encryption/include \
+-I$(ROOT)/security/crypto/encryption/include \
+-I$(ROOT)/boot/security/verification/include \
+-I$(ROOT)/boot/security/encryption/include
 
 
 
@@ -72,9 +76,9 @@ HOST_CFLAGS := \
 -I$(ROOT)/boot/gnu-efi/inc \
 -I$(ROOT)/security/crypto/verification/include \
 -I$(ROOT)/security/crypto/encryption/include \
--I$(ROOT)/boot/nbm/tools/common/include/security \
--I$(ROOT)/boot/nbm/tools/common/include/encryption \
--I$(ROOT)/boot/nbm/tools/common/include/host
+-I$(HOST_COMMON_DIR)/include/security \
+-I$(HOST_COMMON_DIR)/include/encryption \
+-I$(HOST_COMMON_DIR)/include/host
 
 
 
@@ -122,6 +126,7 @@ endif
 
 SRC_DIR   := $(ROOT)/boot/nbm/src
 TOOLS_DIR := $(ROOT)/boot/nbm/tools
+HOST_COMMON_DIR := $(ROOT)/security/host
 
 BUILD_DIR := $(ROOT)/boot/nbm/build
 
@@ -152,6 +157,11 @@ CRYPTO_SRC_DIR := $(ROOT)/security/crypto
 SEC_DIR := $(CRYPTO_SRC_DIR)/verification
 ENC_DIR := $(CRYPTO_SRC_DIR)/encryption
 CRYPTO_LIB := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
+BOOTSEC_SRC_DIR := $(ROOT)/boot/security
+BOOTSEC_LIB := $(BOOTSEC_SRC_DIR)/build/lib/libnebbootsec.a
+BOOTSEC_DEPS := $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/verification/include/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/include/*.h) $(BOOTSEC_SRC_DIR)/Makefile
+$(BOOTSEC_LIB): $(BOOTSEC_DEPS) $(CRYPTO_LIB)
+	$(MAKE) -C $(BOOTSEC_SRC_DIR) all
 CRYPTO_DEPS := $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.c) \
                $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.h) \
                $(wildcard $(CRYPTO_SRC_DIR)/verification/include/*.h) \
@@ -251,13 +261,13 @@ NBM_TOOL_OBJ := $(NBM_SIGN_OBJ) $(NBM_VERIFY_OBJ) $(NBM_ENC_OBJ) $(NBM_DEC_OBJ) 
 # ============================================================
 
 TOOL_COMMON_SRC := \
-$(TOOLS_DIR)/common/src/security/neb_sign.c \
-$(TOOLS_DIR)/common/src/security/pemkey.c \
-$(TOOLS_DIR)/common/src/encryption/neb_encryption.c \
-$(TOOLS_DIR)/common/src/host/hostfile.c \
-$(TOOLS_DIR)/common/src/host/keyfile.c
+$(HOST_COMMON_DIR)/src/security/neb_sign.c \
+$(HOST_COMMON_DIR)/src/security/pemkey.c \
+$(HOST_COMMON_DIR)/src/encryption/neb_encryption.c \
+$(HOST_COMMON_DIR)/src/host/hostfile.c \
+$(HOST_COMMON_DIR)/src/host/keyfile.c
 
-TOOL_COMMON_OBJ := $(patsubst $(TOOLS_DIR)/common/src/%.c,$(OBJ_DIR)/tools/common/%.o,$(TOOL_COMMON_SRC))
+TOOL_COMMON_OBJ := $(patsubst $(HOST_COMMON_DIR)/src/%.c,$(OBJ_DIR)/tools/common/%.o,$(TOOL_COMMON_SRC))
 
 # The exact subset each tool links - nothing unused in any binary.
 NBMSIGN_COMMON := \
@@ -356,7 +366,7 @@ NBM_SIGN_KEY  := $(ROOT)/security/key-management/security/nbm/keys/signing.priv.
 # delete them as intermediates after a build.
 .SECONDARY:
 
-all: dirs $(LIB) $(CRYPTO_LIB) $(MKNBM) $(NBM_TOOL_BINS) modules
+all: dirs $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB) $(MKNBM) $(NBM_TOOL_BINS) modules
 
 -include $(OBJ:.o=.d)
 -include $(MKNBM_OBJ:.o=.d)
@@ -434,12 +444,12 @@ $(LIB): $(OBJ)
 # implementation of the checksum, the canonical digest and the
 # Ed25519 signer.
 
-$(MKNBM): $(MKNBM_OBJ) $(SIGN_OBJ) $(LIB) $(CRYPTO_LIB)
+$(MKNBM): $(MKNBM_OBJ) $(SIGN_OBJ) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	$(CC) \
 	$(MKNBM_OBJ) \
 	$(SIGN_OBJ) \
 	$(LIB) \
-	$(CRYPTO_LIB) \
+	$(CRYPTO_LIB) $(BOOTSEC_LIB) \
 	-o $@
 
 
@@ -448,7 +458,7 @@ $(MKNBM): $(MKNBM_OBJ) $(SIGN_OBJ) $(LIB) $(CRYPTO_LIB)
 # Compile shared host tool objects (tools/common)
 # ============================================================
 
-$(OBJ_DIR)/tools/common/%.o: $(TOOLS_DIR)/common/src/%.c
+$(OBJ_DIR)/tools/common/%.o: $(HOST_COMMON_DIR)/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
@@ -565,12 +575,12 @@ $(BIN_DIR)/nbm-sign: $(NBM_SIGN_OBJ) $(KEYSEC_NBM_OBJ) $(NBMSIGN_COMMON) $(LIB)
 	-lcrypto \
 	-o $@
 
-$(BIN_DIR)/nbm-verify: $(NBM_VERIFY_OBJ) $(NBMVERIFY_COMMON) $(LIB) $(CRYPTO_LIB)
+$(BIN_DIR)/nbm-verify: $(NBM_VERIFY_OBJ) $(NBMVERIFY_COMMON) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	$(CC) \
 	$(NBM_VERIFY_OBJ) \
 	$(NBMVERIFY_COMMON) \
 	$(LIB) \
-	$(CRYPTO_LIB) \
+	$(CRYPTO_LIB) $(BOOTSEC_LIB) \
 	-lcrypto \
 	-o $@
 
@@ -612,7 +622,7 @@ $(BIN_DIR)/nbm-device-package: $(NBM_DEVICE_PACKAGE_OBJ)
 MASTER_TEST_SRC := $(ROOT)/boot/nbm/tests/test_nbm.c
 MASTER_TEST_BIN := $(INSTALL_TESTS)/test_nbm
 
-$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(CRYPTO_LIB)
+$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(filter-out -MMD -MP,$(HOST_CFLAGS)) \
@@ -625,7 +635,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(C
 	$(SIGN_OBJ) \
 	$(TOOL_COMMON_OBJ) \
 	$(LIB) \
-	$(CRYPTO_LIB) \
+	$(CRYPTO_LIB) $(BOOTSEC_LIB) \
 	-lcrypto \
 	-o $@
 
@@ -666,9 +676,9 @@ $(OBJ_DIR)/%.elf: $(OBJ_DIR)/%.o $(OBJ_DIR)/uefi_wrap.o
 # (e.g. `make deploy` removes the .elf/.o files afterwards) instead of
 # skipping the whole chain and shipping a stale .nbm. The link inputs are
 # identical to the generic pattern rule above.
-$(OBJ_DIR)/Nebulon_OS.elf: $(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB)
+$(OBJ_DIR)/Nebulon_OS.elf: $(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	$(LD) $(NBM_LINK_FLAGS) \
-		$(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB) \
+		$(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB) $(BOOTSEC_LIB) \
 		-o $@
 
 $(OBJ_DIR)/libc_shim.o: $(ROOT)/boot/nbm/libc_shim.c
@@ -681,10 +691,10 @@ $(OBJ_DIR)/libc_shim.o: $(ROOT)/boot/nbm/libc_shim.c
 # i.e. verify modules with the wrong trust anchor. It now links the
 # shared libnebcrypto.a built by security/crypto, so there is no cross-module
 # ordering constraint and no staleness window.
-$(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB)
+$(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB) $(BOOTSEC_LIB)
 	$(LD) $(NBM_LINK_FLAGS) \
 		$(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o \
-		$(CRYPTO_LIB) \
+		$(CRYPTO_LIB) $(BOOTSEC_LIB) \
 		-o $@
 
 $(BIN_DIR)/%.nbm: $(OBJ_DIR)/%.elf $(MKNBM)
@@ -794,8 +804,8 @@ $(OBJ_DIR)/tools/nbm-device-package/src/main.o: $(TOOLS_DIR)/nbm-device-package/
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_package -I$(TOOLS_DIR)/nbm-device-package/include -c $< -o $@
 
-$(UNIFIED_TOOL): $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbm/main.c
-	$(CC) $(TOOLS_DIR)/nbm/main.c $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(CRYPTO_LIB) -lcrypto -o $@
+$(UNIFIED_TOOL): $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB) $(TOOLS_DIR)/nbm/main.c
+	$(CC) $(TOOLS_DIR)/nbm/main.c $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB) -lcrypto -o $@
 
 all: $(UNIFIED_TOOL)
 

@@ -9,7 +9,7 @@ TEST_DIR := $(BUILD_DIR)/tests
 GCM_TEST := $(TEST_DIR)/test_gcm
 SEC_DIR := $(ROOT)/security/crypto/verification
 ENC_DIR := $(ROOT)/security/crypto/encryption
-SOURCES := $(SEC_DIR)/src/ed25519.c $(SEC_DIR)/src/sha256.c $(SEC_DIR)/src/sha512.c $(SEC_DIR)/src/neb_verify.c $(ENC_DIR)/src/aes256.c $(ENC_DIR)/src/gcm.c $(ENC_DIR)/src/hkdf.c $(ENC_DIR)/src/neb_enc_boot.c
+SOURCES := $(SEC_DIR)/src/ed25519.c $(SEC_DIR)/src/sha256.c $(SEC_DIR)/src/sha512.c $(ENC_DIR)/src/aes256.c $(ENC_DIR)/src/gcm.c $(ENC_DIR)/src/hkdf.c
 OBJECTS := $(patsubst $(ROOT)/security/crypto/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
 CFLAGS := -std=c17 -Wall -Wextra -g -MMD -MP -fpic -fshort-wchar -mno-red-zone -fno-stack-protector -fno-stack-check -ffreestanding -I$(SEC_DIR)/include -I$(SEC_DIR)/src -I$(ENC_DIR)/include
 .PHONY: all dirs clean rebuild list test
