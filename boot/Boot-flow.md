@@ -14,8 +14,8 @@ UEFI firmware (Secure Boot enabled)
   v
 EFI/BOOT/BOOTX64.EFI  [Stage-1 transferer]
   |
-  | Read NBEN-wrapped Stage-2 from ESP
-  | TPM2 PCR7-policy NV key release
+  | Read NBDE type-2 Stage-2 from ESP
+  | TPM2 PCR7-policy device-ID read + RSA-OAEP unwrap
   | AES-256-GCM authenticate + decrypt
   | Verify Nebulon Ed25519 NEB_SIG_BLOCK
   | Enforce security version
@@ -89,7 +89,7 @@ The UEFI `LoadImage()` call remains subject to firmware Secure Boot policy. CI A
 
 **Source:** `boot/nebuloader/core/boot.c` and `boot/nebuloader/src/`  
 **Raw build output:** `boot/nebuloader/build/nebuloader.efi`  
-**Deployed file:** NBEN-wrapped output produced by `efi-pack`.
+**Deployed file:** NBDE v1 envelope containing a signed NBEN v2 payload, wrapped to the device TPM.
 
 Nebuloader performs boot orchestration:
 
@@ -97,32 +97,35 @@ Nebuloader performs boot orchestration:
 - Resolves the selected entry's NCFG path and verifies the NCFG signature before parsing policy.
 - Enforces the signed security version and measures verified configuration data.
 - Verifies the NBA signature before decoding or displaying animation data.
-- Loads only NBEN-wrapped NBM files.
+- Loads only NBDE v1 NBM envelopes containing NBEN v2 payloads; legacy NBEN-only and plaintext paths are rejected.
 - Uses NVTX for structured boot events and public error reporting.
 
 ### Boot selection and recovery
 
-The current boot code uses the NCFG `Boot` section:
+The current boot code uses the NCFG Boot section for the requested mode, but TPM monotonic state is authoritative for failure recovery.
 
 | Condition | Current behavior |
 |---|---|
-| `Boot.fail >= 3` | Select the recovery entry (NBT priority `-1`) |
-| `Boot.boot = recovery` | Select recovery |
-| `Boot.boot = special` | Resolve the configured GUID in NBT, bounded by maximum recursion depth |
-| `Boot.boot = normal` or empty | Load the selected normal NBM |
+| TPM attempts minus TPM successes >= 3 | Select the recovery entry (NBT priority -1) |
+| Boot.boot = recovery | Select recovery explicitly |
+| Boot.boot = special | Resolve the configured GUID in NBT, bounded by maximum recursion depth |
+| Boot.boot = normal or empty | Load the selected normal NBM |
 
-The failure counter is stored in the NCFG mutable region. That region is intentionally outside the detached signature; the boot code updates it and refreshes the file CRC. This supports recovery but is not cryptographic authentication of the mutable counter. Its offline-tamper and rollback properties remain a security gap.
+Recovery authority is held in TPM monotonic NV counters: BootAttempts at 0x01800008 and BootSuccesses at 0x01800009. Nebuloader increments attempts before NBM loading. After all kernel payloads are verified and the kernel handoff is ready, the normal NBM calls the Stage-2 TpmRecordBootSuccess callback before ExitBootServices. Recovery uses the same callback to clear pending attempts before cold reboot.
+
+NCFG Boot.fail remains a mutable display/cache mirror and is not trusted to force or suppress recovery. Editing or replaying the NCFG file cannot roll back the TPM counters. Kernel failures after ExitBootServices are not yet counted; that requires the postponed kernel TPM driver.
 
 ## 5. NBM loading
 
 **Source:** `boot/nebuloader/src/nbm.c` and `boot/nbm/src/`.
 
-The current loader explicitly requires:
+The current NBM loader explicitly requires:
 
-- NBEN magic and a valid 64-byte encryption header.
-- NBM file type and the expected flags.
-- Zero reserved bytes and valid size bounds.
-- TPM key release under the PCR 7 policy.
+- NBDE v1 magic, artifact type 1, valid 64-byte header and exact payload size.
+- Matching device key ID read from PCR 7-protected TPM NV index 0x01800007.
+- TPM RSA-3072 OAEP-SHA256 unwrap using the non-exportable device key under PCR 7 policy.
+- Valid NBKM v1 structure and key ID.
+- NBEN v2 header, NBM file type, expected flags, zero reserved bytes and valid size bounds.
 - Successful AES-256-GCM authentication and exact plaintext length.
 - A valid external Ed25519 NBM signature.
 - An accepted TPM security version.
