@@ -1032,7 +1032,7 @@ The info string is the per-file-type value from §3.4.
 | Authentication tag | 128 bits |
 | Associated data | none |
 
-## 3.7 Master Key File (`NEB_ENC_KEYFILE`, 112 bytes)
+## 3.7 Master Key File (`NEB_ENC_KEYFILE`, 114 bytes)
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|
