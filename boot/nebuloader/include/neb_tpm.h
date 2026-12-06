@@ -19,6 +19,11 @@ typedef enum {
     NEB_TPM_ARTIFACT_NBA = 5
 } NEB_TPM_ARTIFACT;
 
+/* TPM monotonic boot-attempt/success counters; failure count is attempts - successes. */
+EFI_STATUS NebTpmGetBootFailureCount(uint32_t *failure_count);
+EFI_STATUS NebTpmRecordBootAttempt(void);
+EFI_STATUS NebTpmRecordBootSuccess(void);
+
 /* Each signed artifact family has its own monotonic TPM NV counter. */
 EFI_STATUS NebTpmEnforceSecurityVersion(NEB_TPM_ARTIFACT artifact, uint16_t security_version);
 
