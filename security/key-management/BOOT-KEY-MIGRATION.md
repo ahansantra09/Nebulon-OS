@@ -45,6 +45,10 @@ The current firmware reads a fixed 64-byte key+salt payload from NV index `0x018
 5. Validate provisioning and recovery on a physical TPM with Secure Boot enabled. Record TPM vendor/firmware and PCR profile.
 6. Only after all preceding checks pass, revoke the old shared NBKM key and old signing keys, re-sign/re-encrypt release artifacts, and remove obsolete public anchors. Do not assume deleting a file removes historical copies from Git history.
 
+## Production custody
+
+Production key storage, operator controls, rotation, revocation, and offline-device limitations are specified in [PRODUCTION-KEY-OPERATIONS.md](PRODUCTION-KEY-OPERATIONS.md). That policy is part of this migration: production private keys must never be committed to Git or injected as ordinary build artifacts. The current checked-in development keys must be replaced through a controlled key ceremony before any production release.
+
 ## Explicit non-goals
 
 - This migration does not alter kernel or driver source.
