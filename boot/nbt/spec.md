@@ -124,7 +124,7 @@ Maximum string size: 4096 bytes.
 
 Field integrity is provided by the external 160-byte `NEB_SIG_BLOCK`
 trailer — the same mechanism and layout as `.nbm` (see
-`boot/nbm/spec.md` §2.2 and `boot/nbm/security/include/neb_verify.h`):
+`boot/nbm/spec.md` §2.2 and `security/crypto/verification/include/neb_verify.h`):
 
 - **`nbt-sign`** validates the file as a real NBT image (magic +
   `nbt_open`/`nbt_parse`/`nbt_validate` through libnbt.a), signs the
