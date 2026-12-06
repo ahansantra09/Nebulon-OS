@@ -77,6 +77,8 @@ HOST_CFLAGS := \
 -I$(ROOT)/boot/gnu-efi/inc \
 -I$(ROOT)/security/crypto/verification/include \
 -I$(ROOT)/security/crypto/encryption/include \
+-I$(ROOT)/boot/security/verification/include \
+-I$(ROOT)/boot/security/encryption/include \
 -I$(ROOT)/security/host/include/security \
 -I$(ROOT)/security/host/include/encryption \
 -I$(ROOT)/security/host/include/host
