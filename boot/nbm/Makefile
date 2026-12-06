@@ -366,7 +366,7 @@ NBM_SIGN_KEY  := $(ROOT)/security/key-management/security/nbm/keys/signing.priv.
 # delete them as intermediates after a build.
 .SECONDARY:
 
-all: dirs $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB) $(MKNBM) $(NBM_TOOL_BINS) modules
+all: dirs $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(MKNBM) $(NBM_TOOL_BINS) modules
 
 -include $(OBJ:.o=.d)
 -include $(MKNBM_OBJ:.o=.d)
@@ -444,12 +444,12 @@ $(LIB): $(OBJ)
 # implementation of the checksum, the canonical digest and the
 # Ed25519 signer.
 
-$(MKNBM): $(MKNBM_OBJ) $(SIGN_OBJ) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB)
+$(MKNBM): $(MKNBM_OBJ) $(SIGN_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(CC) \
 	$(MKNBM_OBJ) \
 	$(SIGN_OBJ) \
 	$(LIB) \
-	$(CRYPTO_LIB) $(BOOTSEC_LIB) \
+	$(BOOTSEC_LIB) $(CRYPTO_LIB) \
 	-o $@
 
 
@@ -575,12 +575,12 @@ $(BIN_DIR)/nbm-sign: $(NBM_SIGN_OBJ) $(KEYSEC_NBM_OBJ) $(NBMSIGN_COMMON) $(LIB)
 	-lcrypto \
 	-o $@
 
-$(BIN_DIR)/nbm-verify: $(NBM_VERIFY_OBJ) $(NBMVERIFY_COMMON) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB)
+$(BIN_DIR)/nbm-verify: $(NBM_VERIFY_OBJ) $(NBMVERIFY_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(CC) \
 	$(NBM_VERIFY_OBJ) \
 	$(NBMVERIFY_COMMON) \
 	$(LIB) \
-	$(CRYPTO_LIB) $(BOOTSEC_LIB) \
+	$(BOOTSEC_LIB) $(CRYPTO_LIB) \
 	-lcrypto \
 	-o $@
 
@@ -622,7 +622,7 @@ $(BIN_DIR)/nbm-device-package: $(NBM_DEVICE_PACKAGE_OBJ)
 MASTER_TEST_SRC := $(ROOT)/boot/nbm/tests/test_nbm.c
 MASTER_TEST_BIN := $(INSTALL_TESTS)/test_nbm
 
-$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB)
+$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(filter-out -MMD -MP,$(HOST_CFLAGS)) \
@@ -635,7 +635,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(C
 	$(SIGN_OBJ) \
 	$(TOOL_COMMON_OBJ) \
 	$(LIB) \
-	$(CRYPTO_LIB) $(BOOTSEC_LIB) \
+	$(BOOTSEC_LIB) $(CRYPTO_LIB) \
 	-lcrypto \
 	-o $@
 
@@ -676,9 +676,9 @@ $(OBJ_DIR)/%.elf: $(OBJ_DIR)/%.o $(OBJ_DIR)/uefi_wrap.o
 # (e.g. `make deploy` removes the .elf/.o files afterwards) instead of
 # skipping the whole chain and shipping a stale .nbm. The link inputs are
 # identical to the generic pattern rule above.
-$(OBJ_DIR)/Nebulon_OS.elf: $(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB) $(BOOTSEC_LIB)
+$(OBJ_DIR)/Nebulon_OS.elf: $(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) $(NBM_LINK_FLAGS) \
-		$(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB) $(BOOTSEC_LIB) \
+		$(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(BOOTSEC_LIB) $(CRYPTO_LIB) \
 		-o $@
 
 $(OBJ_DIR)/libc_shim.o: $(ROOT)/boot/nbm/libc_shim.c
@@ -691,10 +691,10 @@ $(OBJ_DIR)/libc_shim.o: $(ROOT)/boot/nbm/libc_shim.c
 # i.e. verify modules with the wrong trust anchor. It now links the
 # shared libnebcrypto.a built by security/crypto, so there is no cross-module
 # ordering constraint and no staleness window.
-$(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(CRYPTO_LIB) $(BOOTSEC_LIB)
+$(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) $(NBM_LINK_FLAGS) \
 		$(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o \
-		$(CRYPTO_LIB) $(BOOTSEC_LIB) \
+		$(BOOTSEC_LIB) $(CRYPTO_LIB) \
 		-o $@
 
 $(BIN_DIR)/%.nbm: $(OBJ_DIR)/%.elf $(MKNBM)
@@ -804,8 +804,8 @@ $(OBJ_DIR)/tools/nbm-device-package/src/main.o: $(TOOLS_DIR)/nbm-device-package/
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_package -I$(TOOLS_DIR)/nbm-device-package/include -c $< -o $@
 
-$(UNIFIED_TOOL): $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB) $(TOOLS_DIR)/nbm/main.c
-	$(CC) $(TOOLS_DIR)/nbm/main.c $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(CRYPTO_LIB) $(BOOTSEC_LIB) -lcrypto -o $@
+$(UNIFIED_TOOL): $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbm/main.c
+	$(CC) $(TOOLS_DIR)/nbm/main.c $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
 all: $(UNIFIED_TOOL)
 

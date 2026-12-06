@@ -252,13 +252,13 @@ $(TRANSFERER_OBJ): $(TRANSFERER_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 
-$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(CRYPTO_LIB) $(BOOTSEC_LIB)
+$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
 		-T$(GNU_EFI_DIR)/gnuefi/elf_x86_64_efi.lds \
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
-		$(TRANSFERER_OBJ) $(TPM_OBJ) $(CRYPTO_LIB) $(BOOTSEC_LIB) \
+		$(TRANSFERER_OBJ) $(TPM_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB) \
 		-o $@ -lgnuefi -lefi
 
 
@@ -333,10 +333,10 @@ $(NVTX_LIB): $(NVTX_RUNTIME_OBJ)
 NEBULOADER_OBJS := $(BOOT_OBJ) $(NBT_OBJ) $(NBM_OBJ) $(TPM_OBJ) $(NCFG_OBJ) \
                    $(NCFG_LDR_OBJ) $(NVTX_OBJ) $(NBA_OBJ) $(INFLATE_OBJ)
 
-# $(CRYPTO_LIB) $(BOOTSEC_LIB) is listed last on purpose: libnbm.a references the
+# $(BOOTSEC_LIB) $(CRYPTO_LIB) is listed last on purpose: libnbm.a references the
 # ed25519/SHA symbols, so an archive providing them must be scanned
 # after libnbm.a or those members will not be pulled in.
-$(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK) $(CRYPTO_LIB) $(BOOTSEC_LIB)
+$(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
@@ -344,7 +344,7 @@ $(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB)
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
 		$(NEBULOADER_OBJS) \
 		$(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK) \
-		$(CRYPTO_LIB) $(BOOTSEC_LIB) \
+		$(BOOTSEC_LIB) $(CRYPTO_LIB) \
 		-o $@ -lgnuefi -lefi
 
 
