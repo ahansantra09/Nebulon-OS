@@ -447,9 +447,6 @@ NbmLoadModule(
             FreePool(ImageBuffer);
             return EFI_SECURITY_VIOLATION;
         }
-            FreePool(ImageBuffer);
-            return EFI_SECURITY_VIOLATION;
-        }
 
         if (encrypted_size < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
             encrypted_size > UINT32_MAX) {
