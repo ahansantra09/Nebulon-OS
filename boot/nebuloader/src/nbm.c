@@ -467,23 +467,19 @@ NbmLoadModule(
             return EFI_SECURITY_VIOLATION;
         }
         /*
-         * Measure only after both AEAD decryption and Ed25519
-         * verification. A missing TCG2 protocol is reported but does
-         * not break legacy firmware until measured-boot policy is
-         * explicitly provisioned as mandatory.
+         * Measured boot is mandatory for executable NBM payloads.
+         * A missing TCG2 protocol or failed PCR extension is a security
+         * failure: do not execute an image that cannot be measured.
          */
         {
             EFI_STATUS tpm_status = NebTpmMeasureVerifiedImage(
                 ImageBuffer, ImageSize, "Nebulon: verified NBM image");
-            if (EFI_ERROR(tpm_status) && tpm_status != EFI_NOT_FOUND) {
-                DBG_PUTS("[NBLD] TPM measurement failed\n");
+            if (EFI_ERROR(tpm_status)) {
+                DBG_PUTS("[NBLD] mandatory TPM PCR4 measurement failed\n");
                 FreePool(ImageBuffer);
                 return EFI_SECURITY_VIOLATION;
             }
-            if (!EFI_ERROR(tpm_status))
-                DBG_PUTS("[NBLD] TPM PCR4 measurement extended\n");
-            else
-                DBG_PUTS("[NBLD] TPM2 TCG2 protocol unavailable\n");
+            DBG_PUTS("[NBLD] TPM PCR4 measurement extended\n");
         }
     }
 

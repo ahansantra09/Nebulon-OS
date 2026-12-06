@@ -160,6 +160,7 @@ The current main tip subsequently received a signature-refresh commit. The evide
 - [x] Correct the Nebuloader local deploy target to require an Authenticode-signed Stage-2 input, a dedicated Stage-2 signing key distinct from the NBM key, and an encryption key; it packages Stage-2 before deployment and refuses unsafe implicit/plaintext deployment.
 - [x] Bind the fixed NBEN v2 header as GCM AAD; full QEMU boot passed in CI run [#215](https://github.com/ahansantra09/Nebulon-OS/actions/runs/47609688495).
 - [ ] Add a boot-time corrupted-NBM image test that proves rejection before execution.
+- [x] Make NBM PCR4 measurement mandatory: missing TCG2 or a failed extension now blocks module execution (QEMU regression pending).
 
 ### B. TPM, rollback and recovery
 
