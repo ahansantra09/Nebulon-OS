@@ -15,6 +15,8 @@ This document tracks the actual `main` implementation. It distinguishes developm
 ### Still incomplete
 
 - NBKM v1 remains a shared development encryption-key input. The provisioning script copies the same master key and salt into each target TPM NV index. PCR 7 policy protects access, but this is **not device-unique encryption**.
+- A first device-identity provisioning utility now exists at `security/key-management/encryption/nbm/provision-device-wrapping-key.sh`. It creates a TPM-resident RSA-3072 decrypt key, persists it at configurable TPM handles, and exports only the public key plus a public device-key ID. CI now provisions two independent swtpm instances and checks that their public identities differ.
+- This is only the device-key generation/export milestone. The key is not yet PCR-policy restricted, no NBDE package envelope or RSA-OAEP wrapping packager exists yet, and the bootloader cannot unwrap this key. Do not use the generated identity to claim device-bound payload encryption.
 - The device-specific public-key envelope and TPM private-key unwrap protocol are not implemented. Do not reinterpret the existing 64-byte TPM NV payload or silently change the NBEN v2 layout.
 - The mutable `Boot.fail` value is stored in the mutable NCFG region. Its signature exclusion allows legitimate updates, but the value is not independently authenticated or replay-protected by TPM state. A hostile party with disk-write access can tamper with or replay it. TPM-backed recovery state remains required.
 - The dedicated Stage-2 development key and other development signing keys remain in the private development repository. They are not production credentials and must not be used for a production release.
@@ -37,8 +39,8 @@ A verifier must select exactly one trust anchor for the artifact type being chec
 
 Do not replace the shared NBKM key with another shared secret, and do not compile an AES key into any boot binary.
 
-1. During installation, the target TPM generates a non-exportable device wrapping key (RSA-3072 with OAEP-SHA-256, or an equivalently supported TPM 2.0 asymmetric decrypt key). The private part remains in that TPM.
-2. The installer exports only the TPM public key and a non-secret device/key identifier.
+1. **Prototype implemented:** during installation, `provision-device-wrapping-key.sh` generates a non-exportable RSA-3072 TPM decrypt key. The private part remains in that TPM; only the public PEM and a SHA-256-derived device key ID are exported. CI checks uniqueness across two independent swtpm instances. PCR authorization policy and physical-TPM validation are still pending.
+2. **Prototype implemented:** the provisioning utility exports only the TPM public key and a non-secret device/key identifier. The installer/package workflow does not yet consume them.
 3. The release packager generates a fresh random 256-bit data-encryption key (DEK) and 256-bit salt for each installation image or device-specific package set.
 4. The packager encrypts Stage-2 and NBM payloads with AES-256-GCM/HKDF and wraps the DEK to that device's TPM public key. The wrapped DEK and key identifier are carried in a versioned envelope alongside the encrypted payload.
 5. At boot, the transferer/loader asks the TPM to unwrap the DEK using the non-exportable private key. The TPM key must be policy-bound to the approved PCR state. No plaintext fallback is allowed.
@@ -49,7 +51,7 @@ The current firmware reads a fixed 64-byte key+salt payload from NV index `0x018
 ## Safe migration order
 
 1. **Completed in development:** dedicated Stage-2 public trust anchor and signing path are present and separate from NBM. Production custody and rotation are still pending.
-2. **Next implementation block:** add the versioned device-key envelope and TPM unwrap path. Keep NBKM v1 isolated as a development/test compatibility path; never make it a production fallback.
+2. **In progress:** device wrapping identity generation and independent-vTPM uniqueness test are implemented. Next add the versioned device-key envelope and host packager that wraps a fresh DEK using RSA-OAEP-SHA-256. Then implement TPM private-key unwrap and bootloader integration. Keep NBKM v1 isolated as a development/test compatibility path; never make it a production fallback.
 3. Add vTPM negative tests: wrong TPM identity, missing wrapping object, PCR 7 mismatch, malformed envelope, altered metadata, invalid GCM tag, wrong artifact type, rollback, provisioning interruption and recovery boot.
 4. Run clean builds, format tests, QEMU/OVMF Secure Boot, swtpm integration, recovery cold reboot and 25 GiB image packaging against the exact current `main` commit.
 5. Validate provisioning and recovery on a physical TPM with Secure Boot enabled. Record TPM vendor/firmware and PCR profile.
