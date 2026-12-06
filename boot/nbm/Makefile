@@ -276,7 +276,7 @@ MKNBM_OBJ := $(patsubst $(TOOLS_DIR)/mknbm/%.c,$(OBJ_DIR)/tools/mknbm/%.o,$(MKNB
 # key helpers) lives in tools/common and is compiled directly into
 # each binary - no intermediate archives anywhere in the link.
 
-NBM_TOOL_NAMES := nbm-sign nbm-verify nbm-encrypt nbm-decrypt
+NBM_TOOL_NAMES := nbm-sign nbm-verify nbm-encrypt nbm-decrypt nbm-device-package
 
 NBM_SIGN_SRC   := $(wildcard $(TOOLS_DIR)/nbm-sign/src/*.c)
 NBM_VERIFY_SRC := $(wildcard $(TOOLS_DIR)/nbm-verify/src/*.c)
@@ -287,8 +287,9 @@ NBM_SIGN_OBJ   := $(patsubst $(TOOLS_DIR)/nbm-sign/src/%.c,$(OBJ_DIR)/tools/nbm-
 NBM_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/nbm-verify/src/%.c,$(OBJ_DIR)/tools/nbm-verify/src/%.o,$(NBM_VERIFY_SRC))
 NBM_ENC_OBJ    := $(patsubst $(TOOLS_DIR)/nbm-encrypt/src/%.c,$(OBJ_DIR)/tools/nbm-encrypt/src/%.o,$(NBM_ENC_SRC))
 NBM_DEC_OBJ    := $(patsubst $(TOOLS_DIR)/nbm-decrypt/src/%.c,$(OBJ_DIR)/tools/nbm-decrypt/src/%.o,$(NBM_DEC_SRC))
+NBM_DEVICE_PACKAGE_OBJ := $(OBJ_DIR)/tools/nbm-device-package/src/main.o
 
-NBM_TOOL_OBJ := $(NBM_SIGN_OBJ) $(NBM_VERIFY_OBJ) $(NBM_ENC_OBJ) $(NBM_DEC_OBJ)
+NBM_TOOL_OBJ := $(NBM_SIGN_OBJ) $(NBM_VERIFY_OBJ) $(NBM_ENC_OBJ) $(NBM_DEC_OBJ) $(NBM_DEVICE_PACKAGE_OBJ)
 
 
 
@@ -585,6 +586,14 @@ $(OBJ_DIR)/tools/nbm-decrypt/src/%.o: $(TOOLS_DIR)/nbm-decrypt/src/%.c
 	-c $< \
 	-o $@
 
+$(OBJ_DIR)/tools/nbm-device-package/src/main.o: $(TOOLS_DIR)/nbm-device-package/src/main.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-c $< \
+	-o $@
+
+
 
 
 # ============================================================
@@ -665,6 +674,13 @@ $(BIN_DIR)/nbm-decrypt: $(NBM_DEC_OBJ) $(NBMDEC_COMMON)
 	$(NBMDEC_COMMON) \
 	-lcrypto \
 	-o $@
+
+$(BIN_DIR)/nbm-device-package: $(NBM_DEVICE_PACKAGE_OBJ)
+	$(CC) \
+	$(NBM_DEVICE_PACKAGE_OBJ) \
+	-lcrypto \
+	-o $@
+
 
 
 
