@@ -20,7 +20,10 @@
 #define TPM_CC_FLUSH_CONTEXT 0x00000165U
 #define TPM_RH_NULL        0x40000007U
 #define NEB_TPM_KEY_NV_INDEX 0x01800001U
-#define NEB_TPM_ROLLBACK_NV_INDEX 0x01800002U
+#define NEB_TPM_ROLLBACK_STAGE2_NV_INDEX 0x01800003U
+#define NEB_TPM_ROLLBACK_NBT_NV_INDEX    0x01800004U
+#define NEB_TPM_ROLLBACK_NCFG_NV_INDEX   0x01800005U
+#define NEB_TPM_ROLLBACK_NBA_NV_INDEX    0x01800006U
 #define NEB_TPM_MASTER_KEY_SIZE 32U
 #define NEB_TPM_SALT_SIZE       32U
 #define NEB_TPM_NV_DATA_SIZE    (NEB_TPM_MASTER_KEY_SIZE + NEB_TPM_SALT_SIZE)
@@ -375,6 +378,7 @@ static EFI_STATUS
 neb_tpm_nv_read_rollback_counter(
     NEB_TCG2_PROTOCOL *tcg2,
     uint32_t session_handle,
+    uint32_t nv_index,
     uint64_t *counter)
 {
     uint8_t command[35];
@@ -391,8 +395,8 @@ neb_tpm_nv_read_rollback_counter(
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
     neb_put32(command, &offset, TPM_CC_NV_READ);
-    neb_put32(command, &offset, NEB_TPM_ROLLBACK_NV_INDEX);
-    neb_put32(command, &offset, NEB_TPM_ROLLBACK_NV_INDEX);
+    neb_put32(command, &offset, nv_index);
+    neb_put32(command, &offset, nv_index);
     neb_put32(command, &offset, 9);
     neb_put32(command, &offset, session_handle);
     neb_put16(command, &offset, 0);
@@ -425,7 +429,8 @@ neb_tpm_nv_read_rollback_counter(
 static EFI_STATUS
 neb_tpm_nv_increment_rollback_counter(
     NEB_TCG2_PROTOCOL *tcg2,
-    uint32_t session_handle)
+    uint32_t session_handle,
+    uint32_t nv_index)
 {
     uint8_t command[31];
     uint8_t response[32];
@@ -435,7 +440,7 @@ neb_tpm_nv_increment_rollback_counter(
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
     neb_put32(command, &offset, TPM_CC_NV_INCREMENT);
-    neb_put32(command, &offset, NEB_TPM_ROLLBACK_NV_INDEX);
+    neb_put32(command, &offset, nv_index);
     neb_put32(command, &offset, NEB_TPM_ROLLBACK_NV_INDEX);
     neb_put32(command, &offset, 9);
     neb_put32(command, &offset, session_handle);
@@ -527,12 +532,22 @@ NebTpmReadEncryptionKey(
 
 
 EFI_STATUS
-NebTpmEnforceSecurityVersion(uint16_t security_version)
+NebTpmEnforceSecurityVersion(NEB_TPM_ARTIFACT artifact, uint16_t security_version)
 {
     EFI_STATUS status;
     NEB_TCG2_PROTOCOL *tcg2 = NULL;
     uint32_t session_handle = 0;
     uint64_t current_version = 0;
+    uint32_t counter_index;
+
+    switch (artifact) {
+        case NEB_TPM_ARTIFACT_STAGE2: counter_index = NEB_TPM_ROLLBACK_STAGE2_NV_INDEX; break;
+        case NEB_TPM_ARTIFACT_NBM:    counter_index = NEB_TPM_ROLLBACK_NV_INDEX; break;
+        case NEB_TPM_ARTIFACT_NBT:    counter_index = NEB_TPM_ROLLBACK_NBT_NV_INDEX; break;
+        case NEB_TPM_ARTIFACT_NCFG:   counter_index = NEB_TPM_ROLLBACK_NCFG_NV_INDEX; break;
+        case NEB_TPM_ARTIFACT_NBA:    counter_index = NEB_TPM_ROLLBACK_NBA_NV_INDEX; break;
+        default: return EFI_INVALID_PARAMETER;
+    }
 
     if(security_version == 0)
         return EFI_SECURITY_VIOLATION;
@@ -551,7 +566,7 @@ NebTpmEnforceSecurityVersion(uint16_t security_version)
     status = neb_tpm_policy_pcr7(tcg2, session_handle);
     if(!EFI_ERROR(status))
         status = neb_tpm_nv_read_rollback_counter(
-            tcg2, session_handle, &current_version);
+            tcg2, session_handle, counter_index, &current_version);
 
     if(!EFI_ERROR(status) && current_version > security_version) {
         TPM_DBG_PUTS("[TPM] anti-rollback rejected signed version ");
@@ -563,7 +578,7 @@ NebTpmEnforceSecurityVersion(uint16_t security_version)
     }
 
     while(!EFI_ERROR(status) && current_version < security_version) {
-        status = neb_tpm_nv_increment_rollback_counter(tcg2, session_handle);
+        status = neb_tpm_nv_increment_rollback_counter(tcg2, session_handle, counter_index);
         if(!EFI_ERROR(status))
             current_version++;
     }

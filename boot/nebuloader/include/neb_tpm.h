@@ -10,7 +10,16 @@
  * No software/embedded fallback is permitted.
  */
 EFI_STATUS NebTpmReadEncryptionKey(uint8_t key[32], uint8_t salt[32]);
-EFI_STATUS NebTpmEnforceSecurityVersion(uint16_t security_version);
+typedef enum {
+    NEB_TPM_ARTIFACT_STAGE2 = 1,
+    NEB_TPM_ARTIFACT_NBM = 2,
+    NEB_TPM_ARTIFACT_NBT = 3,
+    NEB_TPM_ARTIFACT_NCFG = 4,
+    NEB_TPM_ARTIFACT_NBA = 5
+} NEB_TPM_ARTIFACT;
+
+/* Each signed artifact family has its own monotonic TPM NV counter. */
+EFI_STATUS NebTpmEnforceSecurityVersion(NEB_TPM_ARTIFACT artifact, uint16_t security_version);
 
 /*
  * Measure an already-authenticated image into TPM PCR 4 using the

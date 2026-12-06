@@ -461,6 +461,7 @@ NbmLoadModule(
         }
         DBG_PUTS("[NBLD] NBM signature verified\n");
         Status = NebTpmEnforceSecurityVersion(
+            NEB_TPM_ARTIFACT_NBM,
             neb_verify_security_version((const uint8_t *)ImageBuffer, ImageSize));
         if (EFI_ERROR(Status)) {
             FreePool(ImageBuffer);

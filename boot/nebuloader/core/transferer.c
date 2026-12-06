@@ -330,6 +330,7 @@ efi_main(
     }
 
     Status = NebTpmEnforceSecurityVersion(
+        NEB_TPM_ARTIFACT_STAGE2,
         neb_verify_security_version((const uint8_t *)plain_data, plain_size));
     if (EFI_ERROR(Status)) {
         neb_serial_puts("[NBLD] anti-rollback rejected Stage-2 image\n");
