@@ -619,3 +619,7 @@ install: all
 	@echo "Installing unified NBA tool..."
 	install -m 0755 $(UNIFIED_TOOL) $(INSTALL_TOOLS)/nba
 	@echo "NBA install complete."
+
+# Extra private key-generation header for the unified NBA signer.
+$(OBJ_DIR)/tools/nba-sign/src/nba_sign.o: $(TOOLS_DIR)/nba-sign/src/nba_sign.c $(TOOLS_DIR)/nba/../nba/Makefile
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_sign -I$(TOOLS_DIR)/nba-sign/include -I$(KEYSEC_NBA_DIR)/tools -c $< -o $@
