@@ -26,7 +26,7 @@
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 
 
-# The recursion rule for boot/nbm's libnbmcrypto.a lives between the
+# The recursion rule for boot/nbm's libnebcrypto.a lives between the
 # variable blocks below, so name the default goal explicitly instead
 # of relying on rule order.
 .DEFAULT_GOAL := all
@@ -176,29 +176,22 @@ $(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o
 
 
 # ============================================================
-# Freestanding boot-chain crypto (libnbmcrypto.a, from boot/nbm)
+# Shared boot crypto is owned by security/crypto.
 # ============================================================
-#
-# The bootloader's verifier neb_verify_ncfg() - including the embedded
-# NCFG_TRUSTED_PUBKEY - lives in the one archive boot/nbm builds.
-# ncfg-verify links it so its default check IS the routine
-# nebuloader runs; the master test links it for the same reason.
-# Recurse only when a crypto source/header or the nbm Makefile
-# actually changes.
 
-CRYPTO_SRC_DIR := $(ROOT)/boot/nbm
-CRYPTO_LIB     := $(CRYPTO_SRC_DIR)/build/lib/libnbmcrypto.a
-
+CRYPTO_SRC_DIR := $(ROOT)/security/crypto
+CRYPTO_LIB := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
 CRYPTO_DEPS := \
-$(wildcard $(ROOT)/security/crypto/verification/src/*.c) \
-$(wildcard $(ROOT)/security/crypto/verification/src/*.h) \
-$(wildcard $(ROOT)/security/crypto/verification/include/*.h) \
+$(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.c) \
+$(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.h) \
+$(wildcard $(CRYPTO_SRC_DIR)/verification/include/*.h) \
+$(wildcard $(CRYPTO_SRC_DIR)/encryption/src/*.c) \
+$(wildcard $(CRYPTO_SRC_DIR)/encryption/src/*.h) \
+$(wildcard $(CRYPTO_SRC_DIR)/encryption/include/*.h) \
 $(CRYPTO_SRC_DIR)/Makefile
 
 $(CRYPTO_LIB): $(CRYPTO_DEPS)
-	$(MAKE) -C $(CRYPTO_SRC_DIR) libnbmcrypto
-
-
+	$(MAKE) -C $(CRYPTO_SRC_DIR) all
 
 # ============================================================
 # Output
@@ -370,7 +363,7 @@ $(OBJ_DIR)/keymgmt/security/common/%.o: $(KEYSEC_COMMON_DIR)/tools/%.c
 # the loader share one implementation of the parser/validator.
 # ncfg-sign additionally links libncfg.a (structural gate + CRC
 # refresh before signing) plus the keygen objects; ncfg-verify links
-# libnbmcrypto.a so its default check IS the bootloader's verifier.
+# libnebcrypto.a so its default check IS the bootloader's verifier.
 
 $(MKNCFG): $(MKNCFG_OBJ) $(LIB)
 	$(CC) \
@@ -514,7 +507,7 @@ config: $(NCFG_FILE)
 # signature block, so the configuration must be (re)signed after the
 # last edit and before deployment.  `all` is a prerequisite so the
 # signer (and, through verify, the verifier that links
-# libnbmcrypto.a) is always rebuilt when the boot-chain verifier or
+# libnebcrypto.a) is always rebuilt when the boot-chain verifier or
 # the keys change.
 
 sign: all config
