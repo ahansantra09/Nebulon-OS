@@ -308,6 +308,7 @@ efi_main(
     }
     if (dec_rc != NEB_ENC_OK || bytes_written != plain_size32)
     {
+        neb_serial_puts("[NBLD] Stage-2 decrypt/authentication failed\n");
         FreePool(plain_buf);
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
@@ -323,6 +324,7 @@ efi_main(
 
     if (vrc != NEB_VERIFY_OK)
     {
+        neb_serial_puts("[NBLD] Stage-2 signature verification failed\n");
         FreePool(plain_data);
         return EFI_SECURITY_VIOLATION;
     }
