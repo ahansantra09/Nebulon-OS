@@ -15,6 +15,11 @@ static int dispatch(const char *name, int argc, char **argv)
     else if (strcmp(name, "nba-view") == 0) return nba_cmd_view(argc, argv);
     else if (strcmp(name, "nba-sign") == 0) return nba_cmd_sign(argc, argv);
     else if (strcmp(name, "nba-verify") == 0) return nba_cmd_verify(argc, argv);
+    else if (strcmp(name, "build") == 0) return nba_cmd_build(argc, argv);
+    else if (strcmp(name, "generate") == 0) return nba_cmd_generate(argc, argv);
+    else if (strcmp(name, "view") == 0) return nba_cmd_view(argc, argv);
+    else if (strcmp(name, "sign") == 0) return nba_cmd_sign(argc, argv);
+    else if (strcmp(name, "verify") == 0) return nba_cmd_verify(argc, argv);
     return -1;
 }
 

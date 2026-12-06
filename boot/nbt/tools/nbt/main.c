@@ -11,6 +11,9 @@ static int dispatch(const char *name, int argc, char **argv)
     if (strcmp(name, "mknbt") == 0) return nbt_cmd_create(argc, argv);
     else if (strcmp(name, "nbt-sign") == 0) return nbt_cmd_sign(argc, argv);
     else if (strcmp(name, "nbt-verify") == 0) return nbt_cmd_verify(argc, argv);
+    else if (strcmp(name, "create") == 0) return nbt_cmd_create(argc, argv);
+    else if (strcmp(name, "sign") == 0) return nbt_cmd_sign(argc, argv);
+    else if (strcmp(name, "verify") == 0) return nbt_cmd_verify(argc, argv);
     return -1;
 }
 

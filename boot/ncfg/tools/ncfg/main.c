@@ -15,6 +15,11 @@ static int dispatch(const char *name, int argc, char **argv)
     else if (strcmp(name, "ncfg-view") == 0) return ncfg_cmd_view(argc, argv);
     else if (strcmp(name, "ncfg-sign") == 0) return ncfg_cmd_sign(argc, argv);
     else if (strcmp(name, "ncfg-verify") == 0) return ncfg_cmd_verify(argc, argv);
+    else if (strcmp(name, "build") == 0) return ncfg_cmd_build(argc, argv);
+    else if (strcmp(name, "edit") == 0) return ncfg_cmd_edit(argc, argv);
+    else if (strcmp(name, "view") == 0) return ncfg_cmd_view(argc, argv);
+    else if (strcmp(name, "sign") == 0) return ncfg_cmd_sign(argc, argv);
+    else if (strcmp(name, "verify") == 0) return ncfg_cmd_verify(argc, argv);
     return -1;
 }
 

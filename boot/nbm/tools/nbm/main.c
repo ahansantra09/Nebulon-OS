@@ -17,6 +17,12 @@ static int dispatch(const char *name, int argc, char **argv)
     else if (strcmp(name, "nbm-encrypt") == 0) return nbm_cmd_encrypt(argc, argv);
     else if (strcmp(name, "nbm-decrypt") == 0) return nbm_cmd_decrypt(argc, argv);
     else if (strcmp(name, "nbm-device-package") == 0) return nbm_cmd_package(argc, argv);
+    else if (strcmp(name, "build") == 0) return nbm_cmd_build(argc, argv);
+    else if (strcmp(name, "sign") == 0) return nbm_cmd_sign(argc, argv);
+    else if (strcmp(name, "verify") == 0) return nbm_cmd_verify(argc, argv);
+    else if (strcmp(name, "encrypt") == 0) return nbm_cmd_encrypt(argc, argv);
+    else if (strcmp(name, "decrypt") == 0) return nbm_cmd_decrypt(argc, argv);
+    else if (strcmp(name, "package") == 0) return nbm_cmd_package(argc, argv);
     return -1;
 }
 
