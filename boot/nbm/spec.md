@@ -6,6 +6,10 @@
 
 ---
 
+
+
+> **Implementation alignment note (2026-12-06):** This file is the binary-format reference. Its older build/deploy examples and legacy path references are superseded by `boot/README.md`, `boot/Boot-flow.md`, `boot/guidelines.md` and `boot/SECURITY-HARDENING-PLAN.md`. Current key-management source is under `security/key-management/`; shared cryptographic source is under `security/crypto/`. NBM boot files are NBEN-encrypted at runtime and plaintext fallback is rejected. The local `deploy` target still copies plaintext NBMs and is not a valid secure deployment path; use the CI secure staging process until corrected.
+
 ## Preface
 
 This file is the **single authoritative specification** for everything under
@@ -48,7 +52,7 @@ This file is the **single authoritative specification** for everything under
 |---------|------|--------|
 | 1.1 | 2026-09 | Original `boot/nbm/spec.md` |
 | 1.0 / 7.0 / 1.0.0.0 | 2026-09 | Standalone security and encryption specs |
-| **2.3.1.2** | **2026-10-13** | Consolidated into this master spec. Format major bumped to **2**, minor to **3** (breaking on-disk change). `module_type` renumbered and stripped of `kernel`. Host tooling consolidated into five NBM-only tools under `boot/nbm/tools/` (`mknbm`, `nbm-sign`, `nbm-verify`, `nbm-encrypt`, `nbm-decrypt`); sign/encrypt removed from the bootloader (verify-only / decrypt-only), `libnbmsign.a` and the `security-host/` + `encryption/host/` trees eliminated. Key material and keygen code live under `boot/key-management/` (per file format), not under `boot/nbm/tools/`. |
+| **2.3.1.2** | **2026-10-13** | Consolidated into this master spec. Format major bumped to **2**, minor to **3** (breaking on-disk change). `module_type` renumbered and stripped of `kernel`. Host tooling consolidated into five NBM-only tools under `boot/nbm/tools/` (`mknbm`, `nbm-sign`, `nbm-verify`, `nbm-encrypt`, `nbm-decrypt`); sign/encrypt removed from the bootloader (verify-only / decrypt-only), `libnbmsign.a` and the `security-host/` + `encryption/host/` trees eliminated. Key material and keygen code live under `security/key-management/` (per file format), not under `boot/nbm/tools/`. |
 
 ---
 
@@ -707,7 +711,7 @@ version floor, revocation list) are explicit parameters of
 
 ## 2.10 Key Management
 
-On-disk keys live per file format under `boot/key-management/` (see
+On-disk keys live per file format under `security/key-management/` (see
 "Key material locations" below). Two runtime mechanisms bear on keys:
 
 ### Revocation
@@ -737,13 +741,13 @@ static const uint8_t TRUSTED_PUBKEY[32] = {
 
 | Purpose | Path |
 |---------|------|
-| Ed25519 private key | `boot/key-management/security/nbm/keys/signing.priv.pem` (mode 0600) |
-| Ed25519 public key | `boot/key-management/security/nbm/keys/signing.pub.pem` |
-| Encryption master key | `boot/key-management/encryption/nbm/keys/encryption.key` |
+| Ed25519 private key | `security/key-management/security/nbm/keys/signing.priv.pem` (mode 0600) |
+| Ed25519 public key | `security/key-management/security/nbm/keys/signing.pub.pem` |
+| Encryption master key | `security/key-management/encryption/nbm/keys/encryption.key` |
 
 Keys are organised by **file format**, not by tool or by individual
-file: `boot/key-management/security/nbm/` owns the one Ed25519 pair
-that signs *every* `.nbm`, `boot/key-management/encryption/nbm/` the
+file: `security/key-management/security/nbm/` owns the one Ed25519 pair
+that signs *every* `.nbm`, `security/key-management/encryption/nbm/` the
 one AES-256 master key that encrypts *every* `.nbm`. Each folder holds
 the key material in `keys/` and the code that generates it in `tools/`,
 which `nbm-sign -keygen` / `nbm-encrypt -keygen` link — so
@@ -751,7 +755,7 @@ which `nbm-sign -keygen` / `nbm-encrypt -keygen` link — so
 formats (`.ncfg`, …) get their own sibling folders when their
 tools gain key generation; `nbm` and `nbt` exist today (the `.nbt`
 pair lives in `security/nbt/`, keyed by format like everything
-else). See `boot/key-management/README.md`.
+else). See `security/key-management/README.md`.
 
 The Ed25519 public half must equal the bootloader's embedded `TRUSTED_PUBKEY`
 (`security/crypto/verification/src/neb_verify.c`); `make -C boot/nbm test` asserts this
@@ -1153,235 +1157,93 @@ make -C boot/nbm test   # master test suite (encryption round-trips included)
 
 ---
 
-# Part 4 — Build, Sign and Deploy
+# Part 4 — Build, Sign, Encrypt and Validate
 
-## 4.1 Boot Architecture
+This part replaces older operational instructions in this specification. Current source paths and commands were checked against the Makefiles and CI workflow on 2026-12-06.
 
-```
-Transferer (BOOTX64.EFI)          ← Root of trust, NOT signed
-  └─ nebuloader.efi               ← Signed (Ed25519, 160-byte sig block appended)
-       └─ nebulon.nbt (NBT)       ← Signed
-            └─ {GUID}.nbm (NBM)   ← Signed, optionally AES-256-GCM encrypted
-                 └─ nbkrnl.nkrn   ← Separate format (mknkrn) → drivers
-```
+## 4.1 Build order
 
-## 4.2 Key Files
+From the repository root:
 
-| Component | Source | Output |
-|-----------|--------|--------|
-| Transferer | `boot/nebuloader/core/transferer.c` | `boot/nebuloader/build/BOOTX64.EFI` |
-| Nebuloader | `boot/nebuloader/core/boot.c` + `src/nbm.c` | `boot/nebuloader/build/nebuloader.efi` |
-| NBT | `boot/nbt/` | `boot/nbt/build/nebulon.nbt` |
-| NBM modules | `boot/nbm/` | `boot/nbm/build/bin/*.nbm` |
-| Kernel | `kernel/nkrn/` | `kernel/nkrn/build/nbkrnl.nkrn` |
-| Ed25519 private key | `boot/key-management/security/nbm/keys/signing.priv.pem` | — |
-| Encryption master key | `boot/key-management/encryption/nbm/keys/encryption.key` | — |
-
-## 4.3 Build
-
-```bash
-# Nebuloader (builds transferer + nebuloader)
-make -C boot/nebuloader clean all
-
-# NBT
+```sh
+make -C boot/nbm clean all
 make -C boot/nbt clean all
-
-# NBM modules + every NBM host tool
-# (+ libnbm.a, libnbmcrypto.a, mknbm, nbm-sign, nbm-verify,
-#  nbm-encrypt, nbm-decrypt)
-make -C boot/nbm clean all
-
-# Kernel (separate format)
-make -C kernel/nkrn clean all
-```
-
-`boot/nbm` and `boot/nebuloader` are independent; build order does not
-matter. Nebuloader links `libnbmcrypto.a` for signature verification.
-
-## 4.4 Deploy (copy unsigned binaries to the disk image)
-
-```bash
-# Copies BOOTX64.EFI, nebuloader.efi, nebulon.nbt and .nbm files to the EFI partition
-make -C boot/nebuloader deploy
-
-# Deploy the kernel to the NXFS partition
-nxfs_tool copy-in vm/nebulon.img kernel/nkrn/build/nbkrnl.nkrn \
-    /Nebulon/System32/nbkrnl.nkrn 2099200
-```
-
-**Always detach loop devices between deploy and sign steps:**
-
-```bash
-sudo losetup -D
-```
-
-## 4.5 Sign (append Ed25519 signatures)
-
-Signing is NBM-only and done with `nbm-sign` (in place, or `-out <file>`).
-There is **no `make sign` target** and no other component may sign — the
-only signing code in the tree is `boot/nbm/tools/`.
-
-```bash
-# Sign the build-tree modules, then deploy as usual
-boot/nbm/build/bin/nbm-sign -in boot/nbm/build/bin/Nebulon_OS.nbm \
-    -key boot/key-management/security/nbm/keys/signing.priv.pem
-boot/nbm/build/bin/nbm-sign -in boot/nbm/build/bin/Recovery.nbm \
-    -key boot/key-management/security/nbm/keys/signing.priv.pem
-
-# Verify against the bootloader's embedded trust anchor
-boot/nbm/build/bin/nbm-verify boot/nbm/build/bin/Recovery.nbm
-```
-
-### Signing order (critical)
-
-1. **Build first** (`make -C boot/nbm all`)
-2. **Sign the `.nbm` files in the build tree** (`nbm-sign`, in place)
-3. **Deploy second** (`make -C boot/nebuloader deploy` + `make -C boot/nbm deploy`)
-4. **Detach loops**: `sudo losetup -D`
-
-Signing before deploying means the deployed bytes are the signed bytes; no
-mount-time rewrite of the EFI partition is needed. If files are modified on
-the partition instead, sign them there in place and detach loops between
-steps (`sudo losetup -D`).
-
-### What gets signed
-
-| File | Tool | Signed region |
-|------|------|---------------|
-| `{GUID}.nbm` (= `Nebulon_OS.nbm`) | `nbm-sign` | Full image `[0, image_size)` + 160-byte trailer |
-| `Recovery.nbm` | `nbm-sign` | Full image `[0, image_size)` + 160-byte trailer |
-
-`nebuloader.efi`, `nebulon.nbt`, `*.nvtx`, `*.ncfg` and `nbkrnl.nkrn` are
-deliberately **not** signable: `nbm-sign` rejects any input that is not a
-`.nbm`, and the loader only ever verifies `NEB_SIG_BLOCK` on `.nbm` images
-(`neb_verify_nbm()` in `nebuloader/src/nbm.c`).
-
-### What gets encrypted
-
-| File | Encrypted by | Status |
-|------|--------------|--------|
-| `.nbm` modules | `nbm-encrypt` → `<name>.nbm.enc` | Build-time available |
-| `nebuloader.efi` | — | **Not encryptable** (rejected by design) |
-| `nbkrnl.nkrn` | — | Not encrypted |
-| NBT / NCFG / NVTX | — | Not encrypted (rejected by design) |
-
-```bash
-boot/nbm/build/bin/nbm-encrypt -key boot/key-management/encryption/nbm/keys/encryption.key \
-    boot/nbm/build/bin/Recovery.nbm
-# or a whole tree:
-boot/nbm/build/bin/nbm-encrypt -key boot/key-management/encryption/nbm/keys/encryption.key \
-    -dir boot/nbm/build/bin/ -r
-```
-
-## 4.6 Full Workflow
-
-```bash
-cd /path/to/Nebulon-OS
-
-# 1. Clean and build everything (libs + bootloader + all NBM tools)
+make -C boot/ncfg clean all
+make -C boot/nba clean all
 make -C boot/nebuloader clean all
-make -C boot/nbm clean all
+```
 
-# 2. Sign the .nbm modules in the build tree
-boot/nbm/build/bin/nbm-sign -in boot/nbm/build/bin/Nebulon_OS.nbm \
-    -key boot/key-management/security/nbm/keys/signing.priv.pem
-boot/nbm/build/bin/nbm-sign -in boot/nbm/build/bin/Recovery.nbm \
-    -key boot/key-management/security/nbm/keys/signing.priv.pem
-boot/nbm/build/bin/nbm-verify boot/nbm/build/bin/Recovery.nbm   # must pass
+NBM builds the shared `libnbmcrypto.a` archive from `security/crypto/`; the format tools and Nebuloader consume it.
 
-# 3. Deploy signed binaries to disk
-sudo losetup -D
-make -C boot/nebuloader deploy
-make -C boot/nbm deploy
+## 4.2 Sign NBM modules
 
-# 4. (Optional) encrypt a module: writes <name>.nbm.enc
-boot/nbm/build/bin/nbm-encrypt -key boot/key-management/encryption/nbm/keys/encryption.key \
-    boot/nbm/build/bin/Recovery.nbm
+`sign-modules` signs and verifies both normal and recovery NBM build outputs:
 
-# 5. Deploy the kernel to NXFS
-sudo losetup -D
-nxfs_tool copy-in vm/nebulon.img kernel/nkrn/build/nbkrnl.nkrn \
-    /Nebulon/System32/nbkrnl.nkrn 2099200
+```sh
+make -C boot/nbm sign-modules
+```
 
-# 6. Run the test suite and clean up
+This target does **not** encrypt the files.
+
+## 4.3 Encrypt normal and recovery NBM files
+
+The UEFI loader requires NBEN containers and rejects plaintext NBM files:
+
+```sh
+boot/nbm/build/bin/nbm-encrypt \
+  -key security/key-management/encryption/nbm/keys/encryption.key \
+  boot/nbm/build/bin/Nebulon_OS.nbm \
+  /path/to/esp/EFI/NEBULON/manifest/{GUID}.nbm
+
+boot/nbm/build/bin/nbm-encrypt \
+  -key security/key-management/encryption/nbm/keys/encryption.key \
+  boot/nbm/build/bin/Recovery.nbm \
+  /path/to/esp/EFI/NEBULON/manifest/Recovery.nbm
+```
+
+The ESP filename may retain the `.nbm` extension; the NBEN header determines the on-disk representation.
+
+## 4.4 Package Stage-2
+
+Build the host packer:
+
+```sh
+make -C boot/nebuloader efi-pack
+```
+
+Usage:
+
+```sh
+boot/nebuloader/build/bin/efi-pack \
+  <authenticode-signed-nebuloader.efi> \
+  <output-NBEN-container> \
+  <nebuloader-ed25519-private-key.pem> \
+  <NBKM-encryption-key-file>
+```
+
+The packer appends the Nebulon Ed25519 signature and encrypts the signed PE image as an EFI-type NBEN container. The transferer decrypts, verifies the detached signature and passes the recovered PE to UEFI `LoadImage`.
+
+The current packer uses the NBM Ed25519 signing identity; a dedicated Stage-2 identity is not yet implemented.
+
+## 4.5 Local deploy targets are not secure
+
+The current `make -C boot/nbm deploy` target runs `sign-modules` but copies plaintext signed NBMs to the ESP. The current `make -C boot/nebuloader deploy` target copies the raw plaintext Stage-2 PE. Both outputs are rejected by the encrypted-only runtime.
+
+Do not use these convenience targets as a secure deployment path until they are fixed. The CI workflow explicitly encrypts both NBMs and packages Stage-2 through `efi-pack`.
+
+## 4.6 Test suites
+
+```sh
 make -C boot/nbm test
-sudo losetup -D
+make -C boot/nbt test
+make -C boot/ncfg test
+make -C boot/nba test
 ```
 
-## 4.7 Test in QEMU
+The full UEFI integration path is `.github/workflows/boot-qemu.yml`. It uses OVMF Secure Boot, swtpm, PCR7 key provisioning, a 25 GiB GPT image, QEMU boot-to-kernel checks, PCR readback and recovery cold reboot.
 
-```bash
-sudo losetup -D
-cp /usr/share/edk2/x64/OVMF_VARS.4m.fd /tmp/efivars.fd
-timeout 120 qemu-system-x86_64 \
-  -drive if=pflash,format=raw,readonly=on,file=vm/OVMF_CODE.fd \
-  -drive if=pflash,format=raw,file=/tmp/efivars.fd \
-  -drive format=raw,file=vm/nebulon.img,if=ide \
-  -machine q35 -m 512M -cpu qemu64 \
-  -serial stdio \
-  -display none -no-reboot -no-shutdown -d guest_errors
-```
+## 4.7 Disk image
 
-Expected output (the bootloader is silent; the kernel prints):
+The current workflow builds a sparse 25 GiB GPT image with a 512 MiB FAT32 EFI System Partition and the remaining usable space formatted as NXFS. It uploads the image as the `nebulon-system-25GiB` artifact only after a successful run.
 
-```
-Nebulon-OS Kernel v0.1.0
-  Driver subsystem initialized OK
-  Total drivers loaded: 24
-  Verify pass: 24  fail: 0
-[KERNEL] entering halt loop
-```
-
-## 4.8 Disk Image Layout
-
-| Partition | Type | Size | Contents |
-|-----------|------|------|----------|
-| 1 | EFI System (FAT32) | 1 GB | `EFI/BOOT/BOOTX64.EFI`, `EFI/NEBULON/` (nebuloader, NBT, NBM, NVTX) |
-| 2 | NXFS | 24 GB | `/Nebulon/System32/nbkrnl.nkrn` + driver data |
-
-## 4.9 Debug Mode
-
-```bash
-make -C boot/nebuloader BUILD_MODE=debug all
-```
-
-**Warning:** the `NBM_DBG_*` macros in `nbm.c` have a known infinite
-recursion bug when `NEBULON_DEBUG=1`. Do **not** use `BUILD_MODE=debug` for
-`nbm.c` — only for `transferer.c` and `boot.c`.
-
-## 4.10 Tool Summary
-
-The complete set of NBM security and encryption CLIs (built into
-`boot/nbm/build/bin/`, never installed elsewhere):
-
-| Tool | Built from | Binary |
-|------|-----------|--------|
-| `nbm-sign` | `boot/nbm/tools/nbm-sign/` | `boot/nbm/build/bin/nbm-sign` |
-| `nbm-verify` | `boot/nbm/tools/nbm-verify/` | `boot/nbm/build/bin/nbm-verify` |
-| `nbm-encrypt` | `boot/nbm/tools/nbm-encrypt/` | `boot/nbm/build/bin/nbm-encrypt` |
-| `nbm-decrypt` | `boot/nbm/tools/nbm-decrypt/` | `boot/nbm/build/bin/nbm-decrypt` |
-
-Shared host code (Ed25519/ECDSA, PEM keys, AES-256-GCM, file/key helpers)
-lives in `boot/nbm/tools/common/`; key material and the code that
-generates it live under `boot/key-management/` (§2.10), keyed by file
-format.
-
-Plus the in-tree builders and format tools: `mknbm`, `mknbt`, `mkncfg`,
-`mknkrn`, `mknbdrv`, `nvtx_builder`, `nvtx_extractor`, `ncfg-edit`,
-`ncfg-view`, `ncfg-sign`, `ncfg-verify`, `mknba`, `nba-gen`,
-`nba-view`, `nba-sign`, `nba-verify`, `nxfs_tool`. The old `test_signing`, `test_gov` and
-`test_encryption` binaries are gone — their checks run inside the single
-master suite `tests/test_nbm` (source: `boot/nbm/tests/test_nbm.c`).
-
-## 4.11 Test Suites
-
-| Suite | Command | Result |
-|-------|---------|--------|
-| NBM master (format + loader + signing + encryption + all tool binaries), source `boot/nbm/tests/test_nbm.c` → binary `tests/test_nbm` | `make -C boot/nbm test` | 107/107 |
-| NBT master (format + signing + all tool binaries), source `boot/nbt/tests/test_nbt.c` → binary `tests/test_nbt` | `make -C boot/nbt test` | 79/79 |
-| NCFG master (format + signing + all tool binaries), source `boot/ncfg/tests/test_ncfg.c` → binary `tests/test_ncfg` | `make -C boot/ncfg test` | 198/198 |
-| NBA master (format + signing + all tool binaries), source `boot/nba/tests/test_nba.c` → binary `tests/test_nba` | `make -C boot/nba test` | 216/216 |
-
----
-
-*End of NBM master specification — version 2.3.1.2.*
+The CI vTPM and temporary Secure Boot certificate are test facilities, not production trust anchors.
