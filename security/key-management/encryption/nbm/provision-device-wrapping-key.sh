@@ -21,7 +21,9 @@ done
 
 # Refuse to overwrite or evict existing identities. Replacing a device key is
 # a controlled rotation operation and must not happen implicitly.
-if tpm2_getcap handles-persistent 2>/dev/null | grep -Eiq "0x0*$(printf '%x' "$((PARENT_HANDLE))")|0x0*$(printf '%x' "$((WRAP_HANDLE))")"; then
+PERSISTENT_HANDLES="$(tpm2_getcap handles-persistent 2>/dev/null || true)"
+if grep -Fqi "$PARENT_HANDLE" <<<"$PERSISTENT_HANDLES" ||
+   grep -Fqi "$WRAP_HANDLE" <<<"$PERSISTENT_HANDLES"; then
   echo "A configured Nebulon persistent TPM handle already exists; refusing overwrite." >&2
   echo "Choose unused handles or perform a separately reviewed rotation." >&2
   exit 1
