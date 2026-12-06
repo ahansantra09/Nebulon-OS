@@ -19,7 +19,7 @@
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 
 
-# The recursion rule for boot/nbm's libnebcrypto.a lives between the
+# The recursion rule for security/crypto's libnebcrypto.a lives between the
 # variable blocks below, so name the default goal explicitly instead
 # of relying on rule order.
 .DEFAULT_GOAL := all
@@ -386,7 +386,7 @@ $(NBT_VERIFY): $(NBT_VERIFY_OBJ) $(NBTVERIFY_COMMON) $(CRYPTO_LIB)
 # ============================================================
 #
 # boot/nbt/tests/test_nbt.c is the one NBT test entry point.  It runs the
-# libnbt/libnbmcrypto checks in-process and then exercises the real
+# libnbt/libnebcrypto checks in-process and then exercises the real
 # tool binaries in boot/nbt/build/bin (mknbt, nbt-sign, nbt-verify)
 # as child processes, with positive and negative cases for each.
 # It replaces the old tools/test*.c runners.
