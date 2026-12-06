@@ -26,15 +26,11 @@
 #define NEB_TPM_NBKM_SIZE 114U
 #define NEB_TPM_RSA3072_SIZE 384U
 #define TPM_RH_NULL        0x40000007U
-#define NEB_TPM_KEY_NV_INDEX 0x01800001U
 #define NEB_TPM_ROLLBACK_NBM_NV_INDEX 0x01800002U
 #define NEB_TPM_ROLLBACK_STAGE2_NV_INDEX 0x01800003U
 #define NEB_TPM_ROLLBACK_NBT_NV_INDEX    0x01800004U
 #define NEB_TPM_ROLLBACK_NCFG_NV_INDEX   0x01800005U
 #define NEB_TPM_ROLLBACK_NBA_NV_INDEX    0x01800006U
-#define NEB_TPM_MASTER_KEY_SIZE 32U
-#define NEB_TPM_SALT_SIZE       32U
-#define NEB_TPM_NV_DATA_SIZE    (NEB_TPM_MASTER_KEY_SIZE + NEB_TPM_SALT_SIZE)
 
 #pragma pack(push, 1)
 typedef struct {
@@ -335,54 +331,6 @@ neb_tpm_policy_pcr7(
 }
 
 static EFI_STATUS
-neb_tpm_nv_read_key(
-    NEB_TCG2_PROTOCOL *tcg2,
-    uint32_t session_handle,
-    uint8_t material[NEB_TPM_NV_DATA_SIZE])
-{
-    uint8_t command[48];
-    uint8_t response[128];
-    UINTN offset = 0;
-    uint32_t response_size = sizeof(response);
-    uint32_t parameter_size;
-    uint16_t key_size;
-    EFI_STATUS status;
-
-    neb_put16(command, &offset, TPM_ST_SESSIONS);
-    neb_put32(command, &offset, 35);
-    neb_put32(command, &offset, TPM_CC_NV_READ);
-    neb_put32(command, &offset, NEB_TPM_KEY_NV_INDEX);
-    neb_put32(command, &offset, NEB_TPM_KEY_NV_INDEX);
-    neb_put32(command, &offset, 9);        /* authorizationSize */
-    neb_put32(command, &offset, session_handle);
-    neb_put16(command, &offset, 0);        /* nonce */
-    command[offset++] = 0x01;              /* continueSession */
-    neb_put16(command, &offset, 0);        /* hmac */
-    neb_put16(command, &offset, NEB_TPM_NV_DATA_SIZE);
-    neb_put16(command, &offset, 0);        /* offset */
-
-    status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
-                            response, &response_size);
-    if (EFI_ERROR(status))
-        return EFI_NOT_FOUND;
-
-    if (response_size < 16)
-        return EFI_DEVICE_ERROR;
-    parameter_size = neb_get32(response + 10);
-    if (parameter_size < 2U + NEB_TPM_NV_DATA_SIZE ||
-        response_size < 14U + parameter_size)
-        return EFI_DEVICE_ERROR;
-
-    key_size = neb_get16(response + 14);
-    if (key_size != NEB_TPM_NV_DATA_SIZE)
-        return EFI_SECURITY_VIOLATION;
-
-    memcpy(material, response + 16, NEB_TPM_NV_DATA_SIZE);
-    return EFI_SUCCESS;
-}
-
-
-static EFI_STATUS
 neb_tpm_nv_read_rollback_counter(
     NEB_TCG2_PROTOCOL *tcg2,
     uint32_t session_handle,
@@ -481,69 +429,6 @@ neb_tpm_flush_session(NEB_TCG2_PROTOCOL *tcg2, uint32_t session_handle)
     (void)neb_tpm_submit(tcg2, command, sizeof(command),
                          response, &response_size);
 }
-
-/*
- * Read the 32-byte master key followed by its 32-byte HKDF salt from
- * TPM NV index 0x01800001. The index must have POLICYREAD bound to
- * SHA-256 PCR 7. This is
- * intentionally fail-closed: there is no embedded-key or plaintext
- * fallback when the TPM, index, or PCR policy is unavailable.
- */
-EFI_STATUS
-NebTpmReadEncryptionKey(
-    uint8_t key[NEB_TPM_MASTER_KEY_SIZE],
-    uint8_t salt[NEB_TPM_SALT_SIZE])
-{
-    EFI_STATUS status;
-    NEB_TCG2_PROTOCOL *tcg2 = NULL;
-    uint32_t session_handle = 0;
-    uint8_t material[NEB_TPM_NV_DATA_SIZE];
-
-    if (key == NULL || salt == NULL)
-        return EFI_INVALID_PARAMETER;
-    neb_tpm_debug_init();
-    TPM_DBG_PUTS("[TPM] locate TCG2 protocol\n");
-    memset(key, 0, NEB_TPM_MASTER_KEY_SIZE);
-    memset(salt, 0, NEB_TPM_SALT_SIZE);
-    memset(material, 0, sizeof(material));
-
-    status = uefi_call_wrapper(
-        BS->LocateProtocol, 3,
-        &gNebTcg2ProtocolGuid, NULL, (VOID **)&tcg2
-    );
-    if (EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL) {
-        TPM_DBG_PUTS("[TPM] TCG2 protocol unavailable\n");
-        TPM_DBG_HEX(status);
-        TPM_DBG_PUTS("\n");
-        return EFI_NOT_FOUND;
-    }
-
-    TPM_DBG_PUTS("[TPM] starting PCR7 policy session\n");
-    status = neb_tpm_start_policy_session(tcg2, &session_handle);
-    if (EFI_ERROR(status))
-        return status;
-
-    TPM_DBG_PUTS("[TPM] applying PCR7 policy\n");
-    status = neb_tpm_policy_pcr7(tcg2, session_handle);
-    if (!EFI_ERROR(status)) {
-        TPM_DBG_PUTS("[TPM] reading protected NV key material\n");
-        status = neb_tpm_nv_read_key(tcg2, session_handle, material);
-    }
-    if (!EFI_ERROR(status)) {
-        memcpy(key, material, NEB_TPM_MASTER_KEY_SIZE);
-        memcpy(salt, material + NEB_TPM_MASTER_KEY_SIZE, NEB_TPM_SALT_SIZE);
-    }
-    memset(material, 0, sizeof(material));
-
-    neb_tpm_flush_session(tcg2, session_handle);
-    if (EFI_ERROR(status)) {
-        memset(key, 0, NEB_TPM_MASTER_KEY_SIZE);
-        memset(salt, 0, NEB_TPM_SALT_SIZE);
-    }
-
-    return status;
-}
-
 
 
 static EFI_STATUS
