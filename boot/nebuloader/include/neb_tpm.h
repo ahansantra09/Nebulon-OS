@@ -10,6 +10,14 @@
  * No software/embedded fallback is permitted.
  */
 EFI_STATUS NebTpmReadEncryptionKey(uint8_t key[32], uint8_t salt[32]);
+
+/* Unwrap one NBKM v1 keyfile using the device-resident RSA-3072 TPM key. */
+EFI_STATUS NebTpmUnwrapDeviceKey(
+    const uint8_t *wrapped_key,
+    uint16_t wrapped_size,
+    const uint8_t expected_device_id[16],
+    uint8_t nbkm_keyfile[114]
+);
 typedef enum {
     NEB_TPM_ARTIFACT_STAGE2 = 1,
     NEB_TPM_ARTIFACT_NBM = 2,
