@@ -141,7 +141,7 @@ int neb_enc_boot_decrypt(
 
         rc = gcm_decrypt_one_shot(
             file_key, header->nonce,
-            NULL, 0,  /* No AAD */
+            data, NEB_ENC_BOOT_HEADER_SIZE, /* Authenticate the complete NBEN header. */
             ciphertext, header->ciphertext_size,
             out, tag
         );

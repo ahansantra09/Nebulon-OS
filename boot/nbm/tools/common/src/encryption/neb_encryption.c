@@ -233,6 +233,8 @@ neb_enc_encrypt_buffer(
     memcpy(hdr->key_id, ctx->key_id, 8);
     memcpy(hdr->nonce, nonce, sizeof(nonce));
     hdr->plaintext_size = (uint32_t)plaintext_size;
+    /* GCM preserves length; authenticate the final length in the header. */
+    hdr->ciphertext_size = (uint32_t)plaintext_size;
     hdr->tag_size = NEB_ENC_TAG_SIZE;
     hdr->file_type = file_type;
     hdr->flags = flags;
@@ -263,10 +265,17 @@ neb_enc_encrypt_buffer(
         return -1;
     }
 
-    /* AAD: header (minus tag which will be appended) */
+    /* Authenticate the complete fixed-size header as GCM AAD. */
     uint8_t *ciphertext_out = out + NEB_ENC_HEADER_SIZE;
     int ciphertext_len = 0;
     int len = 0;
+
+    if (EVP_EncryptUpdate(cipher_ctx, NULL, &len,
+                          (const uint8_t *)hdr, sizeof(*hdr)) != 1) {
+        EVP_CIPHER_CTX_free(cipher_ctx);
+        OPENSSL_cleanse(file_key, sizeof(file_key));
+        return -1;
+    }
 
     if (EVP_EncryptUpdate(cipher_ctx, ciphertext_out, &len,
                           plaintext, (int)plaintext_size) != 1) {
@@ -380,6 +389,13 @@ neb_enc_decrypt_buffer(
 
     int plaintext_len = 0;
     int len = 0;
+
+    if (EVP_DecryptUpdate(cipher_ctx, NULL, &len,
+                          (const uint8_t *)hdr, sizeof(*hdr)) != 1) {
+        EVP_CIPHER_CTX_free(cipher_ctx);
+        OPENSSL_cleanse(file_key, sizeof(file_key));
+        return -1;
+    }
 
     if (EVP_DecryptUpdate(cipher_ctx, out, &len,
                           enc_data, (int)hdr->ciphertext_size) != 1) {

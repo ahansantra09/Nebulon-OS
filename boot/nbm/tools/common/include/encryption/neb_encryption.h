@@ -29,7 +29,7 @@
 
 #define NEB_ENC_MAGIC               "NBEN"
 #define NEB_ENC_MAGIC_LE            0x4E45424E
-#define NEB_ENC_VERSION             1
+#define NEB_ENC_VERSION             2
 #define NEB_ENC_HEADER_SIZE         64
 #define NEB_ENC_NONCE_SIZE          12
 #define NEB_ENC_TAG_SIZE            16
