@@ -63,9 +63,7 @@ jobs:
             OUT="$TMP/device-$DEVICE"
             mkdir -p "$STATE"
             chmod 0700 "$STATE"
-            # Run setup as root so it can safely drop privileges to the CI user.
-            sudo swtpm_setup --runas root --tpm2 --tpmstate "dir=$STATE"
-            sudo chown -R "$(id -u):$(id -g)" "$STATE"
+            # swtpm_setup takes a plain directory path (unlike swtpm socket).\n            swtpm_setup --tpm2 --tpmstate "$STATE"
             swtpm socket --tpmstate "dir=$STATE" \
               --server "type=unixio,path=$SOCKET" \
               --ctrl "type=unixio,path=$SOCKET.ctrl" --tpm2 \
