@@ -39,6 +39,13 @@
 
 #include "debug.h"
 
+/* NBM ABI carries only the version; bind it explicitly to the NBM counter. */
+static EFI_STATUS
+nbm_tpm_enforce_security_version(uint16_t security_version)
+{
+    return NebTpmEnforceSecurityVersion(NEB_TPM_ARTIFACT_NBM, security_version);
+}
+
 #ifdef NEBULON_DEBUG
 
 static uint8_t io_inb(uint16_t port)
@@ -684,7 +691,7 @@ boot_nbm:
     Context->NvtxLog      = nvtx_log_shim;
     Context->NvtxLogFail  = nvtx_logfail_shim;
     Context->NvtxShutdown = NvtxShutdown;
-    Context->TpmEnforceSecurityVersion = NebTpmEnforceSecurityVersion;
+    Context->TpmEnforceSecurityVersion = nbm_tpm_enforce_security_version;
     Context->TpmMeasureVerifiedImage = NebTpmMeasureVerifiedImage;
 
     NvtxLog("BOOT0005", NVTX_SEVERITY_INFO, "NBM_", "boot", "nbm_exec",
