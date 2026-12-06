@@ -73,13 +73,13 @@ HOST_CFLAGS := \
 -MMD \
 -MP \
 -I$(ROOT)/boot/nbm/include \
--I$(TOOLS_DIR)/include \
+-I$(ROOT)/boot/nbm/tools/include \
 -I$(ROOT)/boot/gnu-efi/inc \
 -I$(ROOT)/security/crypto/verification/include \
 -I$(ROOT)/security/crypto/encryption/include \
--I$(HOST_COMMON_DIR)/include/security \
--I$(HOST_COMMON_DIR)/include/encryption \
--I$(HOST_COMMON_DIR)/include/host
+-I$(ROOT)/security/host/include/security \
+-I$(ROOT)/security/host/include/encryption \
+-I$(ROOT)/security/host/include/host
 
 
 
