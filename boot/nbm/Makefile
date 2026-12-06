@@ -810,7 +810,7 @@ NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
 
 
 deploy: sign-modules $(BIN_DIR)/nbm-encrypt
-	@set -euo pipefail; \
+	@set -eu; \
 	if [ ! -f "$(IMG)" ]; then echo "Error: disk image not found: $(IMG)"; exit 1; fi; \
 	if [ ! -f "$(KEYENC_NBM_DIR)/keys/encryption.key" ]; then echo "Error: development encryption key missing: $(KEYENC_NBM_DIR)/keys/encryption.key"; exit 1; fi; \
 	GUID=$$(($(NBT_TOOL) list "$(NBT_FILE)" 2>/dev/null | awk '/^ID/ { gsub(/[[:space:]]/, "", $3); print $3; exit }'); \
