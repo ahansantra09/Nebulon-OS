@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # Create a device-unique RSA-3072 DEK-wrapping identity inside the target TPM.
-# Only the public key leaves the TPM. This does NOT provision legacy NBKM
-# material and does not yet enable boot-time unwrapping (runtime migration is
-# a separate, versioned change).
+# Only the public key leaves the TPM. Nebuloader consumes this identity for
+# NBDE v1 and requires the PCR 7 policy created below before RSA unwrapping.
 set -euo pipefail
 umask 077
 
 OUT_DIR="${1:-./device-provisioning}"
-PARENT_HANDLE="${NEB_TPM_PARENT_HANDLE:-0x81010001}"
-WRAP_HANDLE="${NEB_TPM_WRAP_HANDLE:-0x81010002}"
+PARENT_HANDLE="0x81010001"
+WRAP_HANDLE="0x81010002"
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
