@@ -366,6 +366,10 @@ typedef EFI_STATUS (*NBM_NCFG_SET_FAIL_COUNT_FN)(
     uint32_t ncfg_size,
     uint32_t fail_count
 );
+typedef EFI_STATUS (*NBM_TPM_ENFORCE_VERSION_FN)(uint16_t security_version);
+typedef EFI_STATUS (*NBM_TPM_MEASURE_IMAGE_FN)(
+    const void *image, uint64_t image_size, const char *description
+);
 typedef EFI_STATUS (*NBM_TPM_BOOT_SUCCESS_FN)(void);
 
 typedef struct {
@@ -378,13 +382,14 @@ typedef struct {
     void              *ncfg_buffer;
     uint32_t           ncfg_size;
     NBM_NCFG_SET_FAIL_COUNT_FN NcfgSetFailCount;
-    NBM_TPM_BOOT_SUCCESS_FN TpmRecordBootSuccess;
 
     NVTX_LOG_FN      NvtxLog;
     NVTX_LOGFAIL_FN  NvtxLogFail;
     NVTX_SHUTDOWN_FN NvtxShutdown;
-} NBM_CONTEXT;
-```
+    NBM_TPM_ENFORCE_VERSION_FN TpmEnforceSecurityVersion;
+    NBM_TPM_MEASURE_IMAGE_FN TpmMeasureVerifiedImage;
+    NBM_TPM_BOOT_SUCCESS_FN TpmRecordBootSuccess;
+};
 
 This is the only parameter passed to a module's entry point:
 
