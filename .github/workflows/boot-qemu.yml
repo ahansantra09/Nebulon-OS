@@ -138,6 +138,18 @@ jobs:
           make -C boot/ncfg clean
           make -C boot/nba clean
           make -C boot/nebuloader clean
+          make -C security/crypto clean
+          make -C libraries/util clean
+
+      - name: Build central utility and crypto libraries
+        run: |
+          set -euo pipefail
+          make -C libraries/util
+          make -C libraries/util list
+          make -C libraries/util test
+          make -C security/crypto
+          test -s security/crypto/build/lib/libnebcrypto.a
+          test -s libraries/util/build/lib/libutil.a
 
       - name: Build and run NBM tests
         run: make -C boot/nbm test
