@@ -436,11 +436,26 @@ jobs:
           # transferer, which authenticates/decrypts Stage 2 before LoadImage.
           make -C boot/nebuloader efi-pack
           cp "$RUNNER_TEMP/BOOTX64.EFI.signed" "$ESP/EFI/BOOT/BOOTX64.EFI"
+          # Stage 2 uses its own random NBKM key; the payload is first signed
+          # and NBEN-encrypted, then wrapped to a temporary dummy device key.
+          # The first QEMU boot must reject this package because the TPM has
+          # not yet been provisioned with the matching device identity.
+          STAGE2_KEY="$RUNNER_TEMP/stage2.nbkm"
+          boot/nbm/build/bin/nbm-encrypt -keygen "$STAGE2_KEY"
           boot/nebuloader/build/bin/efi-pack \
             "$RUNNER_TEMP/nebuloader.efi.signed" \
-            "$ESP/EFI/NEBULON/nebuloader.efi" \
+            "$RUNNER_TEMP/nebuloader.nben" \
             security/key-management/security/stage2/keys/signing.priv.pem \
-            security/key-management/encryption/nbm/keys/encryption.key
+            "$STAGE2_KEY"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
+            -out "$RUNNER_TEMP/dummy-stage2-device.priv.pem"
+          openssl pkey -in "$RUNNER_TEMP/dummy-stage2-device.priv.pem" \
+            -pubout -out "$RUNNER_TEMP/dummy-stage2-device.pub.pem"
+          boot/nbm/build/bin/nbm-device-package \
+            --payload-nben "$RUNNER_TEMP/nebuloader.nben" \
+            --keyfile "$STAGE2_KEY" --artifact-type efi \
+            --device-public-key "$RUNNER_TEMP/dummy-stage2-device.pub.pem" \
+            --output "$ESP/EFI/NEBULON/nebuloader.efi"
           test -s "$ESP/EFI/NEBULON/nebulon.nbt"
           for NBM_PATH in "${NBM_PATHS[@]}"; do
             test -s "$ESP/EFI/NEBULON/$NBM_PATH"
@@ -799,6 +814,15 @@ jobs:
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
             timeout 60s bash security/key-management/encryption/nbm/provision-device-wrapping-key.sh \
               "$RUNNER_TEMP/device-wrapping"
+
+          # Wrap the already signed/encrypted Stage-2 payload to this TPM.
+          NBDE_STAGE2="$RUNNER_TEMP/device-wrapping/nebuloader.nbde"
+          boot/nbm/build/bin/nbm-device-package \
+            --payload-nben "$RUNNER_TEMP/nebuloader.nben" \
+            --keyfile "$RUNNER_TEMP/stage2.nbkm" --artifact-type efi \
+            --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
+            --output "$NBDE_STAGE2"
+          sudo install -m 0644 "$NBDE_STAGE2" "$NBDE_MNT/EFI/NEBULON/nebuloader.efi"
 
           # Replace the compatibility NBEN files on the ESP with device-bound
           # NBDE packages. Each NBM gets its own fresh NBKM key; the same TPM
