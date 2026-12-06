@@ -53,40 +53,48 @@ static void efi_print(EFI_SYSTEM_TABLE *ST, const CHAR16 *message)
 static EFI_STATUS
 rc_reset_fail_count(NBM_CONTEXT *Context)
 {
-    if (Context == NULL ||
-        Context->NcfgRoot == NULL ||
-        Context->ncfg_buffer == NULL ||
-        Context->ncfg_size == 0 ||
-        Context->NcfgSetFailCount == NULL)
-        return EFI_NOT_FOUND;
+    EFI_STATUS Status;
 
-    NEB_VERIFY_RESULT vrc = neb_verify_ncfg(
-        (const uint8_t *)Context->ncfg_buffer,
-        Context->ncfg_size
-    );
-    if (vrc != NEB_VERIFY_OK)
+    if (Context == NULL || Context->TpmRecordBootSuccess == NULL)
         return EFI_SECURITY_VIOLATION;
 
-    EFI_STATUS Status = Context->NcfgSetFailCount(
-        Context->NcfgRoot,
-        Context->entry_id,
-        Context->ncfg_buffer,
-        Context->ncfg_size,
-        0
-    );
+    /* NCFG is an editable mirror; TPM counters remain authoritative. */
+    if (Context->ncfg_buffer != NULL && Context->ncfg_size != 0) {
+        if (Context->NcfgRoot == NULL || Context->NcfgSetFailCount == NULL)
+            return EFI_NOT_FOUND;
+
+        NEB_VERIFY_RESULT vrc = neb_verify_ncfg(
+            (const uint8_t *)Context->ncfg_buffer,
+            Context->ncfg_size
+        );
+        if (vrc != NEB_VERIFY_OK)
+            return EFI_SECURITY_VIOLATION;
+
+        Status = Context->NcfgSetFailCount(
+            Context->NcfgRoot,
+            Context->entry_id,
+            Context->ncfg_buffer,
+            Context->ncfg_size,
+            0
+        );
+        if (EFI_ERROR(Status))
+            return Status;
+
+        vrc = neb_verify_ncfg(
+            (const uint8_t *)Context->ncfg_buffer,
+            Context->ncfg_size
+        );
+        if (vrc != NEB_VERIFY_OK)
+            return EFI_SECURITY_VIOLATION;
+    }
+
+    Status = Context->TpmRecordBootSuccess();
     if (EFI_ERROR(Status))
         return Status;
 
-    vrc = neb_verify_ncfg(
-        (const uint8_t *)Context->ncfg_buffer,
-        Context->ncfg_size
-    );
-    if (vrc != NEB_VERIFY_OK)
-        return EFI_SECURITY_VIOLATION;
-
     if (Context->NvtxLog != NULL)
         Context->NvtxLog("NBM0037", 0, "NBM_", "recovery",
-                         "ncfg_reset", "Recovery failure counter reset persisted");
+                         "boot_state_reset", "TPM boot-failure state cleared");
     return EFI_SUCCESS;
 }
 
