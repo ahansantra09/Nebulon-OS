@@ -42,6 +42,43 @@ jobs:
             libssl-dev zlib1g-dev libpng-dev \
             qemu-system-x86 ovmf gdisk dosfstools swtpm swtpm-tools tpm2-tools sbsigntool python3-virt-firmware
 
+      - name: Bootstrap dedicated Stage-2 signing identity (development only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEY="security/key-management/security/stage2/keys/signing.priv.pem"
+          mkdir -p "$(dirname "$KEY")"
+          if [[ ! -s "$KEY" ]]; then
+            openssl genpkey -algorithm ED25519 -out "$KEY"
+            chmod 600 "$KEY"
+            openssl pkey -in "$KEY" -pubout -outform DER | tail -c 32 > "$RUNNER_TEMP/stage2.pub"
+            python3 - "$RUNNER_TEMP/stage2.pub" security/crypto/verification/src/neb_verify.c <<'PY'
+          import pathlib, sys
+          key = pathlib.Path(sys.argv[1]).read_bytes()
+          if len(key) != 32: raise SystemExit("Stage-2 public key must be exactly 32 bytes")
+          p = pathlib.Path(sys.argv[2]); s = p.read_text()
+          start = s.index("static const uint8_t STAGE2_TRUSTED_PUBKEY[32] = {")
+          end = s.index("};", start) + 2
+          body = "static const uint8_t STAGE2_TRUSTED_PUBKEY[32] = {\n    " + ", ".join(f"0x{x:02x}" for x in key) + "\n};"
+          p.write_text(s[:start] + body + s[end:])
+          PY
+            cat > security/key-management/security/stage2/README.md <<'EOF'
+          # Stage-2 signing identity (development only)
+
+          The dedicated Ed25519 Stage-2 publisher key is generated once by boot CI and
+          retained temporarily in this private development repository. It is not a
+          production key. Move it to an offline or HSM-backed release signer and
+          rotate the embedded STAGE2_TRUSTED_PUBKEY before production. Never use this
+          identity to sign NBM or any other Nebulon format.
+          EOF
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add "$KEY" security/crypto/verification/src/neb_verify.c security/key-management/security/stage2/README.md
+            git commit -m "security(boot): provision dedicated Stage-2 signing identity"
+            git push origin HEAD:main
+          else
+            echo "Dedicated Stage-2 development identity already provisioned."
+          fi
       - name: Clean generated boot build outputs
         run: |
           make -C boot/nbm clean
@@ -78,6 +115,7 @@ jobs:
             echo "PASS: $format trust anchor matches its Ed25519 signing key."
           }
           check_anchor nbm TRUSTED_PUBKEY
+          check_anchor stage2 STAGE2_TRUSTED_PUBKEY
           check_anchor nbt NBT_TRUSTED_PUBKEY
           check_anchor ncfg NCFG_TRUSTED_PUBKEY
           check_anchor nba NBA_TRUSTED_PUBKEY
@@ -284,7 +322,7 @@ jobs:
           boot/nebuloader/build/bin/efi-pack \
             "$RUNNER_TEMP/nebuloader.efi.signed" \
             "$ESP/EFI/NEBULON/nebuloader.efi" \
-            security/key-management/security/nbm/keys/signing.priv.pem \
+            security/key-management/security/stage2/keys/signing.priv.pem \
             security/key-management/encryption/nbm/keys/encryption.key
           test -s "$ESP/EFI/NEBULON/nebulon.nbt"
           for NBM_PATH in "${NBM_PATHS[@]}"; do
