@@ -68,7 +68,7 @@ Nebulon therefore needs a signed, versioned revocation policy distributed throug
 
 For devices that remain offline, revocation takes effect when they receive the updated trust policy. Emergency recovery media must carry a newer authenticated policy. Do not promise immediate remote revocation for an offline PC.
 
-The current implementation's single TPM NV rollback counter is not yet a complete per-role key-revocation database. The trust-policy format, update protocol and recovery behavior must be implemented and tested before claiming production revocation support.
+The current implementation has separate TPM NV monotonic counters for Stage-2, NBM, NBT, NCFG and NBA security versions. These counters prevent rollback of each artifact family's version, but they are not a per-role key-revocation database: they do not identify revoked key IDs, express signer-role transitions, or distribute an authenticated revocation policy. The trust-policy format, update protocol and recovery behavior must be implemented and tested before claiming production revocation support.
 
 ## Incident response checklist
 
