@@ -26,7 +26,7 @@
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 
 
-# The recursion rule for boot/nbm's libnebcrypto.a lives between the
+# The recursion rule for security/crypto's libnebcrypto.a lives between the
 # variable blocks below, so name the default goal explicitly instead
 # of relying on rule order.
 .DEFAULT_GOAL := all
@@ -404,7 +404,7 @@ $(NCFG_VERIFY): $(NCFG_VERIFY_OBJ) $(NCFGVERIFY_COMMON) $(CRYPTO_LIB)
 # ============================================================
 #
 # boot/ncfg/tests/test_ncfg.c is the one NCFG test entry point.  It runs
-# the libncfg/libnbmcrypto checks in-process and then exercises the real
+# the libncfg/libnebcrypto checks in-process and then exercises the real
 # tool binaries in boot/ncfg/build/bin (mkncfg, ncfg-sign, ncfg-verify,
 # ncfg-edit, ncfg-view) as child processes, with positive and negative
 # cases for each.
