@@ -1,5 +1,8 @@
 # Nebulon Configuration (NCFG) Specification
 
+
+> **Implementation alignment note (2026-12-06):** This document remains the binary-format reference. Current boot flow, trust policy, key-management paths, build order and deployment status are maintained in `boot/README.md`, `boot/Boot-flow.md`, `boot/guidelines.md` and `boot/SECURITY-HARDENING-PLAN.md`. Shared cryptographic source is under `security/crypto/`; key-management source is under `security/key-management/`. Current runtime policy requires encrypted NBEN containers for Stage-2 and NBM; plaintext fallback is rejected. The convenience deploy targets currently copy plaintext outputs and are not secure deployment paths.
+
 ## Overview
 
 Nebulon Configuration (NCFG) defines the binary `.ncfg` file format
@@ -163,12 +166,12 @@ region.
 to the NCFG format:
 
 ```
-boot/key-management/security/ncfg/keys/signing.priv.pem   (0600)
-boot/key-management/security/ncfg/keys/signing.pub.pem
+security/key-management/security/ncfg/keys/signing.priv.pem   (0600)
+security/key-management/security/ncfg/keys/signing.pub.pem
 ```
 
 The matching raw public key is embedded in the bootloader as
-`NCFG_TRUSTED_PUBKEY` (`boot/nbm/security/src/neb_verify.c`),
+`NCFG_TRUSTED_PUBKEY` (`security/crypto/verification/src/neb_verify.c`),
 accessed through `neb_verify_ncfg_trusted_pubkey()` - distinct from
 the `.nbm` and `.nbt` anchors, so a signature for one format is
 never accepted for another.
@@ -367,8 +370,8 @@ version string, and is installed into the repository root `tools/`:
 | `ncfg-verify` | Check a signature. By default it runs `neb_verify_ncfg()` - the very routine nebuloader runs - so `PASS` means the boot will accept the file. `-key <pub.pem>` verifies against an explicit key instead. Exit 0 = pass, 1 = fail, 2 = usage/I-O error. |
 
 `ncfg-sign` and `ncfg-verify` also accept `-keygen`/`-key` with keys
-from `boot/key-management/security/ncfg/keys/`; the key generation
-code itself lives in `boot/key-management/security/ncfg/tools/`.
+from `security/key-management/security/ncfg/keys/`; the key generation
+code itself lives in `security/key-management/security/ncfg/tools/`.
 
 ## Build
 
