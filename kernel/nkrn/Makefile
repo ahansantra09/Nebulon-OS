@@ -29,10 +29,11 @@ SIGN_MAIN_OBJ := $(OBJ_DIR)/tools/nkrn/sign.o
 DISPATCH_OBJ := $(OBJ_DIR)/tools/nkrn/dispatch.o
 HOST_SIGN_SRC := $(HOST_COMMON)/src/security/neb_sign.c $(HOST_COMMON)/src/security/pemkey.c $(HOST_COMMON)/src/host/hostfile.c
 
-.PHONY: all library tool test install deploy clean rebuild list
+.PHONY: all library tool signing-tool test install deploy clean rebuild list
 all: library tool
 library: $(LIB)
 tool: $(NKRN_TOOL) $(MKNKRN)
+signing-tool: $(NKRN_TOOL)
 
 dirs:
 	mkdir -p $(OBJ_DIR)/src $(OBJ_DIR)/tools/mknkrn $(OBJ_DIR)/tools/nkrn $(BIN_DIR) $(LIB_DIR)
