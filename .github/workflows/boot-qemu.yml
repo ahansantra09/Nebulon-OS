@@ -794,6 +794,47 @@ jobs:
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
             timeout 30s bash security/key-management/encryption/nbm/provision-tpm-key.sh \
               security/key-management/encryption/nbm/keys/encryption.key
+          # Create a device-unique RSA wrapping key whose authPolicy is the
+          # measured PCR 7 state from this firmware boot.
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+            timeout 60s bash security/key-management/encryption/nbm/provision-device-wrapping-key.sh \
+              "$RUNNER_TEMP/device-wrapping"
+
+          # Replace the compatibility NBEN files on the ESP with device-bound
+          # NBDE packages. Each NBM gets its own fresh NBKM key; the same TPM
+          # identity can unwrap both, but another TPM cannot.
+          NBDE_MNT="$RUNNER_TEMP/esp-nbde"
+          mkdir -p "$NBDE_MNT"
+          NBDE_LOOP="$(sudo losetup --find --show --partscan "$RUNNER_TEMP/nebulon-system.img")"
+          sudo mount "${NBDE_LOOP}p1" "$NBDE_MNT"
+          NBT_LIST="$(boot/nbt/build/bin/mknbt list "$NBDE_MNT/EFI/NEBULON/nebulon.nbt")"
+          mapfile -t NBDE_PATHS < <(printf '%s\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
+          if [[ "${#NBDE_PATHS[@]}" -ne 2 ]]; then
+            echo "Expected normal and recovery NBM paths for NBDE staging."
+            exit 1
+          fi
+          for index in 0 1; do
+            if [[ "$index" -eq 0 ]]; then
+              NBM_SOURCE="boot/nbm/build/bin/Nebulon_OS.nbm"
+            else
+              NBM_SOURCE="boot/nbm/build/bin/Recovery.nbm"
+            fi
+            NBM_PATH="${NBDE_PATHS[$index]}"
+            case "$NBM_PATH" in
+              ""|/*|*..*) echo "Unsafe NBM path in signed NBT: $NBM_PATH"; exit 1 ;;
+            esac
+            NBDE_OUTPUT="$RUNNER_TEMP/device-wrapping/nbm-$index.nbde"
+            boot/nbm/build/bin/nbm-device-package \
+              --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm-encrypt" \
+              --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
+              --input "$NBM_SOURCE" --output "$NBDE_OUTPUT"
+            sudo install -D -m 0644 "$NBDE_OUTPUT" "$NBDE_MNT/EFI/NEBULON/$NBM_PATH"
+            echo "Staged device-bound NBDE NBM: EFI/NEBULON/$NBM_PATH"
+          done
+          sync
+          sudo umount "$NBDE_MNT"
+          sudo losetup -d "$NBDE_LOOP"
+
           # Clear volatile PCRs but preserve NV storage before firmware reboot.
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
             timeout 10s tpm2_shutdown -c
