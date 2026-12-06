@@ -550,49 +550,69 @@ NebTpmEnforceSecurityVersion(NEB_TPM_ARTIFACT artifact, uint16_t security_versio
         default: return EFI_INVALID_PARAMETER;
     }
 
-    if(security_version == 0)
+    if (security_version == 0)
         return EFI_SECURITY_VIOLATION;
 
     status = uefi_call_wrapper(
         BS->LocateProtocol, 3,
         &gNebTcg2ProtocolGuid, NULL, (VOID **)&tcg2
     );
-    if(EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL)
+    if (EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL)
         return EFI_NOT_FOUND;
 
+    /*
+     * Read and write authorization use separate policy sessions. This
+     * avoids carrying a policy session across NV_Read into NV_Increment:
+     * some TPM implementations invalidate/reject that reused session
+     * for a policy-authorized counter write.
+     */
     status = neb_tpm_start_policy_session(tcg2, &session_handle);
-    if(EFI_ERROR(status))
+    if (EFI_ERROR(status))
         return status;
 
     status = neb_tpm_policy_pcr7(tcg2, session_handle);
-    if(!EFI_ERROR(status))
+    if (!EFI_ERROR(status))
         status = neb_tpm_nv_read_rollback_counter(
-            tcg2, session_handle, counter_index, &current_version);
+            tcg2, session_handle, counter_index, &current_version
+        );
+    neb_tpm_flush_session(tcg2, session_handle);
+    session_handle = 0;
 
-    if(!EFI_ERROR(status) && current_version > security_version) {
+    if (EFI_ERROR(status))
+        return status;
+
+    if (current_version > security_version) {
         TPM_DBG_PUTS("[TPM] anti-rollback rejected signed version ");
         TPM_DBG_HEX(security_version);
         TPM_DBG_PUTS(" below counter ");
         TPM_DBG_HEX(current_version);
         TPM_DBG_PUTS("\n");
-        status = EFI_SECURITY_VIOLATION;
+        return EFI_SECURITY_VIOLATION;
     }
 
-    while(!EFI_ERROR(status) && current_version < security_version) {
-        status = neb_tpm_nv_increment_rollback_counter(tcg2, session_handle, counter_index);
-        if(!EFI_ERROR(status))
-            current_version++;
+    while (current_version < security_version) {
+        status = neb_tpm_start_policy_session(tcg2, &session_handle);
+        if (EFI_ERROR(status))
+            return status;
+
+        status = neb_tpm_policy_pcr7(tcg2, session_handle);
+        if (!EFI_ERROR(status))
+            status = neb_tpm_nv_increment_rollback_counter(
+                tcg2, session_handle, counter_index
+            );
+
+        neb_tpm_flush_session(tcg2, session_handle);
+        session_handle = 0;
+        if (EFI_ERROR(status))
+            return status;
+
+        current_version++;
     }
 
-    neb_tpm_flush_session(tcg2, session_handle);
-
-    if(!EFI_ERROR(status)) {
-        TPM_DBG_PUTS("[TPM] anti-rollback accepted version ");
-        TPM_DBG_HEX(security_version);
-        TPM_DBG_PUTS("\n");
-    }
-
-    return status;
+    TPM_DBG_PUTS("[TPM] anti-rollback accepted version ");
+    TPM_DBG_HEX(security_version);
+    TPM_DBG_PUTS("\n");
+    return EFI_SUCCESS;
 }
 
 EFI_STATUS
