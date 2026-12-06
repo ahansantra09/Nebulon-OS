@@ -580,19 +580,19 @@ deploy: verify
 
 UNIFIED_TOOL := $(BIN_DIR)/ncfg
 
-$(OBJ_DIR)/tools/mkncfg/src/mkncfg.o: $(TOOLS_DIR)/mkncfg/src/mkncfg.c boot/ncfg/Makefile
+$(OBJ_DIR)/tools/mkncfg/src/mkncfg.o: $(TOOLS_DIR)/mkncfg/src/mkncfg.c $(ROOT)/boot/ncfg/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_build -I$(TOOLS_DIR)/mkncfg/include -c $< -o $@
 
-$(OBJ_DIR)/tools/ncfg-edit/src/ncfg_edit.o: $(TOOLS_DIR)/ncfg-edit/src/ncfg_edit.c boot/ncfg/Makefile
+$(OBJ_DIR)/tools/ncfg-edit/src/ncfg_edit.o: $(TOOLS_DIR)/ncfg-edit/src/ncfg_edit.c $(ROOT)/boot/ncfg/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_edit -I$(TOOLS_DIR)/ncfg-edit/include -c $< -o $@
 
-$(OBJ_DIR)/tools/ncfg-view/src/ncfg_view.o: $(TOOLS_DIR)/ncfg-view/src/ncfg_view.c boot/ncfg/Makefile
+$(OBJ_DIR)/tools/ncfg-view/src/ncfg_view.o: $(TOOLS_DIR)/ncfg-view/src/ncfg_view.c $(ROOT)/boot/ncfg/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_view -I$(TOOLS_DIR)/ncfg-view/include -c $< -o $@
 
-$(OBJ_DIR)/tools/ncfg-sign/src/ncfg_sign.o: $(TOOLS_DIR)/ncfg-sign/src/ncfg_sign.c boot/ncfg/Makefile
+$(OBJ_DIR)/tools/ncfg-sign/src/ncfg_sign.o: $(TOOLS_DIR)/ncfg-sign/src/ncfg_sign.c $(ROOT)/boot/ncfg/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_sign -I$(TOOLS_DIR)/ncfg-sign/include -c $< -o $@
 
-$(OBJ_DIR)/tools/ncfg-verify/src/ncfg_verify.o: $(TOOLS_DIR)/ncfg-verify/src/ncfg_verify.c boot/ncfg/Makefile
+$(OBJ_DIR)/tools/ncfg-verify/src/ncfg_verify.o: $(TOOLS_DIR)/ncfg-verify/src/ncfg_verify.c $(ROOT)/boot/ncfg/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_verify -I$(TOOLS_DIR)/ncfg-verify/include -c $< -o $@
 
 $(UNIFIED_TOOL): $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ) $(NCFG_VERIFY_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/ncfg/main.c

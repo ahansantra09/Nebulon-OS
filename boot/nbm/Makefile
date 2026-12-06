@@ -856,22 +856,22 @@ deploy: sign-modules $(BIN_DIR)/nbm-encrypt
 
 UNIFIED_TOOL := $(BIN_DIR)/nbm
 
-$(OBJ_DIR)/tools/mknbm/src/mknbm.o: $(TOOLS_DIR)/mknbm/src/mknbm.c boot/nbm/Makefile
+$(OBJ_DIR)/tools/mknbm/src/mknbm.o: $(TOOLS_DIR)/mknbm/src/mknbm.c $(ROOT)/boot/nbm/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_build -I$(TOOLS_DIR)/mknbm/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nbm-sign/src/nbm_sign.o: $(TOOLS_DIR)/nbm-sign/src/nbm_sign.c boot/nbm/Makefile
+$(OBJ_DIR)/tools/nbm-sign/src/nbm_sign.o: $(TOOLS_DIR)/nbm-sign/src/nbm_sign.c $(ROOT)/boot/nbm/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_sign -I$(TOOLS_DIR)/nbm-sign/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nbm-verify/src/nbm_verify.o: $(TOOLS_DIR)/nbm-verify/src/nbm_verify.c boot/nbm/Makefile
+$(OBJ_DIR)/tools/nbm-verify/src/nbm_verify.o: $(TOOLS_DIR)/nbm-verify/src/nbm_verify.c $(ROOT)/boot/nbm/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_verify -I$(TOOLS_DIR)/nbm-verify/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nbm-encrypt/src/nbm_encrypt.o: $(TOOLS_DIR)/nbm-encrypt/src/nbm_encrypt.c boot/nbm/Makefile
+$(OBJ_DIR)/tools/nbm-encrypt/src/nbm_encrypt.o: $(TOOLS_DIR)/nbm-encrypt/src/nbm_encrypt.c $(ROOT)/boot/nbm/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_encrypt -I$(TOOLS_DIR)/nbm-encrypt/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nbm-decrypt/src/nbm_decrypt.o: $(TOOLS_DIR)/nbm-decrypt/src/nbm_decrypt.c boot/nbm/Makefile
+$(OBJ_DIR)/tools/nbm-decrypt/src/nbm_decrypt.o: $(TOOLS_DIR)/nbm-decrypt/src/nbm_decrypt.c $(ROOT)/boot/nbm/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_decrypt -I$(TOOLS_DIR)/nbm-decrypt/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nbm-device-package/src/main.o: $(TOOLS_DIR)/nbm-device-package/src/main.c boot/nbm/Makefile
+$(OBJ_DIR)/tools/nbm-device-package/src/main.o: $(TOOLS_DIR)/nbm-device-package/src/main.c $(ROOT)/boot/nbm/Makefile
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_package -I$(TOOLS_DIR)/nbm-device-package/include -c $< -o $@
 
 $(UNIFIED_TOOL): $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbm/main.c
