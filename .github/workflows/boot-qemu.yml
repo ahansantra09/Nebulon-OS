@@ -8,7 +8,7 @@ on:
       - main
     paths:
       - "boot/**"
-      - "security/**"
+      - "crypto/**"
       - "log/**"
       - "kernel/**"
       - "drivers/**"
@@ -77,7 +77,7 @@ jobs:
             done
             test -S "$SOCKET"
             export TPM2TOOLS_TCTI="swtpm:path=$SOCKET"
-            bash security/key-management/encryption/nbm/provision-device-wrapping-key.sh "$OUT"
+            bash crypto/key-management/encryption/nbm/provision-device-wrapping-key.sh "$OUT"
             tpm2_readpublic -c 0x81010002 >/dev/null
             test -s "$OUT/device-wrapping-public.pem"
             test -s "$OUT/device-key-id"
@@ -98,7 +98,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          KEY="security/key-management/security/stage2/keys/signing.priv.pem"
+          KEY="crypto/key-management/security/stage2/keys/signing.priv.pem"
           mkdir -p "$(dirname "$KEY")"
           if [[ ! -s "$KEY" ]]; then
             openssl genpkey -algorithm ED25519 -out "$KEY"
@@ -114,7 +114,7 @@ jobs:
           body = "static const uint8_t STAGE2_TRUSTED_PUBKEY[32] = {\n    " + ", ".join(f"0x{x:02x}" for x in key) + "\n};"
           p.write_text(s[:start] + body + s[end:])
           PY
-            cat > security/key-management/security/stage2/README.md <<'EOF'
+            cat > crypto/key-management/security/stage2/README.md <<'EOF'
           # Stage-2 signing identity (development only)
 
           The dedicated Ed25519 Stage-2 publisher key is generated once by boot CI and
@@ -125,7 +125,7 @@ jobs:
           EOF
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add "$KEY" boot/crypto/verification/src/neb_verify.c security/key-management/security/stage2/README.md
+            git add "$KEY" boot/crypto/verification/src/neb_verify.c crypto/key-management/security/stage2/README.md
             git commit -m "security(boot): provision dedicated Stage-2 signing identity"
             git push origin HEAD:main
           else
@@ -162,7 +162,7 @@ jobs:
           SOURCE="boot/crypto/verification/src/neb_verify.c"
           check_anchor() {
             local format="$1" symbol="$2"
-            local key="security/key-management/security/$format/keys/signing.priv.pem"
+            local key="crypto/key-management/security/$format/keys/signing.priv.pem"
             local derived="$RUNNER_TEMP/$format-derived-pubkey.bin"
             local embedded="$RUNNER_TEMP/$format-embedded-pubkey.bin"
             openssl pkey -in "$key" -pubout -outform DER |
@@ -206,7 +206,7 @@ jobs:
           kernel/nkrn/build/bin/nkrn sign \
             --input kernel/file/nbkrnl/nbkrnl.nkrn \
             --output "$OUT/nbkrnl.nkrn" \
-            --key security/key-management/security/nkrn/keys/signing.priv.pem
+            --key crypto/key-management/security/nkrn/keys/signing.priv.pem
           kernel/nkrn/build/bin/nkrn verify "$OUT/nbkrnl.nkrn"
 
           shopt -s nullglob
@@ -220,7 +220,7 @@ jobs:
             drivers/nbdrv/build/bin/nbdrv sign \
               --input "$SOURCE" \
               --output "$OUT/$NAME" \
-              --key security/key-management/security/nbdrv/keys/signing.priv.pem
+              --key crypto/key-management/security/nbdrv/keys/signing.priv.pem
             drivers/nbdrv/build/bin/nbdrv verify "$OUT/$NAME"
           done
           SIGNED=( "$OUT"/*.nbdrv )
@@ -239,7 +239,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          KEY="security/key-management/encryption/nbm/keys/encryption.key"
+          KEY="crypto/key-management/encryption/nbm/keys/encryption.key"
           NORMAL="boot/nbm/build/bin/Nebulon_OS.nbm"
           RECOVERY="boot/nbm/build/bin/Recovery.nbm"
           TMP="$RUNNER_TEMP/nbm-encryption-tests"
@@ -472,7 +472,7 @@ jobs:
             # Keep the signed NBM payload encrypted at rest on the ESP.
             # The loader now rejects plaintext NBM files unconditionally.
             boot/nbm/build/bin/nbm encrypt \
-              -key security/key-management/encryption/nbm/keys/encryption.key \
+              -key crypto/key-management/encryption/nbm/keys/encryption.key \
               "$NBM_SOURCE" "$ESP/EFI/NEBULON/$NBM_PATH"
             test -s "$ESP/EFI/NEBULON/$NBM_PATH"
             echo "Staged encrypted NBM: EFI/NEBULON/$NBM_PATH"
@@ -491,7 +491,7 @@ jobs:
           boot/nebuloader/build/bin/efi-pack \
             "$RUNNER_TEMP/nebuloader.efi.signed" \
             "$RUNNER_TEMP/nebuloader.nben" \
-            security/key-management/security/stage2/keys/signing.priv.pem \
+            crypto/key-management/security/stage2/keys/signing.priv.pem \
             "$STAGE2_KEY"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
             -out "$RUNNER_TEMP/dummy-stage2-device.priv.pem"
@@ -828,11 +828,11 @@ jobs:
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
             timeout 15s tpm2_pcrread -o "$RUNNER_TEMP/pcr7-before.bin" sha256:7
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
-            timeout 30s bash security/key-management/encryption/nbm/provision-rollback-counters.sh
+            timeout 30s bash crypto/key-management/encryption/nbm/provision-rollback-counters.sh
           # Create a device-unique RSA wrapping key whose authPolicy is the
           # measured PCR 7 state from this firmware boot.
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
-            timeout 60s bash security/key-management/encryption/nbm/provision-device-wrapping-key.sh \
+            timeout 60s bash crypto/key-management/encryption/nbm/provision-device-wrapping-key.sh \
               "$RUNNER_TEMP/device-wrapping"
 
           # Replace the compatibility NBEN files on the ESP with device-bound
@@ -1116,7 +1116,7 @@ jobs:
           p.write_text(text)
           PY
           boot/ncfg/build/bin/ncfg build "$RUNNER_TEMP/boot-recovery.ini" "$RUNNER_TEMP/boot-recovery.ncfg" --mutable Boot.fail
-          boot/ncfg/build/bin/ncfg sign -in "$RUNNER_TEMP/boot-recovery.ncfg" -key security/key-management/security/ncfg/keys/signing.priv.pem
+          boot/ncfg/build/bin/ncfg sign -in "$RUNNER_TEMP/boot-recovery.ncfg" -key crypto/key-management/security/ncfg/keys/signing.priv.pem
           boot/ncfg/build/bin/ncfg verify "$RUNNER_TEMP/boot-recovery.ncfg"
 
           # The normal ESP staging tree intentionally contains no mutable

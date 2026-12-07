@@ -34,3 +34,8 @@ Host-side signing and key generation remain outside this archive. Private signin
 
 ## Maintenance
 The crypto Makefile owns sources, compile flags, archive creation, tests and clean/list targets. Format Makefiles must not create duplicate crypto archives.
+
+
+## Key management ownership
+
+All Nebulon keys and key-management assets are centralized at `crypto/key-management/`, including boot Stage-2, NBM, NBT, NCFG, NBA, NKRN and NBDRV signing identities; NBKM encryption material; key-generation sources; and TPM provisioning utilities. No second root-level `security/` key store exists. Boot runtime consumes only embedded public trust anchors and TPM-released device-bound key material; private signing keys remain build/provisioning inputs and must never be embedded in runtime images.

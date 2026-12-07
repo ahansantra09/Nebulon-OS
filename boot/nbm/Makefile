@@ -299,7 +299,7 @@ $(OBJ_DIR)/tools/common/host/keyfile.o
 
 
 # ============================================================
-# Key management (security/key-management)
+# Key management (crypto/key-management)
 # ============================================================
 #
 # Keys are organised by FILE FORMAT, not by tool: every .nbm in the
@@ -315,7 +315,7 @@ $(OBJ_DIR)/tools/common/host/keyfile.o
 # ...); it is compiled here as a bare object, never archived.
 # boot/nbt/Makefile compiles the same sources for nbt-sign.
 
-KEYMGMT_DIR       := $(ROOT)/security/key-management
+KEYMGMT_DIR       := $(ROOT)/crypto/key-management
 KEYSEC_COMMON_DIR := $(KEYMGMT_DIR)/security/common
 KEYSEC_NBM_DIR    := $(KEYMGMT_DIR)/security/nbm
 KEYENC_NBM_DIR    := $(KEYMGMT_DIR)/encryption/nbm
@@ -359,7 +359,7 @@ MKNBM  := $(UNIFIED_TOOL)
 NBM_TOOL_BINS := $(UNIFIED_TOOL)
 NBM_SIGN      := $(UNIFIED_TOOL)
 NBM_VERIFY    := $(UNIFIED_TOOL)
-NBM_SIGN_KEY  := $(ROOT)/security/key-management/security/nbm/keys/signing.priv.pem
+NBM_SIGN_KEY  := $(ROOT)/crypto/key-management/security/nbm/keys/signing.priv.pem
 
 
 
@@ -465,7 +465,7 @@ $(OBJ_DIR)/tools/common/encryption/neb_encryption.o: $(ROOT)/crypto/encryption/h
 # ============================================================
 #
 # One rule per tool, each adding ONLY that tool's private include
-# directory (plus the security/key-management keygen header for the two
+# directory (plus the crypto/key-management keygen header for the two
 # tools that can generate keys).  Every tool has its own cli.h, so a
 # shared include path on HOST_CFLAGS would cross-wire them silently.
 
@@ -508,10 +508,10 @@ $(OBJ_DIR)/tools/nbm-decrypt/src/%.o: $(TOOLS_DIR)/nbm-decrypt/src/%.c
 
 
 # ============================================================
-# Compile key-management objects (security/key-management)
+# Compile key-management objects (crypto/key-management)
 # ============================================================
 #
-# The keygen objects live under security/key-management/<side>/<fmt>/tools
+# The keygen objects live under crypto/key-management/<side>/<fmt>/tools
 # and are compiled straight into the tool that exposes them - no
 # archive, no copy into boot/nbm.
 
