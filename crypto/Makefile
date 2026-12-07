@@ -38,7 +38,7 @@ test: $(CRYPTO_TEST)
 	$(CRYPTO_TEST)
 
 list:
-	@printf '%s\\n' '$(SOURCES)' '$(TARGET)' '$(CRYPTO_TEST)'
+	@printf '%s\n' '$(SOURCES)' '$(TARGET)' '$(CRYPTO_TEST)'
 
 clean:
 	rm -rf $(BUILD_DIR)
