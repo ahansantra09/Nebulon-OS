@@ -233,8 +233,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -x boot/nbm/build/bin/nbm-encrypt
-          test -x boot/nbm/build/bin/nbm-device-package
+          test -x boot/nbm/build/bin/nbm
 
       - name: Exercise encrypted NBM round-trip and tamper rejection
         shell: bash
@@ -291,13 +290,13 @@ jobs:
           TMP="$RUNNER_TEMP/nbde-tests"
           mkdir -p "$TMP"
           SOURCE="boot/nbm/build/bin/Nebulon_OS.nbm"
-          TOOL="boot/nbm/build/bin/nbm-device-package"
+          TOOL="boot/nbm/build/bin/nbm"
 
           # First use a disposable software RSA key so CI can verify the
           # complete OAEP unwrap + NBEN v2 decrypt round-trip.
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TMP/test-device.priv.pem"
           openssl pkey -in "$TMP/test-device.priv.pem" -pubout -out "$TMP/test-device.pub.pem"
-          "$TOOL" --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm" \
+          "$TOOL" package --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm" \
             --device-public-key "$TMP/test-device.pub.pem" --input "$SOURCE" --output "$TMP/test.nbde"
           dd if="$TMP/test.nbde" of="$TMP/wrapped.nbkm" bs=1 skip=64 count=384 status=none
           openssl pkeyutl -decrypt -inkey "$TMP/test-device.priv.pem" \
@@ -323,7 +322,7 @@ jobs:
 
           # Package against both independently provisioned TPM public keys.
           for DEVICE in A B; do
-            "$TOOL" --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm" \
+            "$TOOL" package --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm" \
               --device-public-key "$RUNNER_TEMP/device-key-provisioning/device-$DEVICE/device-wrapping-public.pem" \
               --input "$SOURCE" --output "$TMP/device-$DEVICE.nbde"
           done
@@ -472,7 +471,7 @@ jobs:
             fi
             # Keep the signed NBM payload encrypted at rest on the ESP.
             # The loader now rejects plaintext NBM files unconditionally.
-            boot/nbm/build/bin/nbm-encrypt \
+            boot/nbm/build/bin/nbm encrypt \
               -key security/key-management/encryption/nbm/keys/encryption.key \
               "$NBM_SOURCE" "$ESP/EFI/NEBULON/$NBM_PATH"
             test -s "$ESP/EFI/NEBULON/$NBM_PATH"
