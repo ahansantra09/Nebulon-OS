@@ -246,7 +246,12 @@ header.
 | File alignment | 4096 bytes |
 | Section alignment | 4096 bytes |
 
-## 1.10 Internal Signature (`NBM_SIGNATURE`, 520 bytes)
+## 1.10 Legacy Internal Signature Descriptor (`NBM_SIGNATURE`, 520 bytes)
+
+This descriptor is retained for on-disk compatibility only. New NBM images
+write `algorithm = NONE` and `signature_size = 0`. New images are authenticated
+only by the final `NEB_SIG_BLOCK`; the signer refuses images with the legacy
+`NBM_FLAG_SIGNED` bit set, preventing stacked signatures.
 
 | Offset | Size | Field | Description |
 |--------|------|-------|-------------|

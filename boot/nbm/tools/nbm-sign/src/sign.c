@@ -110,11 +110,29 @@ validate_nbm(const uint8_t *data, size_t size, const char *path)
     }
 
     rc = nbm_validate(&handle);
-    nbm_close(&handle);
-
     if (rc != NBM_SUCCESS) {
+        nbm_close(&handle);
         fprintf(stderr,
                 "error: '%s' fails NBM structural validation (%d)\n",
+                path, (int)rc);
+        return -1;
+    }
+
+    /* A new image has exactly one authority: the final trailer.
+     * Refuse legacy internally signed images rather than stacking signatures. */
+    if ((handle.header->flags & NBM_FLAG_SIGNED) != 0) {
+        nbm_close(&handle);
+        fprintf(stderr,
+                "error: '%s' carries a legacy internal signature; rebuild it unsigned before final signing\n",
+                path);
+        return -1;
+    }
+
+    rc = nbm_checksum(&handle);
+    nbm_close(&handle);
+    if (rc != NBM_SUCCESS) {
+        fprintf(stderr,
+                "error: '%s' fails NBM CRC-64 validation (%d)\n",
                 path, (int)rc);
         return -1;
     }
