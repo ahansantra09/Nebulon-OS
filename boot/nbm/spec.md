@@ -337,16 +337,11 @@ validation gate by the loader; it is descriptive metadata for tooling.
 
 ## 1.14 Sealing Order
 
-The final NBM signing step (`nbm sign`) performs, in order:
-
-1. set `NBM_FLAG_SIGNED`
-2. initialise the `NBM_SIGNATURE` block
-3. compute + store the CRC-64 (§1.11)
-4. sign the digest (internal Ed25519 signature)
-5. *(host `nbm-sign` tool)* append the external `NEB_SIG_BLOCK` (§2.2)
-
-Because step 5 happens after steps 1–4, neither signature depends on the
-other's bytes.
+New images are built unsigned by `mknbm`. After the image has been written and
+its CRC-64 validated, the universal `nbm sign` command appends exactly one
+Ed25519 `NEB_SIG_BLOCK`. The legacy internal `NBM_SIGNATURE` descriptor is
+written with algorithm `NONE`; no second signature is generated. Legacy
+internal-signature verification remains available only for compatibility.
 
 **Fail-closed rule:** if `NBM_FLAG_SIGNED` is set and no trusted public key
 has been installed via `nbm_set_trusted_key()`, the loader rejects the module
@@ -481,11 +476,10 @@ NBM_ERROR_CODE nbm_signature_digest(const void *Image, uint64_t Region,
 
 ```c
 NBM_ERROR_CODE nbm_update_checksum(void *Image, size_t Size);
-NBM_ERROR_CODE nbm_sign_image(void *Image, size_t Size, const uint8_t Seed[32]);
 ```
 
-New images are built unsigned by `mknbm`, then signed exactly once by the
-unified `nbm sign` command. The matching public-key verifier is `nbm verify`.
+The internal signing helper shown in older revisions is retained only in
+compatibility tests. Production images use only the final `nbm sign` operation.
 
 ## 1.17 Error Codes
 

@@ -85,14 +85,6 @@ HOST_CFLAGS := \
 
 
 
-# Legacy internal-signature code is retained only for compatibility tests.
-# It is deliberately excluded from the production universal nbm executable.
-SIGN_SRC := \\
-$(TOOLS_DIR)/common/src/security/ed25519_sign.c \\
-$(TOOLS_DIR)/common/src/security/nbm_sign.c
-SIGN_OBJ := $(patsubst $(TOOLS_DIR)/common/src/security/%.c,$(OBJ_DIR)/crypto/sign/%.o,$(SIGN_SRC))
-SIGN_CFLAGS := $(HOST_CFLAGS) -ffreestanding -I$(SEC_DIR)/include -I$(SEC_DIR)/src -I$(TOOLS_DIR)/common/include/security -I$(TOOLS_DIR)/common/src/security
-
 # ============================================================
 # NBM Module Build Flags
 # Used by Nebulon_OS.c and Recovery.c
@@ -184,6 +176,15 @@ CRYPTO_DEPS := $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.c) \
                $(CRYPTO_SRC_DIR)/Makefile
 $(CRYPTO_LIB): $(CRYPTO_DEPS)
 	$(MAKE) -C $(CRYPTO_SRC_DIR) all
+
+# Legacy internal-signature code is retained only for compatibility tests.
+# It is deliberately excluded from the production universal nbm executable.
+SIGN_SRC := \\
+$(TOOLS_DIR)/common/src/security/ed25519_sign.c \\
+$(TOOLS_DIR)/common/src/security/nbm_sign.c
+SIGN_OBJ := $(patsubst $(TOOLS_DIR)/common/src/security/%.c,$(OBJ_DIR)/crypto/sign/%.o,$(SIGN_SRC))
+SIGN_CFLAGS := $(HOST_CFLAGS) -ffreestanding -I$(SEC_DIR)/include -I$(SEC_DIR)/src -I$(TOOLS_DIR)/common/include/security -I$(TOOLS_DIR)/common/src/security
+
 
 # ============================================================
 
@@ -388,11 +389,6 @@ $(OBJ_DIR)/crypto/sign/%.o: $(TOOLS_DIR)/common/src/security/%.c
 	-o $@
 
 # ============================================================
-# Compile legacy internal signer objects for compatibility tests only.
-$(OBJ_DIR)/crypto/sign/%.o: $(TOOLS_DIR)/common/src/security/%.c
-	@mkdir -p $(dir $@)
-	$(CC) $(SIGN_CFLAGS) -c $< -o $@
-
 # Compile mknbm host objects
 # ============================================================
 
