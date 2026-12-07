@@ -994,8 +994,6 @@ test_tools(void)
     char master_back[512];
     char fake_nbm[512];
     char fake_txt[512];
-    char seed_file[512];
-    char built_signed[512];
     char real_main[512];
     char real_recovery[512];
     uint8_t seed[32];
@@ -1030,8 +1028,6 @@ test_tools(void)
     snprintf(master_back,  sizeof(master_back),  "%s/master.nbm",    tmp);
     snprintf(fake_nbm,     sizeof(fake_nbm),     "%s/fake.nbm",      tmp);
     snprintf(fake_txt,     sizeof(fake_txt),     "%s/notes.txt",     tmp);
-    snprintf(seed_file,    sizeof(seed_file),    "%s/seed.bin",      tmp);
-    snprintf(built_signed, sizeof(built_signed), "%s/built-signed.nbm", tmp);
     snprintf(real_main,    sizeof(real_main),    "%s/Nebulon_OS.nbm", NBM_MODULEDIR);
     snprintf(real_recovery,sizeof(real_recovery),"%s/Recovery.nbm",  NBM_MODULEDIR);
 
@@ -1050,6 +1046,14 @@ test_tools(void)
     check("mknbm output carries the NBM0 magic", head_is_nbm(built));
     sz_built = file_size(built);
     check("mknbm output is a real image", sz_built > 4096);
+
+    /* Signing is deliberately not a builder operation. */
+    {
+        char *argv[] = { "mknbm", (char *)NBM_ELFPATH, unsigned_img,
+                         "--sign-key", NBM_SECKEYDIR "/signing.priv.pem", NULL };
+        check("mknbm rejects inline signing; only final nbm sign is allowed",
+              run_tool("mknbm", argv) != 0);
+    }
 
     /* ------------------------------------------------------------
      * nbm-sign + nbm-verify (boot trust anchor)
