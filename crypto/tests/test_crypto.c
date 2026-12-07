@@ -196,7 +196,7 @@ static int test_aes256_ctr(void) {
     static const char nonce_hex[] = "f0f1f2f3f4f5f6f7f8f9fafb";
     static const char plain_hex[] = "6bc1bee22e409f96e93d7e117393172a";
     static const char cipher_hex[] = "601ec313775789a5b7a7f504bbf3d228";
-    uint8_t key[32], nonce[12], plain[16], cipher[16], expected[16], recovered[16];
+    uint8_t key[32], nonce[16] = {0}, plain[16], cipher[16], expected[16], recovered[16];
     if (!from_hex(key_hex, key, sizeof(key)) ||
         !from_hex(nonce_hex, nonce, sizeof(nonce)) ||
         !from_hex(plain_hex, plain, sizeof(plain)) ||
