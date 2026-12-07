@@ -55,7 +55,7 @@ OBJ_DIR   := $(BUILD_DIR)/obj
 BIN_DIR   := $(BUILD_DIR)/bin
 
 # Host-only packer for the encrypted, signed Stage-2 EFI payload.
-HOST_COMMON := $(ROOT)/security/host
+HOST_COMMON := $(ROOT)/crypto/security/host
 EFI_PACK_BIN := $(BIN_DIR)/efi-pack
 EFI_PACK_SOURCES := \
     $(ROOT)/boot/nebuloader/tools/efi_pack.c \
@@ -63,7 +63,7 @@ EFI_PACK_SOURCES := \
     $(HOST_COMMON)/src/security/pemkey.c \
     $(HOST_COMMON)/src/host/hostfile.c \
     $(HOST_COMMON)/src/host/keyfile.c \
-    $(HOST_COMMON)/src/encryption/neb_encryption.c
+    $(ROOT)/crypto/encryption/host/src/encryption/neb_encryption.c
 
 SRC_DIR    := $(ROOT)/boot/nebuloader/core
 WRAPPER_SRC := $(ROOT)/boot/nebuloader/src
@@ -75,8 +75,8 @@ NBM_INC    := $(ROOT)/boot/nbm/include
 NCFG_INC   := $(ROOT)/boot/ncfg/include
 NVTX_INC   := $(ROOT)/log/include
 NBA_INC    := $(ROOT)/boot/nba/include
-SECURITY_INC := $(ROOT)/boot/security/verification/include
-BOOT_ENC_INC := $(ROOT)/boot/security/encryption/include
+SECURITY_INC := $(ROOT)/boot/crypto/verification/include
+BOOT_ENC_INC := $(ROOT)/boot/crypto/encryption/include
 
 
 CFLAGS := \
@@ -86,8 +86,8 @@ CFLAGS := \
     -I$(ROOT)/boot/nebuloader/include \
     -I$(NVTX_INC) \
     -I$(NBA_INC) \
-    -I$(ROOT)/security/crypto/verification/include \
-    -I$(ROOT)/security/crypto/encryption/include \
+    -I$(ROOT)/crypto/verification/include \
+    -I$(ROOT)/crypto/encryption/include \
     -I$(SECURITY_INC) \
     -I$(BOOT_ENC_INC) \
     -I$(GNU_EFI_DIR)/inc \
@@ -172,10 +172,10 @@ INFLATE_OBJ  := $(OBJ_DIR)/inflate.o
 # back out of this build directory for Recovery.elf. One archive,
 # one build rule, no duplicate symbols.
 
-CRYPTO_SRC_DIR := $(ROOT)/security/crypto
-SECURITY_SRC_DIR := $(ROOT)/boot/security
+CRYPTO_SRC_DIR := $(ROOT)/crypto
+SECURITY_SRC_DIR := $(ROOT)/boot/crypto
 CRYPTO_LIB     := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
-BOOTSEC_SRC_DIR := $(ROOT)/boot/security
+BOOTSEC_SRC_DIR := $(ROOT)/boot/crypto
 BOOTSEC_LIB := $(BOOTSEC_SRC_DIR)/build/lib/libnebbootsec.a
 BOOTSEC_DEPS := $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/verification/include/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/include/*.h) $(BOOTSEC_SRC_DIR)/Makefile
 $(BOOTSEC_LIB): $(BOOTSEC_DEPS) $(CRYPTO_LIB)
@@ -231,7 +231,7 @@ $(EFI_PACK_BIN): $(EFI_PACK_SOURCES)
 	mkdir -p $(dir $@)
 	$(CC) -D_GNU_SOURCE -std=c17 -Wall -Wextra -Werror -O2 \
 		-I$(HOST_COMMON)/include/security \
-		-I$(HOST_COMMON)/include/encryption \
+		-I$(ROOT)/crypto/encryption/host/include/encryption \
 		-I$(HOST_COMMON)/include/host \
 		-o $@ $(EFI_PACK_SOURCES) -lcrypto
 

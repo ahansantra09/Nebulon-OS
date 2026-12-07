@@ -11,7 +11,7 @@ This directory contains boot-runtime security integration only. It contains no s
 - `encryption/src/neb_enc_boot.c`: boot-time NBEN validation and authenticated decryption integration.
 
 ## Dependency
-The archive uses generic primitives from `security/crypto/` and is linked alongside `libnebcrypto.a`. It does not embed a second copy of those primitives.
+The archive uses generic primitives from `crypto/` and is linked alongside `libnebcrypto.a`. It does not embed a second copy of those primitives.
 
 ## Build
-Run `make -C boot/security`; use `make -C boot/security list` to inspect its source and output list.
+Run `make -C boot/crypto`; use `make -C boot/crypto list` to inspect its source and output list.

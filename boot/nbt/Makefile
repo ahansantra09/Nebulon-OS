@@ -19,7 +19,7 @@
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 
 
-# The recursion rule for security/crypto's libnebcrypto.a lives between the
+# The recursion rule for crypto's libnebcrypto.a lives between the
 # variable blocks below, so name the default goal explicitly instead
 # of relying on rule order.
 .DEFAULT_GOAL := all
@@ -65,13 +65,13 @@ EFI_CFLAGS := \
 # and the master test.
 #
 # Host crypto (Ed25519 signing, PEM keys, file helpers) lives once
-# in security/host/ - the same sources nbm-sign links - and
+# in crypto/security/host/ - the same sources nbm-sign links - and
 # are compiled straight into the NBT binaries here.  Single
 # implementation, no copies in boot/nbt/tools/ (mirrors how
 # boot/nbm/Makefile compiles security/key-management sources).
 # ============================================================
 
-HOST_COMMON_DIR := $(ROOT)/security/host
+HOST_COMMON_DIR := $(ROOT)/crypto/security/host
 
 HOST_CFLAGS := \
 -std=c17 \
@@ -82,9 +82,9 @@ HOST_CFLAGS := \
 -MP \
 -I$(ROOT)/boot/nbt/include \
 -I$(ROOT)/boot/nbt/tools/common/include \
--I$(ROOT)/security/crypto/verification/include \
--I$(ROOT)/boot/security/verification/include \
--I$(ROOT)/boot/security/encryption/include \
+-I$(ROOT)/crypto/verification/include \
+-I$(ROOT)/boot/crypto/verification/include \
+-I$(ROOT)/boot/crypto/encryption/include \
 -I$(HOST_COMMON_DIR)/include/security \
 -I$(HOST_COMMON_DIR)/include/host
 
@@ -130,7 +130,7 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 #   nbt-verify  verify a .nbt  (boot trust anchor, or explicit key)
 #
 # Shared support (tool version string) lives in tools/common;
-# shared host crypto is compiled from security/host (above).
+# shared host crypto is compiled from crypto/security/host (above).
 
 MKNBT_SRC    := $(wildcard $(TOOLS_DIR)/mknbt/src/*.c)
 NBT_SIGN_SRC := $(wildcard $(TOOLS_DIR)/nbt-sign/src/*.c)
@@ -143,7 +143,7 @@ NBT_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/nbt-verify/src/%.c,$(OBJ_DIR)/tools/nb
 
 
 # ============================================================
-# Shared host tool support objects (from security/host)
+# Shared host tool support objects (from crypto/security/host)
 # ============================================================
 #
 # The exact subset each tool links - nothing unused in any binary.
@@ -191,12 +191,12 @@ $(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o
 
 
 # ============================================================
-# Shared boot crypto is owned by security/crypto.
+# Shared boot crypto is owned by crypto.
 # ============================================================
 
-CRYPTO_SRC_DIR := $(ROOT)/security/crypto
+CRYPTO_SRC_DIR := $(ROOT)/crypto
 CRYPTO_LIB := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
-BOOTSEC_SRC_DIR := $(ROOT)/boot/security
+BOOTSEC_SRC_DIR := $(ROOT)/boot/crypto
 BOOTSEC_LIB := $(BOOTSEC_SRC_DIR)/build/lib/libnebbootsec.a
 BOOTSEC_DEPS := $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/verification/include/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/include/*.h) $(BOOTSEC_SRC_DIR)/Makefile
 $(BOOTSEC_LIB): $(BOOTSEC_DEPS) $(CRYPTO_LIB)
@@ -316,7 +316,7 @@ $(OBJ_DIR)/tools/nbt-verify/src/%.o: $(TOOLS_DIR)/nbt-verify/src/%.c
 
 
 # ============================================================
-# Compile shared host tool objects (security/host)
+# Compile shared host tool objects (crypto/security/host)
 # ============================================================
 
 $(OBJ_DIR)/tools/common/%.o: $(HOST_COMMON_DIR)/src/%.c

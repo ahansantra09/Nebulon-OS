@@ -2,9 +2,9 @@
 
 ## Identity
 - Library: \`libnebcrypto.a\`
-- Owner: \`security/crypto/\`
-- Build: \`make -C security/crypto\`
-- Tests: \`make -C security/crypto test\`
+- Owner: \`crypto/\`
+- Build: \`make -C crypto\`
+- Tests: \`make -C crypto test\`
 - Language: C17, freestanding boot primitives
 
 ## Contents
@@ -12,7 +12,7 @@ Ed25519 verification; SHA-256/SHA-512; Nebulon signature verification; AES-256; 
 
 ## Consumers and output
 NBM, NBT, NCFG, NBA and Nebuloader link the shared archive when required.
-Output: \`security/crypto/build/lib/libnebcrypto.a\`.
+Output: \`crypto/build/lib/libnebcrypto.a\`.
 
 ## Boot encryption boundary
 - Host encryption and packaging are outside this archive.
@@ -27,7 +27,7 @@ Output: \`security/crypto/build/lib/libnebcrypto.a\`.
 Current boot packages use NBDE v1 around NBEN v2. A per-artifact NBKM v1 key file is wrapped using RSA-3072 OAEP-SHA256 to the device TPM public key. The private wrapping key remains in the TPM at handle \`0x81010002\`; its public-key ID is checked against PCR-7-protected NV index \`0x01800007\`. The former shared-key/NV-index \`0x01800001\` route is legacy and is not used by the current NBDE boot path.
 
 ## Validation
-\`make -C security/crypto test\` runs an independent NIST SP 800-38D AES-256-GCM known-answer test and negative tests for altered ciphertext, tag and AAD. The boot workflow executes this target before building boot consumers.
+\`make -C crypto test\` runs an independent NIST SP 800-38D AES-256-GCM known-answer test and negative tests for altered ciphertext, tag and AAD. The boot workflow executes this target before building boot consumers.
 
 ## Security boundary
 Host-side signing and key generation remain outside this archive. Private signing keys are never included in the archive or boot image. The archive contains boot-time verification and decryption primitives only.

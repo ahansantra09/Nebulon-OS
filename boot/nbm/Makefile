@@ -50,12 +50,12 @@ EFI_CFLAGS := \
 -fno-stack-check \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/gnu-efi/inc \
--I$(ROOT)/security/crypto/verification/include \
--I$(ROOT)/boot/security/verification/include \
--I$(ROOT)/boot/security/encryption/include \
--I$(ROOT)/security/crypto/encryption/include \
--I$(ROOT)/boot/security/verification/include \
--I$(ROOT)/boot/security/encryption/include
+-I$(ROOT)/crypto/verification/include \
+-I$(ROOT)/boot/crypto/verification/include \
+-I$(ROOT)/boot/crypto/encryption/include \
+-I$(ROOT)/crypto/encryption/include \
+-I$(ROOT)/boot/crypto/verification/include \
+-I$(ROOT)/boot/crypto/encryption/include
 
 
 
@@ -75,13 +75,13 @@ HOST_CFLAGS := \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/nbm/tools/include \
 -I$(ROOT)/boot/gnu-efi/inc \
--I$(ROOT)/security/crypto/verification/include \
--I$(ROOT)/security/crypto/encryption/include \
--I$(ROOT)/boot/security/verification/include \
--I$(ROOT)/boot/security/encryption/include \
--I$(ROOT)/security/host/include/security \
--I$(ROOT)/security/host/include/encryption \
--I$(ROOT)/security/host/include/host
+-I$(ROOT)/crypto/verification/include \
+-I$(ROOT)/crypto/encryption/include \
+-I$(ROOT)/boot/crypto/verification/include \
+-I$(ROOT)/boot/crypto/encryption/include \
+-I$(ROOT)/crypto/security/host/include/security \
+-I$(ROOT)/crypto/encryption/host/include/encryption \
+-I$(ROOT)/crypto/security/host/include/host
 
 
 
@@ -114,9 +114,9 @@ NBM_MODULE_CFLAGS := \
 -fPIC \
 -I$(ROOT)/boot/nbm/include \
 -I$(ROOT)/boot/gnu-efi/inc \
--I$(ROOT)/security/crypto/verification/include \
--I$(ROOT)/boot/security/verification/include \
--I$(ROOT)/boot/security/encryption/include \
+-I$(ROOT)/crypto/verification/include \
+-I$(ROOT)/boot/crypto/verification/include \
+-I$(ROOT)/boot/crypto/encryption/include \
 -I$(ROOT)/drivers/nbdrv/include
 
 ifeq ($(BUILD_MODE),debug)
@@ -131,7 +131,7 @@ endif
 
 SRC_DIR   := $(ROOT)/boot/nbm/src
 TOOLS_DIR := $(ROOT)/boot/nbm/tools
-HOST_COMMON_DIR := $(ROOT)/security/host
+HOST_COMMON_DIR := $(ROOT)/crypto/security/host
 
 BUILD_DIR := $(ROOT)/boot/nbm/build
 
@@ -155,14 +155,14 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 
 
 # ============================================================
-# Shared boot crypto is owned by security/crypto.
+# Shared boot crypto is owned by crypto.
 # ============================================================
 
-CRYPTO_SRC_DIR := $(ROOT)/security/crypto
+CRYPTO_SRC_DIR := $(ROOT)/crypto
 SEC_DIR := $(CRYPTO_SRC_DIR)/verification
 ENC_DIR := $(CRYPTO_SRC_DIR)/encryption
 CRYPTO_LIB := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
-BOOTSEC_SRC_DIR := $(ROOT)/boot/security
+BOOTSEC_SRC_DIR := $(ROOT)/boot/crypto
 BOOTSEC_LIB := $(BOOTSEC_SRC_DIR)/build/lib/libnebbootsec.a
 BOOTSEC_DEPS := $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/verification/include/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/include/*.h) $(BOOTSEC_SRC_DIR)/Makefile
 $(BOOTSEC_LIB): $(BOOTSEC_DEPS) $(CRYPTO_LIB)
@@ -268,7 +268,7 @@ NBM_TOOL_OBJ := $(NBM_SIGN_OBJ) $(NBM_VERIFY_OBJ) $(NBM_ENC_OBJ) $(NBM_DEC_OBJ) 
 TOOL_COMMON_SRC := \
 $(HOST_COMMON_DIR)/src/security/neb_sign.c \
 $(HOST_COMMON_DIR)/src/security/pemkey.c \
-$(HOST_COMMON_DIR)/src/encryption/neb_encryption.c \
+$(ROOT)/crypto/encryption/host/src/encryption/neb_encryption.c \
 $(HOST_COMMON_DIR)/src/host/hostfile.c \
 $(HOST_COMMON_DIR)/src/host/keyfile.c
 
@@ -618,7 +618,7 @@ $(OBJ_DIR)/libc_shim.o: $(ROOT)/boot/nbm/libc_shim.c
 # build directory. That forced a specific module build order, and a
 # recovery image could silently link against a stale neb_verify.o —
 # i.e. verify modules with the wrong trust anchor. It now links the
-# shared libnebcrypto.a built by security/crypto, so there is no cross-module
+# shared libnebcrypto.a built by crypto, so there is no cross-module
 # ordering constraint and no staleness window.
 $(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) $(NBM_LINK_FLAGS) \

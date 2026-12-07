@@ -28,8 +28,8 @@ security/
 
 ## 2. Ownership boundaries
 
-- `security/crypto/verification/`: reusable digest and signature verification. It does not decide which artifact is trusted; callers select the format-specific trust anchor and policy.
-- `security/crypto/encryption/`: reusable AES-256-GCM and HKDF implementation plus the freestanding NBEN decryption API.
+- `crypto/verification/`: reusable digest and signature verification. It does not decide which artifact is trusted; callers select the format-specific trust anchor and policy.
+- `crypto/encryption/`: reusable AES-256-GCM and HKDF implementation plus the freestanding NBEN decryption API.
 - `security/key-management/`: format-specific key generation, NBKM key-file handling and target TPM provisioning tools.
 - `boot/`: UEFI boot policy, trust-anchor selection, file-format sequencing, TPM access, rollback and recovery decisions.
 - Host signing CLIs are build-time tools. They are not linked into the EFI runtime.
