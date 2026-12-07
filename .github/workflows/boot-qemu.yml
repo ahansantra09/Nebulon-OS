@@ -138,6 +138,7 @@ jobs:
           make -C boot/ncfg clean
           make -C boot/nba clean
           make -C boot/nebuloader clean
+          make -C boot/nbde clean
           make -C crypto clean
           make -C libraries/util clean
 
@@ -1289,7 +1290,7 @@ jobs:
       - name: Enforce one canonical executable per format
         run: |
           set -euo pipefail
-          for pair in 'boot/nbm/build/bin nbm' 'boot/nbt/build/bin nbt' 'boot/ncfg/build/bin ncfg' 'boot/nba/build/bin nba' 'kernel/nkrn/build/bin nkrn' 'drivers/nbdrv/build/bin nbdrv'; do
+          for pair in 'boot/nbm/build/bin nbm' 'boot/nbt/build/bin nbt' 'boot/ncfg/build/bin ncfg' 'boot/nba/build/bin nba' 'kernel/nkrn/build/bin nkrn' 'drivers/nbdrv/build/bin nbdrv' 'boot/nbde/build/bin nbde' 'boot/nebuloader/build/bin nebuloader'; do
             read -r dir expected <<< "$pair"
             test -x "$dir/$expected"
             count=$(find "$dir" -maxdepth 1 -type f -perm -111 | wc -l)

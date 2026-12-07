@@ -1,5 +1,5 @@
 /*
- * efi_pack.c - Build the authenticated encrypted Stage-2 EFI payload.
+ * nebuloader.c - Universal Nebuloader host utility.
  *
  * Input:  an Authenticode-signed nebuloader.efi PE/COFF image
  * Output: NBEN header + AES-256-GCM ciphertext + tag
@@ -40,8 +40,7 @@ static int stage2_build(int argc, char **argv)
 
     if (argc != 5) {
         fprintf(stderr,
-            "Usage: nebuloader stage2 build <input.efi> <output.nben> <signing-key.pem> <encryption-key.nbkm>\n",
-            argv[0]);
+            "Usage: nebuloader stage2 build <input.efi> <output.nben> <signing-key.pem> <encryption-key.nbkm>\n");
         return 2;
     }
 
@@ -52,20 +51,20 @@ static int stage2_build(int argc, char **argv)
     }
 
     if (neb_pem_load_privkey(argv[3], signing_seed) != 0) {
-        fprintf(stderr, "efi-pack: cannot load EFI signing key\n");
+        fprintf(stderr, "nebuloader: cannot load EFI signing key\n");
         goto cleanup;
     }
 
     if (neb_sign_data(plain, plain_size, signing_seed, sizeof(signing_seed),
                       1, 1, 0, 0, &signature) != 0) {
-        fprintf(stderr, "efi-pack: EFI signing failed\n");
+        fprintf(stderr, "nebuloader: EFI signing failed\n");
         goto cleanup;
     }
 
     signed_size = plain_size + sizeof(signature);
     signed_image = malloc(signed_size);
     if (signed_image == NULL) {
-        fprintf(stderr, "efi-pack: out of memory for signed image\n");
+        fprintf(stderr, "nebuloader: out of memory for signed image\n");
         goto cleanup;
     }
 
@@ -73,14 +72,14 @@ static int stage2_build(int argc, char **argv)
     memcpy(signed_image + plain_size, &signature, sizeof(signature));
 
     if (neb_host_key_open(&encryption, argv[4], 0, 0) != 0) {
-        fprintf(stderr, "efi-pack: cannot open EFI encryption key\n");
+        fprintf(stderr, "nebuloader: cannot open EFI encryption key\n");
         goto cleanup;
     }
 
     encrypted_capacity = NEB_ENC_HEADER_SIZE + signed_size + NEB_ENC_TAG_SIZE;
     encrypted_image = malloc(encrypted_capacity);
     if (encrypted_image == NULL) {
-        fprintf(stderr, "efi-pack: out of memory for encrypted image\n");
+        fprintf(stderr, "nebuloader: out of memory for encrypted image\n");
         goto cleanup;
     }
 
@@ -88,16 +87,16 @@ static int stage2_build(int argc, char **argv)
                                encrypted_image, encrypted_capacity,
                                &encrypted_size, NEB_ENC_FILE_EFI,
                                NEB_ENC_FLAG_SIGNED) != 0) {
-        fprintf(stderr, "efi-pack: EFI encryption failed\n");
+        fprintf(stderr, "nebuloader: EFI encryption failed\n");
         goto cleanup;
     }
 
     if (neb_host_write_file(argv[2], encrypted_image, encrypted_size) != 0) {
-        fprintf(stderr, "efi-pack: cannot write encrypted EFI image\n");
+        fprintf(stderr, "nebuloader: cannot write encrypted EFI image\n");
         goto cleanup;
     }
 
-    printf("EFI pack complete: %zu-byte PE + %u-byte signature -> %zu-byte NBEN payload\n",
+    printf("Stage-2 payload built: %zu-byte PE + %u-byte signature -> %zu-byte NBEN payload\n",
            plain_size, (unsigned)sizeof(signature), encrypted_size);
     rc = 0;
 

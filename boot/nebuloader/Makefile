@@ -200,8 +200,8 @@ $(CRYPTO_LIB): $(CRYPTO_DEPS)
 # Signing
 # ============================================================
 #
-# Host-side signing tooling and the build-time key scan moved into
-# the NBM folder along with everything else cryptographic.
+# Key material remains centralized under crypto/key-management.
+# This module owns only its Stage-2 host command and boot runtime.
 
 SEC_DIR      := $(ROOT)/crypto/key-management
 
@@ -237,7 +237,7 @@ $(NEBULOADER_TOOL): $(NEBULOADER_TOOL_SOURCES)
 		-o $@ $(NEBULOADER_TOOL_SOURCES) -lcrypto
 
 list:
-	@printf '%s\\n' 'UEFI: $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi' 'Host tool: $(NEBULOADER_TOOL)' 'Host command: nebuloader stage2 build'
+	@printf '%s\n' 'UEFI: $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi' 'Host tool: $(NEBULOADER_TOOL)' 'Host command: nebuloader stage2 build'
 
 
 # ============================================================

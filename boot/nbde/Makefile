@@ -11,7 +11,7 @@ $(TOOL): $(SRC)
 	mkdir -p $(BIN_DIR)
 	$(CC) $(CFLAGS) $< -lcrypto -o $@
 list:
-	@printf '%s\\n' 'Source: $(SRC)' 'Universal tool: $(TOOL)' 'Commands: build, help'
+	@printf '%s\n' 'Source: $(SRC)' 'Universal tool: $(TOOL)' 'Commands: build, help'
 clean:
 	rm -rf $(BUILD_DIR)
 rebuild: clean all
