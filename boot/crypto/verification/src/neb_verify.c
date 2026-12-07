@@ -40,16 +40,16 @@ extern int  ed25519_verify(
  * One anchor PER FILE FORMAT - formats never share keys:
  *
  *   TRUSTED_PUBKEY       .nbm modules (and .efi)
- *                        from boot/key-management/security/nbm/keys/
+ *                        from security/key-management/security/nbm/keys/
  *                        signing.pub.pem
  *   NBT_TRUSTED_PUBKEY   .nbt boot tables
- *                        from boot/key-management/security/nbt/keys/
+ *                        from security/key-management/security/nbt/keys/
  *                        signing.pub.pem
  *   NCFG_TRUSTED_PUBKEY  .ncfg configurations
- *                       from boot/key-management/security/ncfg/keys/
+ *                       from security/key-management/security/ncfg/keys/
  *                       signing.pub.pem
  *   NBA_TRUSTED_PUBKEY   .nba boot animations
- *                       from boot/key-management/security/nba/keys/
+ *                       from security/key-management/security/nba/keys/
  *                       signing.pub.pem
  *
  * SHA-256(pubkey)[0..7] = key_id in signature blocks

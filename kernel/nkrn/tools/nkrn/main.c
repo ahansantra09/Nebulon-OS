@@ -2,7 +2,7 @@
  * nkrn - NKRN-specific signing and verification utility.
  *
  * This is a format-owned CLI. Cryptographic primitives and PEM/file
- * helpers are shared from security/crypto and security/host; no generic
+ * helpers are shared from crypto and crypto/security/host; no generic
  * file-signing executable is used.
  */
 #include "nkrn_types.h"

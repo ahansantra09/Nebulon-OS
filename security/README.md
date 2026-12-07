@@ -1,90 +1,100 @@
-# Nebulon OS Security Subsystem
+# Nebulon OS Security and Cryptography
 
-This directory owns reusable cryptographic primitives and OS-side key-management components. It is not host security. Boot is the first consumer; later OS subsystems can use the same primitives without moving boot policy into the crypto library.
+This directory owns Nebulon's OS-side key lifecycle and provisioning material. Shared cryptographic implementation lives at the repository root in `crypto/`; boot-only policy and UEFI integration live in `boot/crypto/`. Format-specific host tools remain with their owning formats.
 
 ## 1. Source layout
 
 ```text
+crypto/
+├── verification/
+│   ├── include/                 Ed25519 and SHA-256/SHA-512 APIs
+│   └── src/                     Freestanding signature/hash primitives
+├── encryption/
+│   ├── include/                 AES-256, GCM, HKDF and NBEN APIs
+│   ├── src/                     Freestanding encryption primitives
+│   └── host/
+│       ├── include/encryption/  Host encryption API
+│       └── src/encryption/      OpenSSL-backed host encryption implementation
+├── security/
+│   └── host/
+│       ├── include/             Shared host signing, PEM and file APIs
+│       └── src/                 OpenSSL-backed host signing and file helpers
+├── Makefile
+└── specsheet.md
+
+boot/crypto/
+├── verification/
+│   ├── include/                 Boot verification policy API
+│   └── src/                     Embedded trust anchors and boot verification
+├── encryption/
+│   ├── include/                 Boot decryption integration API
+│   └── src/                     NBEN validation and boot decryption integration
+├── build/lib/libnebbootsec.a    Boot-only integration archive
+├── Makefile
+└── specsheet.md
+
 security/
-├── crypto/
-│   ├── verification/
-│   │   ├── include/    Ed25519, SHA-256, SHA-512 and NEB verifier APIs
-│   │   └── src/        freestanding signature/hash implementation
-│   └── encryption/
-│       ├── include/    AES-256, GCM, HKDF and NBEN boot API
-│       └── src/        freestanding AES-256-GCM/HKDF implementation
 └── key-management/
-    ├── security/
-    │   ├── common/     shared host signing/verification tools
-    │   ├── nbm/        NBM signing identity and keygen
-    │   ├── nbt/        NBT signing identity and keygen
-    │   ├── ncfg/       NCFG signing identity and keygen
-    │   ├── nba/        NBA signing identity and keygen
-    │   ├── nbdrv/      NBDRV signing identity
-    │   └── nkrn/       NKRN signing identity
-    └── encryption/
-        └── nbm/        NBKM key container, keygen and TPM provisioning
+    ├── security/                Per-format signing identities and keygen sources
+    └── encryption/              NBKM material and TPM provisioning
 ```
 
 ## 2. Ownership boundaries
 
-- `crypto/verification/`: reusable digest and signature verification. It does not decide which artifact is trusted; callers select the format-specific trust anchor and policy.
-- `crypto/encryption/`: reusable AES-256-GCM and HKDF implementation plus the freestanding NBEN decryption API.
-- `security/key-management/`: format-specific key generation, NBKM key-file handling and target TPM provisioning tools.
-- `boot/`: UEFI boot policy, trust-anchor selection, file-format sequencing, TPM access, rollback and recovery decisions.
-- Host signing CLIs are build-time tools. They are not linked into the EFI runtime.
+- `crypto/verification/`: reusable, freestanding digest and signature primitives. It does not select trusted Nebulon artifacts or own format policy.
+- `crypto/encryption/`: reusable AES-256, GCM and HKDF primitives. The `host/` subfolder contains host-only encryption implementation; it is never linked into UEFI runtime binaries.
+- `crypto/security/host/`: shared host-only signing, PEM-key and file helpers. Format-specific command-line tools compile/link these helpers but stay in their existing owning folders, such as `boot/nbm/tools/`, `boot/nbt/tools/`, `boot/ncfg/tools/`, `boot/nba/tools/`, `kernel/nkrn/tools/` and `drivers/nbdrv/tools/`.
+- `crypto/build/lib/libnebcrypto.a`: shared freestanding cryptographic primitives. It contains no host OpenSSL helpers and is reused by OS components.
+- `boot/crypto/`: boot-only verification policy, embedded boot trust anchors and NBEN decryption integration. It contains no standalone host tools or key-generation programs.
+- `boot/crypto/build/lib/libnebbootsec.a`: boot-specific integration archive. It depends on `libnebcrypto.a` and does not duplicate its primitives.
+- `security/key-management/`: signing identities, key-generation sources, NBKM key-file handling and TPM provisioning scripts. It is not a general-purpose crypto implementation directory.
 
-## 3. Cryptographic responsibilities
+## 3. Build and link flow
+
+```text
+crypto/Makefile
+    └── crypto/build/lib/libnebcrypto.a
+             │
+             ├── OS components and format tools that need shared primitives
+             │
+             └── boot/crypto/Makefile
+                    └── boot/crypto/build/lib/libnebbootsec.a
+
+crypto/security/host + crypto/encryption/host
+    └── compiled by the owning host-tool Makefile
+        (no host helper archive is linked into UEFI runtime)
+```
+
+Build the shared primitives with `make -C crypto` and run their tests with `make -C crypto test`. Build boot integration with `make -C boot/crypto`. Each Makefile provides a `list` target. Format-specific Makefiles own their universal tool executable and link only the helper objects they need.
+
+## 4. Cryptographic responsibilities
 
 | Requirement | Mechanism |
 |---|---|
-| Publisher authenticity/integrity | Ed25519 detached NEB signature |
+| Publisher authenticity and integrity | Ed25519 detached NEB signature |
 | Confidentiality and ciphertext integrity | AES-256-GCM |
 | Per-file encryption key derivation | HKDF-SHA256 |
-| Boot-time key release | TPM 2.0 NV read under SHA-256 PCR 7 policy |
-| Anti-rollback | TPM NV monotonic counter |
-| Measured boot | TCG2 event extension, PCR 4 |
+| Device-bound key wrapping | RSA-3072 OAEP-SHA256 to the TPM device wrapping key |
+| Boot-time key release | TPM 2.0 device key identity checked against PCR-7-protected NV |
+| Anti-rollback | TPM NV monotonic security-version state |
+| Measured boot | TCG2 event extension and PCR measurement |
 
-Encryption and signatures are complementary. A valid GCM tag does not establish publisher identity; a valid signature does not conceal the payload.
+Encryption and signatures are complementary. A valid GCM tag does not establish publisher identity; a valid signature does not conceal a payload.
 
-The current NBEN header is 64 bytes. AES-GCM uses a 96-bit nonce and 128-bit tag. The boot decryptor derives a per-file key from the master key, salt, key identifier, file type and flags.
+## 5. Current encrypted boot package flow
 
-**Current design debt:** the GCM call currently supplies no associated data. The NBEN header is structurally validated but its immutable fields are not cryptographically bound as AAD. A versioned format revision should bind those fields before production.
+The current package flow is NBDE v1 wrapping an NBEN v2 encrypted payload. The per-artifact NBKM key material is wrapped to the device TPM public key using RSA-3072 OAEP-SHA256. The private wrapping key remains TPM-resident at persistent handle `0x81010002`; its public-key identity is checked against PCR-7-protected NV index `0x01800007`. The legacy shared-key NV-index route is not the active NBDE v1 flow.
 
-## 4. Key release model
+The complete 64-byte NBEN v2 header is authenticated as GCM additional authenticated data. Boot-side GCM is decrypt-only, authenticates the complete ciphertext before accepting plaintext, enforces the boot payload limit, and fails closed on authentication errors.
 
-The UEFI implementation reads 64 bytes from TPM NV index `0x01800001`:
+## 6. Key-management rules
 
-- bytes 0–31: AES-256 master key;
-- bytes 32–63: HKDF salt.
+- Public trust anchors may be embedded in boot verification code.
+- Private signing keys and master encryption keys must never be embedded in EFI or NBM runtime binaries.
+- Host signing/encryption helpers are build-time components only.
+- TPM-backed device wrapping is tested in CI with `swtpm`; physical TPM validation remains a separate hardware test.
+- Development keys and repository-stored private keys are not production key custody. Production signing requires offline or HSM-backed custody and a documented rotation process.
 
-The index is readable through a policy session bound to SHA-256 PCR 7. The companion index `0x01800002` stores the monotonic security-version counter. Provisioning is performed by `security/key-management/encryption/nbm/provision-tpm-key.sh`.
+## 7. Validation scope
 
-The public salt constant in `crypto/encryption/include/neb_enc_key.h` is not the master key. The runtime obtains the master key and paired salt from TPM NV.
-
-The current NBKM key file is a shared development input used by packaging and provisioning. The TPM protects access to provisioned NV data under its PCR policy, but the shared input does not create a unique master key per installation. Per-device key provisioning/derivation and recovery need to be completed.
-
-## 5. Trust anchors
-
-The boot verifier contains distinct public anchors for NBM, NBT, NCFG and NBA. The current Stage-2 packer uses the NBM signing identity rather than a dedicated Stage-2 identity. NKRN and NBDRV have separate format signing identities used by the kernel/driver payload signing tools and boot-side verification.
-
-Public trust anchors may be embedded. Private signing keys and master encryption keys must never be embedded in EFI or NBM runtime binaries.
-
-## 6. Test expectations
-
-Keep tests for:
-
-- Known-answer vectors and cross-implementation compatibility.
-- Invalid signatures, wrong trust anchors and revoked/unknown key identifiers.
-- GCM tag tampering, wrong file type, malformed headers, truncation and oversized lengths.
-- TPM missing-index, PCR-policy mismatch, invalid NV data and rollback.
-- Recovery behavior when trust checks fail.
-- Memory clearing and fail-closed behavior.
-
-The current QEMU workflow validates several of these with OVMF+swtpm. It is not a replacement for physical TPM testing or independent cryptographic review.
-
-## 7. Scope exclusions
-
-This subsystem documentation concerns Nebulon's OS-side security. GitHub permissions, repository secrets, developer workstation protection, host OS security and hypervisor hardening are not part of this boot-security workstream.
-
-See `boot/SECURITY-HARDENING-PLAN.md` for implementation status and remaining OS-side acceptance gates.
+The boot workflow exercises shared crypto tests, format signing and verification, NBEN round-trip and tamper rejection, NBDE v1 OAEP key binding, vTPM provisioning, UEFI boot and recovery behavior in QEMU. These tests do not replace independent cryptographic review or physical TPM testing.

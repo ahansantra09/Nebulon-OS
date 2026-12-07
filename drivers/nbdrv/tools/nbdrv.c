@@ -2,7 +2,7 @@
  * nbdrv - NBDRV-specific signing and verification utility.
  *
  * This is a format-owned CLI. Cryptographic primitives and PEM/file
- * helpers are shared from security/crypto and security/host.
+ * helpers are shared from crypto and crypto/security/host.
  */
 #include "nbdrv_format.h"
 #include "neb_verify.h"
