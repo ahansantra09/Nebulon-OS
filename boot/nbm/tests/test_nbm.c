@@ -855,7 +855,6 @@ files_equal(const char *a, const char *b)
  * or never exits normally.
  */
 static int
-static int
 run_tool(const char *Tool, char *const Argv[])
 {
     char path[512];

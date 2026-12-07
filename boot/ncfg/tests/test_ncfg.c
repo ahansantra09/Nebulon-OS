@@ -179,7 +179,6 @@ tmp_path(const char *name)
 /* Run one tool (absolute path in argv[0]), capture stdout+stderr to
  * g_out, return the exit status (or 127 if exec failed). */
 static int
-static int
 run_tool(char *argv[])
 {
     char *child_argv[128]; const char *base=strrchr(argv[0],'/'); const char *cmd=NULL;

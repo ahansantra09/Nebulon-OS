@@ -186,7 +186,6 @@ make_dir(const char *path)
  * be NULL-terminated; arrays built with ={0} stay terminated.
  */
 static int
-static int
 run_tool(char *argv[])
 {
     char *child_argv[128]; const char *base=strrchr(argv[0],'/'); const char *cmd=NULL;

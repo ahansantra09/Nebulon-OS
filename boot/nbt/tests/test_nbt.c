@@ -639,7 +639,6 @@ flip_byte(const char *path, long offset)
  * or never exits normally.
  */
 static int
-static int
 run_tool(const char *Tool, char *const Argv[])
 {
     char path[512]; char *child_argv[64]; const char *command = NULL;
