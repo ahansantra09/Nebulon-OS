@@ -122,15 +122,11 @@ write_signature(
         (Context->image.buffer +
          Context->image.signature_offset);
 
-    /*
-     * Always materialise the block with a well-formed Ed25519
-     * header. The signature bytes stay zero unless --sign-key was
-     * given, in which case nbm_sign_image() fills them in.
-     */
+    /* Reserved compatibility descriptor. The only new-image signature
+     * is appended by the universal nbm sign command after construction. */
     memset(Sig, 0, sizeof(*Sig));
-
-    Sig->algorithm      = NBM_SIGNATURE_ED25519;
-    Sig->signature_size = 64;
+    Sig->algorithm = NBM_SIGNATURE_NONE;
+    Sig->signature_size = 0;
 }
 
 
@@ -322,43 +318,19 @@ mknbm_write_output(
         return ValResult;
     }
 
-    /*
-     * Seal the image: strict CRC-64 always, plus the internal
-     * Ed25519 signature when a signing key was supplied.
-     *
-     * This MUST run after every other byte has been written,
-     * because the checksum and the digest both cover the whole
-     * signed region.
-     */
+    /* Build unsigned. The one signing operation runs after this image
+     * is written, via the universal `nbm sign` command. */
     {
-        NBM_ERROR_CODE SealResult;
-
-        if(Context->sign_enabled)
-        {
-            SealResult = nbm_sign_image(
-                Context->image.buffer,
-                (size_t)Context->image.size,
-                Context->sign_seed
-            );
-        }
-        else
-        {
-            SealResult = nbm_update_checksum(
-                Context->image.buffer,
-                (size_t)Context->image.size
-            );
-        }
-
-        if(SealResult != NBM_SUCCESS)
-        {
-            printf("Sealing failed: %s\n",
-                   nbm_error_string(SealResult));
+        NBM_ERROR_CODE SealResult = nbm_update_checksum(
+            Context->image.buffer, (size_t)Context->image.size);
+        if(SealResult != NBM_SUCCESS) {
+            printf("Checksum sealing failed: %s\n", nbm_error_string(SealResult));
             return MKNBM_ERROR_INTERNAL;
         }
     }
 
     /*
-     * Open output
+     * Open output/
      */
 
     file =

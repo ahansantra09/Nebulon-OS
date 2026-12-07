@@ -325,12 +325,6 @@ typedef struct
      */
     char import_library[64];
 
-    /*
-     * Internal Ed25519 signing. `sign_enabled` is set when a key
-     * was supplied; the seed is the raw RFC 8032 private key.
-     */
-    int sign_enabled;
-    uint8_t sign_seed[32];
 
 } MKNBM_CONTEXT;
 

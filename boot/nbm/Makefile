@@ -178,45 +178,6 @@ $(CRYPTO_LIB): $(CRYPTO_DEPS)
 	$(MAKE) -C $(CRYPTO_SRC_DIR) all
 
 # ============================================================
-# HOST-ONLY signing objects (builder)
-# ============================================================
-#
-# Deliberately NOT an archive: libnbmsign.a is gone, so there is no
-# intermediate library that could ever be linked into the bootloader
-# by accident. These bare objects are linked straight into mknbm, the
-# NBM host tools and the master test. The bootloader links CRYPTO_LIB
-# only and can never reach a signing primitive.
-#
-#   ed25519_sign.o  base-point signing  (tools/common/src/security)
-#   nbm_sign.o      seal an NBM image   (tools/common/src/security)
-
-SIGN_SRC := \
-$(TOOLS_DIR)/common/src/security/ed25519_sign.c \
-$(TOOLS_DIR)/common/src/security/nbm_sign.c
-
-SIGN_OBJ := $(patsubst $(TOOLS_DIR)/common/src/security/%.c,$(OBJ_DIR)/crypto/sign/%.o,$(SIGN_SRC))
-
-SIGN_CFLAGS := \
--std=c17 \
--Wall \
--Wextra \
--g \
--MMD \
--MP \
--fpic \
--fshort-wchar \
--mno-red-zone \
--fno-stack-protector \
--fno-stack-check \
--ffreestanding \
--I$(SEC_DIR)/include \
--I$(SEC_DIR)/src \
--I$(TOOLS_DIR)/common/include/security \
--I$(TOOLS_DIR)/common/src/security \
--I$(ROOT)/boot/nbm/include \
--I$(ROOT)/boot/gnu-efi/inc
-
-
 
 # ============================================================
 # mknbm Sources
@@ -377,7 +338,6 @@ all: dirs $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(MKNBM) $(NBM_TOOL_BINS) modules
 
 -include $(OBJ:.o=.d)
 -include $(MKNBM_OBJ:.o=.d)
--include $(SIGN_OBJ:.o=.d)
 -include $(NBM_TOOL_OBJ:.o=.d)
 -include $(TOOL_COMMON_OBJ:.o=.d)
 -include $(KEYSEC_NBM_OBJ:.o=.d)
@@ -717,8 +677,8 @@ $(OBJ_DIR)/tools/nbm-device-package/src/main.o: $(TOOLS_DIR)/nbm-device-package/
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_package -I$(TOOLS_DIR)/nbm-device-package/include -c $< -o $@
 
-$(UNIFIED_TOOL): $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbm/main.c
-	$(CC) $(TOOLS_DIR)/nbm/main.c $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
+$(UNIFIED_TOOL): $(MKNBM_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbm/main.c
+	$(CC) $(TOOLS_DIR)/nbm/main.c $(MKNBM_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
 
 install: all

@@ -19,7 +19,6 @@
  *   mknbm <input.elf> <output.nbm> [options]
  *
  * Options:
- *   --sign-key <file>     Ed25519 seed (raw 32 B or 64 hex chars)
  *   --module-type <type>  boot | driver | library
  *   --name <s>            module name    (NBM_METADATA)
  *   --version <s>         module version
@@ -53,7 +52,6 @@ void
     printf("  mknbm <input.elf> <output.nbm> [options]\n\n");
 
     printf("Options:\n\n");
-    printf("  --sign-key <file>     Ed25519 seed (raw 32 B or 64 hex)\n");
     printf("  --module-type <type>  boot | driver | library (default: boot)\n");
     printf("                        NBM is the bootloader module format;\n");
     printf("                        the kernel is nbkrnl.nkrn, not an NBM.\n");
@@ -66,97 +64,8 @@ void
     printf("  --library <s>         provider library for imports\n");
     printf("  -h, --help            show this help\n\n");
 
-    printf("Every image gets a strict CRC-64 checksum. Passing\n");
-    printf("--sign-key additionally writes an internal Ed25519\n");
-    printf("signature and sets NBM_FLAG_SIGNED.\n\n");
-}
-
-
-static int
-hex_value(
-    int c
-)
-{
-    if(c >= '0' && c <= '9') return c - '0';
-    if(c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if(c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-
-/*
- * Load an Ed25519 seed.
- *
- * Accepts either the raw 32-byte binary seed or its 64-character
- * hex encoding (whitespace tolerated). Refuses anything else
- * rather than silently truncating.
- */
-static int
-load_signing_seed(
-    const char *path,
-    uint8_t seed[32]
-)
-{
-    FILE *file;
-    uint8_t raw[256];
-    size_t got;
-    size_t hexlen = 0;
-    int digits[64];
-
-    file = fopen(path, "rb");
-
-    if(file == NULL)
-    {
-        printf("Cannot open signing key: %s\n", path);
-        return 0;
-    }
-
-    got = fread(raw, 1, sizeof(raw), file);
-    fclose(file);
-
-    if(got == 32)
-    {
-        memcpy(seed, raw, 32);
-        return 1;
-    }
-
-    /*
-     * Treat it as hex text.
-     */
-    for(size_t i = 0; i < got && hexlen < 64; i++)
-    {
-        int v = hex_value(raw[i]);
-
-        if(v < 0)
-        {
-            /* Allow whitespace inside the hex text. */
-            if(raw[i] == ' ' || raw[i] == '\n' ||
-               raw[i] == '\r' || raw[i] == '\t')
-            {
-                continue;
-            }
-
-            printf("Signing key is neither 32 raw bytes nor hex: %s\n",
-                   path);
-            return 0;
-        }
-
-        digits[hexlen++] = v;
-    }
-
-    if(hexlen != 64)
-    {
-        printf("Signing key must be 32 raw bytes or 64 hex chars "
-               "(got %zu usable): %s\n", hexlen, path);
-        return 0;
-    }
-
-    for(size_t i = 0; i < 32; i++)
-    {
-        seed[i] = (uint8_t)((digits[2 * i] << 4) | digits[2 * i + 1]);
-    }
-
-    return 1;
+    printf("Every image gets a strict CRC-64 checksum.\n");
+    printf("Sign the completed image once with the universal nbm sign command.\n\n");
 }
 
 
@@ -260,12 +169,8 @@ main(
 
             if(strcmp(arg, "--sign-key") == 0)
             {
-                if(!load_signing_seed(value, Context.sign_seed))
-                {
-                    goto fail;
-                }
-
-                Context.sign_enabled = 1;
+                fprintf(stderr, "Error: mknbm never signs; run the single final nbm sign step.\n");
+                goto usage_fail;
             }
             else if(strcmp(arg, "--module-type") == 0)
             {
@@ -380,9 +285,8 @@ main(
         goto fail;
     }
 
-    printf("Created %s%s\n",
-           Context.output_file,
-           Context.sign_enabled ? " (signed)" : "");
+    printf("Created %s (unsigned; final signing is a separate step)\n",
+           Context.output_file);
 
     mknbm_destroy(&Context);
     nbm_memory_shutdown();

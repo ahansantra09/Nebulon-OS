@@ -1350,52 +1350,7 @@ test_tools(void)
               run_tool("nbm-decrypt", argv) != 0);
     }
 
-    /* ------------------------------------------------------------
-     * internal mknbm seal via nbm-verify -internal
-     * ------------------------------------------------------------ */
-
-    memset(seed, 0, sizeof(seed));
-    check_eq("read the repo seed from its private key",
-             neb_pem_load_privkey(NBM_SECKEYDIR "/signing.priv.pem", seed), 0);
-    check_eq("write the raw seed for mknbm",
-             write_bytes(seed_file, seed, sizeof(seed)), 0);
-    memset(seed, 0, sizeof(seed));
-
-    {
-        char *argv[] = { "mknbm", (char *)NBM_ELFPATH, built_signed,
-                         "--sign-key", seed_file,
-                         "--name", "MasterTest", NULL };
-        check_eq("mknbm --sign-key writes an internal signature",
-                 run_tool("mknbm", argv), 0);
-    }
-    {
-        char *argv[] = { "nbm-verify", built_signed, "-key",
-                         NBM_SECKEYDIR "/signing.pub.pem", "-internal",
-                         NULL };
-        check_eq("nbm-verify -internal accepts the mknbm seal",
-                 run_tool("nbm-verify", argv), 0);
-    }
-    {
-        char *argv[] = { "nbm-verify", built_signed, NULL };
-        check("no external trailer -> boot-anchor check fails",
-              run_tool("nbm-verify", argv) != 0);
-    }
-    {
-        char *argv[] = { "nbm-verify", built_signed, "-internal", NULL };
-        check("nbm-verify -internal requires an explicit key",
-              run_tool("nbm-verify", argv) != 0);
-    }
-
-    /* The externally signed image carries no internal seal: -internal
-     * must say so rather than pass vacuously. */
-    {
-        char *argv[] = { "nbm-verify", signed_img, "-key",
-                         NBM_SECKEYDIR "/signing.pub.pem", "-internal",
-                         NULL };
-        check("nbm-verify -internal reports a missing internal seal",
-              run_tool("nbm-verify", argv) != 0);
-    }
-
+    /* New NBM images are signed once, after construction, by nbm sign. */
     test_encryption_lib_roundtrip(tmp);
 
     rm_rf(tmp);

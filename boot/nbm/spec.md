@@ -63,8 +63,8 @@ This file is the **single authoritative specification** for everything under
 
 The Nebulon Boot Module (NBM) defines the binary format for loadable boot
 modules in Nebulon-OS. Each `.nbm` file is a self-contained executable image
-with sections, relocations, imports, and exports, sealed by an internal
-Ed25519 signature and a CRC-64 over a canonical region.
+with sections, relocations, imports, and exports, sealed by a CRC-64 over a
+canonical region and one final external Ed25519 signature trailer.
 
 ## 1.2 File Layout
 
@@ -91,8 +91,8 @@ Ed25519 signature and a CRC-64 over a canonical region.
 +---------------------------+
 ```
 
-The internal `NBM_SIGNATURE` and the external `NEB_SIG_BLOCK` are
-**independent structures** (see §2.2 and §1.10).
+The `NEB_SIG_BLOCK` is the single signature used for new NBM images. The
+legacy internal signature descriptor is reserved and emitted as NONE.
 
 ## 1.3 Header (256 bytes)
 
@@ -337,7 +337,7 @@ validation gate by the loader; it is descriptive metadata for tooling.
 
 ## 1.14 Sealing Order
 
-`mknbm --sign-key` performs, in order:
+The final NBM signing step (`nbm sign`) performs, in order:
 
 1. set `NBM_FLAG_SIGNED`
 2. initialise the `NBM_SIGNATURE` block
@@ -484,9 +484,8 @@ NBM_ERROR_CODE nbm_update_checksum(void *Image, size_t Size);
 NBM_ERROR_CODE nbm_sign_image(void *Image, size_t Size, const uint8_t Seed[32]);
 ```
 
-`nbm_sign_image()` performs sealing steps 1–4 (§1.14). `Seed` is the raw
-32-byte RFC 8032 private key seed. The external `NEB_SIG_BLOCK` is appended
-afterwards by `nbm-sign`.
+New images are built unsigned by `mknbm`, then signed exactly once by the
+unified `nbm sign` command. The matching public-key verifier is `nbm verify`.
 
 ## 1.17 Error Codes
 
