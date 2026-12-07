@@ -198,7 +198,7 @@ static int test_aes256_ctr(void) {
     static const char cipher_hex[] = "601ec313775789a5b7a7f504bbf3d228";
     uint8_t key[32], nonce[16] = {0}, plain[16], cipher[16], expected[16], recovered[16];
     if (!from_hex(key_hex, key, sizeof(key)) ||
-        !from_hex(nonce_hex, nonce, sizeof(nonce)) ||
+        !from_hex(nonce_hex, nonce, 12) ||
         !from_hex(plain_hex, plain, sizeof(plain)) ||
         !from_hex(cipher_hex, expected, sizeof(expected))) return 0;
     aes256_ctr_crypt(key, nonce, UINT64_C(0xfcfdfeff), plain, cipher, sizeof(plain));
