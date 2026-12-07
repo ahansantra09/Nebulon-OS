@@ -436,6 +436,10 @@ $(OBJ_DIR)/tools/common/encryption/nbde_host.o: $(ROOT)/crypto/encryption/host/s
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -c $< -o $@
 
+$(OBJ_DIR)/tools/common/encryption/nbde_host.o: $(ROOT)/crypto/encryption/host/src/encryption/nbde_host.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
 
 
 # ============================================================
