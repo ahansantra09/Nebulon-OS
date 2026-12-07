@@ -193,7 +193,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          make -C kernel/nkrn signing-tool
+          make -C kernel/nkrn tool
           test -x kernel/nkrn/build/bin/nkrn
           test -x drivers/nbdrv/build/bin/nbdrv
 
