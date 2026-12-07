@@ -272,7 +272,7 @@ $(ROOT)/crypto/encryption/host/src/encryption/neb_encryption.c \
 $(HOST_COMMON_DIR)/src/host/hostfile.c \
 $(HOST_COMMON_DIR)/src/host/keyfile.c
 
-TOOL_COMMON_OBJ := $(patsubst $(HOST_COMMON_DIR)/src/%.c,$(OBJ_DIR)/tools/common/%.o,$(filter $(HOST_COMMON_DIR)/src/%.c,$(TOOL_COMMON_SRC))) \\
+TOOL_COMMON_OBJ := $(patsubst $(HOST_COMMON_DIR)/src/%.c,$(OBJ_DIR)/tools/common/%.o,$(filter $(HOST_COMMON_DIR)/src/%.c,$(TOOL_COMMON_SRC))) \
                    $(OBJ_DIR)/tools/common/encryption/neb_encryption.o
 
 # The exact subset each tool links - nothing unused in any binary.
