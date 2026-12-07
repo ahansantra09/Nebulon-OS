@@ -188,13 +188,45 @@ make_dir(const char *path)
 static int
 run_tool(char *argv[])
 {
-    char *child_argv[128]; const char *base=strrchr(argv[0],'/'); const char *cmd=NULL;
-    char path[512]; pid_t pid; int status=0,i; base=base?base+1:argv[0];
-    if(!strcmp(base,"mknba"))cmd="build";else if(!strcmp(base,"nba-gen"))cmd="generate";else if(!strcmp(base,"nba-view"))cmd="view";else if(!strcmp(base,"nba-sign"))cmd="sign";else if(!strcmp(base,"nba-verify"))cmd="verify";else return 127;
-    snprintf(path,sizeof(path),"%s/nba",NBA_BINDIR);child_argv[0]=path;child_argv[1]=(char*)cmd;
-    for(i=1;argv[i]&&i<125;++i)child_argv[i+1]=argv[i];child_argv[i+1]=NULL;unlink(g_out);pid=fork();if(pid<0)return 127;
-    if(pid==0){int fd=open(g_out,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){dup2(fd,1);dup2(fd,2);close(fd);}execv(path,child_argv);_exit(127);}
-    if(waitpid(pid,&status,0)<0)return 127;return WIFEXITED(status)?WEXITSTATUS(status):127;
+    char *child_argv[128];
+    const char *base = strrchr(argv[0], '/');
+    const char *command = NULL;
+    char path[512];
+    pid_t pid;
+    int status = 0;
+    int i;
+
+    base = base ? base + 1 : argv[0];
+    if (strcmp(base, "mknba") == 0) command = "build";
+    else if (strcmp(base, "nba-gen") == 0) command = "generate";
+    else if (strcmp(base, "nba-view") == 0) command = "view";
+    else if (strcmp(base, "nba-sign") == 0) command = "sign";
+    else if (strcmp(base, "nba-verify") == 0) command = "verify";
+    else return 127;
+
+    snprintf(path, sizeof(path), "%s/nba", NBA_BINDIR);
+    child_argv[0] = path;
+    child_argv[1] = (char *)command;
+    for (i = 1; argv[i] != NULL && i < 125; ++i) {
+        child_argv[i + 1] = argv[i];
+    }
+    child_argv[i + 1] = NULL;
+    unlink(g_out);
+
+    pid = fork();
+    if (pid < 0) return 127;
+    if (pid == 0) {
+        int fd = open(g_out, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            dup2(fd, STDOUT_FILENO);
+            dup2(fd, STDERR_FILENO);
+            close(fd);
+        }
+        execv(path, child_argv);
+        _exit(127);
+    }
+    if (waitpid(pid, &status, 0) < 0) return 127;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 127;
 }
 
 /* Last captured output of run_tool(). */
