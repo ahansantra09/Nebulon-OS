@@ -9,12 +9,12 @@
 #  Output goes to build/<name>.nbdrv.
 # ================================================================
 
-ROOT      := /home/ahansantra09/Nebulon-OS
+ROOT      := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 NBDRV     := $(ROOT)/drivers/nbdrv
 NBDRV_INC := $(NBDRV)/include
 
-MK_TOOL   := $(NBDRV)/build/bin/mknbdrv
-DUMP_TOOL := $(NBDRV)/build/bin/dumpnbdrv
+MK_TOOL   := $(NBDRV)/build/bin/nbdrv
+DUMP_TOOL := $(NBDRV)/build/bin/nbdrv
 
 CC        := gcc
 CFLAGS    := -std=c17 -Wall -Wextra -Werror -fpie -fPIC \
@@ -49,7 +49,7 @@ $(ELF): $(OBJS)
 	$(CC) $(LDFLAGS) $^ -L$(NBDRV)/build/lib -lnbdrv -o $@
 
 $(TARGET): $(ELF) $(MK_TOOL)
-	$(MK_TOOL) -i $< -o $@ \
+	$(MK_TOOL) build -i $< -o $@ \
 		--name $(DRV_NAME) \
 		--version 1.0.0 \
 		--vendor "Nebulon-OS" \
@@ -57,7 +57,7 @@ $(TARGET): $(ELF) $(MK_TOOL)
 	@echo "Built: $(DRV_NAME).nbdrv"
 
 dump: $(TARGET) $(DUMP_TOOL)
-	$(DUMP_TOOL) $(TARGET) --verify
+	$(DUMP_TOOL) dump $(TARGET) --verify
 
 clean:
 	rm -rf $(BUILD)
