@@ -351,37 +351,6 @@ nbm_verify_signature(
 
 
 /*
- * ------------------------------------------------------------
- * Image Signing (host-side tooling)
- * ------------------------------------------------------------
- */
-
-/*
- * Seal an image for transport:
- *
- *   1. recompute and store the strict CRC-64 checksum,
- *   2. set NBM_FLAG_SIGNED,
- *   3. write the Ed25519 internal signature over the SHA-256 of
- *      the signed region (with the signature bytes zeroed).
- *
- * The external NEB_SIG_BLOCK is appended separately, AFTER this
- * call, by the host `nbm-sign` tool — so neither signature depends
- * on the other's bytes.
- *
- * `Seed` is the raw 32-byte RFC 8032 private key seed.
- *
- * Returns NBM_ERROR_SIGNATURE if there is no signature section
- * or the image is too small.
- */
-NBM_ERROR_CODE
-nbm_sign_image(
-    void *Image,
-    size_t Size,
-    const uint8_t Seed[32]
-);
-
-
-/*
  * Compute the SHA-256 digest that the internal signature covers:
  *
  *     SHA-256( image[0, 0x58)
