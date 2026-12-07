@@ -497,7 +497,7 @@ jobs:
             -out "$RUNNER_TEMP/dummy-stage2-device.priv.pem"
           openssl pkey -in "$RUNNER_TEMP/dummy-stage2-device.priv.pem" \
             -pubout -out "$RUNNER_TEMP/dummy-stage2-device.pub.pem"
-          boot/nbm/build/bin/nbm-device-package \
+          boot/nbm/build/bin/nbm package \
             --payload-nben "$RUNNER_TEMP/nebuloader.nben" \
             --keyfile "$STAGE2_KEY" --artifact-type efi \
             --device-public-key "$RUNNER_TEMP/dummy-stage2-device.pub.pem" \
@@ -845,7 +845,7 @@ jobs:
 
           # Wrap the already signed/encrypted Stage-2 payload to this TPM.
           NBDE_STAGE2="$RUNNER_TEMP/device-wrapping/nebuloader.nbde"
-          boot/nbm/build/bin/nbm-device-package \
+          boot/nbm/build/bin/nbm package \
             --payload-nben "$RUNNER_TEMP/nebuloader.nben" \
             --keyfile "$RUNNER_TEMP/stage2.nbkm" --artifact-type efi \
             --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
@@ -869,7 +869,7 @@ jobs:
               ""|/*|*..*) echo "Unsafe NBM path in signed NBT: $NBM_PATH"; exit 1 ;;
             esac
             NBDE_OUTPUT="$RUNNER_TEMP/device-wrapping/nbm-$index.nbde"
-            boot/nbm/build/bin/nbm-device-package \
+            boot/nbm/build/bin/nbm package \
               --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm" \
               --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
               --input "$NBM_SOURCE" --output "$NBDE_OUTPUT"
