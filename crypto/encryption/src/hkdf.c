@@ -117,7 +117,7 @@ void hkdf_expand(const uint8_t prk[HKDF_SHA256_HASH_SIZE],
     {
         /* RFC 5869 requires the complete info string; stream it into HMAC. */
         hmac_sha256_parts(prk, HKDF_SHA256_HASH_SIZE,
-                          T, T_len, info, info_len, &counter, 1, T);
+                          T, T_len, info, info ? info_len : 0, &counter, 1, T);
         T_len = HKDF_SHA256_HASH_SIZE;
 
         /* Copy to output */
