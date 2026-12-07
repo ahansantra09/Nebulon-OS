@@ -37,7 +37,10 @@ done: OPENSSL_cleanse(digest,sizeof(digest)); fclose(f); return ok;
 }
 static int wrap_nbkm(const char *pem,const NBKM_FILE *key,uint8_t wrapped[NBDE_WRAP_SIZE],uint8_t id[16]) {
  FILE *f=fopen(pem,"rb"); EVP_PKEY *pub=NULL; EVP_PKEY_CTX *ctx=NULL; unsigned char *der=NULL; int der_len,rc=-1; size_t out_len=NBDE_WRAP_SIZE; uint8_t digest[SHA256_DIGEST_LENGTH];
- if(!f) return -1; pub=PEM_read_PUBKEY(f,NULL,NULL,NULL); fclose(f);
+ if (!f)
+     return -1;
+ pub = PEM_read_PUBKEY(f, NULL, NULL, NULL);
+ fclose(f);
  if(!pub||EVP_PKEY_base_id(pub)!=EVP_PKEY_RSA||EVP_PKEY_get_bits(pub)!=3072) goto done;
  der_len=i2d_PUBKEY(pub,&der); if(der_len<=0||!der) goto done;
  SHA256(der,(size_t)der_len,digest); memcpy(id,digest,16); OPENSSL_cleanse(digest,sizeof(digest)); OPENSSL_free(der); der=NULL;
