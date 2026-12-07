@@ -8,7 +8,7 @@
 
 
 
-> **Implementation alignment note (2026-12-06):** This file is the binary-format reference. Its older build/deploy examples and legacy path references are superseded by `boot/README.md`, `boot/Boot-flow.md`, `boot/guidelines.md` and `boot/SECURITY-HARDENING-PLAN.md`. Current key-management source is under `security/key-management/`; shared cryptographic source is under `security/crypto/`. NBM and Stage-2 boot artifacts are packaged as NBDE v1 envelopes containing NBEN v2 encrypted payloads. The TPM device identity and PCR 7 policy are required; NBEN-only and plaintext fallback paths are rejected. The local deploy target is not a valid secure deployment path; use the CI secure staging process.
+> **Implementation alignment note (2026-12-06):** This file is the binary-format reference. Its older build/deploy examples and legacy path references are superseded by `boot/README.md`, `boot/Boot-flow.md`, `boot/guidelines.md` and `boot/SECURITY-HARDENING-PLAN.md`. Current key-management source is under `crypto/key-management/`; shared cryptographic source is under `crypto/`. NBM and Stage-2 boot artifacts are packaged as NBDE v1 envelopes containing NBEN v2 encrypted payloads. The TPM device identity and PCR 7 policy are required; NBEN-only and plaintext fallback paths are rejected. The local deploy target is not a valid secure deployment path; use the CI secure staging process.
 
 ## Preface
 
@@ -1235,7 +1235,7 @@ The current packer uses the NBM Ed25519 signing identity; a dedicated Stage-2 id
 
 The current `make -C boot/nbm deploy` target runs `sign-modules` but copies plaintext signed NBMs to the ESP. The current `make -C boot/nebuloader deploy` target copies the raw plaintext Stage-2 PE. Both outputs are rejected by the encrypted-only runtime.
 
-Do not use these convenience targets as a secure deployment path until they are fixed. The CI workflow explicitly encrypts both NBMs and packages Stage-2 through `efi-pack`.
+Do not use these convenience targets as a secure deployment path until they are fixed. The CI workflow encrypts NBM payloads with `nbm encrypt`, builds device-bound envelopes with the dedicated `nbde` tool, and packages Stage-2 through the universal `nebuloader stage2 build` command.
 
 ## 4.6 Test suites
 

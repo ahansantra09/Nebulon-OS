@@ -15,8 +15,8 @@
 #   Signed by the build system after compilation.
 #   Signature block appended to end of PE binary.
 #
-# Stage 2 is signed and AES-256-GCM encrypted by the host-only
-# `efi-pack` target before it is deployed to the EFI System Partition.
+# Stage 2 is signed and AES-256-GCM encrypted by the universal host-side
+# `nebuloader stage2 build` command, then wrapped by the NBDE format builder.
 #
 # Output:
 # build/
@@ -54,11 +54,12 @@ BUILD_DIR := $(ROOT)/boot/nebuloader/build
 OBJ_DIR   := $(BUILD_DIR)/obj
 BIN_DIR   := $(BUILD_DIR)/bin
 
-# Host-only packer for the encrypted, signed Stage-2 EFI payload.
+# Universal host utility for Nebuloader-specific Stage-2 operations.
 HOST_COMMON := $(ROOT)/crypto/security/host
-EFI_PACK_BIN := $(BIN_DIR)/efi-pack
-EFI_PACK_SOURCES := \
-    $(ROOT)/boot/nebuloader/tools/efi_pack.c \
+NEBULOADER_TOOL := $(BIN_DIR)/nebuloader
+NEBULOADER_TOOL_SRC := $(ROOT)/boot/nebuloader/tools/nebuloader.c
+NEBULOADER_TOOL_SOURCES := \
+    $(NEBULOADER_TOOL_SRC) \
     $(HOST_COMMON)/src/security/neb_sign.c \
     $(HOST_COMMON)/src/security/pemkey.c \
     $(HOST_COMMON)/src/host/hostfile.c \
@@ -214,10 +215,10 @@ NBM_RECOVERY := $(ROOT)/boot/nbm/build/bin/Recovery.nbm
 # ============================================================
 
 
-.PHONY: all clean rebuild deploy dirs scan-keys efi-pack
+.PHONY: all clean rebuild deploy dirs scan-keys host-tools list
 
 
-all: dirs $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi
+all: dirs $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi $(NEBULOADER_TOOL)
 
 
 dirs:
@@ -225,15 +226,18 @@ dirs:
 	mkdir -p $(BIN_DIR)
 
 
-efi-pack: $(EFI_PACK_BIN)
+host-tools: $(NEBULOADER_TOOL)
 
-$(EFI_PACK_BIN): $(EFI_PACK_SOURCES)
+$(NEBULOADER_TOOL): $(NEBULOADER_TOOL_SOURCES)
 	mkdir -p $(dir $@)
 	$(CC) -D_GNU_SOURCE -std=c17 -Wall -Wextra -Werror -O2 \
 		-I$(HOST_COMMON)/include/security \
 		-I$(ROOT)/crypto/encryption/host/include/encryption \
 		-I$(HOST_COMMON)/include/host \
-		-o $@ $(EFI_PACK_SOURCES) -lcrypto
+		-o $@ $(NEBULOADER_TOOL_SOURCES) -lcrypto
+
+list:
+	@printf '%s\\n' 'UEFI: $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi' 'Host tool: $(NEBULOADER_TOOL)' 'Host command: nebuloader stage2 build'
 
 
 # ============================================================

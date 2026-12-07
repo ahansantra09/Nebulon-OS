@@ -12,7 +12,7 @@ This specification describes the current source layout and runtime contract. The
 | Transferer | `core/transferer.c` | `build/BOOTX64.EFI` | Reads, decrypts and verifies Stage-2 |
 | Nebuloader | `core/boot.c` plus `src/*.c` | `build/nebuloader.efi` | Boot selection and format orchestration |
 | TPM integration | `core/tpm.c`, `include/neb_tpm.h` | Linked into both EFI images | PCR7 key release, rollback counter, PCR4 measurement |
-| Stage-2 packer | `tools/efi_pack.c` | `build/bin/efi-pack` | Build-time signature and NBEN encryption |
+| Stage-2 utility | `tools/nebuloader.c` | `build/bin/nebuloader` | Universal host tool; `stage2 build` signs and NBEN-encrypts Stage 2 |
 
 ## 2. Stage 1 — Transferer
 
@@ -89,12 +89,12 @@ make -C boot/nbt clean all
 make -C boot/ncfg clean all
 make -C boot/nba clean all
 make -C boot/nebuloader clean all
-make -C boot/nebuloader efi-pack
+make -C boot/nebuloader host-tools
 ```
 
-The raw `build/nebuloader.efi` output is not ready for the ESP. The packer requires an Authenticode-signed input PE, an Ed25519 private key and an NBKM encryption-key file. It produces the NBEN encrypted container expected by the transferer.
+The raw `build/nebuloader.efi` output is not ready for the ESP. Run `build/bin/nebuloader stage2 build <input.efi> <output.nben> <signing-key.pem> <encryption-key.nbkm>` on an Authenticode-signed PE. The universal Nebuloader tool appends the detached Ed25519 signature and encrypts the result into NBEN. Then run `boot/nbde/build/bin/nbde build` to wrap the NBKM key for the target TPM.
 
-**Local deployment warning:** `make -C boot/nebuloader deploy` currently copies the raw plaintext Stage-2 PE and is incompatible with the transferer's encrypted-only policy. The CI workflow uses the packer explicitly and is the current secure packaging reference.
+**Local deployment warning:** `make -C boot/nebuloader deploy` currently copies the raw plaintext Stage-2 PE and is incompatible with the transferer's encrypted-only policy. The CI workflow uses the universal Nebuloader host tool and the dedicated NBDE builder as the secure packaging reference.
 
 ## 7. Build dependencies
 
@@ -104,10 +104,10 @@ The Nebuloader Makefile links:
 - `libnbm.a`
 - UEFI-compiled NVTX runtime
 - `libnba.a`
-- `libnbmcrypto.a`
+- `libnebcrypto.a` and `libnebbootsec.a`
 - GNU-EFI startup objects and libraries
 
-The crypto archive is produced by the NBM Makefile from shared sources under repository-level `security/crypto/`.
+Shared cryptographic primitives are produced by `crypto/`; boot-only policy and NBEN integration are produced by `boot/crypto/`.
 
 The current Nebuloader object rules do not consistently generate/include compiler dependency files. Header changes can therefore leave stale objects during incremental local builds; clean CI builds avoid relying on stale objects.
 

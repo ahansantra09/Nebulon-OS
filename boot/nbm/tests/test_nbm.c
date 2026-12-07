@@ -867,7 +867,6 @@ run_tool(const char *Tool, char *const Argv[])
     else if (strcmp(Tool, "nbm-verify") == 0) command = "verify";
     else if (strcmp(Tool, "nbm-encrypt") == 0) command = "encrypt";
     else if (strcmp(Tool, "nbm-decrypt") == 0) command = "decrypt";
-    else if (strcmp(Tool, "nbm-device-package") == 0) command = "package";
     else return -1;
     if (snprintf(path, sizeof(path), "%s/nbm", NBM_BINDIR) >= (int)sizeof(path) || access(path, X_OK) != 0) return -1;
     child_argv[0] = path; child_argv[1] = (char *)command;

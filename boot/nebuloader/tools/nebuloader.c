@@ -21,7 +21,7 @@
 #include "keyfile.h"
 #include "neb_encryption.h"
 
-int main(int argc, char **argv)
+static int stage2_build(int argc, char **argv)
 {
     uint8_t *plain = NULL;
     uint8_t *signed_image = NULL;
@@ -40,14 +40,14 @@ int main(int argc, char **argv)
 
     if (argc != 5) {
         fprintf(stderr,
-            "Usage: %s <input.efi> <output.efi> <signing-key.pem> <encryption.key>\n",
+            "Usage: nebuloader stage2 build <input.efi> <output.nben> <signing-key.pem> <encryption-key.nbkm>\n",
             argv[0]);
         return 2;
     }
 
     plain = neb_host_read_file(argv[1], &plain_size);
     if (plain == NULL || plain_size == 0 || plain_size > UINT32_MAX) {
-        fprintf(stderr, "efi-pack: invalid input EFI image\n");
+        fprintf(stderr, "nebuloader: invalid input EFI image\n");
         goto cleanup;
     }
 
@@ -115,4 +115,19 @@ cleanup:
         free(encrypted_image);
     }
     return rc;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && (!strcmp(argv[1], "help") || !strcmp(argv[1], "--help"))) {
+        fprintf(stderr, "Usage: nebuloader stage2 build <input.efi> <output.nben> <signing-key.pem> <encryption-key.nbkm>\n");
+        return 0;
+    }
+    if (argc >= 3 && strcmp(argv[1], "stage2") == 0 && strcmp(argv[2], "build") == 0) {
+        argv += 2;
+        argc -= 2;
+        return stage2_build(argc, argv);
+    }
+    fprintf(stderr, "nebuloader: unknown command; use 'nebuloader stage2 build'\n");
+    return 2;
 }
