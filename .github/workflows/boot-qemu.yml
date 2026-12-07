@@ -1098,6 +1098,7 @@ jobs:
 
           # Build a correctly signed NCFG with Boot.fail set to zero. The TPM's
           # monotonic attempt/success difference (three) must trigger recovery.
+          make -C boot/ncfg config
           cp boot/ncfg/build/boot.ini "$RUNNER_TEMP/boot-recovery.ini"
           python3 - "$RUNNER_TEMP/boot-recovery.ini" <<'PY'
           import re, sys
