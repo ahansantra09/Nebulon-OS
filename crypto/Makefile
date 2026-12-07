@@ -9,7 +9,7 @@ TEST_DIR := $(ROOT)/tests
 CRYPTO_TEST := $(TEST_DIR)/test_crypto
 SEC_DIR := $(ROOT)/crypto/verification
 ENC_DIR := $(ROOT)/crypto/encryption
-SOURCES := $(SEC_DIR)/src/ed25519.c $(SEC_DIR)/src/sha256.c $(SEC_DIR)/src/sha512.c $(ENC_DIR)/src/aes256.c $(ENC_DIR)/src/gcm.c $(ENC_DIR)/src/hkdf.c
+SOURCES := $(SEC_DIR)/src/ed25519.c $(SEC_DIR)/src/sha256.c $(SEC_DIR)/src/sha512.c $(ENC_DIR)/src/aes256.c $(ENC_DIR)/src/gcm.c $(ENC_DIR)/src/hkdf.c $(ENC_DIR)/src/nbde.c
 OBJECTS := $(patsubst $(ROOT)/crypto/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
 CFLAGS := -std=c17 -Wall -Wextra -Werror -g -MMD -MP -fpic -fshort-wchar -mno-red-zone -fno-stack-protector -fno-stack-check -ffreestanding -I$(SEC_DIR)/include -I$(SEC_DIR)/src -I$(ENC_DIR)/include
 

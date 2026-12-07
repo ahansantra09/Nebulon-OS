@@ -64,7 +64,8 @@ NEBULOADER_TOOL_SOURCES := \
     $(HOST_COMMON)/src/security/pemkey.c \
     $(HOST_COMMON)/src/host/hostfile.c \
     $(HOST_COMMON)/src/host/keyfile.c \
-    $(ROOT)/crypto/encryption/host/src/encryption/neb_encryption.c
+    $(ROOT)/crypto/encryption/host/src/encryption/neb_encryption.c \\
+    $(ROOT)/crypto/encryption/host/src/encryption/nbde_host.c
 
 SRC_DIR    := $(ROOT)/boot/nebuloader/core
 WRAPPER_SRC := $(ROOT)/boot/nebuloader/src
@@ -228,16 +229,16 @@ dirs:
 
 host-tools: $(NEBULOADER_TOOL)
 
-$(NEBULOADER_TOOL): $(NEBULOADER_TOOL_SOURCES)
+$(NEBULOADER_TOOL): $(NEBULOADER_TOOL_SOURCES) $(CRYPTO_LIB)
 	mkdir -p $(dir $@)
 	$(CC) -D_GNU_SOURCE -std=c17 -Wall -Wextra -Werror -O2 \
 		-I$(HOST_COMMON)/include/security \
 		-I$(ROOT)/crypto/encryption/host/include/encryption \
 		-I$(HOST_COMMON)/include/host \
-		-o $@ $(NEBULOADER_TOOL_SOURCES) -lcrypto
+		-o $@ $(NEBULOADER_TOOL_SOURCES) $(CRYPTO_LIB) -lcrypto
 
 list:
-	@printf '%s\n' 'UEFI: $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi' 'Host tool: $(NEBULOADER_TOOL)' 'Host command: nebuloader stage2 build'
+	@printf '%s\n' 'UEFI: $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi' 'Host tool: $(NEBULOADER_TOOL)' 'Host commands: nebuloader sign, encrypt, package'
 
 
 # ============================================================

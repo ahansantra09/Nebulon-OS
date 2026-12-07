@@ -138,7 +138,6 @@ jobs:
           make -C boot/ncfg clean
           make -C boot/nba clean
           make -C boot/nebuloader clean
-          make -C boot/nbde clean
           make -C crypto clean
           make -C libraries/util clean
 
@@ -152,9 +151,6 @@ jobs:
           make -C crypto test
           test -s crypto/build/lib/libnebcrypto.a
           test -s libraries/util/build/lib/libutil.a
-
-      - name: Build NBDE universal tool
-        run: make -C boot/nbde all
 
       - name: Build and run NBM tests
         run: make -C boot/nbm test
@@ -295,13 +291,12 @@ jobs:
           mkdir -p "$TMP"
           SOURCE="boot/nbm/build/bin/Nebulon_OS.nbm"
           NBM="boot/nbm/build/bin/nbm"
-          NBDE="boot/nbde/build/bin/nbde"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TMP/test-device.priv.pem"
           openssl pkey -in "$TMP/test-device.priv.pem" -pubout -out "$TMP/test-device.pub.pem"
           "$NBM" encrypt -keygen "$TMP/test.nbkm"
           "$NBM" encrypt -key "$TMP/test.nbkm" "$SOURCE" "$TMP/test.nben"
-          "$NBDE" build --payload-nben "$TMP/test.nben" --keyfile "$TMP/test.nbkm" \
-            --artifact-type nbm --device-public-key "$TMP/test-device.pub.pem" --output "$TMP/test.nbde"
+          "$NBM" package --payload-nben "$TMP/test.nben" --keyfile "$TMP/test.nbkm" \
+            --device-public-key "$TMP/test-device.pub.pem" --output "$TMP/test.nbde"
           dd if="$TMP/test.nbde" of="$TMP/wrapped.nbkm" bs=1 skip=64 count=384 status=none
           openssl pkeyutl -decrypt -inkey "$TMP/test-device.priv.pem" \
             -in "$TMP/wrapped.nbkm" -out "$TMP/unwrapped.nbkm" \
@@ -323,8 +318,8 @@ jobs:
           for DEVICE in A B; do
             "$NBM" encrypt -keygen "$TMP/device-$DEVICE.nbkm"
             "$NBM" encrypt -key "$TMP/device-$DEVICE.nbkm" "$SOURCE" "$TMP/device-$DEVICE.nben"
-            "$NBDE" build --payload-nben "$TMP/device-$DEVICE.nben" \
-              --keyfile "$TMP/device-$DEVICE.nbkm" --artifact-type nbm \
+            "$NBM" package --payload-nben "$TMP/device-$DEVICE.nben" \
+              --keyfile "$TMP/device-$DEVICE.nbkm" \
               --device-public-key "$RUNNER_TEMP/device-key-provisioning/device-$DEVICE/device-wrapping-public.pem" \
               --output "$TMP/device-$DEVICE.nbde"
           done
@@ -490,18 +485,20 @@ jobs:
           # not yet been provisioned with the matching device identity.
           STAGE2_KEY="$RUNNER_TEMP/stage2.nbkm"
           boot/nbm/build/bin/nbm encrypt -keygen "$STAGE2_KEY"
-          boot/nebuloader/build/bin/nebuloader stage2 build \
+          boot/nebuloader/build/bin/nebuloader sign \
             "$RUNNER_TEMP/nebuloader.efi.signed" \
-            "$RUNNER_TEMP/nebuloader.nben" \
-            crypto/key-management/security/stage2/keys/signing.priv.pem \
-            "$STAGE2_KEY"
+            "$RUNNER_TEMP/nebuloader.neb-signed.efi" \
+            crypto/key-management/security/stage2/keys/signing.priv.pem
+          boot/nebuloader/build/bin/nebuloader encrypt \
+            "$RUNNER_TEMP/nebuloader.neb-signed.efi" \
+            "$RUNNER_TEMP/nebuloader.nben" "$STAGE2_KEY"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
             -out "$RUNNER_TEMP/dummy-stage2-device.priv.pem"
           openssl pkey -in "$RUNNER_TEMP/dummy-stage2-device.priv.pem" \
             -pubout -out "$RUNNER_TEMP/dummy-stage2-device.pub.pem"
-          boot/nbde/build/bin/nbde build \
+          boot/nebuloader/build/bin/nebuloader package \
             --payload-nben "$RUNNER_TEMP/nebuloader.nben" \
-            --keyfile "$STAGE2_KEY" --artifact-type efi \
+            --keyfile "$STAGE2_KEY" \
             --device-public-key "$RUNNER_TEMP/dummy-stage2-device.pub.pem" \
             --output "$ESP/EFI/NEBULON/nebuloader.efi"
           test -s "$ESP/EFI/NEBULON/nebulon.nbt"
@@ -847,9 +844,9 @@ jobs:
 
           # Wrap the already signed/encrypted Stage-2 payload to this TPM.
           NBDE_STAGE2="$RUNNER_TEMP/device-wrapping/nebuloader.nbde"
-          boot/nbde/build/bin/nbde build \
+          boot/nebuloader/build/bin/nebuloader package \
             --payload-nben "$RUNNER_TEMP/nebuloader.nben" \
-            --keyfile "$RUNNER_TEMP/stage2.nbkm" --artifact-type efi \
+            --keyfile "$RUNNER_TEMP/stage2.nbkm" \
             --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
             --output "$NBDE_STAGE2"
           sudo install -m 0644 "$NBDE_STAGE2" "$NBDE_MNT/EFI/NEBULON/nebuloader.efi"
@@ -875,8 +872,8 @@ jobs:
             NBM_PAYLOAD="$RUNNER_TEMP/device-wrapping/nbm-$index.nben"
             boot/nbm/build/bin/nbm encrypt -keygen "$NBM_KEY"
             boot/nbm/build/bin/nbm encrypt -key "$NBM_KEY" "$NBM_SOURCE" "$NBM_PAYLOAD"
-            boot/nbde/build/bin/nbde build \
-              --payload-nben "$NBM_PAYLOAD" --keyfile "$NBM_KEY" --artifact-type nbm \
+            boot/nbm/build/bin/nbm package \
+              --payload-nben "$NBM_PAYLOAD" --keyfile "$NBM_KEY" \
               --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
               --output "$NBDE_OUTPUT"
             sudo install -D -m 0644 "$NBDE_OUTPUT" "$NBDE_MNT/EFI/NEBULON/$NBM_PATH"
@@ -1290,7 +1287,7 @@ jobs:
       - name: Enforce one canonical executable per format
         run: |
           set -euo pipefail
-          for pair in 'boot/nbm/build/bin nbm' 'boot/nbt/build/bin nbt' 'boot/ncfg/build/bin ncfg' 'boot/nba/build/bin nba' 'kernel/nkrn/build/bin nkrn' 'drivers/nbdrv/build/bin nbdrv' 'boot/nbde/build/bin nbde' 'boot/nebuloader/build/bin nebuloader'; do
+          for pair in 'boot/nbm/build/bin nbm' 'boot/nbt/build/bin nbt' 'boot/ncfg/build/bin ncfg' 'boot/nba/build/bin nba' 'kernel/nkrn/build/bin nkrn' 'drivers/nbdrv/build/bin nbdrv' 'boot/nebuloader/build/bin nebuloader'; do
             read -r dir expected <<< "$pair"
             test -x "$dir/$expected"
             count=$(find "$dir" -maxdepth 1 -type f -perm -111 | wc -l)
