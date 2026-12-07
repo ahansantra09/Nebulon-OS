@@ -5,30 +5,43 @@ BUILD_DIR := $(ROOT)/crypto/build
 OBJ_DIR := $(BUILD_DIR)/obj
 LIB_DIR := $(BUILD_DIR)/lib
 TARGET := $(LIB_DIR)/libnebcrypto.a
-TEST_DIR := $(BUILD_DIR)/tests
-GCM_TEST := $(TEST_DIR)/test_gcm
+TEST_DIR := $(ROOT)/tests
+CRYPTO_TEST := $(TEST_DIR)/test_crypto
 SEC_DIR := $(ROOT)/crypto/verification
 ENC_DIR := $(ROOT)/crypto/encryption
 SOURCES := $(SEC_DIR)/src/ed25519.c $(SEC_DIR)/src/sha256.c $(SEC_DIR)/src/sha512.c $(ENC_DIR)/src/aes256.c $(ENC_DIR)/src/gcm.c $(ENC_DIR)/src/hkdf.c
 OBJECTS := $(patsubst $(ROOT)/crypto/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
-CFLAGS := -std=c17 -Wall -Wextra -g -MMD -MP -fpic -fshort-wchar -mno-red-zone -fno-stack-protector -fno-stack-check -ffreestanding -I$(SEC_DIR)/include -I$(SEC_DIR)/src -I$(ENC_DIR)/include
+CFLAGS := -std=c17 -Wall -Wextra -Werror -g -MMD -MP -fpic -fshort-wchar -mno-red-zone -fno-stack-protector -fno-stack-check -ffreestanding -I$(SEC_DIR)/include -I$(SEC_DIR)/src -I$(ENC_DIR)/include
+
 .PHONY: all dirs clean rebuild list test
 all: $(TARGET)
+
 dirs:
-	mkdir -p $(OBJ_DIR) $(LIB_DIR)
+	mkdir -p $(OBJ_DIR) $(LIB_DIR) $(TEST_DIR)
+
 $(TARGET): $(OBJECTS) | dirs
 	$(AR) rcs $@ $(OBJECTS)
+
 $(OBJ_DIR)/%.o: $(ROOT)/crypto/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
+
 -include $(OBJECTS:.o=.d)
-test: $(GCM_TEST)
-	$(GCM_TEST)
-$(GCM_TEST): $(ENC_DIR)/tests/test_gcm.c $(ENC_DIR)/src/gcm.c $(ENC_DIR)/src/aes256.c | dirs
+
+# One consolidated executable tests every shared cryptographic primitive.
+$(CRYPTO_TEST): $(ROOT)/crypto/tests/test_crypto.c $(SOURCES) $(wildcard $(SEC_DIR)/include/*.h) $(wildcard $(ENC_DIR)/include/*.h)
 	@mkdir -p $(TEST_DIR)
-	$(CC) -std=c17 -Wall -Wextra -I$(ENC_DIR)/include $^ -o $@
+	$(CC) -std=c17 -Wall -Wextra -Werror -I$(SEC_DIR)/include -I$(ENC_DIR)/include \
+		$(ROOT)/crypto/tests/test_crypto.c $(SOURCES) -o $@
+
+test: $(CRYPTO_TEST)
+	$(CRYPTO_TEST)
+
 list:
-	@printf '%s\n' '$(SOURCES)' '$(TARGET)'
+	@printf '%s\\n' '$(SOURCES)' '$(TARGET)' '$(CRYPTO_TEST)'
+
 clean:
 	rm -rf $(BUILD_DIR)
+	rm -f $(CRYPTO_TEST)
+
 rebuild: clean all
