@@ -64,7 +64,7 @@ NEBULOADER_TOOL_SOURCES := \
     $(HOST_COMMON)/src/security/pemkey.c \
     $(HOST_COMMON)/src/host/hostfile.c \
     $(HOST_COMMON)/src/host/keyfile.c \
-    $(ROOT)/crypto/encryption/host/src/encryption/neb_encryption.c \\
+    $(ROOT)/crypto/encryption/host/src/encryption/neb_encryption.c \
     $(ROOT)/crypto/encryption/host/src/encryption/nbde_host.c
 
 SRC_DIR    := $(ROOT)/boot/nebuloader/core
@@ -233,6 +233,7 @@ $(NEBULOADER_TOOL): $(NEBULOADER_TOOL_SOURCES) $(CRYPTO_LIB)
 	mkdir -p $(dir $@)
 	$(CC) -D_GNU_SOURCE -std=c17 -Wall -Wextra -Werror -O2 \
 		-I$(HOST_COMMON)/include/security \
+		-I$(ROOT)/crypto/encryption/include \
 		-I$(ROOT)/crypto/encryption/host/include/encryption \
 		-I$(HOST_COMMON)/include/host \
 		-o $@ $(NEBULOADER_TOOL_SOURCES) $(CRYPTO_LIB) -lcrypto

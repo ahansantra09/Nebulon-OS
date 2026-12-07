@@ -6,7 +6,8 @@ extern int nbm_cmd_build(int, char **);
 extern int nbm_cmd_sign(int, char **);
 extern int nbm_cmd_verify(int, char **);
 extern int nbm_cmd_encrypt(int, char **);
-extern int nbm_cmd_decrypt(int, char **);\nextern int nbm_cmd_package(int, char **);
+extern int nbm_cmd_decrypt(int, char **);
+extern int nbm_cmd_package(int, char **);
 
 static int dispatch(const char *name, int argc, char **argv)
 {
@@ -19,7 +20,8 @@ static int dispatch(const char *name, int argc, char **argv)
     else if (strcmp(name, "sign") == 0) return nbm_cmd_sign(argc, argv);
     else if (strcmp(name, "verify") == 0) return nbm_cmd_verify(argc, argv);
     else if (strcmp(name, "encrypt") == 0) return nbm_cmd_encrypt(argc, argv);
-    else if (strcmp(name, "decrypt") == 0) return nbm_cmd_decrypt(argc, argv);\n    else if (strcmp(name, "package") == 0) return nbm_cmd_package(argc, argv);
+    else if (strcmp(name, "decrypt") == 0) return nbm_cmd_decrypt(argc, argv);
+    else if (strcmp(name, "package") == 0) return nbm_cmd_package(argc, argv);
     return -1;
 }
 
