@@ -11,7 +11,7 @@
 #    └── Makefile        (this file)
 # ================================================================
 
-ROOT      := /home/ahansantra09/Nebulon-OS
+ROOT      := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
 DRIVERS   := $(ROOT)/drivers/drivers
 OUTPUT    := $(ROOT)/drivers/output
 IMG       := $(ROOT)/vm/nebulon.img

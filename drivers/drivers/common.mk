@@ -9,7 +9,7 @@
 #  Output goes to build/<name>.nbdrv.
 # ================================================================
 
-ROOT      := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
+ROOT      := $(abspath $(dir $(abspath $(lastword $(MAKEFILE_LIST))))/../..)
 NBDRV     := $(ROOT)/drivers/nbdrv
 NBDRV_INC := $(NBDRV)/include
 
