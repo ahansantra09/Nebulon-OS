@@ -166,7 +166,7 @@ static int run_encrypt(const char *tool, const char *key,
     if (pid < 0)
         return -1;
     if (pid == 0) {
-        execl(tool, tool, "-key", key, input, output, (char *)NULL);
+        execl(tool, tool, "encrypt", "-key", key, input, output, (char *)NULL);
         _exit(127);
     }
     if (waitpid(pid, &status, 0) < 0)
@@ -241,7 +241,7 @@ done:
 static void usage(const char *p)
 {
     fprintf(stderr,
-        "NBM mode: %s --encrypt-tool <nbm-encrypt> --input <module.nbm> "
+        "NBM mode: %s --encrypt-tool <nbm> --input <module.nbm> "
         "--device-public-key <TPM-public.pem> --output <module.nbde>\n"
         "EFI mode: %s --payload-nben <stage2.nben> --keyfile <stage2.nbkm> "
         "--artifact-type efi --device-public-key <TPM-public.pem> "
@@ -329,7 +329,7 @@ int main(int argc, char **argv)
         }
         generated_key = 1;
         if (run_encrypt(tool, key_path, input, enc_path) != 0) {
-            fprintf(stderr, "error: nbm-encrypt failed\n");
+            fprintf(stderr, "error: nbm encrypt failed\n");
             goto cleanup;
         }
         payload = enc_path;

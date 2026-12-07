@@ -639,65 +639,22 @@ flip_byte(const char *path, long offset)
  * or never exits normally.
  */
 static int
+static int
 run_tool(const char *Tool, char *const Argv[])
 {
-    char path[512];
-    pid_t pid;
-    int status;
-
-    if(snprintf(path, sizeof(path), "%s/%s", NBT_BINDIR, Tool)
-       >= (int)sizeof(path))
-    {
-        printf("      (tool path too long: %s)\n", Tool);
-        return -1;
-    }
-
-    if(access(path, X_OK) != 0)
-    {
-        printf("      (missing tool binary: %s)\n", path);
-        return -1;
-    }
-
-    fflush(stdout);
-    fflush(stderr);
-
-    pid = fork();
-    if(pid < 0)
-    {
-        perror("fork");
-        return -1;
-    }
-
-    if(pid == 0)
-    {
-        if(getenv("NBTSHOW") == NULL)
-        {
-            int devnull = open("/dev/null", O_WRONLY);
-
-            if(devnull >= 0)
-            {
-                dup2(devnull, STDOUT_FILENO);
-                dup2(devnull, STDERR_FILENO);
-                close(devnull);
-            }
-        }
-
-        execv(path, Argv);
-        _exit(127);
-    }
-
-    if(waitpid(pid, &status, 0) < 0)
-    {
-        perror("waitpid");
-        return -1;
-    }
-
-    if(WIFEXITED(status))
-    {
-        return WEXITSTATUS(status);
-    }
-
-    return -1;
+    char path[512]; char *child_argv[64]; const char *command = NULL;
+    pid_t pid; int status, i;
+    if (strcmp(Tool, "mknbt") == 0) command = NULL;
+    else if (strcmp(Tool, "nbt-sign") == 0) command = "sign";
+    else if (strcmp(Tool, "nbt-verify") == 0) command = "verify";
+    else return -1;
+    if (snprintf(path, sizeof(path), "%s/nbt", NBT_BINDIR) >= (int)sizeof(path) || access(path, X_OK) != 0) return -1;
+    child_argv[0] = path;
+    if (command) { child_argv[1] = (char *)command; for (i=1; Argv[i] && i<62; ++i) child_argv[i+1]=Argv[i]; child_argv[i+1]=NULL; }
+    else { for (i=1; Argv[i] && i<63; ++i) child_argv[i]=Argv[i]; child_argv[i]=NULL; }
+    fflush(stdout); fflush(stderr); pid=fork(); if(pid<0)return -1;
+    if(pid==0){if(getenv("NBTSHOW")==NULL){int fd=open("/dev/null",O_WRONLY);if(fd>=0){dup2(fd,1);dup2(fd,2);close(fd);}}execv(path,child_argv);_exit(127);}
+    if(waitpid(pid,&status,0)<0)return -1; return WIFEXITED(status)?WEXITSTATUS(status):-1;
 }
 
 static void

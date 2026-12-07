@@ -352,11 +352,12 @@ NBM_BIN := $(patsubst %,$(BIN_DIR)/%.nbm,$(NBM_MODULES))
 # ============================================================
 
 LIB    := $(LIB_DIR)/lib$(MODULE_NAME).a
-MKNBM  := $(BIN_DIR)/mknbm
+UNIFIED_TOOL := $(BIN_DIR)/nbm
+MKNBM  := $(UNIFIED_TOOL)
 
-NBM_TOOL_BINS := $(patsubst %,$(BIN_DIR)/%,$(NBM_TOOL_NAMES))
-NBM_SIGN      := $(BIN_DIR)/nbm-sign
-NBM_VERIFY    := $(BIN_DIR)/nbm-verify
+NBM_TOOL_BINS := $(UNIFIED_TOOL)
+NBM_SIGN      := $(UNIFIED_TOOL)
+NBM_VERIFY    := $(UNIFIED_TOOL)
 NBM_SIGN_KEY  := $(ROOT)/security/key-management/security/nbm/keys/signing.priv.pem
 
 
@@ -581,11 +582,11 @@ modules: $(NBM_BIN)
 # mknbm creates unsigned images. Sign each deployable NBM so the
 # Nebuloader's boot-time NEB_SIG_BLOCK verification can accept it.
 # nbm-sign replaces an existing signature block, so this is repeatable.
-sign-modules: modules $(NBM_SIGN) $(NBM_VERIFY) $(NBM_SIGN_KEY)
-	$(NBM_SIGN) -in $(BIN_DIR)/Nebulon_OS.nbm -key $(NBM_SIGN_KEY)
-	$(NBM_SIGN) -in $(BIN_DIR)/Recovery.nbm -key $(NBM_SIGN_KEY)
-	$(NBM_VERIFY) $(BIN_DIR)/Nebulon_OS.nbm
-	$(NBM_VERIFY) $(BIN_DIR)/Recovery.nbm
+sign-modules: modules $(NBM_SIGN) $(NBM_VERIFY) verify $(NBM_SIGN_KEY)
+	$(NBM_SIGN) sign -in $(BIN_DIR)/Nebulon_OS.nbm -key $(NBM_SIGN_KEY)
+	$(NBM_SIGN) sign -in $(BIN_DIR)/Recovery.nbm -key $(NBM_SIGN_KEY)
+	$(NBM_VERIFY) verify $(BIN_DIR)/Nebulon_OS.nbm
+	$(NBM_VERIFY) verify $(BIN_DIR)/Recovery.nbm
 
 $(OBJ_DIR)/uefi_wrap.o: $(ROOT)/boot/nbm/uefi_wrap.S
 	@mkdir -p $(dir $@)
@@ -626,7 +627,7 @@ $(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)
 		-o $@
 
 $(BIN_DIR)/%.nbm: $(OBJ_DIR)/%.elf $(MKNBM)
-	$(MKNBM) $< $@
+	$(MKNBM) build $< $@
 
 
 
@@ -659,11 +660,11 @@ rebuild: clean all
 
 IMG ?= $(ROOT)/vm/nebulon.img
 
-NBT_TOOL := $(ROOT)/boot/nbt/build/bin/mknbt
+NBT_TOOL := $(ROOT)/boot/nbt/build/bin/nbt
 NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
 
 
-deploy: sign-modules $(BIN_DIR)/nbm-encrypt
+deploy: sign-modules $(UNIFIED_TOOL)
 	@set -eu; \
 	if [ ! -f "$(IMG)" ]; then echo "Error: disk image not found: $(IMG)"; exit 1; fi; \
 	if [ ! -f "$(KEYENC_NBM_DIR)/keys/encryption.key" ]; then echo "Error: development encryption key missing: $(KEYENC_NBM_DIR)/keys/encryption.key"; exit 1; fi; \
@@ -672,8 +673,8 @@ deploy: sign-modules $(BIN_DIR)/nbm-encrypt
 	TMP_DIR=$(mktemp -d); LOOP_DEV=""; MNT="$(ROOT)/boot/build/mnt_efi"; MOUNTED=0; \
 	cleanup() { if [ "$MOUNTED" -eq 1 ]; then sudo umount "$MNT" || true; fi; if [ -n "$LOOP_DEV" ]; then sudo losetup -d "$LOOP_DEV" || true; fi; rm -rf "$TMP_DIR"; }; \
 	trap cleanup EXIT; \
-	"$(BIN_DIR)/nbm-encrypt" -key "$(KEYENC_NBM_DIR)/keys/encryption.key" "$(BIN_DIR)/Nebulon_OS.nbm" "$TMP_DIR/Nebulon_OS.nbm"; \
-	"$(BIN_DIR)/nbm-encrypt" -key "$(KEYENC_NBM_DIR)/keys/encryption.key" "$(BIN_DIR)/Recovery.nbm" "$TMP_DIR/Recovery.nbm"; \
+	"$(UNIFIED_TOOL)" encrypt -key "$(KEYENC_NBM_DIR)/keys/encryption.key" "$(BIN_DIR)/Nebulon_OS.nbm" "$TMP_DIR/Nebulon_OS.nbm"; \
+	"$(UNIFIED_TOOL)" encrypt -key "$(KEYENC_NBM_DIR)/keys/encryption.key" "$(BIN_DIR)/Recovery.nbm" "$TMP_DIR/Recovery.nbm"; \
 	LOOP_DEV=$(sudo losetup -Pf --show "$(IMG)"); \
 	mkdir -p "$MNT"; sudo mount "$LOOP_DEV"p1 "$MNT"; MOUNTED=1; \
 	sudo mkdir -p "$MNT/EFI/NEBULON/manifest"; \
@@ -688,8 +689,7 @@ deploy: sign-modules $(BIN_DIR)/nbm-encrypt
 # ============================================================
 # Unified NBM CLI: one executable with format subcommands.
 # Existing operation implementations are linked as renamed entrypoints.
-# Legacy build/bin names are symlink aliases for existing test harnesses;
-# install exports only the unified executable.
+# The build/bin directory contains exactly one host executable: nbm.
 # ============================================================
 
 UNIFIED_TOOL := $(BIN_DIR)/nbm
@@ -715,24 +715,6 @@ $(OBJ_DIR)/tools/nbm-device-package/src/main.o: $(TOOLS_DIR)/nbm-device-package/
 $(UNIFIED_TOOL): $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbm/main.c
 	$(CC) $(TOOLS_DIR)/nbm/main.c $(MKNBM_OBJ) $(SIGN_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
-
-$(BIN_DIR)/mknbm: $(UNIFIED_TOOL)
-	ln -sf nbm $@
-
-$(BIN_DIR)/nbm-sign: $(UNIFIED_TOOL)
-	ln -sf nbm $@
-
-$(BIN_DIR)/nbm-verify: $(UNIFIED_TOOL)
-	ln -sf nbm $@
-
-$(BIN_DIR)/nbm-encrypt: $(UNIFIED_TOOL)
-	ln -sf nbm $@
-
-$(BIN_DIR)/nbm-decrypt: $(UNIFIED_TOOL)
-	ln -sf nbm $@
-
-$(BIN_DIR)/nbm-device-package: $(UNIFIED_TOOL)
-	ln -sf nbm $@
 
 install: all
 	@echo "Installing unified NBM tool..."

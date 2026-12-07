@@ -12,7 +12,6 @@ BIN_DIR := $(BUILD_DIR)/bin
 LIB_DIR := $(BUILD_DIR)/lib
 LIB := $(LIB_DIR)/libnkrn.a
 NKRN_TOOL := $(BIN_DIR)/nkrn
-MKNKRN := $(BIN_DIR)/mknkrn
 HOST_COMMON := $(ROOT)/security/host
 CRYPTO_DIR := $(ROOT)/security/crypto
 BOOTSEC_DIR := $(ROOT)/boot/security
@@ -32,7 +31,7 @@ HOST_SIGN_SRC := $(HOST_COMMON)/src/security/neb_sign.c $(HOST_COMMON)/src/secur
 .PHONY: all library tool signing-tool test install deploy clean rebuild list
 all: library tool
 library: $(LIB)
-tool: $(NKRN_TOOL) $(MKNKRN)
+tool: $(NKRN_TOOL)
 signing-tool: $(NKRN_TOOL)
 
 dirs:
@@ -56,13 +55,11 @@ $(CRYPTO_LIB):
 $(BOOTSEC_LIB): $(CRYPTO_LIB)
 	$(MAKE) -C $(BOOTSEC_DIR) all
 
-# One real executable; mknkrn is only a compatibility symlink.
+# One canonical host executable: nkrn.
 $(NKRN_TOOL): $(BUILDER_OBJ) $(BUILDER_MAIN_OBJ) $(SIGN_MAIN_OBJ) $(DISPATCH_OBJ) $(HOST_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) | dirs
 	$(CC) $(HOST_CFLAGS) $(BUILDER_OBJ) $(BUILDER_MAIN_OBJ) $(SIGN_MAIN_OBJ) $(DISPATCH_OBJ) $(HOST_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
-$(MKNKRN): $(NKRN_TOOL)
-	ln -sf nkrn $@
 
-test: $(LIB) $(NKRN_TOOL) $(MKNKRN)
+test: $(LIB) $(NKRN_TOOL)
 	@echo "NKRN library and unified nkrn tool built"
 	@if [ -f "$(ROOT)/kernel/file/nbkrnl/build/kernel.elf" ]; then $(NKRN_TOOL) build "$(ROOT)/kernel/file/nbkrnl/build/kernel.elf" /tmp/test_nkrn.nkrn; else echo "No test kernel ELF available; build smoke test passed"; fi
 install: tool
@@ -73,7 +70,7 @@ deploy: tool
 	@test -f "$(NXFS_TOOL)" || { echo "Error: $(NXFS_TOOL) not found"; exit 1; }
 	$(NXFS_TOOL) copy-in "$(IMG)" "$(NKRN_TOOL)" "$(DEPLOYDIR)/nkrn" "$(NXFS_OFF)"
 list:
-	@printf '%s\n' '$(LIB)' '$(NKRN_TOOL)' 'compatibility alias: $(MKNKRN)'
+	@printf '%s\n' '$(LIB)' '$(NKRN_TOOL)'
 clean:
 	rm -rf $(BUILD_DIR)
 rebuild: clean all

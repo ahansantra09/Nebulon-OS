@@ -219,11 +219,12 @@ $(CRYPTO_LIB): $(CRYPTO_DEPS)
 
 LIB := $(LIB_DIR)/lib$(MODULE_NAME).a
 
-MKNBT     := $(BIN_DIR)/mknbt
-NBT_SIGN  := $(BIN_DIR)/nbt-sign
-NBT_VERIFY := $(BIN_DIR)/nbt-verify
+UNIFIED_TOOL := $(BIN_DIR)/nbt
+MKNBT     := $(UNIFIED_TOOL)
+NBT_SIGN  := $(UNIFIED_TOOL)
+NBT_VERIFY := $(UNIFIED_TOOL)
 
-NBT_TOOL_BINS := $(MKNBT) $(NBT_SIGN) $(NBT_VERIFY)
+NBT_TOOL_BINS := $(UNIFIED_TOOL)
 
 
 
@@ -422,7 +423,7 @@ NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
 # the boot table must be (re)signed before deployment.
 
 sign: all
-	$(NBT_SIGN) -in $(NBT_FILE) -key $(NBT_KEY)
+	$(NBT_SIGN) sign -in $(NBT_FILE) -key $(NBT_KEY)
 
 
 
@@ -431,8 +432,8 @@ sign: all
 # ============================================================
 
 verify: all
-	$(BIN_DIR)/mknbt list $(NBT_FILE)
-	$(NBT_VERIFY) $(NBT_FILE)
+	$(UNIFIED_TOOL) list $(NBT_FILE)
+	$(NBT_VERIFY) verify $(NBT_FILE)
 
 
 
@@ -459,16 +460,16 @@ deploy: all
 	fi
 
 	@echo "  Auto-detecting partition 2 GUID..."
-	GUID=$$($(BIN_DIR)/mknbt update $(NBT_FILE) --index 0 --id 2 --disk "$(IMG)" 2>&1 | \
+	GUID=$$($(UNIFIED_TOOL) update $(NBT_FILE) --index 0 --id 2 --disk "$(IMG)" 2>&1 | \
 	 awk '/Updated GUID/ { gsub(/.*: /, ""); gsub(/\n/, ""); print; exit }'); \
-	$(BIN_DIR)/mknbt update $(NBT_FILE) --index 0 --nbm "manifest/{$${GUID}}.nbm"; \
+	$(UNIFIED_TOOL) update $(NBT_FILE) --index 0 --nbm "manifest/{$${GUID}}.nbm"; \
 	echo "  NBM path: manifest/{$${GUID}}.nbm"
 
 	@echo "  Signing nebulon.nbt (nbt-sign, security/nbt key)..."
-	$(NBT_SIGN) -in $(NBT_FILE) -key $(NBT_KEY)
+	$(NBT_SIGN) sign -in $(NBT_FILE) -key $(NBT_KEY)
 
-	$(BIN_DIR)/mknbt list $(NBT_FILE)
-	$(NBT_VERIFY) $(NBT_FILE)
+	$(UNIFIED_TOOL) list $(NBT_FILE)
+	$(NBT_VERIFY) verify $(NBT_FILE)
 
 	LOOP_DEV=$$(sudo losetup -Pf --show "$(IMG)"); \
 	PARTITION="$${LOOP_DEV}p1"; \
@@ -485,8 +486,7 @@ deploy: all
 # ============================================================
 # Unified NBT CLI: one executable with format subcommands.
 # Existing operation implementations are linked as renamed entrypoints.
-# Legacy build/bin names are symlink aliases for existing test harnesses;
-# install exports only the unified executable.
+# The build/bin directory contains exactly one host executable: nbt.
 # ============================================================
 
 UNIFIED_TOOL := $(BIN_DIR)/nbt
@@ -503,15 +503,6 @@ $(OBJ_DIR)/tools/nbt-verify/src/nbt_verify.o: $(TOOLS_DIR)/nbt-verify/src/nbt_ve
 $(UNIFIED_TOOL): $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbt/main.c
 	$(CC) $(TOOLS_DIR)/nbt/main.c $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
-
-$(BIN_DIR)/mknbt: $(UNIFIED_TOOL)
-	ln -sf nbt $@
-
-$(BIN_DIR)/nbt-sign: $(UNIFIED_TOOL)
-	ln -sf nbt $@
-
-$(BIN_DIR)/nbt-verify: $(UNIFIED_TOOL)
-	ln -sf nbt $@
 
 install: all
 	@echo "Installing unified NBT tool..."

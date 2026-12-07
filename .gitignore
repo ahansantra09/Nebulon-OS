@@ -5,3 +5,12 @@
 /boot/nba/build/bin/*
 /kernel/nkrn/build/bin/*
 /drivers/nbdrv/build/bin/*
+
+# Generated build products are never source-controlled.
+/boot/nbm/build/
+/boot/nbt/build/
+/boot/ncfg/build/
+/boot/nba/build/
+/boot/.nba/build/
+/kernel/nkrn/build/
+/drivers/nbdrv/build/

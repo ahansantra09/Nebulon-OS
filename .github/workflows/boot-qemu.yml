@@ -249,9 +249,9 @@ jobs:
             if [[ "$KIND" == normal ]]; then SOURCE="$NORMAL"; else SOURCE="$RECOVERY"; fi
             ENCRYPTED="$TMP/$KIND.nbm.enc"
             ROUNDTRIP="$TMP/$KIND.roundtrip.nbm"
-            boot/nbm/build/bin/nbm-encrypt -key "$KEY" "$SOURCE" "$ENCRYPTED"
+            boot/nbm/build/bin/nbm encrypt -key "$KEY" "$SOURCE" "$ENCRYPTED"
             test -s "$ENCRYPTED"
-            boot/nbm/build/bin/nbm-decrypt -key "$KEY" "$ENCRYPTED" "$ROUNDTRIP"
+            boot/nbm/build/bin/nbm decrypt -key "$KEY" "$ENCRYPTED" "$ROUNDTRIP"
             cmp "$SOURCE" "$ROUNDTRIP"
 
             # Flip one authenticated tag bit. Decryption must fail closed.
@@ -262,7 +262,7 @@ jobs:
             FLIPPED="$((LAST ^ 1))"
             printf "\\$(printf '%03o' "$FLIPPED")" |
               dd of="$TAMPERED" bs=1 seek="$((SIZE - 1))" conv=notrunc status=none
-            if boot/nbm/build/bin/nbm-decrypt -key "$KEY" "$TAMPERED" "$TMP/$KIND.tampered.out.nbm"; then
+            if boot/nbm/build/bin/nbm decrypt -key "$KEY" "$TAMPERED" "$TMP/$KIND.tampered.out.nbm"; then
               echo "Tampered $KIND NBM unexpectedly decrypted."
               exit 1
             fi
@@ -271,13 +271,13 @@ jobs:
             WRONG_TYPE="$TMP/$KIND.wrong-type.nbm.enc"
             cp "$ENCRYPTED" "$WRONG_TYPE"
             printf '\002\000' | dd of="$WRONG_TYPE" bs=1 seek=38 conv=notrunc status=none
-            if boot/nbm/build/bin/nbm-decrypt -key "$KEY" "$WRONG_TYPE" "$TMP/$KIND.wrong-type.out.nbm"; then
+            if boot/nbm/build/bin/nbm decrypt -key "$KEY" "$WRONG_TYPE" "$TMP/$KIND.wrong-type.out.nbm"; then
               echo "Wrong-type $KIND NBM unexpectedly decrypted."
               exit 1
             fi
             TRUNCATED="$TMP/$KIND.truncated.nbm.enc"
             head -c 32 "$ENCRYPTED" > "$TRUNCATED"
-            if boot/nbm/build/bin/nbm-decrypt -key "$KEY" "$TRUNCATED" "$TMP/$KIND.truncated.out.nbm"; then
+            if boot/nbm/build/bin/nbm decrypt -key "$KEY" "$TRUNCATED" "$TMP/$KIND.truncated.out.nbm"; then
               echo "Truncated $KIND NBM unexpectedly decrypted."
               exit 1
             fi
@@ -297,7 +297,7 @@ jobs:
           # complete OAEP unwrap + NBEN v2 decrypt round-trip.
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TMP/test-device.priv.pem"
           openssl pkey -in "$TMP/test-device.priv.pem" -pubout -out "$TMP/test-device.pub.pem"
-          "$TOOL" --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm-encrypt" \
+          "$TOOL" --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm" \
             --device-public-key "$TMP/test-device.pub.pem" --input "$SOURCE" --output "$TMP/test.nbde"
           dd if="$TMP/test.nbde" of="$TMP/wrapped.nbkm" bs=1 skip=64 count=384 status=none
           openssl pkeyutl -decrypt -inkey "$TMP/test-device.priv.pem" \
@@ -307,7 +307,7 @@ jobs:
           test "$(stat -c %s "$TMP/unwrapped.nbkm")" -eq 114
           test "$(head -c 4 "$TMP/unwrapped.nbkm")" = "NBKM"
           tail -c +449 "$TMP/test.nbde" > "$TMP/payload.nbm.enc"
-          boot/nbm/build/bin/nbm-decrypt -key "$TMP/unwrapped.nbkm" \
+          boot/nbm/build/bin/nbm decrypt -key "$TMP/unwrapped.nbkm" \
             "$TMP/payload.nbm.enc" "$TMP/roundtrip.nbm"
           cmp "$SOURCE" "$TMP/roundtrip.nbm"
 
@@ -323,7 +323,7 @@ jobs:
 
           # Package against both independently provisioned TPM public keys.
           for DEVICE in A B; do
-            "$TOOL" --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm-encrypt" \
+            "$TOOL" --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm" \
               --device-public-key "$RUNNER_TEMP/device-key-provisioning/device-$DEVICE/device-wrapping-public.pem" \
               --input "$SOURCE" --output "$TMP/device-$DEVICE.nbde"
           done
@@ -366,7 +366,7 @@ jobs:
           # the old, revoked signature in the actual UEFI boot image.
           install -D -m 0644 boot/nbt/nebulon.nbt \
             boot/build/mnt_efi/EFI/NEBULON/nebulon.nbt
-          boot/nbt/build/bin/nbt-verify \
+          boot/nbt/build/bin/nbt verify \
             boot/build/mnt_efi/EFI/NEBULON/nebulon.nbt
 
           make -C boot/nba sign
@@ -451,7 +451,7 @@ jobs:
           mkdir -p "$ESP/EFI/BOOT"
           cp -a boot/build/mnt_efi/EFI/NEBULON "$ESP/EFI/"
           # Read the authoritative NBM paths from the signed NBT table.
-          NBT_LIST="$(boot/nbt/build/bin/mknbt list "$ESP/EFI/NEBULON/nebulon.nbt")"
+          NBT_LIST="$(boot/nbt/build/bin/nbt list "$ESP/EFI/NEBULON/nebulon.nbt")"
           printf '%s\n' "$NBT_LIST"
           mapfile -t NBM_PATHS < <(printf '%s\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
           if [[ "${#NBM_PATHS[@]}" -ne 2 ]]; then
@@ -488,7 +488,7 @@ jobs:
           # The first QEMU boot must reject this package because the TPM has
           # not yet been provisioned with the matching device identity.
           STAGE2_KEY="$RUNNER_TEMP/stage2.nbkm"
-          boot/nbm/build/bin/nbm-encrypt -keygen "$STAGE2_KEY"
+          boot/nbm/build/bin/nbm encrypt -keygen "$STAGE2_KEY"
           boot/nebuloader/build/bin/efi-pack \
             "$RUNNER_TEMP/nebuloader.efi.signed" \
             "$RUNNER_TEMP/nebuloader.nben" \
@@ -527,7 +527,7 @@ jobs:
           NXFS_SECTORS=$((NXFS_END - NXFS_START + 1))
           truncate -s "$DISK_BYTES" "$DISK"
           test "$(stat -c %s "$DISK")" -eq "$DISK_BYTES"
-          NBT_LIST="$(boot/nbt/build/bin/mknbt list "$RUNNER_TEMP/nebulon-esp/EFI/NEBULON/nebulon.nbt")"
+          NBT_LIST="$(boot/nbt/build/bin/nbt list "$RUNNER_TEMP/nebulon-esp/EFI/NEBULON/nebulon.nbt")"
           mapfile -t NBM_PATHS < <(printf '%s\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
           NORMAL_GUID="$(basename "${NBM_PATHS[0]}" .nbm)"
           NORMAL_GUID="${NORMAL_GUID#\{}"
@@ -853,7 +853,7 @@ jobs:
             --output "$NBDE_STAGE2"
           sudo install -m 0644 "$NBDE_STAGE2" "$NBDE_MNT/EFI/NEBULON/nebuloader.efi"
 
-          NBT_LIST="$(boot/nbt/build/bin/mknbt list "$NBDE_MNT/EFI/NEBULON/nebulon.nbt")"
+          NBT_LIST="$(boot/nbt/build/bin/nbt list "$NBDE_MNT/EFI/NEBULON/nebulon.nbt")"
           mapfile -t NBDE_PATHS < <(printf '%s\n' "$NBT_LIST" | sed -n 's/^NBM  : //p')
           if [[ "${#NBDE_PATHS[@]}" -ne 2 ]]; then
             echo "Expected normal and recovery NBM paths for NBDE staging."
@@ -871,7 +871,7 @@ jobs:
             esac
             NBDE_OUTPUT="$RUNNER_TEMP/device-wrapping/nbm-$index.nbde"
             boot/nbm/build/bin/nbm-device-package \
-              --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm-encrypt" \
+              --encrypt-tool "$GITHUB_WORKSPACE/boot/nbm/build/bin/nbm" \
               --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
               --input "$NBM_SOURCE" --output "$NBDE_OUTPUT"
             sudo install -D -m 0644 "$NBDE_OUTPUT" "$NBDE_MNT/EFI/NEBULON/$NBM_PATH"
@@ -1115,14 +1115,14 @@ jobs:
               raise SystemExit("Could not set exactly one Boot.fail value to 0")
           p.write_text(text)
           PY
-          boot/ncfg/build/bin/mkncfg "$RUNNER_TEMP/boot-recovery.ini" "$RUNNER_TEMP/boot-recovery.ncfg" --mutable Boot.fail
-          boot/ncfg/build/bin/ncfg-sign -in "$RUNNER_TEMP/boot-recovery.ncfg" -key security/key-management/security/ncfg/keys/signing.priv.pem
-          boot/ncfg/build/bin/ncfg-verify "$RUNNER_TEMP/boot-recovery.ncfg"
+          boot/ncfg/build/bin/ncfg build "$RUNNER_TEMP/boot-recovery.ini" "$RUNNER_TEMP/boot-recovery.ncfg" --mutable Boot.fail
+          boot/ncfg/build/bin/ncfg sign -in "$RUNNER_TEMP/boot-recovery.ncfg" -key security/key-management/security/ncfg/keys/signing.priv.pem
+          boot/ncfg/build/bin/ncfg verify "$RUNNER_TEMP/boot-recovery.ncfg"
 
           # The normal ESP staging tree intentionally contains no mutable
           # per-install configuration. Create the primary NCFG at the exact
           # GUID-derived path that NcfgGuidToPath() opens at boot.
-          NBT_LIST="$(boot/nbt/build/bin/mknbt list "$RUNNER_TEMP/nebulon-esp/EFI/NEBULON/nebulon.nbt")"
+          NBT_LIST="$(boot/nbt/build/bin/nbt list "$RUNNER_TEMP/nebulon-esp/EFI/NEBULON/nebulon.nbt")"
           ENTRY_GUID="$(printf '%s\\n' "$NBT_LIST" | sed -n 's/^ID   : //p' | head -n 1)"
           if [[ ! "$ENTRY_GUID" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]; then
             echo "Could not obtain a valid primary NBT entry GUID: $ENTRY_GUID"
@@ -1137,7 +1137,7 @@ jobs:
           sudo mkdir -p "$NCFG_DIR"
           sudo cp "$RUNNER_TEMP/boot-recovery.ncfg" "$NCFG_PATH"
           sudo test -s "$NCFG_PATH"
-          boot/ncfg/build/bin/ncfg-verify "$NCFG_PATH"
+          boot/ncfg/build/bin/ncfg verify "$NCFG_PATH"
           sync
           sudo umount "$MNT"
           sudo losetup -d "$LOOP_DEV"
@@ -1219,8 +1219,8 @@ jobs:
           sudo mount "${LOOP_DEV}p1" "$MNT"
           CFG_FILE="$NCFG_PATH"
           [[ -s "$CFG_FILE" ]]
-          boot/ncfg/build/bin/ncfg-verify "$CFG_FILE"
-          FAIL_VALUE="$(boot/ncfg/build/bin/ncfg-edit "$CFG_FILE" get Boot fail)"
+          boot/ncfg/build/bin/ncfg verify "$CFG_FILE"
+          FAIL_VALUE="$(boot/ncfg/build/bin/ncfg edit "$CFG_FILE" get Boot fail)"
           printf '%s\n' "$FAIL_VALUE"
           printf '%s\n' "$FAIL_VALUE" | grep -Eq 'fail[[:space:]]*=[[:space:]]*0'
           sudo umount "$MNT"
@@ -1280,6 +1280,18 @@ jobs:
           path: ${{ runner.temp }}/nbm-entry-diagnostics/
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Enforce one canonical executable per format
+        run: |
+          set -euo pipefail
+          for pair in 'boot/nbm/build/bin nbm' 'boot/nbt/build/bin nbt' 'boot/ncfg/build/bin ncfg' 'boot/nba/build/bin nba' 'kernel/nkrn/build/bin nkrn' 'drivers/nbdrv/build/bin nbdrv'; do
+            read -r dir expected <<< "$pair"
+            test -x "$dir/$expected"
+            count=$(find "$dir" -maxdepth 1 -type f -perm -111 | wc -l)
+            test "$count" -eq 1 || { echo "$dir contains $count executable files (expected one)"; exit 1; }
+            if find "$dir" -maxdepth 1 -type l | grep -q .; then echo "legacy executable symlink remains in $dir"; exit 1; fi
+          done
+          echo "PASS: one canonical executable per format; no aliases."
 
       - name: Package sparse 25 GiB bootable disk image
         if: success()

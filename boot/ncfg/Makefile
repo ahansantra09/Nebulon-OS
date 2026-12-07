@@ -206,13 +206,14 @@ $(CRYPTO_LIB): $(CRYPTO_DEPS)
 
 LIB := $(LIB_DIR)/lib$(MODULE_NAME).a
 
-MKNCFG     := $(BIN_DIR)/mkncfg
+UNIFIED_TOOL := $(BIN_DIR)/ncfg
+MKNCFG     := $(UNIFIED_TOOL)
 NCFG_EDIT  := $(BIN_DIR)/ncfg-edit
 NCFG_VIEW  := $(BIN_DIR)/ncfg-view
-NCFG_SIGN  := $(BIN_DIR)/ncfg-sign
-NCFG_VERIFY := $(BIN_DIR)/ncfg-verify
+NCFG_SIGN  := $(UNIFIED_TOOL)
+NCFG_VERIFY := $(UNIFIED_TOOL)
 
-NCFG_TOOL_BINS := $(MKNCFG) $(NCFG_EDIT) $(NCFG_VIEW) $(NCFG_SIGN) $(NCFG_VERIFY)
+NCFG_TOOL_BINS := $(UNIFIED_TOOL)
 
 
 
@@ -438,7 +439,7 @@ $(NCFG_INI):
 	printf '[Boot]\nfail = 0\nboot = normal\nspecial = \n' > $@
 
 $(NCFG_FILE): $(NCFG_INI) $(MKNCFG)
-	$(MKNCFG) $(NCFG_INI) $(NCFG_FILE) --mutable Boot.fail
+	$(UNIFIED_TOOL) build $(NCFG_INI) $(NCFG_FILE) --mutable Boot.fail
 
 config: $(NCFG_FILE)
 
@@ -456,7 +457,7 @@ config: $(NCFG_FILE)
 # the keys change.
 
 sign: all config
-	$(NCFG_SIGN) -in $(NCFG_FILE) -key $(NCFG_KEY)
+	$(NCFG_SIGN) sign -in $(NCFG_FILE) -key $(NCFG_KEY)
 
 
 
@@ -465,9 +466,9 @@ sign: all config
 # ============================================================
 
 verify: sign
-	$(MKNCFG) --info $(NCFG_FILE)
-	$(NCFG_VIEW) --crc $(NCFG_FILE)
-	$(NCFG_VERIFY) $(NCFG_FILE)
+	$(UNIFIED_TOOL) build --info $(NCFG_FILE)
+	$(UNIFIED_TOOL) view --crc $(NCFG_FILE)
+	$(NCFG_VERIFY) verify $(NCFG_FILE)
 
 
 
@@ -479,7 +480,7 @@ verify: sign
 # EFI/NEBULON/Configuration/{GUID}.ncfg.
 # ============================================================
 
-NBT_TOOL  := $(ROOT)/tools/mknbt
+NBT_TOOL  := $(ROOT)/boot/nbt/build/bin/nbt
 NBT_FILE  := $(ROOT)/boot/nbt/nebulon.nbt
 IMG      ?= $(ROOT)/vm/nebulon.img
 
@@ -512,8 +513,7 @@ deploy: verify
 # ============================================================
 # Unified NCFG CLI: one executable with format subcommands.
 # Existing operation implementations are linked as renamed entrypoints.
-# Legacy build/bin names are symlink aliases for existing test harnesses;
-# install exports only the unified executable.
+# The build/bin directory contains exactly one host executable: ncfg.
 # ============================================================
 
 UNIFIED_TOOL := $(BIN_DIR)/ncfg
@@ -538,21 +538,6 @@ $(OBJ_DIR)/tools/ncfg-verify/src/ncfg_verify.o: $(TOOLS_DIR)/ncfg-verify/src/ncf
 $(UNIFIED_TOOL): $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ) $(NCFG_VERIFY_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/ncfg/main.c
 	$(CC) $(TOOLS_DIR)/ncfg/main.c $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ) $(NCFG_VERIFY_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
-
-$(BIN_DIR)/mkncfg: $(UNIFIED_TOOL)
-	ln -sf ncfg $@
-
-$(BIN_DIR)/ncfg-edit: $(UNIFIED_TOOL)
-	ln -sf ncfg $@
-
-$(BIN_DIR)/ncfg-view: $(UNIFIED_TOOL)
-	ln -sf ncfg $@
-
-$(BIN_DIR)/ncfg-sign: $(UNIFIED_TOOL)
-	ln -sf ncfg $@
-
-$(BIN_DIR)/ncfg-verify: $(UNIFIED_TOOL)
-	ln -sf ncfg $@
 
 install: all
 	@echo "Installing unified NCFG tool..."

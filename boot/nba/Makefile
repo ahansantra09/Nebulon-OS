@@ -208,13 +208,14 @@ $(CRYPTO_LIB): $(CRYPTO_DEPS)
 
 LIB := $(LIB_DIR)/lib$(MODULE_NAME).a
 
-MKNBA      := $(BIN_DIR)/mknba
-NBA_GEN    := $(BIN_DIR)/nba-gen
-NBA_VIEW   := $(BIN_DIR)/nba-view
-NBA_SIGN   := $(BIN_DIR)/nba-sign
-NBA_VERIFY := $(BIN_DIR)/nba-verify
+UNIFIED_TOOL := $(BIN_DIR)/nba
+MKNBA      := $(UNIFIED_TOOL)
+NBA_GEN    := $(UNIFIED_TOOL)
+NBA_VIEW   := $(UNIFIED_TOOL)
+NBA_SIGN   := $(UNIFIED_TOOL)
+NBA_VERIFY := $(UNIFIED_TOOL)
 
-NBA_TOOL_BINS := $(MKNBA) $(NBA_GEN) $(NBA_VIEW) $(NBA_SIGN) $(NBA_VERIFY)
+NBA_TOOL_BINS := $(UNIFIED_TOOL)
 
 
 
@@ -435,7 +436,7 @@ SPLASH_DIR := $(ROOT)/boot/nba/Boot_Screen
 SPLASH     := $(BUILD_DIR)/splash.nba
 
 splash: all
-	$(MKNBA) $(SPLASH_DIR) $(SPLASH) \
+	$(MKNBA) build $(SPLASH_DIR) $(SPLASH) \
 	--keyframe-interval 60 \
 	--tile-size 32 \
 	--verify
@@ -453,12 +454,12 @@ splash: all
 # message (pull them with `git lfs pull` first).
 
 sign: splash
-	$(NBA_SIGN) -in $(SPLASH) -key $(NBA_KEY)
+	$(NBA_SIGN) sign -in $(SPLASH) -key $(NBA_KEY)
 	@for f in $(ROOT)/boot/nba/*.nba; do \
 		[ -f "$$f" ] || continue; \
 		if [ "`head -c 4 "$$f"`" = "NBA2" ]; then \
 			echo "signing $$f"; \
-			$(NBA_SIGN) -in "$$f" -key $(NBA_KEY) || exit 1; \
+			$(NBA_SIGN) sign -in "$$f" -key $(NBA_KEY) || exit 1; \
 		else \
 			echo "skipping $$f (not an NBA image - Git LFS pointer?)"; \
 		fi; \
@@ -471,8 +472,8 @@ sign: splash
 # ============================================================
 
 verify: sign
-	$(NBA_VIEW) $(SPLASH)
-	$(NBA_VERIFY) $(SPLASH)
+	$(NBA_VIEW) view $(SPLASH)
+	$(NBA_VERIFY) verify $(SPLASH)
 
 
 
@@ -504,8 +505,7 @@ deploy: verify
 # ============================================================
 # Unified NBA CLI: one executable with format subcommands.
 # Existing operation implementations are linked as renamed entrypoints.
-# Legacy build/bin names are symlink aliases for existing test harnesses;
-# install exports only the unified executable.
+# The build/bin directory contains exactly one host executable: nba.
 # ============================================================
 
 UNIFIED_TOOL := $(BIN_DIR)/nba
@@ -530,21 +530,6 @@ $(OBJ_DIR)/tools/nba-verify/src/nba_verify.o: $(TOOLS_DIR)/nba-verify/src/nba_ve
 $(UNIFIED_TOOL): $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nba/main.c
 	$(CC) $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lpng16 -lz -lm -lcrypto -o $@
 
-
-$(BIN_DIR)/mknba: $(UNIFIED_TOOL)
-	ln -sf nba $@
-
-$(BIN_DIR)/nba-gen: $(UNIFIED_TOOL)
-	ln -sf nba $@
-
-$(BIN_DIR)/nba-view: $(UNIFIED_TOOL)
-	ln -sf nba $@
-
-$(BIN_DIR)/nba-sign: $(UNIFIED_TOOL)
-	ln -sf nba $@
-
-$(BIN_DIR)/nba-verify: $(UNIFIED_TOOL)
-	ln -sf nba $@
 
 install: all
 	@echo "Installing unified NBA tool..."

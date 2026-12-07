@@ -19,8 +19,6 @@ FW_SRCS := $(wildcard $(ROOT)/drivers/nbdrv/src/*.c)
 FW_OBJS := $(patsubst $(ROOT)/drivers/nbdrv/src/%.c,$(OBJ_DIR)/framework/%.o,$(FW_SRCS))
 FW_LIB := $(LIB_DIR)/libnbdrv.a
 NBDRV_TOOL := $(BIN_DIR)/nbdrv
-MK_TOOL := $(BIN_DIR)/mknbdrv
-DUMP_TOOL := $(BIN_DIR)/dumpnbdrv
 BUILD_OBJ := $(OBJ_DIR)/tools/mknbdrv.o
 DUMP_OBJ := $(OBJ_DIR)/tools/dumpnbdrv.o
 SIGN_OBJ := $(OBJ_DIR)/tools/nbdrv_sign.o
@@ -30,7 +28,7 @@ TEST_FW := $(BUILD)/test_nbdrv
 
 .PHONY: all clean install test tools test-format test-framework list rebuild
 all: $(FW_LIB) tools
-tools: $(NBDRV_TOOL) $(MK_TOOL) $(DUMP_TOOL)
+tools: $(NBDRV_TOOL)
 dirs:
 	mkdir -p $(OBJ_DIR)/framework $(OBJ_DIR)/tools $(BIN_DIR) $(LIB_DIR)
 $(OBJ_DIR)/framework/%.o: $(ROOT)/drivers/nbdrv/src/%.c | dirs
@@ -50,13 +48,9 @@ $(CRYPTO_LIB):
 $(BOOTSEC_LIB): $(CRYPTO_LIB)
 	$(MAKE) -C $(BOOTSEC_DIR) all
 
-# Only nbdrv is linked. Historic command names are compatibility symlinks.
+# Exactly one canonical host executable is linked: nbdrv.
 $(NBDRV_TOOL): $(BUILD_OBJ) $(DUMP_OBJ) $(SIGN_OBJ) $(DISPATCH_OBJ) $(HOST_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) | dirs
 	$(CC) $(HOST_SIGN_CFLAGS) $(BUILD_OBJ) $(DUMP_OBJ) $(SIGN_OBJ) $(DISPATCH_OBJ) $(HOST_SIGN_SRC) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lm -lcrypto -o $@
-$(MK_TOOL): $(NBDRV_TOOL)
-	ln -sf nbdrv $@
-$(DUMP_TOOL): $(NBDRV_TOOL)
-	ln -sf nbdrv $@
 
 test: test-format test-framework
 test-format: $(FW_LIB)
@@ -70,7 +64,7 @@ install: $(FW_LIB) $(NBDRV_TOOL)
 	install -m 0644 $(FW_LIB) $(ROOT)/tools/libnbdrv.a
 	install -m 0755 $(NBDRV_TOOL) $(ROOT)/tools/nbdrv
 list:
-	@printf '%s\n' '$(FW_LIB)' '$(NBDRV_TOOL)' 'compatibility aliases: $(MK_TOOL) $(DUMP_TOOL)'
+	@printf '%s\n' '$(FW_LIB)' '$(NBDRV_TOOL)'
 clean:
 	rm -rf $(BUILD)
 rebuild: clean all

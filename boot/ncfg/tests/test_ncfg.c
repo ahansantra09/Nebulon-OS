@@ -179,42 +179,16 @@ tmp_path(const char *name)
 /* Run one tool (absolute path in argv[0]), capture stdout+stderr to
  * g_out, return the exit status (or 127 if exec failed). */
 static int
+static int
 run_tool(char *argv[])
 {
-    pid_t pid;
-    int status = 0;
-
-    unlink(g_out);
-
-    pid = fork();
-    if(pid < 0)
-    {
-        return 127;
-    }
-
-    if(pid == 0)
-    {
-        int fd = open(g_out, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-
-        if(fd >= 0)
-        {
-            dup2(fd, 1);
-            dup2(fd, 2);
-            close(fd);
-        }
-        execv(argv[0], argv);
-        _exit(127);
-    }
-
-    if(waitpid(pid, &status, 0) < 0)
-    {
-        return 127;
-    }
-    if(WIFEXITED(status))
-    {
-        return WEXITSTATUS(status);
-    }
-    return 127;
+    char *child_argv[128]; const char *base=strrchr(argv[0],'/'); const char *cmd=NULL;
+    char path[512]; pid_t pid; int status=0,i; base=base?base+1:argv[0];
+    if(!strcmp(base,"mkncfg"))cmd="build";else if(!strcmp(base,"ncfg-edit"))cmd="edit";else if(!strcmp(base,"ncfg-view"))cmd="view";else if(!strcmp(base,"ncfg-sign"))cmd="sign";else if(!strcmp(base,"ncfg-verify"))cmd="verify";else return 127;
+    snprintf(path,sizeof(path),"%s/ncfg",NCFG_BINDIR);child_argv[0]=path;child_argv[1]=(char*)cmd;
+    for(i=1;argv[i]&&i<125;++i)child_argv[i+1]=argv[i];child_argv[i+1]=NULL;unlink(g_out);pid=fork();if(pid<0)return 127;
+    if(pid==0){int fd=open(g_out,O_WRONLY|O_CREAT|O_TRUNC,0644);if(fd>=0){dup2(fd,1);dup2(fd,2);close(fd);}execv(path,child_argv);_exit(127);}
+    if(waitpid(pid,&status,0)<0)return 127;return WIFEXITED(status)?WEXITSTATUS(status):127;
 }
 
 /* Last captured output of run_tool(). */
