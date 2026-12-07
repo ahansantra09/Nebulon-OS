@@ -162,9 +162,9 @@ INFLATE_OBJ  := $(OBJ_DIR)/inflate.o
 # Shared crypto — libnebcrypto.a
 # ============================================================
 #
-# All boot-time crypto (ed25519, sha256/512, neb_verify, aes256,
-# gcm, hkdf, neb_enc_boot) now lives under boot/nbm/ and is
-# generic primitives are in libnebcrypto.a; boot policy is in libnebbootsec.a.
+# Shared freestanding primitives (Ed25519, SHA-256/512, AES-256, GCM and HKDF)
+# are owned by crypto/ and built into libnebcrypto.a. Boot-only trust policy
+# and NBEN integration live in boot/crypto/ and build libnebbootsec.a.
 #
 # This replaces four things this Makefile used to do: compile a
 # private t_*.o copy for the transferer, compile a second private
