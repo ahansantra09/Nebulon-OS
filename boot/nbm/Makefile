@@ -690,7 +690,7 @@ $(OBJ_DIR)/tools/nbm-decrypt/src/nbm_decrypt.o: $(TOOLS_DIR)/nbm-decrypt/src/nbm
 	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_decrypt -I$(TOOLS_DIR)/nbm-decrypt/include -c $< -o $@
 
 $(UNIFIED_TOOL): $(MKNBM_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbm/main.c $(TOOLS_DIR)/nbm-package.c
-	$(CC) $(TOOLS_DIR)/nbm/main.c $(TOOLS_DIR)/nbm-package.c $(MKNBM_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -I$(ROOT)/crypto/encryption/host/include/encryption -lcrypto -o $@
+	$(CC) $(TOOLS_DIR)/nbm/main.c $(TOOLS_DIR)/nbm-package.c $(MKNBM_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -I$(ROOT)/crypto/encryption/include -I$(ROOT)/crypto/encryption/host/include/encryption -lcrypto -o $@
 
 
 install: all
