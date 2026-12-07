@@ -12,13 +12,13 @@ BIN_DIR := $(BUILD_DIR)/bin
 LIB_DIR := $(BUILD_DIR)/lib
 LIB := $(LIB_DIR)/libnkrn.a
 NKRN_TOOL := $(BIN_DIR)/nkrn
-HOST_COMMON := $(ROOT)/security/host
-CRYPTO_DIR := $(ROOT)/security/crypto
-BOOTSEC_DIR := $(ROOT)/boot/security
+HOST_COMMON := $(ROOT)/crypto/crypto/security/host
+CRYPTO_DIR := $(ROOT)/crypto
+BOOTSEC_DIR := $(ROOT)/boot/crypto
 CRYPTO_LIB := $(CRYPTO_DIR)/build/lib/libnebcrypto.a
 BOOTSEC_LIB := $(BOOTSEC_DIR)/build/lib/libnebbootsec.a
 EFI_CFLAGS := -std=c17 -Wall -Wextra -g -fpic -fshort-wchar -mno-red-zone -fno-stack-protector -fno-stack-check -I$(ROOT)/kernel/nkrn/include
-HOST_CFLAGS := -std=c17 -Wall -Wextra -Werror -g -I$(ROOT)/kernel/nkrn/include -I$(ROOT)/kernel/nkrn/tools/mknkrn -I$(HOST_COMMON)/include/security -I$(HOST_COMMON)/include/host -I$(BOOTSEC_DIR)/verification/include -I$(CRYPTO_DIR)/verification/include -I$(ROOT)/boot/security/encryption/include
+HOST_CFLAGS := -std=c17 -Wall -Wextra -Werror -g -I$(ROOT)/kernel/nkrn/include -I$(ROOT)/kernel/nkrn/tools/mknkrn -I$(HOST_COMMON)/include/security -I$(HOST_COMMON)/include/host -I$(BOOTSEC_DIR)/verification/include -I$(CRYPTO_DIR)/verification/include -I$(ROOT)/boot/crypto/encryption/include
 LIB_SRC := $(wildcard $(ROOT)/kernel/nkrn/src/*.c)
 LIB_OBJ := $(patsubst $(ROOT)/kernel/nkrn/src/%.c,$(OBJ_DIR)/src/%.o,$(LIB_SRC))
 BUILDER_SRC := $(filter-out $(ROOT)/kernel/nkrn/tools/mknkrn/cli.c,$(wildcard $(ROOT)/kernel/nkrn/tools/mknkrn/*.c))

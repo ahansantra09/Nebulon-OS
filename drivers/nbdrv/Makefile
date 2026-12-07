@@ -8,9 +8,9 @@ LIB_DIR := $(BUILD)/lib
 CC := gcc
 AR := ar
 CFLAGS := -std=c17 -Wall -Wextra -Werror -I$(ROOT)/drivers/nbdrv/include -g -O2
-HOST_COMMON := $(ROOT)/security/host
-CRYPTO_DIR := $(ROOT)/security/crypto
-BOOTSEC_DIR := $(ROOT)/boot/security
+HOST_COMMON := $(ROOT)/crypto/crypto/security/host
+CRYPTO_DIR := $(ROOT)/crypto
+BOOTSEC_DIR := $(ROOT)/boot/crypto
 CRYPTO_LIB := $(CRYPTO_DIR)/build/lib/libnebcrypto.a
 BOOTSEC_LIB := $(BOOTSEC_DIR)/build/lib/libnebbootsec.a
 HOST_SIGN_CFLAGS := $(CFLAGS) -I$(HOST_COMMON)/include/security -I$(HOST_COMMON)/include/host -I$(BOOTSEC_DIR)/verification/include -I$(CRYPTO_DIR)/verification/include
