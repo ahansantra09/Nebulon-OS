@@ -25,7 +25,7 @@ static int has_neb_signature(const uint8_t *data, size_t size)
 {
     uint32_t marker;
     if (size < sizeof(NEB_SIG_BLOCK)) return 0;
-    memcpy(&marker, data + size - sizeof(NEB_SIG_BLOCK), sizeof(marker));
+    memcpy(&marker, data + size - sizeof(marker), sizeof(marker));
     return marker == 0x4E454253u;
 }
 
