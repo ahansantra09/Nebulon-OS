@@ -1253,3 +1253,15 @@ The full UEFI integration path is `.github/workflows/boot-qemu.yml`. It uses OVM
 The current workflow builds a sparse 25 GiB GPT image with a 512 MiB FAT32 EFI System Partition and the remaining usable space formatted as NXFS. It uploads the image as the `nebulon-system-25GiB` artifact only after a successful run.
 
 The CI vTPM and temporary Secure Boot certificate are test facilities, not production trust anchors.
+
+
+## Device-bound packaging (NBDE)
+
+The universal `nbm` executable owns NBM packaging and calls the shared NBDE implementation in `crypto/encryption/`.
+
+```sh
+nbm package --payload-nben module.nben --keyfile module.nbkm \
+  --device-public-key device-wrapping-public.pem --output module.nbde
+```
+
+This command accepts only NBEN v2 payloads tagged as NBM. EFI payloads are rejected. The freestanding NBDE header/container code is part of the existing `crypto/build/lib/libnebcrypto.a`; RSA-3072 OAEP-SHA256 wrapping and atomic file I/O are host-only shared support under `crypto/encryption/host/`.

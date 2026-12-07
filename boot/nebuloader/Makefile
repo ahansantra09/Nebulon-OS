@@ -15,8 +15,9 @@
 #   Signed by the build system after compilation.
 #   Signature block appended to end of PE binary.
 #
-# Stage 2 is signed and AES-256-GCM encrypted by the universal host-side
-# `nebuloader stage2 build` command, then wrapped by the NBDE format builder.
+# Stage 2 is processed by the universal host-side `nebuloader` tool using
+# three separate commands: sign, encrypt, then package. The shared NBDE
+# container implementation is owned by crypto/encryption/.
 #
 # Output:
 # build/

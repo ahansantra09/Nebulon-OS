@@ -12,7 +12,7 @@ This specification describes the current source layout and runtime contract. The
 | Transferer | `core/transferer.c` | `build/BOOTX64.EFI` | Reads, decrypts and verifies Stage-2 |
 | Nebuloader | `core/boot.c` plus `src/*.c` | `build/nebuloader.efi` | Boot selection and format orchestration |
 | TPM integration | `core/tpm.c`, `include/neb_tpm.h` | Linked into both EFI images | PCR7 key release, rollback counter, PCR4 measurement |
-| Stage-2 utility | `tools/nebuloader.c` | `build/bin/nebuloader` | Universal host tool; `stage2 build` signs and NBEN-encrypts Stage 2 |
+| Stage-2 utility | `tools/nebuloader.c` | `build/bin/nebuloader` | Universal host tool; separate `sign`, `encrypt`, and `package` operations for EFI payloads |
 
 ## 2. Stage 1 — Transferer
 
@@ -92,9 +92,20 @@ make -C boot/nebuloader clean all
 make -C boot/nebuloader host-tools
 ```
 
-The raw `build/nebuloader.efi` output is not ready for the ESP. Run `build/bin/nebuloader stage2 build <input.efi> <output.nben> <signing-key.pem> <encryption-key.nbkm>` on an Authenticode-signed PE. The universal Nebuloader tool appends the detached Ed25519 signature and encrypts the result into NBEN. Then run `boot/nbde/build/bin/nbde build` to wrap the NBKM key for the target TPM.
+The raw `build/nebuloader.efi` output is not ready for the ESP. Use the three distinct host operations in order:
 
-**Local deployment warning:** `make -C boot/nebuloader deploy` currently copies the raw plaintext Stage-2 PE and is incompatible with the transferer's encrypted-only policy. The CI workflow uses the universal Nebuloader host tool and the dedicated NBDE builder as the secure packaging reference.
+```sh
+nebuloader sign raw.efi signed.efi signing-key.pem
+nebuloader encrypt signed.efi payload.nben encryption-key.nbkm
+nebuloader package --payload-nben payload.nben --keyfile encryption-key.nbkm \
+  --device-public-key device-wrapping-public.pem --output nebuloader.efi
+```
+
+- `sign` accepts only an unsigned PE/COFF EFI image and appends one Nebulon Ed25519 signature trailer. It refuses already-signed input.
+- `encrypt` accepts only a signed PE/COFF EFI image and emits NBEN v2 with artifact type EFI.
+- `package` accepts only NBEN v2 EFI payloads and emits the device-bound NBDE v1 envelope.
+
+Each command performs only its named operation. NBM inputs are rejected by the Nebuloader commands; NBM packaging is exclusively `nbm package`. The NBDE format implementation lives in `crypto/encryption/` and the existing `libnebcrypto.a`; host-only RSA wrapping and file handling are shared under `crypto/encryption/host/`. There is no standalone `nbde` executable or `boot/nbde/` subsystem.
 
 ## 7. Build dependencies
 

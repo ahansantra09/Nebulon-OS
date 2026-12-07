@@ -304,7 +304,7 @@ jobs:
             -pkeyopt rsa_mgf1_md:sha256
           test "$(stat -c %s "$TMP/unwrapped.nbkm")" -eq 114
           test "$(head -c 4 "$TMP/unwrapped.nbkm")" = "NBKM"
-          tail -c +449 "$TMP/test.nbde" > "$TMP/payload.nbm.nben"
+          tail -c +449 "$TMP/test.nbde" > "$TMP/payload.nbm.enc"
           "$NBM" decrypt -key "$TMP/unwrapped.nbkm" "$TMP/payload.nbm.nben" "$TMP/roundtrip.nbm"
           cmp "$SOURCE" "$TMP/roundtrip.nbm"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TMP/wrong-device.priv.pem"
@@ -492,6 +492,13 @@ jobs:
           boot/nebuloader/build/bin/nebuloader encrypt \
             "$RUNNER_TEMP/nebuloader.neb-signed.efi" \
             "$RUNNER_TEMP/nebuloader.nben" "$STAGE2_KEY"
+          if boot/nbm/build/bin/nbm package \
+            --payload-nben "$RUNNER_TEMP/nebuloader.nben" --keyfile "$STAGE2_KEY" \
+            --device-public-key "$RUNNER_TEMP/dummy-stage2-device.pub.pem" \
+            --output "$RUNNER_TEMP/invalid-nbm-efi.nbde"; then
+            echo "NBM package incorrectly accepted an EFI NBEN payload."
+            exit 1
+          fi
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
             -out "$RUNNER_TEMP/dummy-stage2-device.priv.pem"
           openssl pkey -in "$RUNNER_TEMP/dummy-stage2-device.priv.pem" \
@@ -872,6 +879,13 @@ jobs:
             NBM_PAYLOAD="$RUNNER_TEMP/device-wrapping/nbm-$index.nben"
             boot/nbm/build/bin/nbm encrypt -keygen "$NBM_KEY"
             boot/nbm/build/bin/nbm encrypt -key "$NBM_KEY" "$NBM_SOURCE" "$NBM_PAYLOAD"
+            if boot/nebuloader/build/bin/nebuloader package \
+              --payload-nben "$NBM_PAYLOAD" --keyfile "$NBM_KEY" \
+              --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
+              --output "$RUNNER_TEMP/invalid-nebuloader-nbm.nbde"; then
+              echo "Nebuloader package incorrectly accepted an NBM NBEN payload."
+              exit 1
+            fi
             boot/nbm/build/bin/nbm package \
               --payload-nben "$NBM_PAYLOAD" --keyfile "$NBM_KEY" \
               --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
