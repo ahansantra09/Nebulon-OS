@@ -25,8 +25,23 @@ static int test_sha256(void) {
     static const uint8_t message[] = "abc";
     uint8_t digest[32], wanted[32];
     neb_sha256(message, 3, digest);
-    return from_hex(expected, wanted, sizeof(wanted)) &&
-           memcmp(digest, wanted, sizeof(wanted)) == 0;
+    SHA256_CTX ctx;
+    uint8_t streaming[32];
+    size_t i;
+    if (!from_hex(expected, wanted, sizeof(wanted)) ||
+        memcmp(digest, wanted, sizeof(wanted)) != 0) return 0;
+    {
+        uint8_t data[257];
+        for (i = 0; i < sizeof(data); ++i) data[i] = (uint8_t)i;
+        sha256_init(&ctx);
+        sha256_update(&ctx, data, 1);
+        sha256_update(&ctx, data + 1, 63);
+        sha256_update(&ctx, data + 64, 128);
+        sha256_update(&ctx, data + 192, 65);
+        sha256_final(&ctx, streaming);
+        neb_sha256(data, sizeof(data), digest);
+    }
+    return memcmp(streaming, digest, sizeof(digest)) == 0;
 }
 
 static int test_sha512(void) {
@@ -36,8 +51,20 @@ static int test_sha512(void) {
     static const uint8_t message[] = "abc";
     uint8_t digest[64], wanted[64];
     neb_sha512(message, 3, digest);
-    return from_hex(expected, wanted, sizeof(wanted)) &&
-           memcmp(digest, wanted, sizeof(wanted)) == 0;
+    SHA512_CTX ctx;
+    uint8_t streaming[64], data[513];
+    size_t i;
+    if (!from_hex(expected, wanted, sizeof(wanted)) ||
+        memcmp(digest, wanted, sizeof(wanted)) != 0) return 0;
+    for (i = 0; i < sizeof(data); ++i) data[i] = (uint8_t)(i * 13U);
+    sha512_init(&ctx);
+    sha512_update(&ctx, data, 7);
+    sha512_update(&ctx, data + 7, 121);
+    sha512_update(&ctx, data + 128, 256);
+    sha512_update(&ctx, data + 384, 129);
+    sha512_final(&ctx, streaming);
+    neb_sha512(data, sizeof(data), digest);
+    return memcmp(streaming, digest, sizeof(digest)) == 0;
 }
 
 static int test_ed25519(void) {
@@ -51,7 +78,10 @@ static int test_ed25519(void) {
         !from_hex(signature_hex, signature, sizeof(signature))) return 0;
     if (!ed25519_verify(signature, public_key, &empty_message, 0)) return 0;
     signature[0] ^= 1;
-    return !ed25519_verify(signature, public_key, NULL, 0);
+    if (ed25519_verify(signature, public_key, &empty_message, 0)) return 0;
+    signature[0] ^= 1;
+    public_key[0] ^= 1;
+    return !ed25519_verify(signature, public_key, &empty_message, 0);
 }
 
 static int test_aes256_block(void) {
@@ -100,9 +130,12 @@ static int test_aes256_gcm(void) {
         0x26,0x5b,0x98,0xb5,0xd4,0x8a,0xb9,0x19
     };
     static const uint8_t zero_plaintext[16] = {0};
+    static const uint8_t empty_tag[16] = {0x53,0x0f,0x8a,0xfb,0xc7,0x45,0x36,0xb9,0xa9,0x63,0xb4,0xf1,0xc4,0xcb,0x73,0x8b};
     uint8_t key[32] = {0}, nonce[12] = {0}, plaintext[16];
     uint8_t bad_tag[16], bad_ciphertext[16], aad = 0;
 
+    if (gcm_decrypt_one_shot(key, nonce, NULL, 0, NULL, 0,
+                             NULL, empty_tag) != 0) return 0;
     if (gcm_decrypt_one_shot(key, nonce, NULL, 0, ciphertext, 16,
                              plaintext, tag) != 0 ||
         memcmp(plaintext, zero_plaintext, sizeof(plaintext)) != 0) return 0;
@@ -128,6 +161,67 @@ static int test_aes256_gcm(void) {
     return 1;
 }
 
+
+static int test_hmac_sha256(void) {
+    static const char expected_hex[] =
+        "b0344c61d8db38535ca8afceaf0bf12b"
+        "881dc200c9833da726e9376c2e32cff7";
+    uint8_t key[20], expected[32], digest[32];
+    static const uint8_t message[] = "Hi There";
+    memset(key, 0x0b, sizeof(key));
+    if (!from_hex(expected_hex, expected, sizeof(expected))) return 0;
+    hmac_sha256(key, sizeof(key), message, sizeof(message) - 1, digest);
+    if (memcmp(digest, expected, sizeof(digest)) != 0) return 0;
+    /* Exercise the long-key path (RFC 4231 test case 6). */
+    {
+        uint8_t long_key[131];
+        static const char long_expected_hex[] =
+            "60e431591ee0b67f0d8a26aacbf5b77f"
+            "8e0bc6213728c5140546040f0ee37f54";
+        uint8_t long_expected[32];
+        memset(long_key, 0xaa, sizeof(long_key));
+        if (!from_hex(long_expected_hex, long_expected, sizeof(long_expected))) return 0;
+        hmac_sha256(long_key, sizeof(long_key),
+                    (const uint8_t *)"Test Using Larger Than Block-Size Key - Hash Key First",
+                    54, digest);
+        if (memcmp(digest, long_expected, sizeof(digest)) != 0) return 0;
+    }
+    return 1;
+}
+
+static int test_aes256_ctr(void) {
+    static const char key_hex[] =
+        "603deb1015ca71be2b73aef0857d7781"
+        "1f352c073b6108d72d9810a30914dff4";
+    static const char nonce_hex[] = "f0f1f2f3f4f5f6f7f8f9fafb";
+    static const char plain_hex[] = "6bc1bee22e409f96e93d7e117393172a";
+    static const char cipher_hex[] = "601ec313775789a5b7a7f504bbf3d228";
+    uint8_t key[32], nonce[12], plain[16], cipher[16], expected[16], recovered[16];
+    if (!from_hex(key_hex, key, sizeof(key)) ||
+        !from_hex(nonce_hex, nonce, sizeof(nonce)) ||
+        !from_hex(plain_hex, plain, sizeof(plain)) ||
+        !from_hex(cipher_hex, expected, sizeof(expected))) return 0;
+    aes256_ctr_crypt(key, nonce, UINT64_C(0xfcfdfeff), plain, cipher, sizeof(plain));
+    if (memcmp(cipher, expected, sizeof(cipher)) != 0) return 0;
+    aes256_ctr_crypt(key, nonce, UINT64_C(0xfcfdfeff), cipher, recovered, sizeof(cipher));
+    return memcmp(recovered, plain, sizeof(plain)) == 0;
+}
+
+static int test_hkdf_long_info(void) {
+    static const char expected_hex[] =
+        "2f2546d39643b2effd9e397a2e02acd2f05b626c9df7b1ad8f6d5d6ccc2fb942"
+        "343e788ae959ab2d3a20";
+    uint8_t ikm[22], salt[13], info[300], output[42], expected[42];
+    size_t i;
+    memset(ikm, 0x0b, sizeof(ikm));
+    if (!from_hex("000102030405060708090a0b0c", salt, sizeof(salt)) ||
+        !from_hex(expected_hex, expected, sizeof(expected))) return 0;
+    for (i = 0; i < sizeof(info); ++i) info[i] = (uint8_t)(i * 7U + 3U);
+    hkdf_sha256(salt, sizeof(salt), ikm, sizeof(ikm),
+                info, sizeof(info), output, sizeof(output));
+    return memcmp(output, expected, sizeof(output)) == 0;
+}
+
 static int run_test(const char *name, int (*test)(void)) {
     if (!test()) {
         fprintf(stderr, "FAIL %s\n", name);
@@ -143,12 +237,15 @@ int main(void) {
     failures += run_test("SHA-512 known-answer vector", test_sha512);
     failures += run_test("Ed25519 RFC 8032 verify and tamper rejection", test_ed25519);
     failures += run_test("AES-256 block known-answer vector", test_aes256_block);
+    failures += run_test("AES-256-CTR NIST vector and round-trip", test_aes256_ctr);
+    failures += run_test("HMAC-SHA256 RFC 4231 short/long-key vectors", test_hmac_sha256);
     failures += run_test("HKDF-SHA256 RFC 5869 test case 1", test_hkdf_sha256);
+    failures += run_test("HKDF-SHA256 long info input", test_hkdf_long_info);
     failures += run_test("AES-256-GCM vector and tamper rejection", test_aes256_gcm);
     if (failures != 0) {
         fprintf(stderr, "Crypto test suite: %d failure(s).\n", failures);
         return 1;
     }
-    puts("Crypto test suite: all 6 test groups passed.");
+    puts("Crypto test suite: all 9 test groups passed.");
     return 0;
 }
