@@ -179,11 +179,12 @@ $(CRYPTO_LIB): $(CRYPTO_DEPS)
 
 # Legacy internal-signature code is retained only for compatibility tests.
 # It is deliberately excluded from the production universal nbm executable.
-SIGN_SRC := \\
-$(TOOLS_DIR)/common/src/security/ed25519_sign.c \\
+SIGN_SRC := \
+$(TOOLS_DIR)/common/src/security/ed25519_sign.c \
 $(TOOLS_DIR)/common/src/security/nbm_sign.c
 SIGN_OBJ := $(patsubst $(TOOLS_DIR)/common/src/security/%.c,$(OBJ_DIR)/crypto/sign/%.o,$(SIGN_SRC))
 SIGN_CFLAGS := $(HOST_CFLAGS) -ffreestanding -I$(SEC_DIR)/include -I$(SEC_DIR)/src -I$(TOOLS_DIR)/common/include/security -I$(TOOLS_DIR)/common/src/security
+
 
 
 # ============================================================
