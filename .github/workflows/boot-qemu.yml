@@ -104,7 +104,7 @@ jobs:
             openssl genpkey -algorithm ED25519 -out "$KEY"
             chmod 600 "$KEY"
             openssl pkey -in "$KEY" -pubout -outform DER | tail -c 32 > "$RUNNER_TEMP/stage2.pub"
-            python3 - "$RUNNER_TEMP/stage2.pub" boot/security/verification/src/neb_verify.c <<'PY'
+            python3 - "$RUNNER_TEMP/stage2.pub" boot/crypto/verification/src/neb_verify.c <<'PY'
           import pathlib, sys
           key = pathlib.Path(sys.argv[1]).read_bytes()
           if len(key) != 32: raise SystemExit("Stage-2 public key must be exactly 32 bytes")
@@ -125,7 +125,7 @@ jobs:
           EOF
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add "$KEY" boot/security/verification/src/neb_verify.c security/key-management/security/stage2/README.md
+            git add "$KEY" boot/crypto/verification/src/neb_verify.c security/key-management/security/stage2/README.md
             git commit -m "security(boot): provision dedicated Stage-2 signing identity"
             git push origin HEAD:main
           else
@@ -138,7 +138,7 @@ jobs:
           make -C boot/ncfg clean
           make -C boot/nba clean
           make -C boot/nebuloader clean
-          make -C security/crypto clean
+          make -C crypto clean
           make -C libraries/util clean
 
       - name: Build central utility and crypto libraries
@@ -147,9 +147,9 @@ jobs:
           make -C libraries/util
           make -C libraries/util list
           make -C libraries/util test
-          make -C security/crypto
-          make -C security/crypto test
-          test -s security/crypto/build/lib/libnebcrypto.a
+          make -C crypto
+          make -C crypto test
+          test -s crypto/build/lib/libnebcrypto.a
           test -s libraries/util/build/lib/libutil.a
 
       - name: Build and run NBM tests
@@ -159,7 +159,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SOURCE="boot/security/verification/src/neb_verify.c"
+          SOURCE="boot/crypto/verification/src/neb_verify.c"
           check_anchor() {
             local format="$1" symbol="$2"
             local key="security/key-management/security/$format/keys/signing.priv.pem"
