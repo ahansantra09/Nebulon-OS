@@ -46,10 +46,10 @@ static int test_ed25519(void) {
     static const char signature_hex[] =
         "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
         "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
-    uint8_t public_key[32], signature[64];
+    uint8_t public_key[32], signature[64], empty_message = 0;
     if (!from_hex(public_hex, public_key, sizeof(public_key)) ||
         !from_hex(signature_hex, signature, sizeof(signature))) return 0;
-    if (!ed25519_verify(signature, public_key, NULL, 0)) return 0;
+    if (!ed25519_verify(signature, public_key, &empty_message, 0)) return 0;
     signature[0] ^= 1;
     return !ed25519_verify(signature, public_key, NULL, 0);
 }
