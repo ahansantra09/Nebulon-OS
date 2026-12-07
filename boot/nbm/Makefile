@@ -582,7 +582,7 @@ modules: $(NBM_BIN)
 # mknbm creates unsigned images. Sign each deployable NBM so the
 # Nebuloader's boot-time NEB_SIG_BLOCK verification can accept it.
 # nbm-sign replaces an existing signature block, so this is repeatable.
-sign-modules: modules $(NBM_SIGN) $(NBM_VERIFY) verify $(NBM_SIGN_KEY)
+sign-modules: modules $(NBM_SIGN) $(NBM_SIGN_KEY)
 	$(NBM_SIGN) sign -in $(BIN_DIR)/Nebulon_OS.nbm -key $(NBM_SIGN_KEY)
 	$(NBM_SIGN) sign -in $(BIN_DIR)/Recovery.nbm -key $(NBM_SIGN_KEY)
 	$(NBM_VERIFY) verify $(BIN_DIR)/Nebulon_OS.nbm
