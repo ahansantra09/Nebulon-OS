@@ -401,11 +401,87 @@ int main(void)
     CHECK(nvtx_compact(logger, NVTX_FILE_HEADER_SIZE) == NVTX_STATUS_FULL);
     nvtx_destroy(logger);
 
+
+    /* v5 authenticated log: header MAC, per-chunk HMAC and chained history. */
+    {
+        char auth_path[512], auth_tamper[512], auth_wrong_key[512];
+        uint8_t integrity_key[32], wrong_key[32];
+        memset(integrity_key, 0x5a, sizeof(integrity_key));
+        memset(wrong_key, 0xa5, sizeof(wrong_key));
+        snprintf(auth_path, sizeof(auth_path), "%s/authenticated.nvtx", directory);
+        snprintf(auth_tamper, sizeof(auth_tamper), "%s/auth-tamper.nvtx", directory);
+        snprintf(auth_wrong_key, sizeof(auth_wrong_key), "%s/auth-wrong-key.nvtx", directory);
+
+        CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+        CHECK(nvtx_set_integrity_key(logger, integrity_key) == NVTX_STATUS_SUCCESS);
+        nvtx_builder_config auth_config = {
+            .output_path = auth_path,
+            .file_ops = &file_ops,
+            .timestamp = timestamp,
+            .uuid = uuid_provider,
+            .registry_version = 2,
+            .os_code = "NEBTEST"
+        };
+        CHECK(nvtx_create_file(logger, &auth_config) == NVTX_STATUS_SUCCESS);
+        CHECK((nvtx_get_file_header(logger)->flags & 0x0002u) != 0);
+        for (unsigned i = 0; i < 120; ++i)
+            CHECK(write_event(logger, maximum) == 0);
+        CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);
+        nvtx_destroy(logger);
+
+        CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+        CHECK(nvtx_open(logger, auth_path) == NVTX_STATUS_AUTH_REQUIRED);
+        nvtx_destroy(logger);
+
+        CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+        CHECK(nvtx_set_integrity_key(logger, wrong_key) == NVTX_STATUS_SUCCESS);
+        CHECK(nvtx_open(logger, auth_path) == NVTX_STATUS_AUTH_FAILED);
+        nvtx_destroy(logger);
+
+        CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+        CHECK(nvtx_set_integrity_key(logger, integrity_key) == NVTX_STATUS_SUCCESS);
+        CHECK(nvtx_open(logger, auth_path) == NVTX_STATUS_SUCCESS);
+        CHECK(count_records(logger) == 120);
+        nvtx_destroy(logger);
+
+        CHECK(copy_file(auth_path, auth_tamper) == 0);
+        fp = fopen(auth_tamper, "r+b");
+        CHECK(fp != NULL);
+        CHECK(fseek(fp, NVTX_FILE_HEADER_SIZE + NVTX_CHUNK_HEADER_SIZE + 64, SEEK_SET) == 0);
+        byte = fgetc(fp);
+        CHECK(byte != EOF);
+        CHECK(fseek(fp, -1, SEEK_CUR) == 0);
+        CHECK(fputc(byte ^ 0x20, fp) != EOF);
+        CHECK(fclose(fp) == 0);
+        CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+        CHECK(nvtx_set_integrity_key(logger, integrity_key) == NVTX_STATUS_SUCCESS);
+        CHECK(nvtx_open(logger, auth_tamper) == NVTX_STATUS_AUTH_FAILED);
+        nvtx_destroy(logger);
+
+        CHECK(copy_file(auth_path, auth_wrong_key) == 0);
+        fp = fopen(auth_wrong_key, "r+b");
+        CHECK(fp != NULL);
+        CHECK(fseek(fp, 0x00A4, SEEK_SET) == 0);
+        byte = fgetc(fp);
+        CHECK(byte != EOF);
+        CHECK(fseek(fp, -1, SEEK_CUR) == 0);
+        CHECK(fputc(byte ^ 1, fp) != EOF);
+        CHECK(fclose(fp) == 0);
+        CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+        CHECK(nvtx_set_integrity_key(logger, integrity_key) == NVTX_STATUS_SUCCESS);
+        CHECK(nvtx_open(logger, auth_wrong_key) == NVTX_STATUS_AUTH_FAILED);
+        nvtx_destroy(logger);
+
+        unlink(auth_path);
+        unlink(auth_tamper);
+        unlink(auth_wrong_key);
+    }
+
     unlink(primary); unlink(crash); unlink(crash_header);
     unlink(multi); unlink(corrupt); unlink(bad_header);
     unlink(reset_path); unlink(rotate_path); unlink(backup_file); unlink(truncated); unlink(zero_uuid_path);
     rmdir(backup_dir);
     rmdir(directory);
-    puts("NVTX tests passed: sizing, reopen, crash recovery, multi-chunk, CRC tamper, header tamper");
+    puts("NVTX tests passed: sizing, reopen, crash recovery, multi-chunk, CRC tamper, HMAC authentication, chained history");
     return 0;
 }

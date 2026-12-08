@@ -8,6 +8,10 @@ NVTX is not currently Windows-equivalent. The items below distinguish implemente
 
 ## Implemented
 
+- NVTX v5 authenticated file headers using HMAC-SHA-256.
+- Per-chunk HMAC-SHA-256 with a previous-chunk MAC link; protected mode fails closed on missing/wrong keys and chain/MAC failures.
+- Device-key injection API (`nvtx_set_integrity_key`) with a 16-byte SHA-256 key identifier; key bytes are zeroized when the logger is destroyed.
+
 - Header, record, footer and chunk structural validation.
 - CRC32 for accidental corruption detection.
 - Per-record CRC and commit marker.
@@ -24,7 +28,7 @@ NVTX is not currently Windows-equivalent. The items below distinguish implemente
 
 ## Not implemented — security blockers
 
-1. **Cryptographic authenticity:** CRC32 is not a MAC or signature. An offline editor can alter records and recompute CRCs. There is no TPM-backed HMAC chain or signed checkpoint yet.
+1. **Cryptographic authenticity:** NVTX v5 now authenticates headers and chunk contents with HMAC-SHA-256 and chains chunks. TPM key provisioning, anti-rollback anchoring, and end-to-end UEFI key loading still need to be integrated and tested.
 2. **Protected key lifecycle:** NVTX has no dedicated TPM-backed integrity-key provisioning, rotation, revocation or recovery flow.
 3. **Offline tamper resistance:** the EFI System Partition is not protected from offline modification merely because it contains an NVTX file.
 4. **Access control:** the logger does not implement channel ACLs, per-process authorization or a protected runtime log service.
@@ -35,8 +39,7 @@ NVTX is not currently Windows-equivalent. The items below distinguish implemente
 
 ## Required path to Windows-class audit protection
 
-- Add a TPM-backed integrity-key provider and HMAC-SHA-256 authentication for each chunk.
-- Chain each authenticated chunk to the previous chunk and authenticate the file header/checkpoints.
+- Complete the TPM-backed integrity-key provider, anti-rollback anchoring, and end-to-end UEFI key loading.
 - Reject missing keys, wrong device identity, invalid MACs and chain discontinuities in protected mode.
 - Define recovery behavior for key rotation and TPM replacement without silently accepting unauthenticated history.
 - Add channel permissions, event-source authorization, log redaction, signed export and authenticated remote forwarding.

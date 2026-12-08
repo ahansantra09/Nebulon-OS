@@ -1,6 +1,6 @@
 # NVTX — Nebulon Event Trace eXtension — Specification
 
-Version: 4.0
+Version: 5.0
 Status: Normative
 Date: 2026-09-01
 
@@ -10,6 +10,7 @@ NVTX is the full OS event logger for Nebulon OS, providing an EVTX-inspired chun
 
 **Design Principles:**
 1. `.nvtx` files contain self-describing event records in chunked layout.
+2. v5 authenticated logs use HMAC-SHA-256 for the file header and each chunk; every chunk MAC includes the previous committed chunk MAC.
 2. Each chunk has its own CRC32 and dirty flag for granular recovery.
 3. Records are variable-length (72–576 bytes), using a 64-byte fixed header, up to 500 message bytes, an 8-byte trailer, and 8-byte alignment.
 4. Each successful event write persists record bytes, chunk metadata/checksum, and file metadata before returning; the platform sync callback must provide durable storage semantics.
@@ -283,7 +284,7 @@ This ensures that:
 2. Dirty files are recovered by discarding potentially incomplete trailing data.
 3. Subsequent writes always start at the correct offset.
 
-## 11. Integrity — CRC32
+## 11. Integrity — CRC32 and HMAC-SHA-256
 
 CRC32 detects accidental corruption; it is **not** cryptographic authentication and does not prevent a privileged attacker from editing a log and recomputing checksums. Authenticated log records/checkpoints require a TPM-protected HMAC or signature key and are a separate security milestone.
 

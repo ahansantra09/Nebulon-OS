@@ -2,7 +2,8 @@
 CC ?= cc
 AR ?= ar
 CFLAGS ?= -O2
-CPPFLAGS += -D_POSIX_C_SOURCE=200809L -Iinclude
+CPPFLAGS += -D_POSIX_C_SOURCE=200809L -Iinclude -I../crypto/verification/include -I../crypto/encryption/include
+CRYPTO_LIB := ../crypto/build/lib/libnebcrypto.a
 CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Werror
 
 BUILD_DIR := build
@@ -16,7 +17,7 @@ TOOLS := $(BIN_DIR)/nvtxdump $(BIN_DIR)/nvtx_builder $(BIN_DIR)/nvtx_extractor $
 TEST := $(TEST_DIR)/test_nvtx
 
 .PHONY: all dirs tools test clean list
-all: $(LIB) tools
+all: $(CRYPTO_LIB) $(LIB) tools
 
 dirs:
 	@mkdir -p $(OBJ_DIR) $(LIB_DIR) $(BIN_DIR) $(TEST_DIR)
@@ -24,11 +25,14 @@ dirs:
 $(OBJ): src/nvtx.c include/nvtx.h include/nvtx_format.h | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(LIB): $(OBJ) | dirs
+$(CRYPTO_LIB):
+	$(MAKE) -C ../crypto all
+
+$(LIB): $(OBJ) $(CRYPTO_LIB) | dirs
 	$(AR) rcs $@ $^
 
 $(BIN_DIR)/nvtxdump: tools/nvtxdump.c $(LIB) | dirs
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx $(CRYPTO_LIB) -o $@
 
 $(BIN_DIR)/nvtx_builder: tools/nvtx_builder.c $(LIB) | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx -o $@
@@ -39,8 +43,8 @@ $(BIN_DIR)/nvtx_extractor: tools/nvtx_extractor.c $(LIB) | dirs
 $(BIN_DIR)/nvtxcodes: tools/nvtxcodes.c | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -o $@
 
-$(TEST): tests/test_nvtx.c $(LIB) | dirs
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx -o $@
+$(TEST): tests/test_nvtx.c $(LIB) $(CRYPTO_LIB) | dirs
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx $(CRYPTO_LIB) -o $@
 
 tools: $(TOOLS)
 test: $(TEST) $(BIN_DIR)/nvtxcodes $(BIN_DIR)/nvtx_builder $(BIN_DIR)/nvtx_extractor $(BIN_DIR)/nvtxdump
