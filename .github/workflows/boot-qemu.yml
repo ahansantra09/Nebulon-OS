@@ -870,6 +870,16 @@ jobs:
             timeout 60s bash crypto/key-management/encryption/nbm/provision-device-wrapping-key.sh \
               "$RUNNER_TEMP/device-wrapping"
 
+          # Generate an independent NVTX HMAC key and wrap its NBKM material
+          # to this same PCR7-bound TPM identity. Keep a 0600 host copy only
+          # for the CI parser; it is never installed on the ESP.
+          NEBKEY="$GITHUB_WORKSPACE/crypto/key-management/build/bin/nebkey" \
+            bash crypto/key-management/encryption/provision-nvtx-integrity-key.sh \
+              "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
+              "$RUNNER_TEMP/device-wrapping/device-key-id" \
+              "$RUNNER_TEMP/device-wrapping/nvtx-integrity.nvk" \
+              "$RUNNER_TEMP/device-wrapping/nvtx-integrity.key"
+
           # Replace the compatibility NBEN files on the ESP with device-bound
           # NBDE packages. Each NBM gets its own fresh NBKM key; the same TPM
           # identity can unwrap both, but another TPM cannot.
@@ -877,6 +887,9 @@ jobs:
           mkdir -p "$NBDE_MNT"
           NBDE_LOOP="$(sudo losetup --find --show --partscan "$RUNNER_TEMP/nebulon-system.img")"
           sudo mount "${NBDE_LOOP}p1" "$NBDE_MNT"
+          sudo install -D -m 0644 \
+            "$RUNNER_TEMP/device-wrapping/nvtx-integrity.nvk" \
+            "$NBDE_MNT/EFI/NEBULON/crypto/nvtx-integrity.nvk"
 
           # Wrap the already signed/encrypted Stage-2 payload to this TPM.
           NBDE_STAGE2="$RUNNER_TEMP/device-wrapping/nebuloader.efi"
@@ -956,6 +969,7 @@ jobs:
                   [[ -f "$log" ]] || continue
                   echo "===== NVTX validated dump: $log ====="
                   if "$GITHUB_WORKSPACE/log/build/bin/nvtxdump" "$log" -L -v \
+                       --integrity-key "$RUNNER_TEMP/device-wrapping/nvtx-integrity.key" \
                        > "$RUNNER_TEMP/nvtxdump.txt"; then
                     tail -n 200 "$RUNNER_TEMP/nvtxdump.txt"
                   else

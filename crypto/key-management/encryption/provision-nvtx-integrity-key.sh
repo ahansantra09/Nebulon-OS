@@ -25,7 +25,12 @@ WRAPPED="$TMP/wrapped.bin"
 BLOB="$TMP/nvtx-integrity.nvk"
 
 "$NEBKEY" encryption nbkm-generate "$KEYFILE"
-tr -d '[:space:]' < "$DEVICE_ID_HEX" | xxd -r -p > "$DEVICE_ID"
+DEVICE_ID_TEXT="$(tr -d '[:space:]' < "$DEVICE_ID_HEX")"
+[[ "$DEVICE_ID_TEXT" =~ ^[0-9a-fA-F]{32}$ ]] || {
+  echo "Device key ID must contain exactly 32 hexadecimal characters." >&2
+  exit 1
+}
+printf '%s' "$DEVICE_ID_TEXT" | xxd -r -p > "$DEVICE_ID"
 [[ "$(stat -c %s "$DEVICE_ID")" -eq 16 ]] || {
   echo "Device key ID must contain exactly 32 hexadecimal characters." >&2
   exit 1
