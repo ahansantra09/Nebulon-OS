@@ -521,6 +521,13 @@ jobs:
           for NBM_PATH in "${NBM_PATHS[@]}"; do
             test -s "$ESP/EFI/NEBULON/$NBM_PATH"
           done
+          if find "$ESP/EFI/NEBULON" -type f \\
+            \( -name '*.enc' -o -name '*.dec' -o -name '*.nben' -o -name '*.nbde' \) | grep -q .; then
+            echo "Encrypted boot artifacts must retain their native .nbm/.efi names."
+            find "$ESP/EFI/NEBULON" -type f | sort
+            exit 1
+          fi
+          echo "PASS: ESP artifact filenames retain native .nbm/.efi extensions."
           echo "ESP staged at $ESP"
 
       - name: Build a matching GPT, EFI and NXFS system disk
