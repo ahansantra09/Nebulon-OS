@@ -13,6 +13,8 @@
 
 #include "nvtx_wrapper.h"
 #include "debug.h"
+#include "neb_tpm.h"
+#include "sha256.h"
 
 
 /* ================================================================
@@ -546,6 +548,97 @@ static int uefi_path_to_char16(const char *ascii, CHAR16 *wide, UINTN capacity)
     return 0;
 }
 
+static int uefi_read_exact_file(const char *path_ascii, uint8_t *buffer,
+                                UINTN expected_size)
+{
+    CHAR16 path[128];
+    if (!g_nvtx_root || !buffer ||
+        uefi_path_to_char16(path_ascii, path, 128) != 0)
+        return -1;
+    EFI_FILE_PROTOCOL *file = NULL;
+    EFI_STATUS st = uefi_call_wrapper(g_nvtx_root->Open, 5,
+        g_nvtx_root, &file, path, EFI_FILE_MODE_READ, 0);
+    if (EFI_ERROR(st) || !file)
+        return -1;
+    UINTN size = expected_size;
+    st = uefi_call_wrapper(file->Read, 3, file, &size, buffer);
+    uint8_t extra = 0;
+    UINTN extra_size = 1;
+    if (!EFI_ERROR(st) && size == expected_size) {
+        st = uefi_call_wrapper(file->Read, 3, file, &extra_size, &extra);
+        if (!EFI_ERROR(st) && extra_size != 0)
+            st = EFI_COMPROMISED_DATA;
+    } else {
+        st = EFI_COMPROMISED_DATA;
+    }
+    EFI_STATUS close_status = uefi_call_wrapper(file->Close, 1, file);
+    if (EFI_ERROR(st) || EFI_ERROR(close_status))
+        return -1;
+    return 0;
+}
+
+static int nvtx_bytes_are_zero(const uint8_t *bytes, UINTN size)
+{
+    uint8_t value = 0;
+    for (UINTN i = 0; i < size; ++i)
+        value |= bytes[i];
+    return value == 0;
+}
+
+static void nvtx_secret_clear(uint8_t *bytes, UINTN size)
+{
+    volatile uint8_t *p = bytes;
+    while (size--)
+        *p++ = 0;
+}
+
+/* NVK1 = magic[4] || TPM device-key-id[16] || RSA-OAEP ciphertext[384].
+ * The decrypted object is an NBKM v1 keyfile; only its 32-byte master key
+ * becomes the independent NVTX HMAC key. */
+static EFI_STATUS nvtx_load_integrity_key(uint8_t out_key[32])
+{
+    uint8_t envelope[404];
+    uint8_t nbkm[114];
+    uint8_t digest[32];
+    EFI_STATUS status = EFI_DEVICE_ERROR;
+    memset(envelope, 0, sizeof(envelope));
+    memset(nbkm, 0, sizeof(nbkm));
+    memset(digest, 0, sizeof(digest));
+
+    if (uefi_read_exact_file("\\EFI\\NEBULON\\crypto\\nvtx-integrity.nvk",
+                             envelope, sizeof(envelope)) != 0)
+        goto done;
+    if (memcmp(envelope, "NVK1", 4) != 0)
+        goto done;
+    status = NebTpmUnwrapDeviceKey(envelope + 20, 384, envelope + 4, nbkm);
+    if (EFI_ERROR(status))
+        goto done;
+
+    /* NBKM v1 packed layout: magic/version/algorithm/key-size/key-id/salt/key. */
+    if (memcmp(nbkm, "NBKM", 4) != 0 ||
+        nbkm[4] != 1 || nbkm[5] != 0 ||
+        nbkm[6] != 1 || nbkm[7] != 0 ||
+        nbkm[8] != 32 || nbkm[9] != 0 ||
+        !nvtx_bytes_are_zero(nbkm + 82, 32))
+    {
+        status = EFI_COMPROMISED_DATA;
+        goto done;
+    }
+    neb_sha256(nbkm + 50, 32, digest);
+    if (memcmp(digest, nbkm + 10, 8) != 0) {
+        status = EFI_COMPROMISED_DATA;
+        goto done;
+    }
+    memcpy(out_key, nbkm + 50, 32);
+    status = EFI_SUCCESS;
+
+done:
+    nvtx_secret_clear(envelope, sizeof(envelope));
+    nvtx_secret_clear(nbkm, sizeof(nbkm));
+    nvtx_secret_clear(digest, sizeof(digest));
+    return status;
+}
+
 static int uefi_ensure_directory(const char *path)
 {
     CHAR16 wide[128];
@@ -694,6 +787,22 @@ NvtxInit(
     if (Status != NVTX_STATUS_SUCCESS) {
         g_nvtx_boot = NULL;
         return EFI_OUT_OF_RESOURCES;
+    }
+
+    uint8_t integrity_key[32];
+    Status = nvtx_load_integrity_key(integrity_key);
+    if (EFI_ERROR(Status)) {
+        DBG_PUTS("[NVTX] vTPM integrity key unavailable\\n");
+        nvtx_discard(g_nvtx_boot);
+        g_nvtx_boot = NULL;
+        return EFI_DEVICE_ERROR;
+    }
+    enum nvtx_status key_status = nvtx_set_integrity_key(g_nvtx_boot, integrity_key);
+    nvtx_secret_clear(integrity_key, sizeof(integrity_key));
+    if (key_status != NVTX_STATUS_SUCCESS) {
+        nvtx_discard(g_nvtx_boot);
+        g_nvtx_boot = NULL;
+        return EFI_DEVICE_ERROR;
     }
 
     DBG_PUTS("[NVTX] open Boot.nvtx\\n");
