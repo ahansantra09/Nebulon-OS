@@ -86,7 +86,7 @@ static int command_encrypt(int argc, char **argv)
 
     memset(&encryption, 0, sizeof(encryption));
     if (argc != 4) {
-        fprintf(stderr, "Usage: nebuloader encrypt <input.signed.efi> <output.nben> <encryption-key.nbkm>\n");
+        fprintf(stderr, "Usage: nebuloader encrypt <input.signed.efi> <output.efi> <encryption-key.nbkm>\n");
         return 2;
     }
     signed_image = neb_host_read_file(argv[1], &signed_size);
@@ -127,7 +127,7 @@ static int command_package(int argc, char **argv)
     int i;
 
     for (i = 1; i < argc; ++i) {
-        if (!strcmp(argv[i], "--payload-nben") && i + 1 < argc)
+        if (!strcmp(argv[i], "--payload") && i + 1 < argc)
             payload = argv[++i];
         else if (!strcmp(argv[i], "--keyfile") && i + 1 < argc)
             keyfile = argv[++i];
@@ -136,7 +136,7 @@ static int command_package(int argc, char **argv)
         else if (!strcmp(argv[i], "--output") && i + 1 < argc)
             output = argv[++i];
         else {
-            fprintf(stderr, "Usage: nebuloader package --payload-nben <efi.nben> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <efi.nbde>\n");
+            fprintf(stderr, "Usage: nebuloader package --payload-nben <encrypted-efi.efi> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <output.efi>\n");
             return 2;
         }
     }
