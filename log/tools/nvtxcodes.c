@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,13 +62,16 @@ typedef struct {
 
 static void trim(char *s)
 {
-    if (!s) return;
-    char *end;
-    while (isspace((unsigned char)*s)) s++;
-    if (*s == '\0') return;
-    end = s + strlen(s) - 1;
-    while (end > s && isspace((unsigned char)*end)) end--;
-    *(end + 1) = '\0';
+    if (!s)
+        return;
+    char *start = s;
+    while (isspace((unsigned char)*start))
+        start++;
+    if (start != s)
+        memmove(s, start, strlen(start) + 1);
+    size_t len = strlen(s);
+    while (len > 0 && isspace((unsigned char)s[len - 1]))
+        s[--len] = '\0';
 }
 
 static bool severity_valid(const char *s)
@@ -303,18 +307,36 @@ static csv_file_t csv_load(const char *path)
 
     while (fgets(line, sizeof(line), fp)) {
         lineno++;
-        /* skip blank lines */
+        size_t line_len = strlen(line);
+        if (line_len == sizeof(line) - 1 && line[line_len - 1] != '\n' && !feof(fp)) {
+            fprintf(stderr, "error: line %d: CSV row exceeds %u bytes\n",
+                    lineno, (unsigned)(sizeof(line) - 1));
+            csv_free(&f);
+            fclose(fp);
+            return f;
+        }
+
         char tmp[CSV_LINE_MAX];
-        snprintf(tmp, sizeof(tmp), "%s", line);
+        memcpy(tmp, line, line_len + 1);
         trim(tmp);
-        if (*tmp == '\0') continue;
+        if (*tmp == '\0')
+            continue;
 
         if (f.count >= f.capacity) {
+            if (f.capacity > INT_MAX / 2 ||
+                (size_t)(f.capacity * 2) > SIZE_MAX / sizeof(csv_row_t)) {
+                fprintf(stderr, "error: CSV registry is too large\n");
+                csv_free(&f);
+                fclose(fp);
+                return f;
+            }
             int new_cap = f.capacity * 2;
-            csv_row_t *new_rows = realloc(f.rows, new_cap * sizeof(csv_row_t));
+            csv_row_t *new_rows = realloc(f.rows, (size_t)new_cap * sizeof(csv_row_t));
             if (!new_rows) {
                 fprintf(stderr, "error: out of memory\n");
-                break;
+                csv_free(&f);
+                fclose(fp);
+                return f;
             }
             f.rows = new_rows;
             f.capacity = new_cap;
@@ -322,7 +344,7 @@ static csv_file_t csv_load(const char *path)
 
         csv_row_t *row = &f.rows[f.count];
         if (parse_line(line, row, lineno) != 0) {
-            fprintf(stderr, "error: line %d: malformed or overlong CSV row\\n", lineno);
+            fprintf(stderr, "error: line %d: malformed or overlong CSV row\n", lineno);
             csv_free(&f);
             fclose(fp);
             return f;
@@ -330,7 +352,16 @@ static csv_file_t csv_load(const char *path)
         f.count++;
     }
 
-    fclose(fp);
+    if (ferror(fp)) {
+        fprintf(stderr, "error: read failure in '%s'\n", path);
+        csv_free(&f);
+        fclose(fp);
+        return f;
+    }
+    if (fclose(fp) != 0) {
+        csv_free(&f);
+        return f;
+    }
     f.valid = true;
     return f;
 }
