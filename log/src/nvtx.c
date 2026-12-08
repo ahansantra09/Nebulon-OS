@@ -1109,6 +1109,20 @@ enum nvtx_status nvtx_write_event(
     if (failure > 1)
         return NVTX_STATUS_INVALID_PARAM;
 
+    /* Mark the file dirty and persist that state before touching any
+     * record bytes. A crash can then never leave newly committed records
+     * hidden behind a stale clean footer/header state. */
+    if ((logger->header.flags & 0x0001) == 0) {
+        logger->header.flags |= 0x0001;
+        logger->header.file_size = logger->file_size;
+        enum nvtx_status dirty_status = nvtx_flush_header(logger);
+        if (dirty_status != NVTX_STATUS_SUCCESS)
+            return dirty_status;
+        if (!logger->ops->sync ||
+            logger->ops->sync(logger->file_handle) != 0)
+            return NVTX_STATUS_IO_ERROR;
+    }
+
     struct nvtx_record rec;
     memset(&rec, 0, sizeof(rec));
 
