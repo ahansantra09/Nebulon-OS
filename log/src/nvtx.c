@@ -1553,8 +1553,20 @@ enum nvtx_status nvtx_get_stats(
          chunk_offset += NVTX_CHUNK_SIZE) {
         struct nvtx_chunk_header chunk_hdr;
         if (!nvtx_validate_chunk_disk(logger, chunk_offset, &chunk_hdr)) {
-            total++;
-            corrupted++;
+            /* If the chunk header itself is readable and bounded, account its
+             * advertised records as corrupted. Otherwise count one bad chunk. */
+            if (logger->ops->read(logger->file_handle, chunk_offset,
+                                  &chunk_hdr, sizeof(chunk_hdr)) == 0 &&
+                memcmp(chunk_hdr.magic, NVTX_CHUNK_MAGIC, 4) == 0 &&
+                chunk_hdr.record_count > 0 &&
+                chunk_hdr.record_count <=
+                    NVTX_CHUNK_DATA_SIZE / NVTX_RECORD_MIN_SIZE) {
+                total += chunk_hdr.record_count;
+                corrupted += chunk_hdr.record_count;
+            } else {
+                total++;
+                corrupted++;
+            }
             continue;
         }
 

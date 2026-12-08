@@ -209,6 +209,9 @@ int main(void)
     CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
     CHECK(nvtx_open(logger, primary) == NVTX_STATUS_SUCCESS);
     CHECK(count_records(logger) == 5);
+    uint32_t stats_total = 0, stats_valid = 0, stats_corrupt = 0;
+    CHECK(nvtx_get_stats(logger, &stats_total, &stats_valid, &stats_corrupt) == NVTX_STATUS_SUCCESS);
+    CHECK(stats_total == 5 && stats_valid == 5 && stats_corrupt == 0);
     nvtx_cursor_t boot_cursor;
     struct nvtx_record boot_record;
     CHECK(nvtx_cursor_init(logger, &boot_cursor) == NVTX_STATUS_SUCCESS);
@@ -269,6 +272,9 @@ int main(void)
     CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
     CHECK(nvtx_open(logger, corrupt) == NVTX_STATUS_SUCCESS);
     CHECK(count_records(logger) == 8);
+    stats_total = stats_valid = stats_corrupt = 0;
+    CHECK(nvtx_get_stats(logger, &stats_total, &stats_valid, &stats_corrupt) == NVTX_STATUS_SUCCESS);
+    CHECK(stats_total == 120 && stats_valid == 8 && stats_corrupt == 112);
     nvtx_destroy(logger);
 
     CHECK(copy_file(multi, bad_header) == 0);
