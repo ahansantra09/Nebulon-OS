@@ -208,6 +208,11 @@ int main(void)
     CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
     CHECK(nvtx_open(logger, primary) == NVTX_STATUS_SUCCESS);
     CHECK(count_records(logger) == 5);
+    nvtx_cursor_t boot_cursor;
+    struct nvtx_record boot_record;
+    CHECK(nvtx_cursor_init(logger, &boot_cursor) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_cursor_next(&boot_cursor, &boot_record) == NVTX_STATUS_SUCCESS);
+    CHECK(memcmp(boot_record.boot_session_id, nvtx_get_boot_session_id(logger), 16) == 0);
     nvtx_destroy(logger);
 
     /* Simulate power loss: leave a dirty file without a footer. */
@@ -292,11 +297,14 @@ int main(void)
 
     /* Rotation reopens the file handle and leaves a usable fresh log. */
     CHECK(create_logger(&logger, rotate_path) == 0);
+    uint8_t rotate_boot_id[16];
+    memcpy(rotate_boot_id, nvtx_get_boot_session_id(logger), sizeof(rotate_boot_id));
     CHECK(write_event(logger, "before rotation") == 0);
     nvtx_rotation_policy rotate_policy = {
         .max_file_size = 0, .max_records = 1, .max_age_seconds = 0
     };
     CHECK(nvtx_rotate(logger, &rotate_policy) == NVTX_STATUS_SUCCESS);
+    CHECK(memcmp(rotate_boot_id, nvtx_get_boot_session_id(logger), 16) == 0);
     CHECK(count_records(logger) == 0);
     CHECK(write_event(logger, "after rotation") == 0);
     CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);
