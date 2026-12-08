@@ -102,8 +102,8 @@ nebuloader package --payload-nben payload.nben --keyfile encryption-key.nbkm \
 ```
 
 - `sign` accepts only an unsigned PE/COFF EFI image and appends one Nebulon Ed25519 signature trailer. It refuses already-signed input.
-- `encrypt` accepts only a signed PE/COFF EFI image and emits NBEN v2 with artifact type EFI.
-- `package` accepts only NBEN v2 EFI payloads and emits the device-bound NBDE v1 envelope.
+- `encrypt` accepts only a signed PE/COFF EFI image and emits NBEN v2 with artifact type EFI, while keeping the `.efi` extension.
+- `package` accepts only NBEN v2 EFI payloads and emits the device-bound NBDE v1 envelope at the final `.efi` path. The file remains named `nebuloader.efi`; the NBDE header identifies the on-disk representation.
 
 Each command performs only its named operation. NBM inputs are rejected by the Nebuloader commands; NBM packaging is exclusively `nbm package`. The NBDE format implementation lives in `crypto/encryption/` and the existing `libnebcrypto.a`; host-only RSA wrapping and file handling are shared under `crypto/encryption/host/`. There is no standalone `nbde` executable or `boot/nbde/` subsystem.
 
@@ -124,7 +124,7 @@ The current Nebuloader object rules do not consistently generate/include compile
 
 ## 8. Remaining production gates
 
-- Dedicated Stage-2 signing identity (currently shares NBM signing key).
+- Production HSM-backed Stage-2 signing identity and physical TPM/Secure Boot validation; development Stage-2 and NBM trust domains are separate in the current key tree.
 - Production firmware Secure Boot key enrollment and revocation lifecycle.
 - Per-installation unique encryption key provisioning.
 - PCR7 mismatch, TPM NV corruption and interruption/recovery negative tests.
@@ -132,3 +132,8 @@ The current Nebuloader object rules do not consistently generate/include compile
 - Authenticated mutable NCFG recovery state.
 - Correct local deploy target that packages NBEN Stage-2 and NBEN NBM artifacts.
 - Complete incremental dependency tracking.
+
+
+## 9. Artifact filename invariant
+
+Encryption and device wrapping never rename an artifact. The ESP path remains `EFI/NEBULON/nebuloader.efi` for Stage-2 and the NBT-selected `.nbm` path for NBM. NBEN/NBDE are binary headers inside those files, not filename extensions. Host intermediate files used by the build retain `.efi` or `.nbm`; key material files retain `.nbkm`. The tools must not create deployed `.enc`, `.dec`, `.nben` or `.nbde` artifact names.
