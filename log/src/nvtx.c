@@ -638,11 +638,12 @@ enum nvtx_status nvtx_create_file(
     logger->timestamp    = config->timestamp;
     logger->uuid         = config->uuid;
 
-    uint8_t log_uuid[16]    = {0};
+    uint8_t log_uuid[16] = {0};
+    uint8_t boot_uuid[16] = {0};
     uint8_t machine_uuid[16] = {0};
 
-    if (logger->uuid.generate)
-        logger->uuid.generate(log_uuid, logger->uuid.context);
+    logger->uuid.generate(log_uuid, logger->uuid.context);
+    logger->uuid.generate(boot_uuid, logger->uuid.context);
 
     if (config->machine_uuid_str) {
         char tmp[37] = {0};
@@ -655,6 +656,7 @@ enum nvtx_status nvtx_create_file(
     }
 
     nvtx_default_init_header(&logger->header, log_uuid, machine_uuid);
+    memcpy(logger->header.boot_uuid, boot_uuid, sizeof(boot_uuid));
     if (config->registry_version > 0)
         logger->header.registry_version = config->registry_version;
 
@@ -1106,11 +1108,8 @@ enum nvtx_status nvtx_write_event(
 
     if (boot_session_id)
         memcpy(rec.boot_session_id, boot_session_id, 16);
-    else if (logger->uuid.generate) {
-        uint8_t session_id[16] = {0};
-        logger->uuid.generate(session_id, logger->uuid.context);
-        memcpy(rec.boot_session_id, session_id, 16);
-    }
+    else
+        memcpy(rec.boot_session_id, logger->header.boot_uuid, 16);
 
     rec.record_size = nvtx_record_disk_size(rec.message_length);
 
@@ -1286,12 +1285,14 @@ static enum nvtx_status nvtx_start_new_log(NVTX_LOGGER *logger)
 {
     uint8_t log_uuid[16] = {0};
     uint8_t machine_uuid[16];
+    uint8_t boot_uuid[16];
     char os_code[16];
     uint32_t registry_version;
     if (!logger || !logger->is_open || !logger->file_handle ||
         !logger->ops->truncate)
         return NVTX_STATUS_INVALID_PARAM;
     memcpy(machine_uuid, logger->header.machine_uuid, sizeof(machine_uuid));
+    memcpy(boot_uuid, logger->header.boot_uuid, sizeof(boot_uuid));
     memcpy(os_code, logger->header.os_code, sizeof(os_code));
     registry_version = logger->header.registry_version;
     if (logger->uuid.generate)
@@ -1300,6 +1301,7 @@ static enum nvtx_status nvtx_start_new_log(NVTX_LOGGER *logger)
         return NVTX_STATUS_IO_ERROR;
     memset(&logger->header, 0, sizeof(logger->header));
     nvtx_default_init_header(&logger->header, log_uuid, machine_uuid);
+    memcpy(logger->header.boot_uuid, boot_uuid, sizeof(boot_uuid));
     logger->header.registry_version = registry_version;
     memcpy(logger->header.os_code, os_code, sizeof(os_code));
     if (logger->timestamp.get_utc_us)
