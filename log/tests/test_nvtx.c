@@ -33,6 +33,8 @@ static void test_uuid(uint8_t out[16], void *ctx)
     sequence++;
 }
 
+static int fail_header_write;
+
 static int host_open(const char *path, void **handle)
 {
     FILE *fp = fopen(path, "r+b");
@@ -91,8 +93,6 @@ static int host_size(void *handle, uint32_t *size)
     *size = (uint32_t)end;
     return 0;
 }
-
-static int fail_header_write;
 
 static const nvtx_file_ops file_ops = {
     host_open, host_read, host_write, host_truncate,
