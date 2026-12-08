@@ -423,7 +423,13 @@ int main(void)
             .os_code = "NEBTEST"
         };
         CHECK(nvtx_create_file(logger, &auth_config) == NVTX_STATUS_SUCCESS);
-        CHECK((nvtx_get_file_header(logger)->flags & 0x0002u) != 0);
+        struct nvtx_file_header auth_header;
+        FILE *auth_header_file = fopen(auth_path, "rb");
+        CHECK(auth_header_file != NULL);
+        CHECK(fread(&auth_header, sizeof(auth_header), 1, auth_header_file) == 1);
+        CHECK(fclose(auth_header_file) == 0);
+        CHECK(auth_header.format_version_major == 5);
+        CHECK((auth_header.flags & 0x0002u) != 0);
         for (unsigned i = 0; i < 120; ++i)
             CHECK(write_event(logger, maximum) == 0);
         CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);

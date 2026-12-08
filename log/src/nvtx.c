@@ -510,8 +510,7 @@ static enum nvtx_status nvtx_flush_current_chunk(NVTX_LOGGER *logger)
         return NVTX_STATUS_IO_ERROR;
     }
     if (authenticated) {
-        memcpy(logger->last_chunk_mac, computed_mac, sizeof(logger->last_chunk_mac));
-        nvtx_secure_zero(computed_mac, sizeof(computed_mac));
+        /* Commit the in-memory chain head only after the file write and sync succeed. */
     }
     return NVTX_STATUS_SUCCESS;
 }
@@ -548,6 +547,11 @@ enum nvtx_status nvtx_set_integrity_key(NVTX_LOGGER *logger,
 {
     uint8_t digest[32];
     if (!logger || !key || logger->is_open)
+        return NVTX_STATUS_INVALID_PARAM;
+    uint8_t nonzero = 0;
+    for (size_t i = 0; i < 32; ++i)
+        nonzero |= key[i];
+    if (nonzero == 0)
         return NVTX_STATUS_INVALID_PARAM;
     memcpy(logger->integrity_key, key, sizeof(logger->integrity_key));
     neb_sha256(logger->integrity_key, sizeof(logger->integrity_key), digest);
@@ -587,6 +591,10 @@ static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
             !nvtx_constant_time_equal(chunk.previous_mac,
                                       logger->last_chunk_mac, 32))
             return -1;
+        if (chunk.records_data_size == 0 && chunk.record_count == 0) {
+            uint8_t zero_mac[32] = {0};
+            return nvtx_constant_time_equal(chunk.chunk_mac, zero_mac, 32) ? 2 : -1;
+        }
         struct nvtx_chunk_header mac_header = chunk;
         mac_header.header_crc32 = 0;
         memset(mac_header.chunk_mac, 0, sizeof(mac_header.chunk_mac));
@@ -798,26 +806,32 @@ enum nvtx_status nvtx_open(
         return NVTX_STATUS_CORRUPTED;
     }
 
-    logger->header.chunk_count = physical_chunks;
+    uint32_t declared_chunks = logger->header.chunk_count;
+    uint32_t valid_chunks = 0;
+    uint32_t first_valid_offset = NVTX_FILE_HEADER_SIZE;
+    uint32_t last_valid_offset = NVTX_FILE_HEADER_SIZE;
+    uint32_t last_valid_index = UINT32_MAX;
+    logger->header.chunk_count = 0;
     logger->header.first_chunk_offset = NVTX_FILE_HEADER_SIZE;
-    logger->header.last_chunk_offset = physical_chunks ?
-        NVTX_FILE_HEADER_SIZE + (physical_chunks - 1) * NVTX_CHUNK_SIZE :
-        NVTX_FILE_HEADER_SIZE;
+    logger->header.last_chunk_offset = NVTX_FILE_HEADER_SIZE;
     logger->record_count = 0;
     uint32_t max_sequence = 0;
     logger->current_chunk_offset = 0;
+    memset(&logger->current_chunk, 0, sizeof(logger->current_chunk));
 
     for (uint32_t i = 0; i < physical_chunks; i++) {
         uint32_t chunk_offset = NVTX_FILE_HEADER_SIZE + i * NVTX_CHUNK_SIZE;
         struct nvtx_chunk_header chunk;
         int chunk_status = nvtx_validate_chunk_disk(logger, chunk_offset, &chunk);
-        if (chunk_status < 0) {
+        if (chunk_status < 0 || (chunk_status == 2 && i + 1 != physical_chunks)) {
             if (logger->ops->close)
                 (void)logger->ops->close(handle);
             logger->file_handle = NULL;
             logger->is_open = 0;
             return NVTX_STATUS_AUTH_FAILED;
         }
+        if (chunk_status == 2)
+            break; /* uncommitted empty final extent after a power loss */
         if (chunk_status == 0)
             continue;
         if (UINT32_MAX - logger->record_count < chunk.record_count) {
@@ -830,12 +844,34 @@ enum nvtx_status nvtx_open(
         logger->record_count += chunk.record_count;
         if (chunk.last_record_id > max_sequence)
             max_sequence = (uint32_t)chunk.last_record_id;
-        if (i == physical_chunks - 1) {
-            logger->current_chunk_offset = chunk_offset;
-            logger->current_chunk = chunk;
-            memcpy(logger->current_chunk_previous_mac, chunk.previous_mac, 32);
-            logger->current_chunk.flags |= 0x0001;
-        }
+        if (valid_chunks == 0)
+            first_valid_offset = chunk_offset;
+        valid_chunks++;
+        last_valid_offset = chunk_offset;
+        last_valid_index = i;
+        logger->current_chunk_offset = chunk_offset;
+        logger->current_chunk = chunk;
+        memcpy(logger->current_chunk_previous_mac, chunk.previous_mac, 32);
+        logger->current_chunk.flags |= 0x0001;
+    }
+
+    if ((logger->header.flags & NVTX_FLAG_AUTHENTICATED) &&
+        valid_chunks < declared_chunks) {
+        if (logger->ops->close)
+            (void)logger->ops->close(handle);
+        logger->file_handle = NULL;
+        logger->is_open = 0;
+        return NVTX_STATUS_AUTH_FAILED;
+    }
+    logger->header.chunk_count = valid_chunks;
+    logger->header.first_chunk_offset = first_valid_offset;
+    logger->header.last_chunk_offset = last_valid_offset;
+    if (last_valid_index == UINT32_MAX ||
+        last_valid_index + 1 != physical_chunks) {
+        /* Do not append into an older chunk if a torn final extent exists. */
+        logger->current_chunk_offset = 0;
+        memset(&logger->current_chunk, 0, sizeof(logger->current_chunk));
+        memcpy(logger->current_chunk_previous_mac, logger->last_chunk_mac, 32);
     }
 
     logger->next_sequence = max_sequence + 1;

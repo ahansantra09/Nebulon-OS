@@ -28,7 +28,7 @@ $(OBJ): src/nvtx.c include/nvtx.h include/nvtx_format.h | dirs
 $(CRYPTO_LIB):
 	$(MAKE) -C ../crypto all
 
-$(LIB): $(OBJ) $(CRYPTO_LIB) | dirs
+$(LIB): $(OBJ) | $(CRYPTO_LIB) dirs
 	$(AR) rcs $@ $^
 
 $(BIN_DIR)/nvtxdump: tools/nvtxdump.c $(LIB) | dirs
