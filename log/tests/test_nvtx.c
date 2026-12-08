@@ -55,6 +55,8 @@ static int host_write(void *handle, uint32_t offset,
                       const void *buffer, uint32_t size)
 {
     FILE *fp = (FILE *)handle;
+    if (fail_header_write && offset == 0)
+        return -1;
     return fseek(fp, (long)offset, SEEK_SET) == 0 &&
            fwrite(buffer, 1, size, fp) == size ? 0 : -1;
 }
@@ -89,6 +91,8 @@ static int host_size(void *handle, uint32_t *size)
     *size = (uint32_t)end;
     return 0;
 }
+
+static int fail_header_write;
 
 static const nvtx_file_ops file_ops = {
     host_open, host_read, host_write, host_truncate,
@@ -155,9 +159,10 @@ int main(void)
 {
     char directory[] = "/tmp/nvtx-ci-XXXXXX";
     CHECK(mkdtemp(directory) != NULL);
-    char primary[512], crash[512], multi[512], corrupt[512], bad_header[512];
+    char primary[512], crash[512], crash_header[512], multi[512], corrupt[512], bad_header[512];
     snprintf(primary, sizeof(primary), "%s/primary.nvtx", directory);
     snprintf(crash, sizeof(crash), "%s/crash.nvtx", directory);
+    snprintf(crash_header, sizeof(crash_header), "%s/crash-header.nvtx", directory);
     snprintf(multi, sizeof(multi), "%s/multi.nvtx", directory);
     snprintf(corrupt, sizeof(corrupt), "%s/corrupt.nvtx", directory);
     snprintf(bad_header, sizeof(bad_header), "%s/bad-header.nvtx", directory);
@@ -209,6 +214,21 @@ int main(void)
     CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);
     nvtx_destroy(logger);
 
+    /* Simulate a power loss after chunk commit but before file-header commit. */
+    CHECK(create_logger(&logger, crash_header) == 0);
+    fail_header_write = 1;
+    CHECK(nvtx_write_event(logger, "TEST0001", NVTX_SEVERITY_INFO, 0, 0,
+                           "NBLD", "tests", "header-fault", 7, 0, NULL,
+                           "chunk commit survives stale file header") ==
+          NVTX_STATUS_IO_ERROR);
+    fail_header_write = 0;
+    nvtx_destroy(logger);
+    CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_open(logger, crash_header) == NVTX_STATUS_SUCCESS);
+    CHECK(count_records(logger) == 1);
+    CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);
+    nvtx_destroy(logger);
+
     /* Force two fixed-size chunks and ensure traversal reaches the second. */
     CHECK(create_logger(&logger, multi) == 0);
     for (unsigned i = 0; i < 120; i++)
@@ -252,7 +272,8 @@ int main(void)
     CHECK(nvtx_open(logger, bad_header) == NVTX_STATUS_CORRUPTED);
     nvtx_destroy(logger);
 
-    unlink(primary); unlink(crash); unlink(multi); unlink(corrupt); unlink(bad_header);
+    unlink(primary); unlink(crash); unlink(crash_header);
+    unlink(multi); unlink(corrupt); unlink(bad_header);
     rmdir(directory);
     puts("NVTX tests passed: sizing, reopen, crash recovery, multi-chunk, CRC tamper, header tamper");
     return 0;
