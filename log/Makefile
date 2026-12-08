@@ -35,7 +35,7 @@ $(BIN_DIR)/nvtxdump: tools/nvtxdump.c $(LIB) | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx $(CRYPTO_LIB) -o $@
 
 $(BIN_DIR)/nvtx_builder: tools/nvtx_builder.c $(LIB) | dirs
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx $(CRYPTO_LIB) -o $@
 
 $(BIN_DIR)/nvtx_extractor: tools/nvtx_extractor.c $(LIB) | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx -o $@
