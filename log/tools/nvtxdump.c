@@ -30,6 +30,7 @@ static void print_usage(const char *prog)
     fprintf(stderr, "  -e <event_code>   Filter by event code (e.g. BOOT0001)\n");
     fprintf(stderr, "  --start <epoch_us>  Filter: records after this timestamp\n");
     fprintf(stderr, "  --end <epoch_us>    Filter: records before this timestamp\n");
+    fprintf(stderr, "  -k, --integrity-key <file>  32-byte NVTX HMAC key (mode 0600)\n");
 }
 
 static void print_hex(const uint8_t *data, size_t len)
@@ -256,14 +257,121 @@ static void print_footer(const struct nvtx_file_footer *ftr, int verbose)
     }
 }
 
+static int nvtxdump_host_open(const char *path, void **handle)
+{
+    FILE *fp = fopen(path, "rb");
+    if (!fp)
+        return -1;
+    *handle = fp;
+    return 0;
+}
+static int nvtxdump_host_read(void *handle, uint32_t offset, void *buf, uint32_t size)
+{
+    FILE *fp = (FILE *)handle;
+    return fseek(fp, (long)offset, SEEK_SET) == 0 &&
+           fread(buf, 1, size, fp) == size ? 0 : -1;
+}
+static int nvtxdump_host_write(void *handle, uint32_t offset, const void *buf, uint32_t size)
+{
+    (void)handle; (void)offset; (void)buf; (void)size;
+    return -1;
+}
+static int nvtxdump_host_truncate(void *handle, uint32_t size)
+{
+    (void)handle; (void)size;
+    return -1;
+}
+static int nvtxdump_host_sync(void *handle)
+{
+    (void)handle;
+    return -1;
+}
+static int nvtxdump_host_close(void *handle)
+{
+    return fclose((FILE *)handle) == 0 ? 0 : -1;
+}
+static int nvtxdump_host_size(void *handle, uint32_t *size)
+{
+    FILE *fp = (FILE *)handle;
+    long old = ftell(fp);
+    if (!size || old < 0 || fseek(fp, 0, SEEK_END) != 0)
+        return -1;
+    long end = ftell(fp);
+    if (end < 0 || (unsigned long)end > UINT32_MAX ||
+        fseek(fp, old, SEEK_SET) != 0)
+        return -1;
+    *size = (uint32_t)end;
+    return 0;
+}
+static uint64_t nvtxdump_time(void *context) { (void)context; return 0; }
+static void nvtxdump_uuid(uint8_t out[16], void *context)
+{
+    (void)context;
+    memset(out, 0, 16);
+}
+static const nvtx_file_ops nvtxdump_file_ops = {
+    nvtxdump_host_open, nvtxdump_host_read, nvtxdump_host_write,
+    nvtxdump_host_truncate, nvtxdump_host_sync, nvtxdump_host_close,
+    nvtxdump_host_size, NULL, NULL
+};
+
+static int verify_log_authentication(const char *path, const uint8_t *key)
+{
+    NVTX_LOGGER *logger = NULL;
+    nvtx_timestamp_provider ts = { nvtxdump_time, NULL };
+    nvtx_uuid_provider uuid = { nvtxdump_uuid, NULL };
+    enum nvtx_status status = nvtx_init(&logger, &nvtxdump_file_ops, ts, uuid);
+    if (status != NVTX_STATUS_SUCCESS)
+        return -1;
+    if (key) {
+        status = nvtx_set_integrity_key(logger, key);
+        if (status != NVTX_STATUS_SUCCESS) {
+            nvtx_destroy(logger);
+            return -1;
+        }
+    }
+    status = nvtx_open(logger, path);
+    if (status != NVTX_STATUS_SUCCESS) {
+        fprintf(stderr, "Error: NVTX authentication/validation failed for '%s' (status %d)\n",
+                path, status);
+        nvtx_destroy(logger);
+        return -1;
+    }
+    nvtx_destroy(logger);
+    return 0;
+}
+
+static int load_integrity_key(const char *path, uint8_t key[32])
+{
+    struct stat st;
+    FILE *fp;
+    uint8_t extra;
+    if (stat(path, &st) != 0 || (st.st_mode & 0077) != 0) {
+        fprintf(stderr, "Error: integrity key must exist and have mode 0600 or stricter\n");
+        return -1;
+    }
+    fp = fopen(path, "rb");
+    if (!fp)
+        return -1;
+    int ok = fread(key, 1, 32, fp) == 32 &&
+             fread(&extra, 1, 1, fp) == 0 && !ferror(fp);
+    if (fclose(fp) != 0)
+        ok = 0;
+    return ok ? 0 : -1;
+}
+
 static int g_dump_error = 0;
 
 /* Dump a single .nvtx file. Returns number of records read. */
 static int dump_file(const char *path, int verbose, int raw, int json, int xml,
                      const char *filter_severity, const char *filter_event,
                      uint64_t start_time, uint64_t end_time, int xml_boot_num,
-                     const char *xml_boot_file)
+                     const char *xml_boot_file, const uint8_t *integrity_key)
 {
+    if (verify_log_authentication(path, integrity_key) != 0) {
+        g_dump_error = 1;
+        return 0;
+    }
     FILE *fp = fopen(path, "rb");
     if (!fp) {
         fprintf(stderr, "Error: cannot open '%s'\n", path);
@@ -564,6 +672,9 @@ int main(int argc, char **argv)
     int show_all = 0;
     const char *filter_severity = NULL;
     const char *filter_event = NULL;
+    const char *integrity_key_path = NULL;
+    uint8_t integrity_key[32];
+    int have_integrity_key = 0;
     uint64_t start_time = 0;
     uint64_t end_time = 0;
 
@@ -590,6 +701,9 @@ int main(int argc, char **argv)
             start_time = (uint64_t)strtoull(argv[++i], NULL, 10);
         else if (strcmp(argv[i], "--end") == 0 && i + 1 < argc)
             end_time = (uint64_t)strtoull(argv[++i], NULL, 10);
+        else if ((strcmp(argv[i], "-k") == 0 ||
+                  strcmp(argv[i], "--integrity-key") == 0) && i + 1 < argc)
+            integrity_key_path = argv[++i];
         else if (argv[i][0] != '-')
             input_path = argv[i];
     }
@@ -597,6 +711,13 @@ int main(int argc, char **argv)
     if (!input_path) {
         fprintf(stderr, "Error: no input file specified\n");
         return 1;
+    }
+    if (integrity_key_path) {
+        if (load_integrity_key(integrity_key_path, integrity_key) != 0) {
+            fprintf(stderr, "Error: cannot read a 32-byte protected integrity key\n");
+            return 1;
+        }
+        have_integrity_key = 1;
     }
 
     /* Default is XML. --legacy/-L forces text. -j forces JSON. -x explicitly XML. */
@@ -687,7 +808,8 @@ int main(int argc, char **argv)
                 total_records += dump_file(files[fi], verbose, raw, json, xml,
                                            filter_severity, filter_event,
                                            start_time, end_time,
-                                           boot_num, files[fi]);
+                                           boot_num, files[fi],
+                                           have_integrity_key ? integrity_key : NULL);
             } else {
                 printf("\n");
                 printf("========================================\n");
@@ -696,7 +818,8 @@ int main(int argc, char **argv)
 
                 total_records += dump_file(files[fi], verbose, raw, json, xml,
                                            filter_severity, filter_event,
-                                           start_time, end_time, 0, NULL);
+                                           start_time, end_time, 0, NULL,
+                                           have_integrity_key ? integrity_key : NULL);
             }
             free(files[fi]);
         }
@@ -710,12 +833,14 @@ int main(int argc, char **argv)
             printf("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<NVTXLog>\n");
             dump_file(input_path, verbose, raw, json, xml,
                       filter_severity, filter_event,
-                      start_time, end_time, 1, input_path);
+                      start_time, end_time, 1, input_path,
+                      have_integrity_key ? integrity_key : NULL);
             printf("</NVTXLog>\n");
         } else {
             dump_file(input_path, verbose, raw, json, xml,
                       filter_severity, filter_event,
-                      start_time, end_time, 0, NULL);
+                      start_time, end_time, 0, NULL,
+                      have_integrity_key ? integrity_key : NULL);
         }
     }
 
