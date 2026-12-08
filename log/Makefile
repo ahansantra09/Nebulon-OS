@@ -45,7 +45,7 @@ $(TEST): tests/test_nvtx.c $(LIB) | dirs
 tools: $(TOOLS)
 test: $(TEST)
 	$(TEST)
-	@awk -F, 'NR > 1 && NF > 1 { if ($$1 !~ (/^([A-Z][A-Z][A-Z][A-Z][0-9][0-9][0-9][0-9]|[A-Z][A-Z][A-Z]_[0-9][0-9][0-9][0-9])$/)) { print "invalid event code at line " NR ": " $$1; bad=1 } if (seen[$$1]++) { print "duplicate event code: " $$1; bad=1 } } END { exit bad }' event-codes.csv
+	@awk -F, 'NR > 1 && NF > 1 { if ($1 !~ /^([A-Z][A-Z][A-Z][A-Z][0-9][0-9][0-9][0-9]|[A-Z][A-Z][A-Z]_[0-9][0-9][0-9][0-9])$/) { print "invalid event code at line " NR ": " $$1; bad=1 } if (seen[$$1]++) { print "duplicate event code: " $$1; bad=1 } } END { exit bad }' event-codes.csv
 
 list:
 	@printf '%s\n' 'NVTX source:' src/nvtx.c 'Headers:' include/nvtx.h include/nvtx_format.h 'Tools:' $(TOOLS) 'Tests:' tests/test_nvtx.c
