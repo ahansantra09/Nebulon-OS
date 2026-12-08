@@ -16,35 +16,23 @@
 
 
 /* ================================================================
- *  libc allocator shims for UEFI (nvtx library uses calloc/malloc/free)
+ *  libc allocator shims for UEFI
  *
- *  Since gnu-efi's ReallocatePool requires the old size (which we
- *  don't track), we use a size-header approach: each allocation
- *  is preceded by a size_t that stores the allocation size.
+ *  NVTX's runtime lifecycle currently requires calloc/free only.
+ *  Use the firmware pool allocator directly: the previous size-header
+ *  shim returned an interior pointer and made allocator ownership
+ *  dependent on every linked libc symbol resolving to this object.
+ *  That is unsafe across the GNU-EFI link boundary.
  * ================================================================ */
-
-#define ALLOC_HEADER_SIZE (sizeof(size_t))
-
-static void *alloc_with_header(size_t total)
-{
-    void *raw = AllocatePool(total + ALLOC_HEADER_SIZE);
-    if (!raw)
-        return NULL;
-    *(size_t *)raw = total;
-    return (char *)raw + ALLOC_HEADER_SIZE;
-}
-
-static size_t get_alloc_size(void *ptr)
-{
-    if (!ptr)
-        return 0;
-    return *((size_t *)((char *)ptr - ALLOC_HEADER_SIZE));
-}
 
 void *calloc(size_t nmemb, size_t size)
 {
+    if (size != 0 && nmemb > ((size_t)-1) / size)
+        return NULL;
     size_t total = nmemb * size;
-    void *p = alloc_with_header(total);
+    if (total == 0)
+        total = 1;
+    void *p = AllocatePool(total);
     if (p)
         memset(p, 0, total);
     return p;
@@ -52,30 +40,22 @@ void *calloc(size_t nmemb, size_t size)
 
 void *malloc(size_t size)
 {
-    return alloc_with_header(size);
+    return AllocatePool(size ? size : 1);
 }
 
+/* NVTX does not currently call realloc. Refuse unsupported resizing
+ * rather than guessing an allocation size or corrupting pool metadata. */
 void *realloc(void *ptr, size_t size)
 {
-    if (!ptr)
-        return alloc_with_header(size);
-    size_t old_size = get_alloc_size(ptr);
-    void *newp = alloc_with_header(size);
-    if (newp) {
-        size_t copy_size = (old_size < size) ? old_size : size;
-        memcpy(newp, ptr, copy_size);
-        /* zero the remainder if growing */
-        if (size > old_size)
-            memset((char *)newp + old_size, 0, size - old_size);
-        FreePool((char *)ptr - ALLOC_HEADER_SIZE);
-    }
-    return newp;
+    (void)ptr;
+    (void)size;
+    return NULL;
 }
 
 void free(void *ptr)
 {
     if (ptr)
-        FreePool((char *)ptr - ALLOC_HEADER_SIZE);
+        FreePool(ptr);
 }
 
 
