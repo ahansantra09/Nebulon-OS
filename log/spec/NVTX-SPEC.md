@@ -39,7 +39,7 @@ NVTX is the full OS event logger for Nebulon OS, providing an EVTX-inspired chun
 
 **Location:** Bytes 0x0000–0x0FFF
 
-The first 256 bytes are "fixed" fields. Bytes 0x0100–0x0FFF are the extended region containing the string pool (v4).
+The first 256 bytes are fixed fields. Bytes 0x0100–0x0FFF contain the v4 string pool and zero-filled unused capacity.
 
 | Offset | Size | Type | Field | Description |
 |--------|------|------|-------|-------------|
@@ -121,8 +121,8 @@ Each chunk begins with a 512-byte header. Chunk size is 65536 bytes total, so 65
 | 0x002C | 4 | uint32_t | header_crc32 | CRC32 over this 512-byte header (this field zeroed) |
 | 0x0030 | 8 | uint64_t | chunk_creation_utc_us | Chunk creation timestamp |
 | 0x0038 | 16 | uint8_t[16] | chunk_uuid | Unique per chunk |
-| 0x0048 | 200 | uint8_t[200] | reserved1 | Must be zero |
-| 0x0100 | 238 | uint8_t[238] | reserved2 | Must be zero (future: per-chunk string table) |
+| 0x0048 | 184 | uint8_t[184] | reserved1 | Must be zero through offset 0x00FF |
+| 0x0100 | 256 | uint8_t[256] | reserved2 | Must be zero through offset 0x01FF |
 
 **Total: 512 bytes (0x200)**
 

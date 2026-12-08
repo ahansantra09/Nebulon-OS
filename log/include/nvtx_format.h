@@ -15,9 +15,8 @@
  *     offsets msg_len..msg_len+7 (within the 500-byte message field).
  *
  *   String pool (v4):
- *     File header extended region (bytes 0x100..0xFFF) contains a string
- *     pool that maps 1-byte indices (stored in records) to variable-length
- *     strings for component, source, and task fields.
+ *     File header extended region (bytes 0x100..0xFFF) contains the v4 string
+ *     pool mapping 1-byte record indices to component, source, and task strings.
  *
  * Key properties:
  *   - Every record is written + fsynced immediately (no buffering).
@@ -190,7 +189,7 @@ struct nvtx_file_header {
     char      os_code[16];                /* 0x0080 OS identifier (e.g. "NEBBOOT", "NEB1PRO") */
     uint8_t   reserved_after[108];        /* 0x0090 zeros */
     /* ---- Extended region (0x0100..0x0FFF) ---- */
-    uint8_t   extended[3840];             /* 0x0100 zeros (future: chunk index) */
+    uint8_t   extended[3840];             /* 0x0100 v4 string pool + zero-filled capacity */
 };
 
 NVTX_STATIC_ASSERT_SIZE(struct nvtx_file_header, 4096);
@@ -214,18 +213,18 @@ struct nvtx_chunk_header {
     uint32_t  chunk_size;                 /* 0x0004 = 65536 */
     uint16_t  header_size;                /* 0x0008 = 512 */
     uint16_t  flags;                      /* 0x0008 bit 0: dirty */
-    uint8_t   reserved_h0[4];             /* 0x000A */
-    uint64_t  first_record_id;            /* 0x000E lowest record sequence */
-    uint64_t  last_record_id;             /* 0x0016 highest record sequence */
-    uint32_t  record_count;               /* 0x001E valid records in chunk */
-    uint32_t  records_data_size;          /* 0x0022 bytes used by records */
-    uint32_t  records_crc32;              /* 0x0026 CRC32 over records area */
-    uint32_t  header_crc32;               /* 0x002A CRC32 over this header */
-    uint64_t  chunk_creation_utc_us;      /* 0x002E */
-    uint8_t   chunk_uuid[16];             /* 0x0036 unique per chunk */
-    uint8_t   reserved1[200];             /* 0x0046 zeros */
+    uint8_t   reserved_h0[4];             /* 0x000C..0x000F */
+    uint64_t  first_record_id;            /* 0x0010 lowest record sequence */
+    uint64_t  last_record_id;             /* 0x0018 highest record sequence */
+    uint32_t  record_count;               /* 0x0020 valid records in chunk */
+    uint32_t  records_data_size;          /* 0x0024 bytes used by records */
+    uint32_t  records_crc32;              /* 0x0028 CRC32 over records area */
+    uint32_t  header_crc32;               /* 0x002C CRC32 over this header */
+    uint64_t  chunk_creation_utc_us;      /* 0x0030 */
+    uint8_t   chunk_uuid[16];             /* 0x0038 unique per chunk */
+    uint8_t   reserved1[184];             /* 0x0048..0x00FF zeros */
     /* ---- Sub-header 2 (0x0100..0x01FF) ---- */
-    uint8_t   reserved2[238];             /* 0x0100 zeros (future: string table) */
+    uint8_t   reserved2[256];             /* 0x0100..0x01FF zeros */
 };
 
 NVTX_STATIC_ASSERT_SIZE(struct nvtx_chunk_header, 512);
