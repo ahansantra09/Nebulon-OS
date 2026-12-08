@@ -939,7 +939,7 @@ test_encryption_lib_roundtrip(const char *Tmp)
     printf("\nENCRYPTION LIB: AES-256-GCM round-trip with repo key\n");
 
     snprintf(plain,  sizeof(plain),  "%s/lib-plain.nbm",     Tmp);
-    snprintf(cipher, sizeof(cipher), "%s/lib-plain.nbm.enc", Tmp);
+    snprintf(cipher, sizeof(cipher), "%s/lib-plain.nbm", Tmp);
     snprintf(back,   sizeof(back),   "%s/lib-back.nbm",      Tmp);
 
     for(size_t i = 0; i < sizeof(junk); i++)
@@ -1019,11 +1019,11 @@ test_tools(void)
     snprintf(wrong_priv,   sizeof(wrong_priv),   "%s/wrong.priv.pem", tmp);
     snprintf(wrong_pub,    sizeof(wrong_pub),    "%s/wrong.pub.pem", tmp);
     snprintf(wrong_signed, sizeof(wrong_signed), "%s/wrongkey.nbm",  tmp);
-    snprintf(cipher,       sizeof(cipher),       "%s/signed.nbm.enc", tmp);
-    snprintf(cipher_copy,  sizeof(cipher_copy),  "%s/tampered.nbm.enc", tmp);
+    snprintf(cipher,       sizeof(cipher),       "%s/signed.nbm", tmp);
+    snprintf(cipher_copy,  sizeof(cipher_copy),  "%s/tampered.nbm", tmp);
     snprintf(roundtrip,    sizeof(roundtrip),    "%s/roundtrip.nbm", tmp);
     snprintf(master_base,  sizeof(master_base),  "%s/master",        tmp);
-    snprintf(master_cipher,sizeof(master_cipher),"%s/master.nbm.enc", tmp);
+    snprintf(master_cipher,sizeof(master_cipher),"%s/master-encrypted.nbm", tmp);
     snprintf(master_back,  sizeof(master_back),  "%s/master.nbm",    tmp);
     snprintf(fake_nbm,     sizeof(fake_nbm),     "%s/fake.nbm",      tmp);
     snprintf(fake_txt,     sizeof(fake_txt),     "%s/notes.txt",     tmp);
@@ -1270,7 +1270,7 @@ test_tools(void)
     {
         char *argv[] = { "nbm-decrypt", "-key",
                          NBM_ENCKEYDIR "/encryption.key", fake_txt, NULL };
-        check("nbm-decrypt rejects a non-.nbm.enc file",
+        check("nbm-decrypt rejects a non-.nbm file",
               run_tool("nbm-decrypt", argv) != 0);
     }
 
