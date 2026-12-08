@@ -110,7 +110,7 @@ nbmdecrypt_parse(int argc, char **argv, NBMDECRYPT_ARGS *args)
             fprintf(stderr, "error: unknown option '%s'\n", arg);
             return NBM_PARSE_ERR;
         } else if (args->input == NULL) {
-            args->input = arg;              /* positional <file.nbm.enc> */
+            args->input = arg;              /* positional <file.nbm> */
         } else if (args->output == NULL) {
             args->output = arg;             /* positional [output]       */
         } else {
