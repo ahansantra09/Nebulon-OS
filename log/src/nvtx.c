@@ -369,20 +369,25 @@ static enum nvtx_status nvtx_flush_current_chunk(NVTX_LOGGER *logger)
 
     struct nvtx_chunk_header *ch = &logger->current_chunk;
 
-    uint8_t records_buf[NVTX_CHUNK_DATA_SIZE];
     uint32_t data_size = ch->records_data_size;
     if (data_size > NVTX_CHUNK_DATA_SIZE)
-        data_size = NVTX_CHUNK_DATA_SIZE;
+        return NVTX_STATUS_CORRUPTED;
 
-    if (data_size > 0) {
-        if (logger->ops->read(logger->file_handle,
-                              logger->current_chunk_offset + NVTX_CHUNK_HEADER_SIZE,
-                              records_buf, data_size) != 0)
+    /* Bound temporary storage; this logger also runs with a small UEFI stack. */
+    uint8_t records_buf[1024];
+    uint32_t crc = nvtx_crc32_init();
+    uint32_t remaining = data_size;
+    uint32_t offset = logger->current_chunk_offset + NVTX_CHUNK_HEADER_SIZE;
+    while (remaining > 0) {
+        uint32_t amount = remaining < sizeof(records_buf) ?
+                          remaining : (uint32_t)sizeof(records_buf);
+        if (logger->ops->read(logger->file_handle, offset, records_buf, amount) != 0)
             return NVTX_STATUS_IO_ERROR;
-        ch->records_crc32 = nvtx_compute_chunk_data_checksum(ch, records_buf, data_size);
-    } else {
-        ch->records_crc32 = 0;
+        crc = nvtx_crc32_update(crc, records_buf, amount);
+        offset += amount;
+        remaining -= amount;
     }
+    ch->records_crc32 = data_size ? nvtx_crc32_finalize(crc) : 0;
 
     ch->header_crc32 = nvtx_compute_chunk_header_checksum(ch);
 
@@ -858,14 +863,44 @@ enum nvtx_status nvtx_cursor_next(nvtx_cursor_t *cursor, struct nvtx_record *rec
             }
 
             uint32_t computed_hdr_crc = nvtx_compute_chunk_header_checksum(&chunk_hdr);
-            if (computed_hdr_crc != chunk_hdr.header_crc32) {
+            if (computed_hdr_crc != chunk_hdr.header_crc32 ||
+                chunk_hdr.chunk_size != NVTX_CHUNK_SIZE ||
+                chunk_hdr.header_size != NVTX_CHUNK_HEADER_SIZE ||
+                chunk_hdr.records_data_size > NVTX_CHUNK_DATA_SIZE ||
+                cursor->current_offset > l->file_size ||
+                NVTX_CHUNK_HEADER_SIZE + chunk_hdr.records_data_size >
+                    l->file_size - cursor->current_offset) {
+                cursor->current_offset += NVTX_CHUNK_SIZE;
+                continue;
+            }
+
+            uint8_t crc_buf[1024];
+            uint32_t crc = nvtx_crc32_init();
+            uint32_t remaining = chunk_hdr.records_data_size;
+            uint32_t crc_offset = cursor->current_offset + NVTX_CHUNK_HEADER_SIZE;
+            int crc_io_error = 0;
+            while (remaining > 0) {
+                uint32_t amount = remaining < sizeof(crc_buf) ?
+                                  remaining : (uint32_t)sizeof(crc_buf);
+                if (l->ops->read(l->file_handle, crc_offset, crc_buf, amount) != 0) {
+                    crc_io_error = 1;
+                    break;
+                }
+                crc = nvtx_crc32_update(crc, crc_buf, amount);
+                crc_offset += amount;
+                remaining -= amount;
+            }
+            if (crc_io_error) {
+                cursor->is_valid = 0;
+                return NVTX_STATUS_IO_ERROR;
+            }
+            if (nvtx_crc32_finalize(crc) != chunk_hdr.records_crc32) {
                 cursor->current_offset += NVTX_CHUNK_SIZE;
                 continue;
             }
 
             cursor->record_offset = cursor->current_offset + NVTX_CHUNK_HEADER_SIZE;
-            cursor->records_end = cursor->current_offset + NVTX_CHUNK_HEADER_SIZE +
-                                   chunk_hdr.records_data_size;
+            cursor->records_end = cursor->record_offset + chunk_hdr.records_data_size;
         }
 
         while (cursor->record_offset + NVTX_RECORD_MIN_SIZE <= cursor->records_end &&
@@ -1064,10 +1099,17 @@ enum nvtx_status nvtx_write_event(
 
         nvtx_init_chunk_header(&logger->current_chunk, rec.sequence, now, chunk_uuid);
 
+        logger->current_chunk.header_crc32 =
+            nvtx_compute_chunk_header_checksum(&logger->current_chunk);
         if (logger->ops->write(logger->file_handle, logger->current_chunk_offset,
                                &logger->current_chunk, sizeof(logger->current_chunk)) != 0)
             return NVTX_STATUS_IO_ERROR;
-        logger->file_size += NVTX_CHUNK_HEADER_SIZE;
+
+        /* Chunks occupy fixed 64 KiB extents, matching reader traversal. */
+        logger->file_size = logger->current_chunk_offset + NVTX_CHUNK_SIZE;
+        if (!logger->ops->truncate ||
+            logger->ops->truncate(logger->file_handle, logger->file_size) != 0)
+            return NVTX_STATUS_IO_ERROR;
 
         if (logger->header.chunk_count == 0)
             logger->header.first_chunk_offset = logger->current_chunk_offset;
@@ -1082,13 +1124,26 @@ enum nvtx_status nvtx_write_event(
                            &rec, rec.record_size) != 0)
         return NVTX_STATUS_IO_ERROR;
 
-    logger->file_size += rec.record_size;
     logger->record_count++;
 
     logger->current_chunk.records_data_size += rec.record_size;
     logger->current_chunk.record_count++;
     logger->current_chunk.last_record_id = rec.sequence;
 
+    /* Commit data, then its chunk checksum/metadata, then the file index. */
+    enum nvtx_status flush_status = nvtx_flush_current_chunk(logger);
+    if (flush_status != NVTX_STATUS_SUCCESS)
+        return flush_status;
+
+    logger->header.total_record_count = logger->record_count;
+    logger->header.global_sequence = rec.sequence;
+    logger->header.file_size = logger->file_size;
+    if (logger->timestamp.get_utc_us)
+        logger->header.modification_time_utc_us =
+            logger->timestamp.get_utc_us(logger->timestamp.context);
+    flush_status = nvtx_flush_header(logger);
+    if (flush_status != NVTX_STATUS_SUCCESS)
+        return flush_status;
     if (logger->ops->sync && logger->ops->sync(logger->file_handle) != 0)
         return NVTX_STATUS_IO_ERROR;
 
@@ -1138,6 +1193,11 @@ enum nvtx_status nvtx_finalize(NVTX_LOGGER *logger)
             return st;
     }
 
+    logger->footer.last_valid_record_id = logger->next_sequence > 1 ?
+                                           logger->next_sequence - 1 : 0;
+    logger->footer.valid_record_count = logger->record_count;
+    logger->footer.highest_sequence = logger->next_sequence > 1 ?
+                                      logger->next_sequence - 1 : 0;
     enum nvtx_status st = nvtx_flush_footer(logger);
     if (st != NVTX_STATUS_SUCCESS)
         return st;
