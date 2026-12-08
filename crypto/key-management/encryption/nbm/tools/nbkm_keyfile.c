@@ -18,9 +18,12 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>          /* chmod() */
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include <openssl/rand.h>
+#include <openssl/crypto.h>
 
 int
 neb_enc_keyfile_generate_random(uint8_t master_key_out[32])
@@ -42,39 +45,47 @@ neb_enc_keyfile_generate(
 
     NEB_ENC_KEYFILE kf;
     memset(&kf, 0, sizeof(kf));
-
     memcpy(kf.magic, NEB_ENC_KEYFILE_MAGIC, 4);
     kf.version = NEB_ENC_KEYFILE_VERSION;
     kf.algorithm = NEB_ENC_ALG_AES_256_GCM;
     kf.key_size = 32;
 
-    /* Generate salt and key ID */
-    RAND_bytes(kf.salt, 32);
+    if (RAND_bytes(kf.salt, sizeof(kf.salt)) != 1) {
+        OPENSSL_cleanse(&kf, sizeof(kf));
+        fprintf(stderr, "neb_enc: secure salt generation failed\n");
+        return -1;
+    }
     neb_enc_compute_key_id(master_key, 32, kf.key_id);
-
-    /* Plaintext key file: master key stored as-is, tag and reserved
-     * fields zero-filled. */
     memcpy(kf.master_key, master_key, 32);
-    memset(kf.tag, 0, 16);
 
-    FILE *f = fopen(keyfile_path, "wb");
+    /* Create with O_EXCL and mode 0600; never overwrite a previous key. */
+    int fd = open(keyfile_path, O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR);
+    if (fd < 0) {
+        OPENSSL_cleanse(&kf, sizeof(kf));
+        fprintf(stderr, "neb_enc: cannot create keyfile '%s' (already exists or inaccessible)\n",
+                keyfile_path);
+        return -1;
+    }
+
+    FILE *f = fdopen(fd, "wb");
     if (!f) {
-        fprintf(stderr, "neb_enc: cannot create keyfile '%s'\n", keyfile_path);
+        close(fd);
+        unlink(keyfile_path);
+        OPENSSL_cleanse(&kf, sizeof(kf));
         return -1;
     }
 
-    if (fwrite(&kf, 1, sizeof(kf), f) != sizeof(kf)) {
-        fprintf(stderr, "neb_enc: write error on keyfile\n");
-        fclose(f);
-        return -1;
+    int rc = -1;
+    if (fwrite(&kf, 1, sizeof(kf), f) == sizeof(kf) &&
+        fflush(f) == 0 && fsync(fileno(f)) == 0 && fclose(f) == 0) {
+        f = NULL;
+        rc = 0;
+    } else {
+        if (f)
+            fclose(f);
+        unlink(keyfile_path);
     }
 
-    fclose(f);
-
-    if (chmod(keyfile_path, 0600) != 0) {
-        fprintf(stderr, "neb_enc: warning: cannot set permissions on keyfile\n");
-    }
-
-    return 0;
+    OPENSSL_cleanse(&kf, sizeof(kf));
+    return rc;
 }
-

@@ -12,8 +12,9 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>   /* chmod() */
-#include <unistd.h>     /* unlink() */
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include <openssl/evp.h>
 #include <openssl/pem.h>
@@ -68,6 +69,7 @@ neb_pem_generate_keypair(const char *basename, const char *anchor_hint)
     EVP_PKEY_CTX *kctx = NULL;
     EVP_PKEY *pkey = NULL;
     FILE *kf = NULL;
+    int fd = -1;
     uint8_t raw_pub[32];
     size_t raw_len = sizeof(raw_pub);
     int rc = -1;
@@ -89,12 +91,20 @@ neb_pem_generate_keypair(const char *basename, const char *anchor_hint)
         goto out;
     }
 
-    /* Private key: 0600, never world-readable. */
-    kf = fopen(priv_path, "w");
-    if (kf == NULL) {
-        fprintf(stderr, "error: cannot create '%s'\n", priv_path);
+    /* Exclusive creation prevents accidental replacement of an identity. */
+    fd = open(priv_path, O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR);
+    if (fd < 0) {
+        fprintf(stderr, "error: cannot create private key '%s' (already exists or inaccessible)\n", priv_path);
         goto out;
     }
+    kf = fdopen(fd, "w");
+    if (kf == NULL) {
+        close(fd);
+        fd = -1;
+        unlink(priv_path);
+        goto out;
+    }
+    fd = -1;
     if (PEM_write_PrivateKey(kf, pkey, NULL, NULL, 0, NULL, NULL) != 1) {
         print_errors("cannot write private key");
         fclose(kf);
@@ -111,13 +121,22 @@ neb_pem_generate_keypair(const char *basename, const char *anchor_hint)
         goto out;
     }
 
-    /* Public key: 0644. */
-    kf = fopen(pub_path, "w");
-    if (kf == NULL) {
-        fprintf(stderr, "error: cannot create '%s'\n", pub_path);
+    /* Public key is also exclusive: never pair a new private key with an old public key. */
+    fd = open(pub_path, O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+    if (fd < 0) {
+        fprintf(stderr, "error: cannot create public key '%s' (already exists or inaccessible)\n", pub_path);
         unlink(priv_path);
         goto out;
     }
+    kf = fdopen(fd, "w");
+    if (kf == NULL) {
+        close(fd);
+        fd = -1;
+        unlink(priv_path);
+        unlink(pub_path);
+        goto out;
+    }
+    fd = -1;
     if (PEM_write_PUBKEY(kf, pkey) != 1) {
         print_errors("cannot write public key");
         fclose(kf);
@@ -157,6 +176,8 @@ out:
     if (kf != NULL) {
         fclose(kf);
     }
+    if (fd >= 0)
+        close(fd);
     if (pkey != NULL) {
         EVP_PKEY_free(pkey);
     }
