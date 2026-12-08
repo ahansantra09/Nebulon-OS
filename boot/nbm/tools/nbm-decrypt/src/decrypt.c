@@ -30,7 +30,7 @@ decrypt_one(const NEB_ENC_CTX *ctx, const char *input, const char *output)
 
     if (!neb_host_has_ext(input, ".nbm") ||
         neb_host_read_head(input, &magic, sizeof(magic)) != 0 ||
-        magic != NEB_ENC_MAGIC) {
+        magic != NEB_ENC_MAGIC_LE) {
         fprintf(stderr,
                 "error: '%s' is not an encrypted NBM (.nbm with NBEN header)\\n",
                 input);
