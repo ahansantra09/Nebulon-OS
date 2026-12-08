@@ -13,6 +13,7 @@
 #include "nvtx_format.h"
 
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -45,9 +46,11 @@ static void generate_random_uuid(uint8_t out[16], void *ctx)
 /* POSIX file I/O for host tools */
 static int host_open(const char *path, void **handle)
 {
+    if (!path || !handle)
+        return -1;
     FILE *f = fopen(path, "r+b");
-    if (!f)
-        f = fopen(path, "wb+");
+    if (!f && errno == ENOENT)
+        f = fopen(path, "w+b");
     if (!f)
         return -1;
     *handle = f;
@@ -90,11 +93,14 @@ static int host_close(void *handle)
 static int host_get_size(void *handle, uint32_t *out_size)
 {
     FILE *f = (FILE *)handle;
+    if (!f || !out_size)
+        return -1;
     long cur = ftell(f);
-    fseek(f, 0, SEEK_END);
+    if (cur < 0 || fseek(f, 0, SEEK_END) != 0)
+        return -1;
     long size = ftell(f);
-    fseek(f, cur, SEEK_SET);
-    if (size < 0)
+    if (fseek(f, cur, SEEK_SET) != 0 || size < 0 ||
+        (unsigned long)size > UINT32_MAX)
         return -1;
     *out_size = (uint32_t)size;
     return 0;
