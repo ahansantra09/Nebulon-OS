@@ -11,8 +11,8 @@ NVTX is the full OS event logger for Nebulon OS, providing an EVTX-grade chunked
 **Design Principles:**
 1. `.nvtx` files contain self-describing event records in chunked layout.
 2. Each chunk has its own CRC32 and dirty flag for granular recovery.
-3. Records are variable-length (72–576 bytes), supporting messages up to 500 bytes.
-4. Immediate flush + fsync after every record write for crash safety.
+3. Records are variable-length (72–576 bytes), using a 64-byte fixed header, up to 500 message bytes, an 8-byte trailer, and 8-byte alignment.
+4. Each successful event write persists record bytes, chunk metadata/checksum, and file metadata before returning; the platform sync callback must provide durable storage semantics.
 5. One corrupted record or chunk MUST NOT destroy the entire log.
 6. File-level string pool (v4) interns component, source, and task strings, replacing the inline char arrays from v3.
 
@@ -132,7 +132,7 @@ Each chunk begins with a 512-byte header. Chunk size is 65536 bytes total, so 65
 
 Records are variable-length. On-disk size depends on message length.
 
-### 6.1 Fixed Header (63 bytes)
+### 6.1 Fixed Header (64 bytes)
 
 | Offset | Size | Type | Field | Description |
 |--------|------|------|-------|-------------|
@@ -156,7 +156,7 @@ Records are variable-length. On-disk size depends on message length.
 | 0x3A | 4 | uint32_t | sequence | Global monotonic sequence |
 | 0x3E | 2 | uint16_t | flags | Reserved, must be 0 |
 
-**Fixed header: 63 bytes (0x3F).**
+**Fixed header: 64 bytes (0x40).**
 
 ### 6.2 Variable Message (0–500 bytes)
 
@@ -167,7 +167,7 @@ Records are variable-length. On-disk size depends on message length.
 ### 6.3 CRC32 (4 bytes)
 
 - Packed into the message buffer at offset `message_length`.
-- CRC32 covers bytes 0x00 through `message_length + 0x3E` (fixed header + message content).
+- CRC32 covers the 64-byte fixed header and the message bytes (0 through `0x3F + message_length`).
 - The CRC32 field itself is zeroed before computation.
 
 ### 6.4 Commit Marker (4 bytes)
@@ -183,11 +183,11 @@ Records are variable-length. On-disk size depends on message length.
 ### 6.6 On-Disk Record Size
 
 ```
-ALIGN_UP(63 + message_length + 8, 8)
+ALIGN_UP(64 + message_length + 8, 8)
 ```
 
 Where:
-- 63 = fixed header
+- 64 = fixed header
 - 8 = CRC32 (4) + commit marker (4)
 - ALIGN_UP rounds to next multiple of 8
 
@@ -275,9 +275,9 @@ When a record is deleted or the log is rotated, the space is filled with a free-
 
 When `nvtx_open()` is called, the library inspects the dirty flag in the file header:
 
-- **Clean file** (dirty flag = 0): The file was finalized cleanly. The footer is preserved. `logger->file_size` is set to `disk_size − 64` (excluding the footer), so subsequent operations write new data after the existing footer position.
+- **Clean file** (dirty flag = 0): the footer is excluded from the writable region only after its marker, checksum, and file UUID validate. Fixed-size chunk extents remain 65536 bytes.
 
-- **Dirty file** (dirty flag = 1): The file was not finalized (e.g. crash during write). The footer is stripped (truncated from the file). `logger->file_size` is set to `disk_size − 64`. The dirty flag is set in the in-memory header so the next finalize writes a fresh footer.
+- **Dirty file** (dirty flag = 1): recovery never discards the final 64 bytes based only on file length. A footer is recognized only after its commit marker, checksum, and UUID validate. Committed chunks are retained for parsing; uncommitted or malformed chunks are rejected.
 
 This ensures that:
 1. Clean files retain their footer for integrity verification.
@@ -286,10 +286,12 @@ This ensures that:
 
 ## 11. Integrity — CRC32
 
+CRC32 detects accidental corruption; it is **not** cryptographic authentication and does not prevent a privileged attacker from editing a log and recomputing checksums. Authenticated log records/checkpoints require a TPM-protected HMAC or signature key and are a separate security milestone.
+
 **Algorithm:** CRC32 (IEEE 802.3 polynomial 0xEDB88320).
 
 **Coverage:**
-- **Header checksum:** CRC32 over first 256 bytes of file header (checksum field zeroed).
+- **Header checksum:** CRC32 over the complete 4096-byte file header (checksum field zeroed).
 - **Chunk header checksum:** CRC32 over entire 512-byte chunk header (checksum field zeroed).
 - **Chunk data checksum:** CRC32 over records data area within the chunk.
 - **Record checksum:** CRC32 over fixed header + message content (CRC32 field zeroed).
@@ -398,7 +400,7 @@ Chunk offset 0x0200+sum: Free space / free-space records
 | Version | Changes |
 |---------|---------|
 | 3.0 | Initial chunked format with fixed-size inline strings |
-| 4.0 | Variable-length records, string pool for component/source/task, reduced record header from 92B to 63B, updated field layout |
+| 4.0 | Variable-length records, string pool for component/source/task, 64-byte packed fixed record header, updated field layout |
 | 4.1 | Added os_code[16] field to file header (offset 0x0080). XML as preferred output format. --legacy flag for text output |
 
 ## 17. Endianness
