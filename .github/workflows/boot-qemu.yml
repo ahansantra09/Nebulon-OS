@@ -850,7 +850,7 @@ jobs:
           sudo mount "${NBDE_LOOP}p1" "$NBDE_MNT"
 
           # Wrap the already signed/encrypted Stage-2 payload to this TPM.
-          NBDE_STAGE2="$RUNNER_TEMP/device-wrapping/nebuloader.nbde"
+          NBDE_STAGE2="$RUNNER_TEMP/device-wrapping/nebuloader.efi"
           boot/nebuloader/build/bin/nebuloader package \
             --payload "$RUNNER_TEMP/nebuloader-payload.efi" \
             --keyfile "$RUNNER_TEMP/stage2.nbkm" \
@@ -874,15 +874,15 @@ jobs:
             case "$NBM_PATH" in
               ""|/*|*..*) echo "Unsafe NBM path in signed NBT: $NBM_PATH"; exit 1 ;;
             esac
-            NBDE_OUTPUT="$RUNNER_TEMP/device-wrapping/nbm-$index.nbde"
+            NBDE_OUTPUT="$RUNNER_TEMP/device-wrapping/nbm-$index.nbm"
             NBM_KEY="$RUNNER_TEMP/device-wrapping/nbm-$index.nbkm"
-            NBM_PAYLOAD="$RUNNER_TEMP/device-wrapping/nbm-$index.nben"
+            NBM_PAYLOAD="$RUNNER_TEMP/device-wrapping/nbm-$index-payload.nbm"
             boot/nbm/build/bin/nbm encrypt -keygen "$NBM_KEY"
             boot/nbm/build/bin/nbm encrypt -key "$NBM_KEY" "$NBM_SOURCE" "$NBM_PAYLOAD"
             if boot/nebuloader/build/bin/nebuloader package \
               --payload "$NBM_PAYLOAD" --keyfile "$NBM_KEY" \
               --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
-              --output "$RUNNER_TEMP/invalid-nebuloader-nbm.nbde"; then
+              --output "$RUNNER_TEMP/invalid-nebuloader-nbm.nbm"; then
               echo "Nebuloader package incorrectly accepted an NBM NBEN payload."
               exit 1
             fi
