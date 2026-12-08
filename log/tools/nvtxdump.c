@@ -256,6 +256,8 @@ static void print_footer(const struct nvtx_file_footer *ftr, int verbose)
     }
 }
 
+static int g_dump_error = 0;
+
 /* Dump a single .nvtx file. Returns number of records read. */
 static int dump_file(const char *path, int verbose, int raw, int json, int xml,
                      const char *filter_severity, const char *filter_event,
@@ -275,11 +277,37 @@ static int dump_file(const char *path, int verbose, int raw, int json, int xml,
         return 0;
     }
 
-    enum nvtx_status st = nvtx_validate_header(&header, 0);
-    if (st != NVTX_STATUS_SUCCESS) {
-        fprintf(stderr, "Error: invalid header in '%s' (status %d)\n", path, st);
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fprintf(stderr, "Error: cannot size '%s'\n", path);
+        g_dump_error = 1;
         fclose(fp);
         return 0;
+    }
+    long physical_size_long = ftell(fp);
+    if (physical_size_long < (long)NVTX_FILE_HEADER_SIZE ||
+        (unsigned long)physical_size_long > UINT32_MAX) {
+        fprintf(stderr, "Error: invalid file size in '%s'\n", path);
+        g_dump_error = 1;
+        fclose(fp);
+        return 0;
+    }
+    uint32_t physical_size = (uint32_t)physical_size_long;
+    enum nvtx_status st = nvtx_validate_header(&header, physical_size);
+    if (st != NVTX_STATUS_SUCCESS) {
+        fprintf(stderr, "Error: invalid header in '%s' (status %d)\n", path, st);
+        g_dump_error = 1;
+        fclose(fp);
+        return 0;
+    }
+
+    uint32_t data_end = physical_size;
+    if (physical_size >= NVTX_FILE_HEADER_SIZE + NVTX_FOOTER_SIZE) {
+        struct nvtx_file_footer footer;
+        if (fseek(fp, (long)(physical_size - NVTX_FOOTER_SIZE), SEEK_SET) == 0 &&
+            fread(&footer, sizeof(footer), 1, fp) == 1 &&
+            nvtx_validate_footer(&footer, physical_size) == NVTX_STATUS_SUCCESS &&
+            memcmp(footer.file_uuid, header.log_uuid, 16) == 0)
+            data_end -= NVTX_FOOTER_SIZE;
     }
 
     if (xml) {
@@ -294,15 +322,56 @@ static int dump_file(const char *path, int verbose, int raw, int json, int xml,
     int chunk_index = 0;
     uint32_t chunk_offset = header.first_chunk_offset;
 
-    while (chunk_offset + NVTX_CHUNK_HEADER_SIZE <= header.file_size) {
+    while (chunk_offset <= data_end &&
+           NVTX_CHUNK_SIZE <= data_end - chunk_offset) {
         struct nvtx_chunk_header chunk_hdr;
-        if (fseek(fp, chunk_offset, SEEK_SET) != 0)
+        if (fseek(fp, chunk_offset, SEEK_SET) != 0 ||
+            fread(&chunk_hdr, sizeof(chunk_hdr), 1, fp) != 1) {
+            g_dump_error = 1;
             break;
-        if (fread(&chunk_hdr, sizeof(chunk_hdr), 1, fp) != 1)
-            break;
+        }
 
-        if (memcmp(chunk_hdr.magic, NVTX_CHUNK_MAGIC, 4) != 0) {
+        struct nvtx_chunk_header check_hdr = chunk_hdr;
+        uint32_t stored_header_crc = check_hdr.header_crc32;
+        check_hdr.header_crc32 = 0;
+        uint32_t header_crc = nvtx_crc32_finalize(
+            nvtx_crc32_update(nvtx_crc32_init(), &check_hdr, sizeof(check_hdr)));
+        if (memcmp(chunk_hdr.magic, NVTX_CHUNK_MAGIC, 4) != 0 ||
+            chunk_hdr.chunk_size != NVTX_CHUNK_SIZE ||
+            chunk_hdr.header_size != NVTX_CHUNK_HEADER_SIZE ||
+            (chunk_hdr.flags & (uint16_t)~0x0001u) != 0 ||
+            chunk_hdr.records_data_size > NVTX_CHUNK_DATA_SIZE ||
+            chunk_hdr.records_data_size > data_end - chunk_offset - NVTX_CHUNK_HEADER_SIZE ||
+            header_crc != stored_header_crc) {
+            fprintf(stderr, "Warning: rejected corrupt NVTX chunk at 0x%08x\n", chunk_offset);
+            g_dump_error = 1;
             chunk_offset += NVTX_CHUNK_SIZE;
+            chunk_index++;
+            continue;
+        }
+
+        uint8_t crc_buffer[1024];
+        uint32_t data_crc = nvtx_crc32_init();
+        uint32_t crc_remaining = chunk_hdr.records_data_size;
+        uint32_t crc_offset = chunk_offset + NVTX_CHUNK_HEADER_SIZE;
+        int crc_failed = 0;
+        while (crc_remaining > 0) {
+            uint32_t amount = crc_remaining < sizeof(crc_buffer) ?
+                              crc_remaining : (uint32_t)sizeof(crc_buffer);
+            if (fseek(fp, (long)crc_offset, SEEK_SET) != 0 ||
+                fread(crc_buffer, 1, amount, fp) != amount) {
+                crc_failed = 1;
+                break;
+            }
+            data_crc = nvtx_crc32_update(data_crc, crc_buffer, amount);
+            crc_offset += amount;
+            crc_remaining -= amount;
+        }
+        if (crc_failed || nvtx_crc32_finalize(data_crc) != chunk_hdr.records_crc32) {
+            fprintf(stderr, "Warning: rejected NVTX chunk data at 0x%08x\n", chunk_offset);
+            g_dump_error = 1;
+            chunk_offset += NVTX_CHUNK_SIZE;
+            chunk_index++;
             continue;
         }
 
@@ -310,11 +379,10 @@ static int dump_file(const char *path, int verbose, int raw, int json, int xml,
             print_chunk_header(&chunk_hdr, chunk_index, verbose);
 
         uint32_t rec_offset = chunk_offset + NVTX_CHUNK_HEADER_SIZE;
-        uint32_t rec_end = chunk_offset + NVTX_CHUNK_HEADER_SIZE +
-                           chunk_hdr.records_data_size;
+        uint32_t rec_end = rec_offset + chunk_hdr.records_data_size;
 
         while (rec_offset + NVTX_RECORD_MIN_SIZE <= rec_end &&
-               rec_offset + NVTX_RECORD_MIN_SIZE <= header.file_size) {
+               rec_offset + NVTX_RECORD_MIN_SIZE <= data_end) {
 
             /* Read fixed header to get record_size */
             uint8_t fixed_buf[NVTX_RECORD_MIN_SIZE];
@@ -327,9 +395,19 @@ static int dump_file(const char *path, int verbose, int raw, int json, int xml,
             if (memcmp(fixed_buf, NVTX_FREE_RECORD_MAGIC, 4) == 0) {
                 uint32_t free_size = 0;
                 memcpy(&free_size, fixed_buf + 4, sizeof(free_size));
-                if (free_size == 0)
-                    free_size = NVTX_RECORD_MIN_SIZE;
-                rec_offset += NVTX_ALIGN_RECORD(free_size);
+                uint32_t remaining = rec_end - rec_offset;
+                if (free_size < NVTX_RECORD_MIN_SIZE ||
+                    free_size > remaining ||
+                    free_size > UINT32_MAX - (NVTX_RECORD_ALIGN - 1)) {
+                    rec_offset = rec_end;
+                    continue;
+                }
+                uint32_t aligned_free = NVTX_ALIGN_RECORD(free_size);
+                if (aligned_free > remaining) {
+                    rec_offset = rec_end;
+                    continue;
+                }
+                rec_offset += aligned_free;
                 continue;
             }
 
@@ -340,7 +418,7 @@ static int dump_file(const char *path, int verbose, int raw, int json, int xml,
             if (on_disk_size < NVTX_RECORD_MIN_SIZE ||
                 on_disk_size > NVTX_RECORD_MAX_SIZE ||
                 rec_offset + on_disk_size > rec_end ||
-                rec_offset + on_disk_size > header.file_size) {
+                rec_offset + on_disk_size > data_end) {
                 rec_offset += NVTX_RECORD_MIN_SIZE;
                 continue;
             }
@@ -448,14 +526,14 @@ static int dump_file(const char *path, int verbose, int raw, int json, int xml,
         printf("    </Events>\n");
         printf("  </Boot>\n");
     } else {
-        /* Read footer */
+        /* Print only a validated, identity-matched footer. */
         struct nvtx_file_footer footer;
-        if (fseek(fp, -64, SEEK_END) == 0) {
-            if (fread(&footer, sizeof(footer), 1, fp) == 1) {
-                if (nvtx_validate_footer(&footer, header.file_size) == NVTX_STATUS_SUCCESS)
-                    print_footer(&footer, verbose);
-            }
-        }
+        if (data_end < physical_size &&
+            fseek(fp, (long)data_end, SEEK_SET) == 0 &&
+            fread(&footer, sizeof(footer), 1, fp) == 1 &&
+            nvtx_validate_footer(&footer, physical_size) == NVTX_STATUS_SUCCESS &&
+            memcmp(footer.file_uuid, header.log_uuid, 16) == 0)
+            print_footer(&footer, verbose);
     }
 
     fclose(fp);
@@ -628,5 +706,5 @@ int main(int argc, char **argv)
         }
     }
 
-    return 0;
+    return g_dump_error ? 1 : 0;
 }
