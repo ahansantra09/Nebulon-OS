@@ -8,6 +8,8 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <stdint.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 static int g_extract_error;
 
@@ -252,6 +254,30 @@ static int extract_file(FILE *fp, FILE *out, const char *input_path)
     return 0;
 }
 
+static int sync_parent_directory(const char *path)
+{
+    char directory[1024];
+    size_t length = strlen(path);
+    if (length == 0 || length >= sizeof(directory))
+        return -1;
+    memcpy(directory, path, length + 1);
+    char *slash = strrchr(directory, '/');
+    if (!slash) {
+        memcpy(directory, ".", 2);
+    } else if (slash == directory) {
+        slash[1] = '\\0';
+    } else {
+        *slash = '\\0';
+    }
+    int fd = open(directory, O_RDONLY);
+    if (fd < 0)
+        return -1;
+    int result = fsync(fd);
+    if (close(fd) != 0)
+        result = -1;
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2 || argc > 3) {
@@ -292,10 +318,26 @@ int main(int argc, char **argv)
     }
 
     FILE *output = stdout;
+    char temp_path[1024] = {0};
+    int temp_fd = -1;
     if (output_path) {
-        output = fopen(output_path, "w");
+        int n = snprintf(temp_path, sizeof(temp_path), "%s.tmp.XXXXXX", output_path);
+        if (n < 0 || (size_t)n >= sizeof(temp_path)) {
+            fprintf(stderr, "Error: output path is too long\\n");
+            fclose(input);
+            return 1;
+        }
+        temp_fd = mkstemp(temp_path);
+        if (temp_fd < 0) {
+            fprintf(stderr, "Error: cannot create temporary output for '%s'\\n",
+                    output_path);
+            fclose(input);
+            return 1;
+        }
+        output = fdopen(temp_fd, "w");
         if (!output) {
-            fprintf(stderr, "Error: cannot open '%s' for writing\n", output_path);
+            close(temp_fd);
+            unlink(temp_path);
             fclose(input);
             return 1;
         }
@@ -304,9 +346,25 @@ int main(int argc, char **argv)
     int result = extract_file(input, output, input_path);
     if (fflush(output) != 0)
         result = -1;
-    if (output != stdout && fclose(output) != 0)
-        result = -1;
+    if (output != stdout) {
+        if (result == 0 && !g_extract_error &&
+            fsync(fileno(output)) != 0)
+            result = -1;
+        if (fclose(output) != 0)
+            result = -1;
+    }
     if (fclose(input) != 0)
         result = -1;
+
+    if (output_path) {
+        if (result == 0 && !g_extract_error &&
+            rename(temp_path, output_path) == 0) {
+            if (sync_parent_directory(output_path) != 0)
+                result = -1;
+        } else {
+            unlink(temp_path);
+            result = -1;
+        }
+    }
     return result == 0 && !g_extract_error ? 0 : 1;
 }
