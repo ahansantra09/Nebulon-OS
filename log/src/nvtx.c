@@ -703,6 +703,8 @@ enum nvtx_status nvtx_create_file(
  *  Header / Footer / Record Validation
  * ================================================================ */
 
+static int nvtx_event_code_bytes_valid(const char code[8]);
+
 enum nvtx_status nvtx_validate_header(
     const struct nvtx_file_header *header,
     uint32_t file_size)
@@ -717,7 +719,8 @@ enum nvtx_status nvtx_validate_header(
         header->format_version_minor != NVTX_FORMAT_VERSION_MINOR)
         return NVTX_STATUS_VERSION_MISMATCH;
 
-    if (header->header_size != NVTX_FILE_HEADER_SIZE)
+    if (header->header_size != NVTX_FILE_HEADER_SIZE ||
+        header->first_chunk_offset != NVTX_FILE_HEADER_SIZE)
         return NVTX_STATUS_CORRUPTED;
 
     if (header->architecture != NVTX_ARCH_X86_64 ||
@@ -794,7 +797,8 @@ enum nvtx_status nvtx_validate_record(
         return NVTX_STATUS_CORRUPTED;
 
     if (record->severity > NVTX_SEVERITY_CRITICAL ||
-        record->reserved0 != 0 || record->reserved1 != 0 || record->flags != 0)
+        record->reserved0 != 0 || record->reserved1 != 0 || record->flags != 0 ||
+        !nvtx_event_code_bytes_valid(record->event_code))
         return NVTX_STATUS_CORRUPTED;
 
     if (record->failure > 1)
@@ -1001,10 +1005,8 @@ void nvtx_record_resolve(
     out->task[sizeof(out->task) - 1] = '\0';
 }
 
-static int nvtx_event_code_valid(const char *code)
+static int nvtx_event_code_bytes_valid(const char code[8])
 {
-    if (!code || strlen(code) != 8)
-        return 0;
     int prefix4 = 1;
     for (unsigned i = 0; i < 4; i++)
         if (code[i] < 'A' || code[i] > 'Z')
@@ -1024,6 +1026,12 @@ static int nvtx_event_code_valid(const char *code)
         if (code[i] < '0' || code[i] > '9')
             return 0;
     return 1;
+}
+
+static int nvtx_event_code_valid(const char *code)
+{
+    return code && strlen(code) == 8 &&
+           nvtx_event_code_bytes_valid(code);
 }
 
 /* ================================================================
