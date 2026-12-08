@@ -491,7 +491,7 @@ int main(void)
         CHECK(fclose(fp) == 0);
         CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
         CHECK(nvtx_set_integrity_key(logger, integrity_key) == NVTX_STATUS_SUCCESS);
-        CHECK(nvtx_open(logger, auth_tamper) == NVTX_STATUS_AUTH_FAILED);
+        CHECK(nvtx_open(logger, auth_tamper) == NVTX_STATUS_AUTH_MAC_FAILED);
         nvtx_destroy(logger);
 
         CHECK(copy_file(auth_path, auth_wrong_key) == 0);
