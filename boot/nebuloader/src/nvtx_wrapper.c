@@ -707,14 +707,15 @@ NvtxInit(
         return EFI_DEVICE_ERROR;
 
     Status = nvtx_init(&g_nvtx_boot, &uefi_ops, uefi_ts, uefi_uuid);
-    if(Status != NVTX_STATUS_SUCCESS)
+    if (Status != NVTX_STATUS_SUCCESS) {
+        g_nvtx_boot = NULL;
         return EFI_OUT_OF_RESOURCES;
+    }
 
-    Status = nvtx_open(g_nvtx_boot, "\\EFI\\NEBULON\\log\\Boot.nvtx");
-    if (Status == NVTX_STATUS_NOT_FOUND)
-    {
+    Status = nvtx_open(g_nvtx_boot, "\EFI\NEBULON\log\Boot.nvtx");
+    if (Status == NVTX_STATUS_NOT_FOUND) {
         nvtx_builder_config cfg = {
-            .output_path       = "\\EFI\\NEBULON\\log\\Boot.nvtx",
+            .output_path       = "\EFI\NEBULON\log\Boot.nvtx",
             .file_ops          = &uefi_ops,
             .timestamp         = uefi_ts,
             .uuid              = uefi_uuid,
@@ -722,14 +723,13 @@ NvtxInit(
             .registry_version  = 0,
         };
         Status = nvtx_create_file(g_nvtx_boot, &cfg);
-        if(Status != NVTX_STATUS_SUCCESS)
-            return EFI_OUT_OF_RESOURCES;
     }
-    else if (Status != NVTX_STATUS_SUCCESS)
-    {
-        /* Never overwrite a corrupt or unsupported existing log. Preserve it
-         * for offline diagnostics and fail closed for this logging channel. */
-        return EFI_LOAD_ERROR;
+
+    if (Status != NVTX_STATUS_SUCCESS) {
+        /* Preserve corrupt/unsupported logs. Logging must never prevent boot. */
+        nvtx_destroy(g_nvtx_boot);
+        g_nvtx_boot = NULL;
+        return EFI_DEVICE_ERROR;
     }
 
     return EFI_SUCCESS;

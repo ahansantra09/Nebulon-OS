@@ -815,10 +815,9 @@ efi_main(
 
     /* Initialize NVTX boot log */
     Status = NvtxInit(Root);
-    if(EFI_ERROR(Status))
-    {
-        DBG_PUTS("[NBLD] NvtxInit FAILED\n");
-        return EFI_OUT_OF_RESOURCES;
+    if (EFI_ERROR(Status)) {
+        /* Logging is diagnostic; a damaged log must not block OS startup. */
+        DBG_PUTS("[NBLD] NVTX unavailable; continuing without file logging\n");
     }
 
     /* Initialize trusted key table for signature verification */
