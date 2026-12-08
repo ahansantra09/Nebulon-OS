@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 /*
  * nbkm_keyfile.c - NBKM master key file management, part of
  * boot/key-management/encryption/nbm.

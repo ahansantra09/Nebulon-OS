@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 /*
  * pem.c - Ed25519 PEM key-pair writer shared by the per-format
  * keygens in boot/key-management/security/.
