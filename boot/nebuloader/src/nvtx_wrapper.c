@@ -712,10 +712,10 @@ NvtxInit(
         return EFI_OUT_OF_RESOURCES;
     }
 
-    Status = nvtx_open(g_nvtx_boot, "\EFI\NEBULON\log\Boot.nvtx");
+    Status = nvtx_open(g_nvtx_boot, "\\EFI\\NEBULON\\log\\Boot.nvtx");
     if (Status == NVTX_STATUS_NOT_FOUND) {
         nvtx_builder_config cfg = {
-            .output_path       = "\EFI\NEBULON\log\Boot.nvtx",
+            .output_path       = "\\EFI\\NEBULON\\log\\Boot.nvtx",
             .file_ops          = &uefi_ops,
             .timestamp         = uefi_ts,
             .uuid              = uefi_uuid,
