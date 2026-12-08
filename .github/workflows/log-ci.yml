@@ -1,0 +1,35 @@
+name: Nebulon NVTX Logger CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "log/**"
+      - ".github/workflows/log-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nebulon-log-ci-main
+  cancel-in-progress: true
+
+jobs:
+  nvtx:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build and run strict C17 tests
+        run: |
+          make -C log clean
+          make -C log test
+          make -C log all
+      - name: Verify no generated artifacts are tracked
+        run: |
+          if git ls-files 'log/build/**' | grep -q .; then
+            echo "Generated NVTX build artifacts must not be tracked."
+            exit 1
+          fi

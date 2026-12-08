@@ -1,0 +1,259 @@
+#define _POSIX_C_SOURCE 200809L
+#include "nvtx.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <time.h>
+
+#define CHECK(x) do { if (!(x)) { \
+    fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); \
+    return 1; } } while (0)
+
+static uint64_t test_time(void *ctx)
+{
+    (void)ctx;
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
+        return 0;
+    return (uint64_t)ts.tv_sec * UINT64_C(1000000) +
+           (uint64_t)ts.tv_nsec / UINT64_C(1000);
+}
+
+static void test_uuid(uint8_t out[16], void *ctx)
+{
+    static uint32_t sequence = 1;
+    (void)ctx;
+    memset(out, 0, 16);
+    memcpy(out, &sequence, sizeof(sequence));
+    sequence++;
+}
+
+static int host_open(const char *path, void **handle)
+{
+    FILE *fp = fopen(path, "r+b");
+    if (!fp)
+        fp = fopen(path, "w+b");
+    if (!fp)
+        return -1;
+    *handle = fp;
+    return 0;
+}
+
+static int host_read(void *handle, uint32_t offset, void *buffer, uint32_t size)
+{
+    FILE *fp = (FILE *)handle;
+    return fseek(fp, (long)offset, SEEK_SET) == 0 &&
+           fread(buffer, 1, size, fp) == size ? 0 : -1;
+}
+
+static int host_write(void *handle, uint32_t offset,
+                      const void *buffer, uint32_t size)
+{
+    FILE *fp = (FILE *)handle;
+    return fseek(fp, (long)offset, SEEK_SET) == 0 &&
+           fwrite(buffer, 1, size, fp) == size ? 0 : -1;
+}
+
+static int host_truncate(void *handle, uint32_t size)
+{
+    return fflush((FILE *)handle) == 0 &&
+           ftruncate(fileno((FILE *)handle), (off_t)size) == 0 ? 0 : -1;
+}
+
+static int host_sync(void *handle)
+{
+    FILE *fp = (FILE *)handle;
+    return fflush(fp) == 0 && fsync(fileno(fp)) == 0 ? 0 : -1;
+}
+
+static int host_close(void *handle)
+{
+    return fclose((FILE *)handle) == 0 ? 0 : -1;
+}
+
+static int host_size(void *handle, uint32_t *size)
+{
+    FILE *fp = (FILE *)handle;
+    long old = ftell(fp);
+    if (old < 0 || fseek(fp, 0, SEEK_END) != 0)
+        return -1;
+    long end = ftell(fp);
+    if (fseek(fp, old, SEEK_SET) != 0 || end < 0 ||
+        (unsigned long)end > UINT32_MAX)
+        return -1;
+    *size = (uint32_t)end;
+    return 0;
+}
+
+static const nvtx_file_ops file_ops = {
+    host_open, host_read, host_write, host_truncate,
+    host_sync, host_close, host_size, NULL, NULL
+};
+static const nvtx_timestamp_provider timestamp = { test_time, NULL };
+static const nvtx_uuid_provider uuid_provider = { test_uuid, NULL };
+
+static int create_logger(NVTX_LOGGER **logger, const char *path)
+{
+    if (nvtx_init(logger, &file_ops, timestamp, uuid_provider) != NVTX_STATUS_SUCCESS)
+        return -1;
+    nvtx_builder_config config = {
+        .output_path = path,
+        .file_ops = &file_ops,
+        .timestamp = timestamp,
+        .uuid = uuid_provider,
+        .registry_version = 2,
+        .os_code = "NEBTEST"
+    };
+    return nvtx_create_file(*logger, &config) == NVTX_STATUS_SUCCESS ? 0 : -1;
+}
+
+static int count_records(NVTX_LOGGER *logger)
+{
+    nvtx_cursor_t cursor;
+    struct nvtx_record record;
+    int count = 0;
+    if (nvtx_cursor_init(logger, &cursor) != NVTX_STATUS_SUCCESS)
+        return -1;
+    enum nvtx_status status;
+    while ((status = nvtx_cursor_next(&cursor, &record)) == NVTX_STATUS_SUCCESS)
+        count++;
+    return status == NVTX_STATUS_NOT_FOUND ? count : -1;
+}
+
+static int copy_file(const char *from, const char *to)
+{
+    FILE *in = fopen(from, "rb");
+    FILE *out = fopen(to, "wb");
+    if (!in || !out) {
+        if (in) fclose(in);
+        if (out) fclose(out);
+        return -1;
+    }
+    unsigned char buffer[4096];
+    size_t n;
+    int failed = 0;
+    while ((n = fread(buffer, 1, sizeof(buffer), in)) > 0)
+        if (fwrite(buffer, 1, n, out) != n) { failed = 1; break; }
+    if (ferror(in) || fclose(in) != 0 || fclose(out) != 0)
+        failed = 1;
+    return failed ? -1 : 0;
+}
+
+static int write_event(NVTX_LOGGER *logger, const char *message)
+{
+    return nvtx_write_event(logger, "TEST0001", NVTX_SEVERITY_INFO, 0, 0,
+                            "NBLD", "tests", "nvtx", 7, 0, NULL,
+                            message) == NVTX_STATUS_SUCCESS ? 0 : -1;
+}
+
+int main(void)
+{
+    char directory[] = "/tmp/nvtx-ci-XXXXXX";
+    CHECK(mkdtemp(directory) != NULL);
+    char primary[512], crash[512], multi[512], corrupt[512], bad_header[512];
+    snprintf(primary, sizeof(primary), "%s/primary.nvtx", directory);
+    snprintf(crash, sizeof(crash), "%s/crash.nvtx", directory);
+    snprintf(multi, sizeof(multi), "%s/multi.nvtx", directory);
+    snprintf(corrupt, sizeof(corrupt), "%s/corrupt.nvtx", directory);
+    snprintf(bad_header, sizeof(bad_header), "%s/bad-header.nvtx", directory);
+
+    /* Variable-size records: 64-byte fixed header + message + 8-byte trailer. */
+    NVTX_LOGGER *logger = NULL;
+    CHECK(create_logger(&logger, primary) == 0);
+    CHECK(write_event(logger, "") == 0);
+    CHECK(write_event(logger, "x") == 0);
+    CHECK(write_event(logger, "12345678") == 0);
+    CHECK(write_event(logger, "123456789") == 0);
+    char maximum[NVTX_MAX_MESSAGE_LENGTH + 1];
+    memset(maximum, 'M', NVTX_MAX_MESSAGE_LENGTH);
+    maximum[NVTX_MAX_MESSAGE_LENGTH] = '\0';
+    CHECK(write_event(logger, maximum) == 0);
+    CHECK(nvtx_write_event(logger, "EVENT-CODE-TOO-LONG", 0, 0, 0,
+                           "NBLD", "tests", "invalid", 0, 0, NULL, "bad") ==
+          NVTX_STATUS_INVALID_PARAM);
+    CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);
+    nvtx_destroy(logger);
+
+    FILE *fp = fopen(primary, "rb");
+    CHECK(fp != NULL);
+    CHECK(fseek(fp, NVTX_FILE_HEADER_SIZE + NVTX_CHUNK_HEADER_SIZE + 6,
+                SEEK_SET) == 0);
+    uint16_t sizes[5] = {0};
+    const uint16_t expected[5] = {72, 80, 80, 88, 576};
+    uint32_t offset = NVTX_FILE_HEADER_SIZE + NVTX_CHUNK_HEADER_SIZE;
+    for (unsigned i = 0; i < 5; i++) {
+        CHECK(fseek(fp, (long)(offset + 6), SEEK_SET) == 0);
+        CHECK(fread(&sizes[i], sizeof(sizes[i]), 1, fp) == 1);
+        CHECK(sizes[i] == expected[i]);
+        offset += sizes[i];
+    }
+    CHECK(fclose(fp) == 0);
+
+    CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_open(logger, primary) == NVTX_STATUS_SUCCESS);
+    CHECK(count_records(logger) == 5);
+    nvtx_destroy(logger);
+
+    /* Simulate power loss: leave a dirty file without a footer. */
+    CHECK(create_logger(&logger, crash) == 0);
+    CHECK(write_event(logger, "survives abrupt shutdown") == 0);
+    nvtx_destroy(logger);
+    CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_open(logger, crash) == NVTX_STATUS_SUCCESS);
+    CHECK(count_records(logger) == 1);
+    CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);
+    nvtx_destroy(logger);
+
+    /* Force two fixed-size chunks and ensure traversal reaches the second. */
+    CHECK(create_logger(&logger, multi) == 0);
+    for (unsigned i = 0; i < 120; i++)
+        CHECK(write_event(logger, maximum) == 0);
+    CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);
+    nvtx_destroy(logger);
+    struct stat st;
+    CHECK(stat(multi, &st) == 0);
+    CHECK((uint64_t)st.st_size ==
+          (uint64_t)NVTX_FILE_HEADER_SIZE + 2u * NVTX_CHUNK_SIZE + NVTX_FOOTER_SIZE);
+    CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_open(logger, multi) == NVTX_STATUS_SUCCESS);
+    CHECK(count_records(logger) == 120);
+    nvtx_destroy(logger);
+
+    /* A damaged chunk is rejected; later independent chunks remain readable. */
+    CHECK(copy_file(multi, corrupt) == 0);
+    fp = fopen(corrupt, "r+b");
+    CHECK(fp != NULL);
+    CHECK(fseek(fp, NVTX_FILE_HEADER_SIZE + NVTX_CHUNK_HEADER_SIZE + 64, SEEK_SET) == 0);
+    int byte = fgetc(fp);
+    CHECK(byte != EOF);
+    CHECK(fseek(fp, -1, SEEK_CUR) == 0);
+    CHECK(fputc(byte ^ 0x40, fp) != EOF);
+    CHECK(fclose(fp) == 0);
+    CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_open(logger, corrupt) == NVTX_STATUS_SUCCESS);
+    CHECK(count_records(logger) == 8);
+    nvtx_destroy(logger);
+
+    CHECK(copy_file(multi, bad_header) == 0);
+    fp = fopen(bad_header, "r+b");
+    CHECK(fp != NULL);
+    CHECK(fseek(fp, 0x70, SEEK_SET) == 0);
+    byte = fgetc(fp);
+    CHECK(byte != EOF);
+    CHECK(fseek(fp, -1, SEEK_CUR) == 0);
+    CHECK(fputc(byte ^ 1, fp) != EOF);
+    CHECK(fclose(fp) == 0);
+    CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_open(logger, bad_header) == NVTX_STATUS_CORRUPTED);
+    nvtx_destroy(logger);
+
+    unlink(primary); unlink(crash); unlink(multi); unlink(corrupt); unlink(bad_header);
+    rmdir(directory);
+    puts("NVTX tests passed: sizing, reopen, crash recovery, multi-chunk, CRC tamper, header tamper");
+    return 0;
+}
