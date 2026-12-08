@@ -25,7 +25,7 @@ dirs:
 $(OBJ): src/nvtx.c include/nvtx.h include/nvtx_format.h | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(CRYPTO_LIB):
+$(CRYPTO_LIB): ../crypto/Makefile ../crypto/encryption/src/hkdf.c ../crypto/encryption/include/hkdf.h ../crypto/verification/src/sha256.c
 	$(MAKE) -C ../crypto all
 
 $(LIB): $(OBJ) | $(CRYPTO_LIB) dirs
@@ -38,7 +38,7 @@ $(BIN_DIR)/nvtx_builder: tools/nvtx_builder.c $(LIB) | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx $(CRYPTO_LIB) -o $@
 
 $(BIN_DIR)/nvtx_extractor: tools/nvtx_extractor.c $(LIB) | dirs
-	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx $(CRYPTO_LIB) -o $@
 
 $(BIN_DIR)/nvtxcodes: tools/nvtxcodes.c | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -o $@

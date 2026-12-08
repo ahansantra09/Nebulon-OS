@@ -172,6 +172,13 @@ static int test_hmac_sha256(void) {
     if (!from_hex(expected_hex, expected, sizeof(expected))) return 0;
     hmac_sha256(key, sizeof(key), message, sizeof(message) - 1, digest);
     if (memcmp(digest, expected, sizeof(digest)) != 0) return 0;
+    HMAC_SHA256_CTX streaming;
+    uint8_t streaming_digest[32];
+    hmac_sha256_init(&streaming, key, sizeof(key));
+    hmac_sha256_update(&streaming, message, 2);
+    hmac_sha256_update(&streaming, message + 2, sizeof(message) - 3);
+    hmac_sha256_final(&streaming, streaming_digest);
+    if (memcmp(streaming_digest, expected, sizeof(streaming_digest)) != 0) return 0;
     /* Exercise the long-key path (RFC 4231 test case 6). */
     {
         uint8_t long_key[131];

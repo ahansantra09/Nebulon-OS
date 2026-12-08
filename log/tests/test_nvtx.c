@@ -453,11 +453,25 @@ int main(void)
         CHECK(copy_file(auth_path, auth_tamper) == 0);
         fp = fopen(auth_tamper, "r+b");
         CHECK(fp != NULL);
+        struct nvtx_chunk_header tampered_chunk;
+        CHECK(fseek(fp, NVTX_FILE_HEADER_SIZE, SEEK_SET) == 0);
+        CHECK(fread(&tampered_chunk, sizeof(tampered_chunk), 1, fp) == 1);
         CHECK(fseek(fp, NVTX_FILE_HEADER_SIZE + NVTX_CHUNK_HEADER_SIZE + 64, SEEK_SET) == 0);
         byte = fgetc(fp);
         CHECK(byte != EOF);
         CHECK(fseek(fp, -1, SEEK_CUR) == 0);
         CHECK(fputc(byte ^ 0x20, fp) != EOF);
+        uint8_t chunk_data[NVTX_CHUNK_DATA_SIZE];
+        CHECK(fseek(fp, NVTX_FILE_HEADER_SIZE + NVTX_CHUNK_HEADER_SIZE, SEEK_SET) == 0);
+        CHECK(fread(chunk_data, 1, tampered_chunk.records_data_size, fp) ==
+              tampered_chunk.records_data_size);
+        tampered_chunk.records_crc32 = nvtx_field_checksum(
+            chunk_data, tampered_chunk.records_data_size);
+        tampered_chunk.header_crc32 = 0;
+        tampered_chunk.header_crc32 = nvtx_field_checksum(
+            &tampered_chunk, sizeof(tampered_chunk));
+        CHECK(fseek(fp, NVTX_FILE_HEADER_SIZE, SEEK_SET) == 0);
+        CHECK(fwrite(&tampered_chunk, sizeof(tampered_chunk), 1, fp) == 1);
         CHECK(fclose(fp) == 0);
         CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
         CHECK(nvtx_set_integrity_key(logger, integrity_key) == NVTX_STATUS_SUCCESS);
@@ -467,11 +481,15 @@ int main(void)
         CHECK(copy_file(auth_path, auth_wrong_key) == 0);
         fp = fopen(auth_wrong_key, "r+b");
         CHECK(fp != NULL);
-        CHECK(fseek(fp, 0x00A4, SEEK_SET) == 0);
-        byte = fgetc(fp);
-        CHECK(byte != EOF);
-        CHECK(fseek(fp, -1, SEEK_CUR) == 0);
-        CHECK(fputc(byte ^ 1, fp) != EOF);
+        struct nvtx_file_header tampered_header;
+        CHECK(fseek(fp, 0, SEEK_SET) == 0);
+        CHECK(fread(&tampered_header, sizeof(tampered_header), 1, fp) == 1);
+        tampered_header.auth_header_mac[0] ^= 1;
+        tampered_header.header_checksum = 0;
+        tampered_header.header_checksum = nvtx_field_checksum(
+            &tampered_header, sizeof(tampered_header));
+        CHECK(fseek(fp, 0, SEEK_SET) == 0);
+        CHECK(fwrite(&tampered_header, sizeof(tampered_header), 1, fp) == 1);
         CHECK(fclose(fp) == 0);
         CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
         CHECK(nvtx_set_integrity_key(logger, integrity_key) == NVTX_STATUS_SUCCESS);
