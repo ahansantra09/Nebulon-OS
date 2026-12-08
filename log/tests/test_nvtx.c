@@ -446,7 +446,10 @@ int main(void)
 
         CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
         CHECK(nvtx_set_integrity_key(logger, integrity_key) == NVTX_STATUS_SUCCESS);
-        CHECK(nvtx_open(logger, auth_path) == NVTX_STATUS_SUCCESS);
+        enum nvtx_status auth_open_status = nvtx_open(logger, auth_path);
+        if (auth_open_status != NVTX_STATUS_SUCCESS)
+            fprintf(stderr, "authenticated NVTX reopen status=%d\\n", auth_open_status);
+        CHECK(auth_open_status == NVTX_STATUS_SUCCESS);
         CHECK(count_records(logger) == 120);
         nvtx_destroy(logger);
 
