@@ -54,4 +54,4 @@ BOOT0023,SECU,2,1,9,nbm_verify,Critical: NBM untrusted key,NBM signed with key n
 BOOT0024,SECU,2,1,10,nbt_verify,Critical: NBT version rollback,NBT security version below minimum,2.0,
 BOOT0025,SECU,2,1,11,ncfg_verify,Critical: NCFG version rollback,NCFG security version below minimum,2.0,
 BOOT0026,SECU,2,1,12,nbm_verify,Critical: NBM version rollback,NBM security version below minimum,2.0,
-BOOT0027,NBLD,1,0,0,log_clear,Log cleared,Event log was reset/cleared by operator,2.0,
+BOOT0028,NBLD,1,0,0,log_clear,Log cleared,Event log was reset/cleared by operator,2.0,

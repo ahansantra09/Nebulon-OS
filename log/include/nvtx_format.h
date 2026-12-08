@@ -9,7 +9,7 @@
  *     [ChunkHeader 512B] [Records...] [FreeSpace / FreeRecord]
  *
  *   Record layout (variable-length):
- *     [Header 63B] [Message 0..500B] [CRC32 4B] [Commit 4B] [Padding to 8B]
+ *     [Header 64B] [Message 0..500B] [CRC32 4B] [Commit 4B] [Padding to 8B]
  *     Total on-disk: 72B (empty msg) .. 576B (500-char msg)
  *     Note: CRC32 + commit_marker are packed into message buffer at
  *     offsets msg_len..msg_len+7 (within the 500-byte message field).
@@ -72,7 +72,7 @@
 
 /* Variable-length record size constants */
 #define NVTX_MAX_MESSAGE_LENGTH    500               /* max message payload */
-#define NVTX_RECORD_HEADER_SIZE    63                /* fixed fields before message (magic..flags) */
+#define NVTX_RECORD_HEADER_SIZE    64                /* packed fixed record header (0x40 bytes) */
 #define NVTX_RECORD_FOOTER_SIZE    8                 /* CRC32 + commit_marker (packed into message buf) */
 
 /* Record sizes: min (empty msg) and max (500-char msg), both 8-byte aligned */
@@ -234,7 +234,7 @@ NVTX_STATIC_ASSERT_SIZE(struct nvtx_chunk_header, 512);
  *  Record - variable-length, up to 576 bytes on-disk (v4)
  *
  *  On-disk layout:
- *    [Header 63B] [Message 0..500B] [CRC32 4B] [Commit 4B] [Padding to 8B]
+ *    [Header 64B] [Message 0..500B] [CRC32 4B] [Commit 4B] [Padding to 8B]
  *
  *  On disk, CRC32 + commit_marker are packed into message[msg_len..msg_len+7].
  *  The in-memory struct uses separate record_checksum/commit_marker fields.
@@ -267,7 +267,7 @@ NVTX_STATIC_ASSERT_SIZE(struct nvtx_chunk_header, 512);
  *  0x0040 char[500]   message          variable-length (0..500 bytes)
  *  0x0234 uint32_t    record_checksum  CRC32 of everything before this
  *  0x0238 char[4]     commit_marker    "NvDn"
- *  Total on-disk: ALIGN_UP(63 + message_length + 8, 8) bytes
+ *  Total on-disk: ALIGN_UP(64 + message_length + 8, 8) bytes
  * ================================================================ */
 
 struct nvtx_record {

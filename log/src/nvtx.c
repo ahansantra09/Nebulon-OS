@@ -159,14 +159,15 @@ static uint8_t nvtx_string_pool_intern(struct nvtx_file_header *header, const ch
         offset++;
         if (offset + len > NVTX_STRING_POOL_MAX_SIZE)
             break;
-        if ((uint8_t)strlen(str) == len && memcmp(pool + offset, str, len) == 0)
+        if (strlen(str) == (size_t)len && memcmp(pool + offset, str, len) == 0)
             return (uint8_t)(i + 1);
         offset += len;
     }
 
-    uint8_t str_len = (uint8_t)strlen(str);
-    if (str_len > NVTX_STRING_MAX_LEN)
-        str_len = NVTX_STRING_MAX_LEN;
+    size_t input_len = strlen(str);
+    if (input_len > NVTX_STRING_MAX_LEN || count >= UINT8_MAX)
+        return 0;
+    uint8_t str_len = (uint8_t)input_len;
 
     uint32_t end = 4;
     for (uint16_t i = 0; i < count; i++) {
@@ -275,6 +276,7 @@ static void nvtx_default_init_footer(struct nvtx_file_footer *ftr,
     memset(ftr, 0, sizeof(*ftr));
     memcpy(ftr->magic, NVTX_FOOTER_MAGIC, 4);
     ftr->footer_size = (uint32_t)NVTX_FOOTER_SIZE;
+    memcpy(ftr->commit_marker, NVTX_FOOTER_MAGIC, 4);
     if (file_uuid)
         memcpy(ftr->file_uuid, file_uuid, 16);
 }
@@ -388,8 +390,8 @@ static enum nvtx_status nvtx_flush_current_chunk(NVTX_LOGGER *logger)
                            ch, sizeof(*ch)) != 0)
         return NVTX_STATUS_IO_ERROR;
 
-    if (logger->ops->sync)
-        logger->ops->sync(logger->file_handle);
+    if (logger->ops->sync && logger->ops->sync(logger->file_handle) != 0)
+        return NVTX_STATUS_IO_ERROR;
 
     return NVTX_STATUS_SUCCESS;
 }
@@ -576,8 +578,14 @@ enum nvtx_status nvtx_open(
     logger->is_open      = 1;
 
     uint32_t file_size = 0;
-    if (logger->ops->get_size)
-        logger->ops->get_size(handle, &file_size);
+    if (!logger->ops->get_size ||
+        logger->ops->get_size(handle, &file_size) != 0) {
+        if (logger->ops->close)
+            (void)logger->ops->close(handle);
+        logger->file_handle = NULL;
+        logger->is_open = 0;
+        return NVTX_STATUS_IO_ERROR;
+    }
 
     if (file_size < NVTX_FILE_HEADER_SIZE) {
         if (logger->ops->close)
@@ -589,28 +597,27 @@ enum nvtx_status nvtx_open(
 
     if (logger->ops->read(handle, 0, &logger->header, sizeof(logger->header)) != 0)
         return NVTX_STATUS_IO_ERROR;
-    if (memcmp(logger->header.magic, NVTX_FILE_MAGIC, 4) != 0) {
+    if (nvtx_validate_header(&logger->header, file_size) != NVTX_STATUS_SUCCESS) {
         if (logger->ops->close)
-            logger->ops->close(handle);
+            (void)logger->ops->close(handle);
         logger->file_handle = NULL;
-        logger->is_open     = 0;
+        logger->is_open = 0;
         return NVTX_STATUS_CORRUPTED;
     }
 
     logger->record_count  = logger->header.total_record_count;
     logger->next_sequence = (uint32_t)logger->header.global_sequence + 1;
 
-    if ((logger->header.flags & 0x0001) &&
-        logger->ops->truncate &&
-        file_size >= NVTX_FOOTER_SIZE + NVTX_FILE_HEADER_SIZE) {
-        uint32_t data_end = file_size - NVTX_FOOTER_SIZE;
-        logger->ops->truncate(handle, data_end);
-        logger->file_size = data_end;
-    } else if (file_size >= NVTX_FOOTER_SIZE + NVTX_FILE_HEADER_SIZE &&
-               logger->header.file_size == file_size) {
-        logger->file_size = file_size - NVTX_FOOTER_SIZE;
-    } else {
-        logger->file_size = file_size;
+    /* A footer is excluded only after its commit marker, checksum and
+     * file identity validate. Never drop bytes merely because the header is dirty. */
+    logger->file_size = file_size;
+    if (file_size >= NVTX_FILE_HEADER_SIZE + NVTX_FOOTER_SIZE) {
+        struct nvtx_file_footer disk_footer;
+        if (logger->ops->read(handle, file_size - NVTX_FOOTER_SIZE,
+                              &disk_footer, sizeof(disk_footer)) == 0 &&
+            nvtx_validate_footer(&disk_footer, file_size) == NVTX_STATUS_SUCCESS &&
+            memcmp(disk_footer.file_uuid, logger->header.log_uuid, 16) == 0)
+            logger->file_size = file_size - NVTX_FOOTER_SIZE;
     }
 
     if (logger->header.chunk_count > 0 && logger->header.last_chunk_offset > 0) {
@@ -718,7 +725,14 @@ enum nvtx_status nvtx_validate_header(
     if (header->header_size != NVTX_FILE_HEADER_SIZE)
         return NVTX_STATUS_CORRUPTED;
 
-    if (file_size > 0 && header->file_size > file_size)
+    if (header->architecture != NVTX_ARCH_X86_64 ||
+        header->endianness != NVTX_ENDIAN_LITTLE ||
+        header->record_version != NVTX_RECORD_VERSION ||
+        header->reserved_h0 != 0)
+        return NVTX_STATUS_CORRUPTED;
+
+    if (header->file_size < NVTX_FILE_HEADER_SIZE ||
+        (file_size > 0 && header->file_size > file_size))
         return NVTX_STATUS_CORRUPTED;
 
     uint32_t computed = nvtx_compute_header_checksum(header);
@@ -740,6 +754,9 @@ enum nvtx_status nvtx_validate_footer(
         return NVTX_STATUS_CORRUPTED;
 
     if (footer->footer_size != NVTX_FOOTER_SIZE)
+        return NVTX_STATUS_CORRUPTED;
+
+    if (memcmp(footer->commit_marker, NVTX_FOOTER_MAGIC, 4) != 0)
         return NVTX_STATUS_CORRUPTED;
 
     uint32_t computed = nvtx_compute_footer_checksum(footer);
@@ -773,6 +790,9 @@ enum nvtx_status nvtx_validate_record(
         return NVTX_STATUS_CORRUPTED;
 
     if (record->message_length > NVTX_MAX_MESSAGE_LENGTH)
+        return NVTX_STATUS_CORRUPTED;
+
+    if (record->record_size != nvtx_record_disk_size(record->message_length))
         return NVTX_STATUS_CORRUPTED;
 
     if (record->severity > NVTX_SEVERITY_CRITICAL)
@@ -1069,8 +1089,8 @@ enum nvtx_status nvtx_write_event(
     logger->current_chunk.record_count++;
     logger->current_chunk.last_record_id = rec.sequence;
 
-    if (logger->ops->sync)
-        logger->ops->sync(logger->file_handle);
+    if (logger->ops->sync && logger->ops->sync(logger->file_handle) != 0)
+        return NVTX_STATUS_IO_ERROR;
 
     return NVTX_STATUS_SUCCESS;
 }
@@ -1131,12 +1151,14 @@ enum nvtx_status nvtx_finalize(NVTX_LOGGER *logger)
     if (st != NVTX_STATUS_SUCCESS)
         return st;
 
-    if (logger->ops->sync)
-        logger->ops->sync(logger->file_handle);
+    if (logger->ops->sync && logger->ops->sync(logger->file_handle) != 0)
+        return NVTX_STATUS_IO_ERROR;
 
-    if (logger->owns_handle && logger->ops->close)
-        logger->ops->close(logger->file_handle);
+    if (logger->owns_handle && logger->ops->close &&
+        logger->ops->close(logger->file_handle) != 0)
+        return NVTX_STATUS_IO_ERROR;
 
+    logger->file_handle = NULL;
     logger->is_open = 0;
     return NVTX_STATUS_SUCCESS;
 }
@@ -1565,7 +1587,7 @@ enum nvtx_status nvtx_reset(
     if (!logger->is_open)
         return NVTX_STATUS_ERROR;
 
-    nvtx_write_event(logger, "BOOT0027", NVTX_SEVERITY_WARN, 0, 0,
+    nvtx_write_event(logger, "BOOT0028", NVTX_SEVERITY_WARN, 0, 0,
                      "NBLD", "boot", "log_clear", 0, 0, NULL,
                      "Event log was reset/cleared by operator");
 
