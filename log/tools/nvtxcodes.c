@@ -668,7 +668,8 @@ static int cmd_stats(const char *path)
             }
         }
         if (!found && comp_count < 64) {
-            strncpy(comp_stats[comp_count].comp, f.rows[i].component, sizeof(comp_stats[comp_count].comp) - 1);
+            memcpy(comp_stats[comp_count].comp, f.rows[i].component,
+                   sizeof(comp_stats[comp_count].comp) - 1);
             comp_stats[comp_count].comp[sizeof(comp_stats[comp_count].comp) - 1] = '\0';
             comp_stats[comp_count].count = 1;
             comp_count++;
