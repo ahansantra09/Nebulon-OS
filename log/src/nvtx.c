@@ -524,7 +524,8 @@ enum nvtx_status nvtx_init(
     nvtx_timestamp_provider timestamp,
     nvtx_uuid_provider uuid)
 {
-    if (!out_logger || !ops)
+    if (!out_logger || !ops || !ops->open || !ops->read || !ops->write ||
+        !ops->truncate || !ops->sync || !ops->close || !ops->get_size)
         return NVTX_STATUS_INVALID_PARAM;
 
     NVTX_LOGGER *l = (NVTX_LOGGER *)calloc(1, sizeof(NVTX_LOGGER));
@@ -594,7 +595,7 @@ enum nvtx_status nvtx_open(
     NVTX_LOGGER *logger,
     const char *path)
 {
-    if (!logger || !path)
+    if (!logger || !path || strlen(path) >= sizeof(logger->file_path))
         return NVTX_STATUS_INVALID_PARAM;
     if (logger->is_open)
         return NVTX_STATUS_ERROR;
@@ -620,7 +621,8 @@ enum nvtx_status nvtx_open(
         return NVTX_STATUS_IO_ERROR;
     }
 
-    if (file_size < NVTX_FILE_HEADER_SIZE) {
+    if (file_size < NVTX_FILE_HEADER_SIZE ||
+        file_size > NVTX_MAX_FILE_SIZE + NVTX_FOOTER_SIZE) {
         if (logger->ops->close)
             logger->ops->close(handle);
         logger->file_handle = NULL;
@@ -724,8 +726,11 @@ enum nvtx_status nvtx_create_file(
     const nvtx_builder_config *config)
 {
     if (!logger || !config || !config->file_ops ||
-        !config->file_ops->open || !config->file_ops->write ||
-        !config->output_path)
+        !config->file_ops->open || !config->file_ops->read ||
+        !config->file_ops->write || !config->file_ops->truncate ||
+        !config->file_ops->sync || !config->file_ops->close ||
+        !config->file_ops->get_size || !config->output_path ||
+        strlen(config->output_path) >= sizeof(logger->file_path))
         return NVTX_STATUS_INVALID_PARAM;
 
     void *handle = NULL;
@@ -817,7 +822,8 @@ enum nvtx_status nvtx_validate_header(
     if (header->architecture != NVTX_ARCH_X86_64 ||
         header->endianness != NVTX_ENDIAN_LITTLE ||
         header->record_version != NVTX_RECORD_VERSION ||
-        header->reserved_h0 != 0)
+        header->reserved_h0 != 0 ||
+        (header->flags & (uint16_t)~0x0001u) != 0)
         return NVTX_STATUS_CORRUPTED;
 
     if (header->file_size < NVTX_FILE_HEADER_SIZE ||
@@ -884,7 +890,8 @@ enum nvtx_status nvtx_validate_record(
     if (record->record_size != nvtx_record_disk_size(record->message_length))
         return NVTX_STATUS_CORRUPTED;
 
-    if (record->severity > NVTX_SEVERITY_CRITICAL)
+    if (record->severity > NVTX_SEVERITY_CRITICAL ||
+        record->reserved0 != 0 || record->reserved1 != 0 || record->flags != 0)
         return NVTX_STATUS_CORRUPTED;
 
     if (record->failure > 1)
@@ -1105,6 +1112,11 @@ enum nvtx_status nvtx_write_event(
     if (event_code_length == 0 || event_code_length > 8)
         return NVTX_STATUS_INVALID_PARAM;
     if (severity > NVTX_SEVERITY_CRITICAL)
+        return NVTX_STATUS_INVALID_PARAM;
+    if (failure > 1)
+        return NVTX_STATUS_INVALID_PARAM;
+    if (strlen(component) > 7 || strlen(source) > 7 ||
+        (task && strlen(task) > 15))
         return NVTX_STATUS_INVALID_PARAM;
     if (failure > 1)
         return NVTX_STATUS_INVALID_PARAM;
