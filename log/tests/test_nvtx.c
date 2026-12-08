@@ -161,7 +161,7 @@ int main(void)
     char directory[] = "/tmp/nvtx-ci-XXXXXX";
     CHECK(mkdtemp(directory) != NULL);
     char primary[512], crash[512], crash_header[512], multi[512], corrupt[512], bad_header[512];
-    char reset_path[512], rotate_path[512], backup_path[512], backup_dir[512];
+    char reset_path[512], rotate_path[512], backup_dir[512];
     snprintf(primary, sizeof(primary), "%s/primary.nvtx", directory);
     snprintf(crash, sizeof(crash), "%s/crash.nvtx", directory);
     snprintf(crash_header, sizeof(crash_header), "%s/crash-header.nvtx", directory);
@@ -311,7 +311,7 @@ int main(void)
     DIR *backup_listing = opendir(backup_dir);
     CHECK(backup_listing != NULL);
     struct dirent *backup_entry;
-    char backup_file[512] = {0};
+    char backup_file[1024] = {0};
     while ((backup_entry = readdir(backup_listing)) != NULL) {
         size_t n = strlen(backup_entry->d_name);
         if (n > 5 && strcmp(backup_entry->d_name + n - 5, ".nvtx") == 0) {
