@@ -43,10 +43,24 @@ $(TEST): tests/test_nvtx.c $(LIB) | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx -o $@
 
 tools: $(TOOLS)
-test: $(TEST) $(BIN_DIR)/nvtxcodes
+test: $(TEST) $(BIN_DIR)/nvtxcodes $(BIN_DIR)/nvtx_builder $(BIN_DIR)/nvtx_extractor $(BIN_DIR)/nvtxdump
 	$(TEST)
 	$(BIN_DIR)/nvtxcodes validate event-codes.csv
 	$(BIN_DIR)/nvtxcodes check-duplicates event-codes.csv
+	@tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; \
+	  printf 'NVTX' > "$tmp/corrupt.nvtx"; \
+	  before=$(sha256sum "$tmp/corrupt.nvtx"); \
+	  if $(BIN_DIR)/nvtx_builder -o "$tmp/corrupt.nvtx" -e BOOT0001 -m test >/dev/null 2>&1; then \
+	    echo "builder unexpectedly accepted a corrupt log"; exit 1; \
+	  fi; \
+	  after=$(sha256sum "$tmp/corrupt.nvtx"); \
+	  test "$before" = "$after"; \
+	  printf 'preserve-me' > "$tmp/output.csv"; \
+	  if $(BIN_DIR)/nvtx_extractor "$tmp/corrupt.nvtx" "$tmp/output.csv" >/dev/null 2>&1; then \
+	    echo "extractor unexpectedly accepted a corrupt log"; exit 1; \
+	  fi; \
+	  test "$(cat "$tmp/output.csv")" = "preserve-me"; \
+	  echo "NVTX tool safety tests passed"
 
 list:
 	@printf '%s\n' 'NVTX source:' src/nvtx.c 'Headers:' include/nvtx.h include/nvtx_format.h 'Tools:' $(TOOLS) 'Tests:' tests/test_nvtx.c
