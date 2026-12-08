@@ -323,16 +323,6 @@ static uint32_t nvtx_compute_chunk_header_checksum(const struct nvtx_chunk_heade
     return nvtx_field_checksum(&tmp, sizeof(tmp));
 }
 
-static uint32_t nvtx_compute_chunk_data_checksum(const struct nvtx_chunk_header *ch,
-                                                  const void *records_data,
-                                                  uint32_t data_size)
-{
-    (void)ch;
-    if (data_size == 0)
-        return 0;
-    return nvtx_field_checksum(records_data, data_size);
-}
-
 static uint16_t nvtx_record_disk_size(uint16_t message_length)
 {
     uint32_t raw = NVTX_RECORD_HEADER_SIZE + message_length + NVTX_RECORD_FOOTER_SIZE;
@@ -356,7 +346,7 @@ static void nvtx_pack_record_footer(struct nvtx_record *rec)
 void nvtx_record_unpack_footer(struct nvtx_record *rec)
 {
     uint16_t msg_len = rec->message_length;
-    if (msg_len + 8 <= sizeof(rec->message)) {
+    if ((size_t)msg_len + 8u <= sizeof(rec->message)) {
         memcpy(&rec->record_checksum, rec->message + msg_len, sizeof(rec->record_checksum));
         memcpy(rec->commit_marker, rec->message + msg_len + 4, 4);
     }
@@ -1641,9 +1631,6 @@ enum nvtx_status nvtx_reset(
                             "NBLD", "boot", "log_clear", 0, 0, NULL,
                             "Event log was reset/cleared by operator");
 }
-
-/* ================================================================
- *  Statistics
 
 /* ================================================================
  *  Statistics (chunk-aware, variable-length)
