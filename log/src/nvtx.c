@@ -648,7 +648,8 @@ enum nvtx_status nvtx_open(
             return NVTX_STATUS_CORRUPTED;
         }
         logger->current_chunk.flags |= 0x0001;
-    } else if (logger->header.last_chunk_offset != 0 ||
+    } else if ((logger->header.last_chunk_offset != 0 &&
+                logger->header.last_chunk_offset != NVTX_FILE_HEADER_SIZE) ||
                logger->file_size != NVTX_FILE_HEADER_SIZE) {
         if (logger->ops->close)
             (void)logger->ops->close(handle);
@@ -664,7 +665,9 @@ enum nvtx_status nvtx_create_file(
     NVTX_LOGGER *logger,
     const nvtx_builder_config *config)
 {
-    if (!logger || !config)
+    if (!logger || !config || !config->file_ops ||
+        !config->file_ops->open || !config->file_ops->write ||
+        !config->output_path)
         return NVTX_STATUS_INVALID_PARAM;
 
     void *handle = NULL;
