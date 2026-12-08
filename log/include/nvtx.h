@@ -161,6 +161,9 @@ enum nvtx_status nvtx_init(
 );
 
 void nvtx_destroy(NVTX_LOGGER *logger);
+/* Release a logger after a failed open. nvtx_open closes its file handle
+ * on every failure path; this avoids retrying a stale firmware handle. */
+void nvtx_discard(NVTX_LOGGER *logger);
 
 /* ================================================================
  *  Lifecycle

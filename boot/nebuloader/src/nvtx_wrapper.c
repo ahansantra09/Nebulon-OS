@@ -720,9 +720,9 @@ NvtxInit(
 
     if (Status != NVTX_STATUS_SUCCESS) {
         /* Preserve corrupt/unsupported logs. Logging must never prevent boot. */
-        DBG_PUTS("[NVTX] destroy failed logger begin\\n");
-        nvtx_destroy(g_nvtx_boot);
-        DBG_PUTS("[NVTX] destroy failed logger returned\\n");
+        DBG_PUTS("[NVTX] discard failed logger begin\\n");
+        nvtx_discard(g_nvtx_boot);
+        DBG_PUTS("[NVTX] discard failed logger returned\\n");
         g_nvtx_boot = NULL;
         return EFI_DEVICE_ERROR;
     }

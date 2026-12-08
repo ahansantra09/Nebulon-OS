@@ -467,6 +467,18 @@ static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
     return 1;
 }
 
+void nvtx_discard(NVTX_LOGGER *logger)
+{
+    if (!logger)
+        return;
+    /* nvtx_open closes and clears its handle before returning any failure.
+     * Do not re-enter a firmware file callback while unwinding that failure. */
+    logger->is_open = 0;
+    logger->owns_handle = 0;
+    logger->file_handle = NULL;
+    free(logger);
+}
+
 void nvtx_destroy(NVTX_LOGGER *logger)
 {
     if (!logger)
