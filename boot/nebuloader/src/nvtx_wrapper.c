@@ -517,6 +517,10 @@ static int uefi_file_get_size(void *handle, uint32_t *out_size)
     EFI_STATUS st = uefi_call_wrapper(ctx->handle->GetInfo, 4,
         ctx->handle, &FileInfoGuid, &InfoSize, info);
     if(EFI_ERROR(st)) { FreePool(info); return -1; }
+    if (info->FileSize > UINT32_MAX) {
+        FreePool(info);
+        return -1;
+    }
     *out_size = (uint32_t)info->FileSize;
     FreePool(info);
     return 0;

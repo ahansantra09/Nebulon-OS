@@ -1436,30 +1436,49 @@ enum nvtx_status nvtx_rotate_backup(
         return st;
 
     if (max_backups && logger->ops->list_dir && logger->ops->delete_file) {
-        uint32_t limit = max_backups >= 255 ? 256 : max_backups + 1;
+        const uint32_t limit = 256;
         char (*names)[256] = (char (*)[256])calloc(limit, 256);
-        if (!names) return NVTX_STATUS_ERROR;
-        uint32_t count = 0;
-        if (logger->ops->list_dir(backup_dir, ".nvtx", names, limit, &count) != 0) {
-            free(names);
-            return NVTX_STATUS_IO_ERROR;
-        }
-        while (count > max_backups) {
-            uint32_t oldest = 0;
-            for (uint32_t i = 1; i < count; i++)
-                if (strcmp(names[i], names[oldest]) < 0) oldest = i;
-            char old_path[512];
-            int n = snprintf(old_path, sizeof(old_path), "%s/%s",
-                             backup_dir, names[oldest]);
-            if (n < 0 || (size_t)n >= sizeof(old_path) ||
-                logger->ops->delete_file(old_path) != 0) {
+        if (!names)
+            return NVTX_STATUS_ERROR;
+
+        /* Re-enumerate while the directory is full: a bounded listing may
+         * represent only the oldest 256 files, not the entire archive. */
+        for (;;) {
+            uint32_t count = 0;
+            if (logger->ops->list_dir(backup_dir, ".nvtx", names,
+                                      limit, &count) != 0) {
                 free(names);
                 return NVTX_STATUS_IO_ERROR;
             }
-            if (oldest + 1 < count)
-                memmove(names[oldest], names[oldest + 1],
-                        (count - oldest - 1) * 256);
-            count--;
+            if (count <= max_backups)
+                break;
+
+            for (uint32_t i = 0; i < count; i++) {
+                uint32_t oldest = i;
+                for (uint32_t j = i + 1; j < count; j++)
+                    if (strcmp(names[j], names[oldest]) < 0)
+                        oldest = j;
+                if (oldest != i) {
+                    char tmp[256];
+                    memcpy(tmp, names[i], sizeof(tmp));
+                    memcpy(names[i], names[oldest], sizeof(tmp));
+                    memcpy(names[oldest], tmp, sizeof(tmp));
+                }
+            }
+
+            uint32_t remove_count = count - max_backups;
+            for (uint32_t i = 0; i < remove_count; i++) {
+                char old_path[512];
+                int n = snprintf(old_path, sizeof(old_path), "%s/%s",
+                                 backup_dir, names[i]);
+                if (n < 0 || (size_t)n >= sizeof(old_path) ||
+                    logger->ops->delete_file(old_path) != 0) {
+                    free(names);
+                    return NVTX_STATUS_IO_ERROR;
+                }
+            }
+            if (count < limit)
+                break;
         }
         free(names);
     }
