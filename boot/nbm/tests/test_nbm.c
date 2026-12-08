@@ -939,7 +939,7 @@ test_encryption_lib_roundtrip(const char *Tmp)
     printf("\nENCRYPTION LIB: AES-256-GCM round-trip with repo key\n");
 
     snprintf(plain,  sizeof(plain),  "%s/lib-plain.nbm",     Tmp);
-    snprintf(cipher, sizeof(cipher), "%s/lib-plain.nbm", Tmp);
+    snprintf(cipher, sizeof(cipher), "%s/lib-encrypted.nbm", Tmp);
     snprintf(back,   sizeof(back),   "%s/lib-back.nbm",      Tmp);
 
     for(size_t i = 0; i < sizeof(junk); i++)
@@ -1019,7 +1019,7 @@ test_tools(void)
     snprintf(wrong_priv,   sizeof(wrong_priv),   "%s/wrong.priv.pem", tmp);
     snprintf(wrong_pub,    sizeof(wrong_pub),    "%s/wrong.pub.pem", tmp);
     snprintf(wrong_signed, sizeof(wrong_signed), "%s/wrongkey.nbm",  tmp);
-    snprintf(cipher,       sizeof(cipher),       "%s/signed.nbm", tmp);
+    snprintf(cipher,       sizeof(cipher),       "%s/signed-encrypted.nbm", tmp);
     snprintf(cipher_copy,  sizeof(cipher_copy),  "%s/tampered.nbm", tmp);
     snprintf(roundtrip,    sizeof(roundtrip),    "%s/roundtrip.nbm", tmp);
     snprintf(master_base,  sizeof(master_base),  "%s/master",        tmp);
