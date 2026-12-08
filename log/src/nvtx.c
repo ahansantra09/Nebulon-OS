@@ -1106,10 +1106,19 @@ enum nvtx_status nvtx_write_event(
         memcpy(rec.event_code, event_code, copy_len);
     }
 
+    /* String-pool exhaustion must never silently erase event metadata.
+     * Roll back all partial interning so a rejected event changes no state. */
+    struct nvtx_file_header header_before_intern = logger->header;
     rec.component_idx = nvtx_string_pool_intern(&logger->header, component);
-    rec.source_idx    = nvtx_string_pool_intern(&logger->header, source);
-    rec.task_idx      = nvtx_string_pool_intern(&logger->header, task);
-    rec.reserved1     = 0;
+    rec.source_idx = nvtx_string_pool_intern(&logger->header, source);
+    rec.task_idx = nvtx_string_pool_intern(&logger->header, task);
+    if ((component[0] && rec.component_idx == 0) ||
+        (source[0] && rec.source_idx == 0) ||
+        (task && task[0] && rec.task_idx == 0)) {
+        logger->header = header_before_intern;
+        return NVTX_STATUS_FULL;
+    }
+    rec.reserved1 = 0;
 
     rec.message_length = 0;
     if (message) {

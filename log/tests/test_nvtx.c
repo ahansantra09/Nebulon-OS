@@ -308,6 +308,22 @@ int main(void)
     nvtx_destroy(logger);
     CHECK(stat(truncated, &st) == 0 && st.st_size == 4);
 
+    /* String-pool exhaustion is explicit and must not erase metadata. */
+    CHECK(create_logger(&logger, reset_path) == 0);
+    uint32_t before_pool_full = count_records(logger);
+    enum nvtx_status pool_status = NVTX_STATUS_SUCCESS;
+    char unique_source[16];
+    for (uint32_t i = 0; i < 260; i++) {
+        snprintf(unique_source, sizeof(unique_source), "S%014u", i);
+        pool_status = nvtx_write_event(logger, "NBLD0001", NVTX_SEVERITY_INFO,
+            0, 0, "NBLD", unique_source, "tests", 0, 0, NULL, "pool test");
+        if (pool_status != NVTX_STATUS_SUCCESS)
+            break;
+    }
+    CHECK(pool_status == NVTX_STATUS_FULL);
+    CHECK(count_records(logger) >= before_pool_full);
+    nvtx_destroy(logger);
+
     /* Reset retains its audit marker instead of deleting it with the old log. */
     CHECK(create_logger(&logger, reset_path) == 0);
     CHECK(write_event(logger, "before reset") == 0);
