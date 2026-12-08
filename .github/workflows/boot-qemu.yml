@@ -246,7 +246,7 @@ jobs:
           mkdir -p "$TMP"
           for KIND in normal recovery; do
             if [[ "$KIND" == normal ]]; then SOURCE="$NORMAL"; else SOURCE="$RECOVERY"; fi
-            ENCRYPTED="$TMP/$KIND.nbm.enc"
+            ENCRYPTED="$TMP/$KIND.nbm"
             ROUNDTRIP="$TMP/$KIND.roundtrip.nbm"
             boot/nbm/build/bin/nbm encrypt -key "$KEY" "$SOURCE" "$ENCRYPTED"
             test -s "$ENCRYPTED"
@@ -254,7 +254,7 @@ jobs:
             cmp "$SOURCE" "$ROUNDTRIP"
 
             # Flip one authenticated tag bit. Decryption must fail closed.
-            TAMPERED="$TMP/$KIND.tampered.nbm.enc"
+            TAMPERED="$TMP/$KIND.tampered.nbm"
             cp "$ENCRYPTED" "$TAMPERED"
             SIZE="$(stat -c %s "$TAMPERED")"
             LAST="$(od -An -tu1 -j "$((SIZE - 1))" -N1 "$TAMPERED" | tr -d ' ')"
@@ -267,14 +267,14 @@ jobs:
             fi
 
             # Wrong file type and truncated containers must also be rejected.
-            WRONG_TYPE="$TMP/$KIND.wrong-type.nbm.enc"
+            WRONG_TYPE="$TMP/$KIND.wrong-type.nbm"
             cp "$ENCRYPTED" "$WRONG_TYPE"
             printf '\002\000' | dd of="$WRONG_TYPE" bs=1 seek=38 conv=notrunc status=none
             if boot/nbm/build/bin/nbm decrypt -key "$KEY" "$WRONG_TYPE" "$TMP/$KIND.wrong-type.out.nbm"; then
               echo "Wrong-type $KIND NBM unexpectedly decrypted."
               exit 1
             fi
-            TRUNCATED="$TMP/$KIND.truncated.nbm.enc"
+            TRUNCATED="$TMP/$KIND.truncated.nbm"
             head -c 32 "$ENCRYPTED" > "$TRUNCATED"
             if boot/nbm/build/bin/nbm decrypt -key "$KEY" "$TRUNCATED" "$TMP/$KIND.truncated.out.nbm"; then
               echo "Truncated $KIND NBM unexpectedly decrypted."
@@ -294,18 +294,18 @@ jobs:
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TMP/test-device.priv.pem"
           openssl pkey -in "$TMP/test-device.priv.pem" -pubout -out "$TMP/test-device.pub.pem"
           "$NBM" encrypt -keygen "$TMP/test.nbkm"
-          "$NBM" encrypt -key "$TMP/test.nbkm" "$SOURCE" "$TMP/test.nben"
-          "$NBM" package --payload-nben "$TMP/test.nben" --keyfile "$TMP/test.nbkm" \
-            --device-public-key "$TMP/test-device.pub.pem" --output "$TMP/test.nbde"
-          dd if="$TMP/test.nbde" of="$TMP/wrapped.nbkm" bs=1 skip=64 count=384 status=none
+          "$NBM" encrypt -key "$TMP/test.nbkm" "$SOURCE" "$TMP/input.nbm"
+          "$NBM" package --payload "$TMP/input.nbm" --keyfile "$TMP/test.nbkm" \
+            --device-public-key "$TMP/test-device.pub.pem" --output "$TMP/test-package.nbm"
+          dd if="$TMP/test-package.nbm" of="$TMP/wrapped.nbkm" bs=1 skip=64 count=384 status=none
           openssl pkeyutl -decrypt -inkey "$TMP/test-device.priv.pem" \
             -in "$TMP/wrapped.nbkm" -out "$TMP/unwrapped.nbkm" \
             -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
             -pkeyopt rsa_mgf1_md:sha256
           test "$(stat -c %s "$TMP/unwrapped.nbkm")" -eq 114
           test "$(head -c 4 "$TMP/unwrapped.nbkm")" = "NBKM"
-          tail -c +449 "$TMP/test.nbde" > "$TMP/payload.nbm.enc"
-          "$NBM" decrypt -key "$TMP/unwrapped.nbkm" $TMP/payload.nbm.enc "$TMP/roundtrip.nbm"
+          tail -c +449 "$TMP/test-package.nbm" > "$TMP/payload.nbm"
+          "$NBM" decrypt -key "$TMP/unwrapped.nbkm" $TMP/payload.nbm "$TMP/roundtrip.nbm"
           cmp "$SOURCE" "$TMP/roundtrip.nbm"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TMP/wrong-device.priv.pem"
           if openssl pkeyutl -decrypt -inkey "$TMP/wrong-device.priv.pem" \
@@ -317,17 +317,17 @@ jobs:
           fi
           for DEVICE in A B; do
             "$NBM" encrypt -keygen "$TMP/device-$DEVICE.nbkm"
-            "$NBM" encrypt -key "$TMP/device-$DEVICE.nbkm" "$SOURCE" "$TMP/device-$DEVICE.nben"
-            "$NBM" package --payload-nben "$TMP/device-$DEVICE.nben" \
+            "$NBM" encrypt -key "$TMP/device-$DEVICE.nbkm" "$SOURCE" "$TMP/device-$DEVICE-input.nbm"
+            "$NBM" package --payload "$TMP/device-$DEVICE-input.nbm" \
               --keyfile "$TMP/device-$DEVICE.nbkm" \
               --device-public-key "$RUNNER_TEMP/device-key-provisioning/device-$DEVICE/device-wrapping-public.pem" \
-              --output "$TMP/device-$DEVICE.nbde"
+              --output "$TMP/device-$DEVICE.nbm"
           done
           python3 - "$TMP" "$RUNNER_TEMP/device-key-provisioning" <<'PY'
           import pathlib, struct, sys
           out, provisioning = map(pathlib.Path, sys.argv[1:])
           for device in ("A", "B"):
-              package = (out / f"device-{device}.nbde").read_bytes()
+              package = (out / f"device-{device}.nbm").read_bytes()
               expected = bytes.fromhex((provisioning / f"device-{device}" / "device-key-id").read_text().strip())
               assert len(package) >= 448
               assert package[:4] == b"NBDE"
@@ -337,7 +337,7 @@ jobs:
               payload_size = struct.unpack_from("<Q", package, 32)[0]
               assert len(package) == 448 + payload_size
               assert package[448:452] == b"NBEN"
-          assert (out / "device-A.nbde").read_bytes()[12:28] != (out / "device-B.nbde").read_bytes()[12:28]
+          assert (out / "device-A.nbm").read_bytes()[12:28] != (out / "device-B.nbm").read_bytes()[12:28]
           print("PASS: NBDE v1 RSA-OAEP unwrap, NBEN v2 round-trip, wrong-key rejection, and TPM identity binding.")
           PY
 
@@ -388,10 +388,10 @@ jobs:
           # the decrypted image passed to LoadImage().
           sbsign --key "$RUNNER_TEMP/nebulon-test-pk.key" \
             --cert "$RUNNER_TEMP/nebulon-test-pk.crt" \
-            --output "$RUNNER_TEMP/nebuloader.efi.signed" \
+            --output "$RUNNER_TEMP/nebuloader-secureboot.efi" \
             boot/nebuloader/build/nebuloader.efi
           sbverify --cert "$RUNNER_TEMP/nebulon-test-pk.crt" \
-            "$RUNNER_TEMP/nebuloader.efi.signed"
+            "$RUNNER_TEMP/nebuloader-secureboot.efi"
 
       - name: Scan generated boot artifacts for private keys
         run: make -C boot/nebuloader scan-keys
@@ -486,16 +486,16 @@ jobs:
           STAGE2_KEY="$RUNNER_TEMP/stage2.nbkm"
           boot/nbm/build/bin/nbm encrypt -keygen "$STAGE2_KEY"
           boot/nebuloader/build/bin/nebuloader sign \
-            "$RUNNER_TEMP/nebuloader.efi.signed" \
-            "$RUNNER_TEMP/nebuloader.neb-signed.efi" \
+            "$RUNNER_TEMP/nebuloader-secureboot.efi" \
+            "$RUNNER_TEMP/nebuloader-signed.efi" \
             crypto/key-management/security/stage2/keys/signing.priv.pem
           boot/nebuloader/build/bin/nebuloader encrypt \
-            "$RUNNER_TEMP/nebuloader.neb-signed.efi" \
-            "$RUNNER_TEMP/nebuloader.nben" "$STAGE2_KEY"
+            "$RUNNER_TEMP/nebuloader-signed.efi" \
+            "$RUNNER_TEMP/nebuloader-payload.efi" "$STAGE2_KEY"
           if boot/nbm/build/bin/nbm package \
-            --payload-nben "$RUNNER_TEMP/nebuloader.nben" --keyfile "$STAGE2_KEY" \
+            --payload "$RUNNER_TEMP/nebuloader-payload.efi" --keyfile "$STAGE2_KEY" \
             --device-public-key "$RUNNER_TEMP/dummy-stage2-device.pub.pem" \
-            --output "$RUNNER_TEMP/invalid-nbm-efi.nbde"; then
+            --output "$RUNNER_TEMP/invalid-nbm-efi.nbm"; then
             echo "NBM package incorrectly accepted an EFI NBEN payload."
             exit 1
           fi
@@ -504,7 +504,7 @@ jobs:
           openssl pkey -in "$RUNNER_TEMP/dummy-stage2-device.priv.pem" \
             -pubout -out "$RUNNER_TEMP/dummy-stage2-device.pub.pem"
           boot/nebuloader/build/bin/nebuloader package \
-            --payload-nben "$RUNNER_TEMP/nebuloader.nben" \
+            --payload "$RUNNER_TEMP/nebuloader-payload.efi" \
             --keyfile "$STAGE2_KEY" \
             --device-public-key "$RUNNER_TEMP/dummy-stage2-device.pub.pem" \
             --output "$ESP/EFI/NEBULON/nebuloader.efi"
@@ -852,7 +852,7 @@ jobs:
           # Wrap the already signed/encrypted Stage-2 payload to this TPM.
           NBDE_STAGE2="$RUNNER_TEMP/device-wrapping/nebuloader.nbde"
           boot/nebuloader/build/bin/nebuloader package \
-            --payload-nben "$RUNNER_TEMP/nebuloader.nben" \
+            --payload "$RUNNER_TEMP/nebuloader-payload.efi" \
             --keyfile "$RUNNER_TEMP/stage2.nbkm" \
             --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
             --output "$NBDE_STAGE2"
@@ -880,14 +880,14 @@ jobs:
             boot/nbm/build/bin/nbm encrypt -keygen "$NBM_KEY"
             boot/nbm/build/bin/nbm encrypt -key "$NBM_KEY" "$NBM_SOURCE" "$NBM_PAYLOAD"
             if boot/nebuloader/build/bin/nebuloader package \
-              --payload-nben "$NBM_PAYLOAD" --keyfile "$NBM_KEY" \
+              --payload "$NBM_PAYLOAD" --keyfile "$NBM_KEY" \
               --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
               --output "$RUNNER_TEMP/invalid-nebuloader-nbm.nbde"; then
               echo "Nebuloader package incorrectly accepted an NBM NBEN payload."
               exit 1
             fi
             boot/nbm/build/bin/nbm package \
-              --payload-nben "$NBM_PAYLOAD" --keyfile "$NBM_KEY" \
+              --payload "$NBM_PAYLOAD" --keyfile "$NBM_KEY" \
               --device-public-key "$RUNNER_TEMP/device-wrapping/device-wrapping-public.pem" \
               --output "$NBDE_OUTPUT"
             sudo install -D -m 0644 "$NBDE_OUTPUT" "$NBDE_MNT/EFI/NEBULON/$NBM_PATH"
@@ -1008,7 +1008,7 @@ jobs:
           echo "===== SIGNED TRANSFERER PE/COFF HEADER ====="
           objdump -p "$RUNNER_TEMP/BOOTX64.EFI.signed"
           echo "===== SIGNED STAGE-2 PE/COFF HEADER ====="
-          objdump -p "$RUNNER_TEMP/nebuloader.efi.signed"
+          objdump -p "$RUNNER_TEMP/nebuloader-secureboot.efi"
           echo "===== STAGE-2 ENTRYPOINT DISASSEMBLY ====="
           objdump -d --start-address=0x3ff0 --stop-address=0x4050 boot/nebuloader/build/nebuloader.so || true
           addr2line -f -C -e boot/nebuloader/build/nebuloader.so 0x4000 || true
