@@ -34,6 +34,12 @@ jobs:
           # if main advances while this long QEMU workflow is running.
           fetch-depth: 0
 
+      - name: Build and test the NVTX logger and parser
+        run: |
+          make -C log clean
+          make -C log test
+          make -C log all
+
       - name: Install compiler and QEMU/UEFI test dependencies
         run: |
           sudo apt-get update
@@ -940,7 +946,15 @@ jobs:
                   [[ -f "$log" ]] && { echo "===== $log ====="; cat "$log"; }
                 done
                 for log in "$mountdir"/EFI/NEBULON/log/*.nvtx; do
-                  [[ -f "$log" ]] && { echo "===== NVTX strings: $log ====="; strings "$log" | tail -n 160; }
+                  [[ -f "$log" ]] || continue
+                  echo "===== NVTX validated dump: $log ====="
+                  if "$GITHUB_WORKSPACE/log/build/bin/nvtxdump" "$log" -L -v \
+                       > "$RUNNER_TEMP/nvtxdump.txt"; then
+                    tail -n 200 "$RUNNER_TEMP/nvtxdump.txt"
+                  else
+                    cat "$RUNNER_TEMP/nvtxdump.txt"
+                    return 1
+                  fi
                 done
               fi
               sudo umount "$mountdir" 2>/dev/null || true
@@ -990,7 +1004,7 @@ jobs:
           swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" -v
           swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" --stop
           stop_swtpm_process
-          dump_esp_nvtx || true
+          dump_esp_nvtx
           start_host_swtpm
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
             timeout 15s tpm2_pcrread -o "$RUNNER_TEMP/pcr7-after.bin" sha256:7
