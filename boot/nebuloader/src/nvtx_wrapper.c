@@ -719,6 +719,11 @@ NvtxInit(
     DBG_PUTS("[NVTX] open Boot.nvtx\\n");
     Status = nvtx_open(g_nvtx_boot, "\\EFI\\NEBULON\\log\\Boot.nvtx");
     DBG_PUTS("[NVTX] open returned\\n");
+    if (Status == NVTX_STATUS_SUCCESS) DBG_PUTS("[NVTX] existing log validated\\n");
+    else if (Status == NVTX_STATUS_NOT_FOUND) DBG_PUTS("[NVTX] log absent; create path\\n");
+    else if (Status == NVTX_STATUS_CORRUPTED) DBG_PUTS("[NVTX] existing log corrupt\\n");
+    else if (Status == NVTX_STATUS_IO_ERROR) DBG_PUTS("[NVTX] existing log I/O failure\\n");
+    else DBG_PUTS("[NVTX] existing log rejected\\n");
     if (Status == NVTX_STATUS_NOT_FOUND) {
         DBG_PUTS("[NVTX] create Boot.nvtx\\n");
         nvtx_builder_config cfg = {
@@ -735,7 +740,9 @@ NvtxInit(
 
     if (Status != NVTX_STATUS_SUCCESS) {
         /* Preserve corrupt/unsupported logs. Logging must never prevent boot. */
+        DBG_PUTS("[NVTX] destroy failed logger begin\\n");
         nvtx_destroy(g_nvtx_boot);
+        DBG_PUTS("[NVTX] destroy failed logger returned\\n");
         g_nvtx_boot = NULL;
         return EFI_DEVICE_ERROR;
     }
