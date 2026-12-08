@@ -1345,16 +1345,10 @@ enum nvtx_status nvtx_rotate(
     }
     if (!rotate)
         return NVTX_STATUS_SUCCESS;
-    enum nvtx_status st = nvtx_finalize(logger);
-    if (st != NVTX_STATUS_SUCCESS)
-        return st;
-    void *handle = NULL;
-    if (logger->ops->open(logger->file_path, &handle) != 0 || !handle)
-        return NVTX_STATUS_IO_ERROR;
-    logger->file_handle = handle;
-    logger->is_open = 1;
-    logger->owns_handle = 1;
-    return nvtx_start_new_log(logger);
+
+    /* Rotation without an archive destination would discard history. Require
+     * callers to use nvtx_rotate_backup() instead of silently resetting. */
+    return NVTX_STATUS_FULL;
 }
 
 /* ================================================================

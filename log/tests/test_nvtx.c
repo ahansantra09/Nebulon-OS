@@ -303,10 +303,10 @@ int main(void)
     nvtx_rotation_policy rotate_policy = {
         .max_file_size = 0, .max_records = 1, .max_age_seconds = 0
     };
-    CHECK(nvtx_rotate(logger, &rotate_policy) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_rotate(logger, &rotate_policy) == NVTX_STATUS_FULL);
     CHECK(memcmp(rotate_boot_id, nvtx_get_boot_session_id(logger), 16) == 0);
-    CHECK(count_records(logger) == 0);
-    CHECK(write_event(logger, "after rotation") == 0);
+    CHECK(count_records(logger) == 1);
+    CHECK(write_event(logger, "still active") == 0);
     CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);
     nvtx_destroy(logger);
 
