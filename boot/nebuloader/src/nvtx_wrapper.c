@@ -12,6 +12,7 @@
 #include <stdarg.h>
 
 #include "nvtx_wrapper.h"
+#include "debug.h"
 
 
 /* ================================================================
@@ -703,17 +704,23 @@ NvtxInit(
 {
     g_nvtx_root = Root;
     EFI_STATUS Status;
-    if (!Root || uefi_ensure_directory("\\EFI\\NEBULON\\log\\archive") != 0)
+    DBG_PUTS("[NVTX] ensure archive directory\\n");
+    if (!Root || uefi_ensure_directory("\\EFI\\NEBULON\\log\\archive") != 0) {
+        DBG_PUTS("[NVTX] archive directory unavailable\\n");
         return EFI_DEVICE_ERROR;
-
+    }
+    DBG_PUTS("[NVTX] initialize logger\\n");
     Status = nvtx_init(&g_nvtx_boot, &uefi_ops, uefi_ts, uefi_uuid);
     if (Status != NVTX_STATUS_SUCCESS) {
         g_nvtx_boot = NULL;
         return EFI_OUT_OF_RESOURCES;
     }
 
+    DBG_PUTS("[NVTX] open Boot.nvtx\\n");
     Status = nvtx_open(g_nvtx_boot, "\\EFI\\NEBULON\\log\\Boot.nvtx");
+    DBG_PUTS("[NVTX] open returned\\n");
     if (Status == NVTX_STATUS_NOT_FOUND) {
+        DBG_PUTS("[NVTX] create Boot.nvtx\\n");
         nvtx_builder_config cfg = {
             .output_path       = "\\EFI\\NEBULON\\log\\Boot.nvtx",
             .file_ops          = &uefi_ops,
@@ -723,6 +730,7 @@ NvtxInit(
             .registry_version  = 0,
         };
         Status = nvtx_create_file(g_nvtx_boot, &cfg);
+        DBG_PUTS("[NVTX] create returned\\n");
     }
 
     if (Status != NVTX_STATUS_SUCCESS) {
@@ -732,6 +740,7 @@ NvtxInit(
         return EFI_DEVICE_ERROR;
     }
 
+    DBG_PUTS("[NVTX] logger ready\\n");
     return EFI_SUCCESS;
 }
 
