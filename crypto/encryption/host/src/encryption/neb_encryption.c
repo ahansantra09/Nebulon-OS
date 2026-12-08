@@ -684,39 +684,6 @@ neb_enc_should_encrypt(const char *filename)
  * Batch Operations
  * ================================================================ */
 
-static int
-ends_with(const char *str, const char *suffix)
-{
-    size_t slen = strlen(str);
-    size_t suffix_len = strlen(suffix);
-    if (slen < suffix_len) return 0;
-    return strcasecmp(str + slen - suffix_len, suffix) == 0;
-}
-
-static char *
-build_output_path(const char *input, const char *suffix)
-{
-    size_t len = strlen(input) + strlen(suffix) + 1;
-    char *out = (char *)malloc(len);
-    if (out) {
-        snprintf(out, len, "%s%s", input, suffix);
-    }
-    return out;
-}
-
-static int
-strip_suffix(const char *input, const char *suffix, char *out, size_t out_size)
-{
-    size_t slen = strlen(input);
-    size_t suffix_len = strlen(suffix);
-    if (slen < suffix_len) return -1;
-    if (strcasecmp(input + slen - suffix_len, suffix) != 0) return -1;
-    size_t copy_len = slen - suffix_len;
-    if (copy_len >= out_size) return -1;
-    memcpy(out, input, copy_len);
-    out[copy_len] = '\0';
-    return 0;
-}
 
 
 int
