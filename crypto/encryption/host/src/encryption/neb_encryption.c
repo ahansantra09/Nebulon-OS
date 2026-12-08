@@ -755,23 +755,20 @@ neb_enc_batch_encrypt(
 
         if (!S_ISREG(st.st_mode)) continue;
 
-        /* Skip already encrypted files */
-        if (ends_with(entry->d_name, NEB_ENC_EXTENSION)) continue;
-
-        /* NBM-only selection: .nbm and nothing else */
+        /* NBM-only selection. Keep the .nbm name and detect state by magic. */
         if (neb_enc_should_encrypt(entry->d_name)) {
+            uint32_t magic = 0;
+            FILE *probe = fopen(full_path, "rb");
+            if (probe == NULL) { failures++; continue; }
+            (void)fread(&magic, 1, sizeof(magic), probe);
+            fclose(probe);
+            if (memcmp(&magic, NEB_ENC_MAGIC, 4) == 0) continue;
+
             uint16_t file_type = neb_enc_file_type_from_name(entry->d_name);
-            char *out_path = build_output_path(full_path, NEB_ENC_EXTENSION);
-            if (out_path == NULL) {
-                failures++;
+            if (neb_enc_encrypt_file(ctx, full_path, full_path, file_type) == 0) {
+                count++;
             } else {
-                if (neb_enc_encrypt_file(ctx, full_path, out_path,
-                                         file_type) == 0) {
-                    count++;
-                } else {
-                    failures++;
-                }
-                free(out_path);
+                failures++;
             }
         }
     }
@@ -826,16 +823,16 @@ neb_enc_batch_decrypt(
 
         if (!S_ISREG(st.st_mode)) continue;
 
-        /*
-         * NBM-only: decrypt *.nbm.enc. An arbitrary .enc file from
-         * another subsystem is left alone, not treated as an error.
-         */
-        if (ends_with(entry->d_name, ".nbm.enc")) {
-            char out_path[NEB_ENC_MAX_PATH];
-            if (strip_suffix(full_path, NEB_ENC_EXTENSION,
-                             out_path, sizeof(out_path)) != 0) {
-                failures++;
-            } else if (neb_enc_decrypt_file(ctx, full_path, out_path) == 0) {
+        /* NBM-only: inspect the NBEN header; keep the .nbm name. */
+        if (neb_enc_should_encrypt(entry->d_name)) {
+            uint32_t magic = 0;
+            FILE *probe = fopen(full_path, "rb");
+            if (probe == NULL) { failures++; continue; }
+            (void)fread(&magic, 1, sizeof(magic), probe);
+            fclose(probe);
+            if (memcmp(&magic, NEB_ENC_MAGIC, 4) != 0) continue;
+
+            if (neb_enc_decrypt_file(ctx, full_path, full_path) == 0) {
                 count++;
             } else {
                 failures++;
