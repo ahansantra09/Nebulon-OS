@@ -76,13 +76,16 @@ neb_enc_keyfile_generate(
     }
 
     int rc = -1;
-    if (fwrite(&kf, 1, sizeof(kf), f) == sizeof(kf) &&
-        fflush(f) == 0 && fsync(fileno(f)) == 0 && fclose(f) == 0) {
-        f = NULL;
+    int write_ok = fwrite(&kf, 1, sizeof(kf), f) == sizeof(kf);
+    if (write_ok)
+        write_ok = fflush(f) == 0;
+    if (write_ok)
+        write_ok = fsync(fileno(f)) == 0;
+    int close_ok = fclose(f) == 0;
+    f = NULL;
+    if (write_ok && close_ok) {
         rc = 0;
     } else {
-        if (f)
-            fclose(f);
         unlink(keyfile_path);
     }
 
