@@ -34,6 +34,12 @@ static void test_uuid(uint8_t out[16], void *ctx)
     sequence++;
 }
 
+static void test_uuid_zero(uint8_t out[16], void *ctx)
+{
+    (void)ctx;
+    memset(out, 0, 16);
+}
+
 static int fail_header_write;
 
 static int host_open(const char *path, void **handle)

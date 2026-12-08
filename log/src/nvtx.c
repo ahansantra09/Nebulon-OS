@@ -96,6 +96,14 @@ uint32_t nvtx_field_checksum(const void *data, size_t size)
  *  UUID Utilities
  * ================================================================ */
 
+static int nvtx_uuid_is_zero(const uint8_t uuid[16])
+{
+    uint8_t value = 0;
+    for (size_t i = 0; i < 16; i++)
+        value |= uuid[i];
+    return value == 0;
+}
+
 void nvtx_uuid_to_string(const uint8_t uuid[16], char *out, size_t out_size)
 {
     if (out_size < 37) {
@@ -651,6 +659,13 @@ enum nvtx_status nvtx_create_file(
 
     logger->uuid.generate(log_uuid, logger->uuid.context);
     logger->uuid.generate(boot_uuid, logger->uuid.context);
+    if (nvtx_uuid_is_zero(log_uuid) || nvtx_uuid_is_zero(boot_uuid)) {
+        (void)config->file_ops->close(handle);
+        logger->file_handle = NULL;
+        logger->is_open = 0;
+        logger->owns_handle = 0;
+        return NVTX_STATUS_ERROR;
+    }
 
     if (config->machine_uuid_str) {
         char tmp[37] = {0};
@@ -1321,6 +1336,8 @@ static enum nvtx_status nvtx_start_new_log(NVTX_LOGGER *logger)
     registry_version = logger->header.registry_version;
     if (logger->uuid.generate)
         logger->uuid.generate(log_uuid, logger->uuid.context);
+    if (nvtx_uuid_is_zero(log_uuid))
+        return NVTX_STATUS_ERROR;
     if (logger->ops->truncate(logger->file_handle, 0) != 0)
         return NVTX_STATUS_IO_ERROR;
     memset(&logger->header, 0, sizeof(logger->header));
@@ -1382,9 +1399,14 @@ enum nvtx_status nvtx_rotate(
 static void nvtx_format_boot_filename(uint64_t us, const uint8_t file_uuid[16],
                                        char *buf, size_t buf_size)
 {
-    snprintf(buf, buf_size, "Boot_%016llx_%02x%02x%02x%02x.nvtx",
-             (unsigned long long)us, file_uuid[0], file_uuid[1],
-             file_uuid[2], file_uuid[3]);
+    snprintf(buf, buf_size,
+             "Boot_%016llx_%02x%02x%02x%02x%02x%02x%02x%02x"
+             "%02x%02x%02x%02x%02x%02x%02x%02x.nvtx",
+             (unsigned long long)us,
+             file_uuid[0], file_uuid[1], file_uuid[2], file_uuid[3],
+             file_uuid[4], file_uuid[5], file_uuid[6], file_uuid[7],
+             file_uuid[8], file_uuid[9], file_uuid[10], file_uuid[11],
+             file_uuid[12], file_uuid[13], file_uuid[14], file_uuid[15]);
 }
 
 enum nvtx_status nvtx_rotate_backup(
