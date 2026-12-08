@@ -435,6 +435,19 @@ int main(void)
         CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);
         nvtx_destroy(logger);
 
+        /* Diagnostic invariant: the second chunk must link to the first. */
+        fp = fopen(auth_path, "rb");
+        CHECK(fp != NULL);
+        struct nvtx_chunk_header auth_chunk_1, auth_chunk_2;
+        CHECK(fseek(fp, NVTX_FILE_HEADER_SIZE, SEEK_SET) == 0);
+        CHECK(fread(&auth_chunk_1, sizeof(auth_chunk_1), 1, fp) == 1);
+        CHECK(fseek(fp, NVTX_FILE_HEADER_SIZE + NVTX_CHUNK_SIZE, SEEK_SET) == 0);
+        CHECK(fread(&auth_chunk_2, sizeof(auth_chunk_2), 1, fp) == 1);
+        CHECK(fclose(fp) == 0);
+        if (memcmp(auth_chunk_1.chunk_mac, auth_chunk_2.previous_mac, 32) != 0)
+            fprintf(stderr, "NVTX chain bytes differ: chunk1 MAC vs chunk2 previous MAC\\n");
+        CHECK(memcmp(auth_chunk_1.chunk_mac, auth_chunk_2.previous_mac, 32) == 0);
+
         CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
         CHECK(nvtx_open(logger, auth_path) == NVTX_STATUS_AUTH_REQUIRED);
         nvtx_destroy(logger);
