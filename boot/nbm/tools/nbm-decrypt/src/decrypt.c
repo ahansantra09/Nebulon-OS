@@ -2,7 +2,7 @@
  * decrypt.c - decryption operations for nbm-decrypt.
  *
  * Policy layer on top of the shared host encryption library:
- *   - NBM-specific input gate (*.nbm.enc only)
+ *   - NBM-specific input gate (.nbm name plus NBEN header and NBM type)
  *   - proof that the plaintext really is an NBM (the 4-byte NBM0
  *     magic is re-checked after GCM authentication succeeds, so a
  *     file encrypted with this key but with some other payload is
@@ -26,24 +26,19 @@
 static int
 decrypt_one(const NEB_ENC_CTX *ctx, const char *input, const char *output)
 {
-    char auto_output[NEB_ENC_MAX_PATH];
     uint32_t magic;
 
-    if (!neb_host_has_ext(input, ".nbm.enc")) {
+    if (!neb_host_has_ext(input, ".nbm") ||
+        neb_host_read_head(input, &magic, sizeof(magic)) != 0 ||
+        magic != NEB_ENC_MAGIC) {
         fprintf(stderr,
-                "error: '%s' is not a .nbm.enc file - nbm-decrypt "
-                "decrypts encrypted NBM images only\n", input);
+                "error: '%s' is not an encrypted NBM (.nbm with NBEN header)\\n",
+                input);
         return 1;
     }
 
     if (output == NULL) {
-        if (neb_host_drop_ext(input, NEB_ENC_EXTENSION,
-                              auto_output, sizeof(auto_output)) != 0) {
-            fprintf(stderr, "error: cannot derive output path for '%s'\n",
-                    input);
-            return 1;
-        }
-        output = auto_output;
+        output = input; /* preserve the original .nbm identity */
     }
 
     if (neb_enc_decrypt_file(ctx, input, output) != 0) {
@@ -95,7 +90,7 @@ nbmdecrypt_run(const NBMDECRYPT_ARGS *args)
     neb_host_key_id_hex(&ctx, key_id);
 
     if (args->batch_dir != NULL) {
-        printf("batch: decrypting *.nbm.enc under %s%s%s\n",
+        printf("batch: decrypting encrypted *.nbm under %s%s%s\n",
                args->batch_dir,
                args->recursive ? " (recursive)" : "",
                args->dry_run ? " [dry run]" : "");
