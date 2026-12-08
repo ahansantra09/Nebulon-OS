@@ -616,27 +616,45 @@ enum nvtx_status nvtx_open(
     /* A footer is excluded only after its commit marker, checksum and
      * file identity validate. Never drop bytes merely because the header is dirty. */
     logger->file_size = file_size;
+    nvtx_default_init_footer(&logger->footer, logger->header.log_uuid);
     if (file_size >= NVTX_FILE_HEADER_SIZE + NVTX_FOOTER_SIZE) {
         struct nvtx_file_footer disk_footer;
         if (logger->ops->read(handle, file_size - NVTX_FOOTER_SIZE,
                               &disk_footer, sizeof(disk_footer)) == 0 &&
             nvtx_validate_footer(&disk_footer, file_size) == NVTX_STATUS_SUCCESS &&
-            memcmp(disk_footer.file_uuid, logger->header.log_uuid, 16) == 0)
+            memcmp(disk_footer.file_uuid, logger->header.log_uuid, 16) == 0) {
+            logger->footer = disk_footer;
             logger->file_size = file_size - NVTX_FOOTER_SIZE;
+        }
     }
 
-    if (logger->header.chunk_count > 0 && logger->header.last_chunk_offset > 0) {
+    if (logger->header.chunk_count > 0) {
         logger->current_chunk_offset = logger->header.last_chunk_offset;
-        if (logger->ops->read(handle, logger->current_chunk_offset,
-                              &logger->current_chunk, sizeof(logger->current_chunk)) != 0) {
-            uint8_t zero_uuid[16] = {0};
-            uint64_t now = 0;
-            if (logger->timestamp.get_utc_us)
-                now = logger->timestamp.get_utc_us(logger->timestamp.context);
-            nvtx_init_chunk_header(&logger->current_chunk, logger->next_sequence, now, zero_uuid);
-            logger->current_chunk_offset = logger->file_size;
+        if (logger->current_chunk_offset < NVTX_FILE_HEADER_SIZE ||
+            logger->current_chunk_offset > logger->file_size ||
+            NVTX_CHUNK_SIZE > logger->file_size - logger->current_chunk_offset ||
+            logger->ops->read(handle, logger->current_chunk_offset,
+                              &logger->current_chunk, sizeof(logger->current_chunk)) != 0 ||
+            memcmp(logger->current_chunk.magic, NVTX_CHUNK_MAGIC, 4) != 0 ||
+            logger->current_chunk.chunk_size != NVTX_CHUNK_SIZE ||
+            logger->current_chunk.header_size != NVTX_CHUNK_HEADER_SIZE ||
+            logger->current_chunk.records_data_size > NVTX_CHUNK_DATA_SIZE ||
+            nvtx_compute_chunk_header_checksum(&logger->current_chunk) !=
+                logger->current_chunk.header_crc32) {
+            if (logger->ops->close)
+                (void)logger->ops->close(handle);
+            logger->file_handle = NULL;
+            logger->is_open = 0;
+            return NVTX_STATUS_CORRUPTED;
         }
         logger->current_chunk.flags |= 0x0001;
+    } else if (logger->header.last_chunk_offset != 0 ||
+               logger->file_size != NVTX_FILE_HEADER_SIZE) {
+        if (logger->ops->close)
+            (void)logger->ops->close(handle);
+        logger->file_handle = NULL;
+        logger->is_open = 0;
+        return NVTX_STATUS_CORRUPTED;
     }
 
     return NVTX_STATUS_SUCCESS;
@@ -695,7 +713,12 @@ enum nvtx_status nvtx_create_file(
 
     logger->header.header_checksum = nvtx_compute_header_checksum(&logger->header);
 
+    if (config->file_ops->truncate &&
+        config->file_ops->truncate(handle, NVTX_FILE_HEADER_SIZE) != 0)
+        return NVTX_STATUS_IO_ERROR;
     if (config->file_ops->write(handle, 0, &logger->header, sizeof(logger->header)) != 0)
+        return NVTX_STATUS_IO_ERROR;
+    if (config->file_ops->sync && config->file_ops->sync(handle) != 0)
         return NVTX_STATUS_IO_ERROR;
 
     nvtx_default_init_footer(&logger->footer, log_uuid);
@@ -1017,6 +1040,9 @@ enum nvtx_status nvtx_write_event(
         return NVTX_STATUS_ERROR;
     if (!event_code || !component || !source)
         return NVTX_STATUS_INVALID_PARAM;
+    size_t event_code_length = strlen(event_code);
+    if (event_code_length == 0 || event_code_length > 8)
+        return NVTX_STATUS_INVALID_PARAM;
     if (severity > NVTX_SEVERITY_CRITICAL)
         return NVTX_STATUS_INVALID_PARAM;
     if (failure > 1)
@@ -1135,6 +1161,7 @@ enum nvtx_status nvtx_write_event(
     if (flush_status != NVTX_STATUS_SUCCESS)
         return flush_status;
 
+    logger->header.flags |= 0x0001;
     logger->header.total_record_count = logger->record_count;
     logger->header.global_sequence = rec.sequence;
     logger->header.file_size = logger->file_size;
