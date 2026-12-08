@@ -20,7 +20,7 @@ nbmdecrypt_usage(const char *prog)
         "rejected instead of decrypted.\n"
         "\n"
         "Usage:\n"
-        "  %s -key <keyfile> <file.nbm.enc> [output]\n"
+        "  %s -key <keyfile> <file.nbm> [output]\n"
         "  %s -key <keyfile> -dir <directory> [-r]\n"
         "\n"
         "Options:\n"
