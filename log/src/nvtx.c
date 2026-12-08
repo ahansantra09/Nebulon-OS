@@ -502,13 +502,20 @@ enum nvtx_status nvtx_open(
         return NVTX_STATUS_IO_ERROR;
     }
 
+    if (file_size == 0) {
+        if (logger->ops->close)
+            (void)logger->ops->close(handle);
+        logger->file_handle = NULL;
+        logger->is_open = 0;
+        return NVTX_STATUS_NOT_FOUND;
+    }
     if (file_size < NVTX_FILE_HEADER_SIZE ||
         file_size > NVTX_MAX_FILE_SIZE + NVTX_FOOTER_SIZE) {
         if (logger->ops->close)
-            logger->ops->close(handle);
+            (void)logger->ops->close(handle);
         logger->file_handle = NULL;
-        logger->is_open     = 0;
-        return NVTX_STATUS_NOT_FOUND;
+        logger->is_open = 0;
+        return NVTX_STATUS_CORRUPTED;
     }
 
     if (logger->ops->read(handle, 0, &logger->header, sizeof(logger->header)) != 0) {
