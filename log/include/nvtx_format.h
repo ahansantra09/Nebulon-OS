@@ -1,5 +1,5 @@
 /**
- * nvtx_format.h - NVTX on-disk binary format definitions (v4)
+ * nvtx_format.h - NVTX on-disk binary format definitions (v5)
  *
  * Windows EVTX-grade chunked architecture:
  *   File layout:
@@ -25,7 +25,9 @@
  *   - Free-space records (0xDEADDEAD) allow carving within chunks.
  *   - Variable-length messages (0..500 bytes) save space vs fixed-size.
  *   - File-level string pool for interned component/source/task strings.
+ *   - v5 HMAC-SHA256 authenticated headers and chained chunk MACs.
  *   - 8-byte record alignment within chunks.
+ *   - HMAC chain links each chunk to its predecessor; CRC remains for fast corruption checks.
  *
  * Backward compatibility:
  *   v3 records embed component[8], source[8], task[16] inline.
@@ -54,7 +56,7 @@
  *  Version Constants
  * ================================================================ */
 
-#define NVTX_FORMAT_VERSION_MAJOR  UINT16_C(4)
+#define NVTX_FORMAT_VERSION_MAJOR  UINT16_C(5)
 #define NVTX_FORMAT_VERSION_MINOR  UINT16_C(0)
 #define NVTX_RECORD_VERSION        UINT8_C(4)
 
@@ -187,7 +189,11 @@ struct nvtx_file_header {
     uint32_t  header_checksum;            /* 0x0070 CRC32 over this header */
     uint8_t   reserved_before[12];        /* 0x0074 zeros */
     char      os_code[16];                /* 0x0080 OS identifier (e.g. "NEBBOOT", "NEB1PRO") */
-    uint8_t   reserved_after[108];        /* 0x0090 zeros */
+    uint16_t  auth_algorithm;             /* 0x0090 1 = HMAC-SHA256 */
+    uint16_t  auth_flags;                 /* 0x0092 bit 0 = header/chunk MACs present */
+    uint8_t   auth_key_id[16];            /* 0x0094 SHA-256(key)[0..15] */
+    uint8_t   auth_header_mac[32];        /* 0x00A4 HMAC over complete header with this field/CRC zero */
+    uint8_t   reserved_after[56];         /* 0x00C4..0x00FF zeros */
     /* ---- Extended region (0x0100..0x0FFF) ---- */
     uint8_t   extended[3840];             /* 0x0100 v4 string pool + zero-filled capacity */
 };
@@ -222,7 +228,9 @@ struct nvtx_chunk_header {
     uint32_t  header_crc32;               /* 0x002C CRC32 over this header */
     uint64_t  chunk_creation_utc_us;      /* 0x0030 */
     uint8_t   chunk_uuid[16];             /* 0x0038 unique per chunk */
-    uint8_t   reserved1[184];             /* 0x0048..0x00FF zeros */
+    uint8_t   previous_mac[32];           /* 0x0048 previous committed chunk MAC (zero for first) */
+    uint8_t   chunk_mac[32];              /* 0x0068 HMAC-SHA256 over chunk header + records */
+    uint8_t   reserved1[120];             /* 0x0088..0x00FF zeros */
     /* ---- Sub-header 2 (0x0100..0x01FF) ---- */
     uint8_t   reserved2[256];             /* 0x0100..0x01FF zeros */
 };

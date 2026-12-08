@@ -14,6 +14,8 @@
 
 #include "nvtx.h"
 #include "nvtx_format.h"
+#include "hkdf.h"
+#include "sha256.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +41,81 @@ struct nvtx_logger {
     uint32_t                   file_size;
     int                        is_open;
     int                        owns_handle;
+    uint8_t                    integrity_key[32];
+    uint8_t                    integrity_key_id[16];
+    uint8_t                    last_chunk_mac[32];
+    uint8_t                    current_chunk_previous_mac[32];
+    int                        integrity_enabled;
 };
+
+#define NVTX_FLAG_DIRTY          0x0001u
+#define NVTX_FLAG_AUTHENTICATED  0x0002u
+#define NVTX_AUTH_ALGORITHM_HMAC_SHA256 1u
+
+static const uint8_t nvtx_header_mac_label[] = "NEBULON-NVTX-HEADER-v5";
+static const uint8_t nvtx_chunk_mac_label[] = "NEBULON-NVTX-CHUNK-v5";
+
+static int nvtx_constant_time_equal(const uint8_t *a, const uint8_t *b, size_t n)
+{
+    uint8_t difference = 0;
+    for (size_t i = 0; i < n; ++i)
+        difference |= (uint8_t)(a[i] ^ b[i]);
+    return difference == 0;
+}
+
+static void nvtx_secure_zero(void *buffer, size_t size)
+{
+    volatile uint8_t *p = (volatile uint8_t *)buffer;
+    while (size--)
+        *p++ = 0;
+}
+
+static void nvtx_compute_header_mac(const NVTX_LOGGER *logger,
+                                    const struct nvtx_file_header *header,
+                                    uint8_t out[32])
+{
+    struct nvtx_file_header copy = *header;
+    HMAC_SHA256_CTX hmac;
+    copy.header_checksum = 0;
+    memset(copy.auth_header_mac, 0, sizeof(copy.auth_header_mac));
+    hmac_sha256_init(&hmac, logger->integrity_key, sizeof(logger->integrity_key));
+    hmac_sha256_update(&hmac, nvtx_header_mac_label, sizeof(nvtx_header_mac_label) - 1);
+    hmac_sha256_update(&hmac, (const uint8_t *)&copy, sizeof(copy));
+    hmac_sha256_final(&hmac, out);
+    nvtx_secure_zero(&copy, sizeof(copy));
+}
+
+static int nvtx_refresh_header_auth(NVTX_LOGGER *logger)
+{
+    uint8_t mac[32];
+    if (!(logger->header.flags & NVTX_FLAG_AUTHENTICATED))
+        return 0;
+    if (!logger->integrity_enabled ||
+        logger->header.auth_algorithm != NVTX_AUTH_ALGORITHM_HMAC_SHA256 ||
+        logger->header.auth_flags != 1)
+        return -1;
+    nvtx_compute_header_mac(logger, &logger->header, mac);
+    memcpy(logger->header.auth_header_mac, mac, sizeof(mac));
+    nvtx_secure_zero(mac, sizeof(mac));
+    return 0;
+}
+
+static int nvtx_verify_header_auth(NVTX_LOGGER *logger)
+{
+    uint8_t mac[32];
+    if (!(logger->header.flags & NVTX_FLAG_AUTHENTICATED))
+        return logger->integrity_enabled ? -1 : 0;
+    if (!logger->integrity_enabled ||
+        logger->header.auth_algorithm != NVTX_AUTH_ALGORITHM_HMAC_SHA256 ||
+        logger->header.auth_flags != 1 ||
+        !nvtx_constant_time_equal(logger->integrity_key_id,
+                                  logger->header.auth_key_id, 16))
+        return -1;
+    nvtx_compute_header_mac(logger, &logger->header, mac);
+    int valid = nvtx_constant_time_equal(mac, logger->header.auth_header_mac, 32);
+    nvtx_secure_zero(mac, sizeof(mac));
+    return valid ? 0 : -1;
+}
 
 /* ================================================================
  *  CRC32 (IEEE 802.3 polynomial)
@@ -366,12 +442,29 @@ static enum nvtx_status nvtx_flush_current_chunk(NVTX_LOGGER *logger)
         return NVTX_STATUS_ERROR;
 
     struct nvtx_chunk_header *ch = &logger->current_chunk;
-
     uint32_t data_size = ch->records_data_size;
     if (data_size > NVTX_CHUNK_DATA_SIZE)
         return NVTX_STATUS_CORRUPTED;
 
-    /* Bound temporary storage; this logger also runs with a small UEFI stack. */
+    int authenticated = (logger->header.flags & NVTX_FLAG_AUTHENTICATED) != 0;
+    HMAC_SHA256_CTX hmac;
+    uint8_t computed_mac[32];
+    struct nvtx_chunk_header mac_header;
+
+    if (authenticated) {
+        if (!logger->integrity_enabled)
+            return NVTX_STATUS_AUTH_REQUIRED;
+        memcpy(ch->previous_mac, logger->current_chunk_previous_mac, 32);
+        mac_header = *ch;
+        mac_header.header_crc32 = 0;
+        memset(mac_header.chunk_mac, 0, sizeof(mac_header.chunk_mac));
+        hmac_sha256_init(&hmac, logger->integrity_key, sizeof(logger->integrity_key));
+        hmac_sha256_update(&hmac, nvtx_chunk_mac_label,
+                           sizeof(nvtx_chunk_mac_label) - 1);
+        hmac_sha256_update(&hmac, (const uint8_t *)&mac_header, sizeof(mac_header));
+        nvtx_secure_zero(&mac_header, sizeof(mac_header));
+    }
+
     uint8_t records_buf[1024];
     uint32_t crc = nvtx_crc32_init();
     uint32_t remaining = data_size;
@@ -379,23 +472,31 @@ static enum nvtx_status nvtx_flush_current_chunk(NVTX_LOGGER *logger)
     while (remaining > 0) {
         uint32_t amount = remaining < sizeof(records_buf) ?
                           remaining : (uint32_t)sizeof(records_buf);
-        if (logger->ops->read(logger->file_handle, offset, records_buf, amount) != 0)
+        if (logger->ops->read(logger->file_handle, offset, records_buf, amount) != 0) {
+            if (authenticated)
+                nvtx_secure_zero(&hmac, sizeof(hmac));
             return NVTX_STATUS_IO_ERROR;
+        }
         crc = nvtx_crc32_update(crc, records_buf, amount);
+        if (authenticated)
+            hmac_sha256_update(&hmac, records_buf, amount);
         offset += amount;
         remaining -= amount;
     }
     ch->records_crc32 = data_size ? nvtx_crc32_finalize(crc) : 0;
+    if (authenticated) {
+        hmac_sha256_final(&hmac, computed_mac);
+        memcpy(ch->chunk_mac, computed_mac, sizeof(ch->chunk_mac));
+        memcpy(logger->last_chunk_mac, computed_mac, sizeof(logger->last_chunk_mac));
+        nvtx_secure_zero(computed_mac, sizeof(computed_mac));
+    }
 
     ch->header_crc32 = nvtx_compute_chunk_header_checksum(ch);
-
     if (logger->ops->write(logger->file_handle, logger->current_chunk_offset,
                            ch, sizeof(*ch)) != 0)
         return NVTX_STATUS_IO_ERROR;
-
     if (logger->ops->sync && logger->ops->sync(logger->file_handle) != 0)
         return NVTX_STATUS_IO_ERROR;
-
     return NVTX_STATUS_SUCCESS;
 }
 
@@ -426,16 +527,34 @@ enum nvtx_status nvtx_init(
     return NVTX_STATUS_SUCCESS;
 }
 
+enum nvtx_status nvtx_set_integrity_key(NVTX_LOGGER *logger,
+                                               const uint8_t key[32])
+{
+    uint8_t digest[32];
+    if (!logger || !key || logger->is_open)
+        return NVTX_STATUS_INVALID_PARAM;
+    memcpy(logger->integrity_key, key, sizeof(logger->integrity_key));
+    neb_sha256(logger->integrity_key, sizeof(logger->integrity_key), digest);
+    memcpy(logger->integrity_key_id, digest, sizeof(logger->integrity_key_id));
+    nvtx_secure_zero(digest, sizeof(digest));
+    logger->integrity_enabled = 1;
+    return NVTX_STATUS_SUCCESS;
+}
+
 static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
                                     struct nvtx_chunk_header *out_header)
 {
     struct nvtx_chunk_header chunk;
+    int authenticated;
+    HMAC_SHA256_CTX hmac;
+    uint8_t computed_mac[32];
     if (!logger || !logger->file_handle || offset < NVTX_FILE_HEADER_SIZE ||
         offset > logger->file_size ||
         NVTX_CHUNK_SIZE > logger->file_size - offset)
         return 0;
+    authenticated = (logger->header.flags & NVTX_FLAG_AUTHENTICATED) != 0;
     if (logger->ops->read(logger->file_handle, offset, &chunk, sizeof(chunk)) != 0)
-        return 0;
+        return authenticated ? -1 : 0;
     if (memcmp(chunk.magic, NVTX_CHUNK_MAGIC, 4) != 0 ||
         chunk.chunk_size != NVTX_CHUNK_SIZE ||
         chunk.header_size != NVTX_CHUNK_HEADER_SIZE ||
@@ -445,7 +564,22 @@ static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
         chunk.record_count > chunk.records_data_size / NVTX_RECORD_MIN_SIZE ||
         (chunk.record_count == 0 && chunk.last_record_id != 0) ||
         nvtx_compute_chunk_header_checksum(&chunk) != chunk.header_crc32)
-        return 0;
+        return authenticated ? -1 : 0;
+
+    if (authenticated) {
+        if (!logger->integrity_enabled ||
+            !nvtx_constant_time_equal(chunk.previous_mac,
+                                      logger->last_chunk_mac, 32))
+            return -1;
+        struct nvtx_chunk_header mac_header = chunk;
+        mac_header.header_crc32 = 0;
+        memset(mac_header.chunk_mac, 0, sizeof(mac_header.chunk_mac));
+        hmac_sha256_init(&hmac, logger->integrity_key, sizeof(logger->integrity_key));
+        hmac_sha256_update(&hmac, nvtx_chunk_mac_label,
+                           sizeof(nvtx_chunk_mac_label) - 1);
+        hmac_sha256_update(&hmac, (const uint8_t *)&mac_header, sizeof(mac_header));
+        nvtx_secure_zero(&mac_header, sizeof(mac_header));
+    }
 
     uint8_t buffer[1024];
     uint32_t crc = nvtx_crc32_init();
@@ -454,14 +588,30 @@ static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
     while (remaining > 0) {
         uint32_t amount = remaining < sizeof(buffer) ?
                           remaining : (uint32_t)sizeof(buffer);
-        if (logger->ops->read(logger->file_handle, data_offset, buffer, amount) != 0)
-            return 0;
+        if (logger->ops->read(logger->file_handle, data_offset, buffer, amount) != 0) {
+            if (authenticated)
+                nvtx_secure_zero(&hmac, sizeof(hmac));
+            return authenticated ? -1 : 0;
+        }
         crc = nvtx_crc32_update(crc, buffer, amount);
+        if (authenticated)
+            hmac_sha256_update(&hmac, buffer, amount);
         data_offset += amount;
         remaining -= amount;
     }
-    if (nvtx_crc32_finalize(crc) != chunk.records_crc32)
-        return 0;
+    if (nvtx_crc32_finalize(crc) != chunk.records_crc32) {
+        if (authenticated)
+            nvtx_secure_zero(&hmac, sizeof(hmac));
+        return authenticated ? -1 : 0;
+    }
+    if (authenticated) {
+        hmac_sha256_final(&hmac, computed_mac);
+        int valid = nvtx_constant_time_equal(computed_mac, chunk.chunk_mac, 32);
+        nvtx_secure_zero(computed_mac, sizeof(computed_mac));
+        if (!valid)
+            return -1;
+        memcpy(logger->last_chunk_mac, chunk.chunk_mac, 32);
+    }
     if (out_header)
         *out_header = chunk;
     return 1;
@@ -476,6 +626,9 @@ void nvtx_discard(NVTX_LOGGER *logger)
     logger->is_open = 0;
     logger->owns_handle = 0;
     logger->file_handle = NULL;
+    nvtx_secure_zero(logger->integrity_key, sizeof(logger->integrity_key));
+    nvtx_secure_zero(logger->integrity_key_id, sizeof(logger->integrity_key_id));
+    nvtx_secure_zero(logger->last_chunk_mac, sizeof(logger->last_chunk_mac));
     free(logger);
 }
 
@@ -485,6 +638,9 @@ void nvtx_destroy(NVTX_LOGGER *logger)
         return;
     if (logger->is_open && logger->owns_handle && logger->file_handle && logger->ops->close)
         logger->ops->close(logger->file_handle);
+    nvtx_secure_zero(logger->integrity_key, sizeof(logger->integrity_key));
+    nvtx_secure_zero(logger->integrity_key_id, sizeof(logger->integrity_key_id));
+    nvtx_secure_zero(logger->last_chunk_mac, sizeof(logger->last_chunk_mac));
     free(logger);
 }
 
@@ -610,7 +766,15 @@ enum nvtx_status nvtx_open(
     for (uint32_t i = 0; i < physical_chunks; i++) {
         uint32_t chunk_offset = NVTX_FILE_HEADER_SIZE + i * NVTX_CHUNK_SIZE;
         struct nvtx_chunk_header chunk;
-        if (!nvtx_validate_chunk_disk(logger, chunk_offset, &chunk))
+        int chunk_status = nvtx_validate_chunk_disk(logger, chunk_offset, &chunk);
+        if (chunk_status < 0) {
+            if (logger->ops->close)
+                (void)logger->ops->close(handle);
+            logger->file_handle = NULL;
+            logger->is_open = 0;
+            return NVTX_STATUS_AUTH_FAILED;
+        }
+        if (chunk_status == 0)
             continue;
         if (UINT32_MAX - logger->record_count < chunk.record_count) {
             if (logger->ops->close)
@@ -625,6 +789,7 @@ enum nvtx_status nvtx_open(
         if (i == physical_chunks - 1) {
             logger->current_chunk_offset = chunk_offset;
             logger->current_chunk = chunk;
+            memcpy(logger->current_chunk_previous_mac, chunk.previous_mac, 32);
             logger->current_chunk.flags |= 0x0001;
         }
     }
@@ -705,6 +870,16 @@ enum nvtx_status nvtx_create_file(
         logger->header.creation_time_utc_us =
             config->timestamp.get_utc_us(config->timestamp.context);
 
+    if (nvtx_refresh_header_auth(logger) != 0)
+        return NVTX_STATUS_AUTH_REQUIRED;
+    if (logger->integrity_enabled) {
+        logger->header.flags |= NVTX_FLAG_AUTHENTICATED;
+        logger->header.auth_algorithm = NVTX_AUTH_ALGORITHM_HMAC_SHA256;
+        logger->header.auth_flags = 1;
+        memcpy(logger->header.auth_key_id, logger->integrity_key_id, 16);
+    }
+    if (nvtx_refresh_header_auth(logger) != 0)
+        return NVTX_STATUS_AUTH_REQUIRED;
     logger->header.header_checksum = nvtx_compute_header_checksum(&logger->header);
 
     if (config->file_ops->truncate &&
@@ -742,7 +917,8 @@ enum nvtx_status nvtx_validate_header(
     if (memcmp(header->magic, NVTX_FILE_MAGIC, 4) != 0)
         return NVTX_STATUS_CORRUPTED;
 
-    if (header->format_version_major != NVTX_FORMAT_VERSION_MAJOR ||
+    if ((header->format_version_major != 4 &&
+         header->format_version_major != NVTX_FORMAT_VERSION_MAJOR) ||
         header->format_version_minor != NVTX_FORMAT_VERSION_MINOR)
         return NVTX_STATUS_VERSION_MISMATCH;
 
@@ -754,7 +930,15 @@ enum nvtx_status nvtx_validate_header(
         header->endianness != NVTX_ENDIAN_LITTLE ||
         header->record_version != NVTX_RECORD_VERSION ||
         header->reserved_h0 != 0 ||
-        (header->flags & (uint16_t)~0x0001u) != 0)
+        (header->flags & (uint16_t)~(header->format_version_major >= 5 ? 0x0003u : 0x0001u)) != 0)
+        return NVTX_STATUS_CORRUPTED;
+    if (header->format_version_major == 4 &&
+        (header->flags & NVTX_FLAG_AUTHENTICATED))
+        return NVTX_STATUS_CORRUPTED;
+    if (header->format_version_major >= 5 &&
+        (header->flags & NVTX_FLAG_AUTHENTICATED) &&
+        (header->auth_algorithm != NVTX_AUTH_ALGORITHM_HMAC_SHA256 ||
+         header->auth_flags != 1))
         return NVTX_STATUS_CORRUPTED;
 
     if (header->file_size < NVTX_FILE_HEADER_SIZE ||
@@ -1198,6 +1382,9 @@ enum nvtx_status nvtx_write_event(
             now = logger->timestamp.get_utc_us(logger->timestamp.context);
 
         nvtx_init_chunk_header(&logger->current_chunk, rec.sequence, now, chunk_uuid);
+        memcpy(logger->current_chunk_previous_mac, logger->last_chunk_mac, 32);
+        if (logger->header.flags & NVTX_FLAG_AUTHENTICATED)
+            memcpy(logger->current_chunk.previous_mac, logger->last_chunk_mac, 32);
 
         logger->current_chunk.header_crc32 =
             nvtx_compute_chunk_header_checksum(&logger->current_chunk);
@@ -1360,6 +1547,14 @@ static enum nvtx_status nvtx_start_new_log(NVTX_LOGGER *logger)
     if (logger->timestamp.get_utc_us)
         logger->header.creation_time_utc_us =
             logger->timestamp.get_utc_us(logger->timestamp.context);
+    if (logger->integrity_enabled) {
+        logger->header.flags |= NVTX_FLAG_AUTHENTICATED;
+        logger->header.auth_algorithm = NVTX_AUTH_ALGORITHM_HMAC_SHA256;
+        logger->header.auth_flags = 1;
+        memcpy(logger->header.auth_key_id, logger->integrity_key_id, 16);
+    }
+    if (nvtx_refresh_header_auth(logger) != 0)
+        return NVTX_STATUS_AUTH_REQUIRED;
     logger->header.header_checksum = nvtx_compute_header_checksum(&logger->header);
     if (logger->ops->write(logger->file_handle, 0, &logger->header,
                            sizeof(logger->header)) != 0)
@@ -1373,6 +1568,9 @@ static enum nvtx_status nvtx_start_new_log(NVTX_LOGGER *logger)
     logger->record_count = 0;
     logger->next_sequence = 1;
     logger->current_chunk_offset = 0;
+    memset(logger->last_chunk_mac, 0, sizeof(logger->last_chunk_mac));
+    memset(logger->current_chunk_previous_mac, 0,
+           sizeof(logger->current_chunk_previous_mac));
     return NVTX_STATUS_SUCCESS;
 }
 

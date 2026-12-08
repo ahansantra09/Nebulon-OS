@@ -1,5 +1,5 @@
 /**
- * nvtx.h - NVTX public API (v4)
+ * nvtx.h - NVTX public API (v5)
  *
  * Platform-agnostic static library for writing, reading, and rotating
  * NVTX binary event logs. Callers provide timestamps and file I/O;
@@ -28,6 +28,8 @@ enum nvtx_status {
     NVTX_STATUS_FULL            = 5,
     NVTX_STATUS_NOT_FOUND       = 6,
     NVTX_STATUS_VERSION_MISMATCH= 7,
+    NVTX_STATUS_AUTH_REQUIRED   = 8,
+    NVTX_STATUS_AUTH_FAILED     = 9,
 };
 
 /* ================================================================
@@ -158,6 +160,13 @@ enum nvtx_status nvtx_init(
     const nvtx_file_ops *ops,
     nvtx_timestamp_provider timestamp,
     nvtx_uuid_provider uuid
+);
+
+/* Configure mandatory device-bound log authentication before open/create.
+ * The 32-byte key must be obtained from the platform's protected key provider. */
+enum nvtx_status nvtx_set_integrity_key(
+    NVTX_LOGGER *logger,
+    const uint8_t key[32]
 );
 
 void nvtx_destroy(NVTX_LOGGER *logger);
