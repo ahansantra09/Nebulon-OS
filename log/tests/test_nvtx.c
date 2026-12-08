@@ -167,7 +167,7 @@ int main(void)
     char directory[] = "/tmp/nvtx-ci-XXXXXX";
     CHECK(mkdtemp(directory) != NULL);
     char primary[512], crash[512], crash_header[512], multi[512], corrupt[512], bad_header[512];
-    char reset_path[512], rotate_path[512], backup_dir[512], truncated[512];
+    char reset_path[512], rotate_path[512], backup_dir[512], truncated[512], zero_uuid_path[512];
     snprintf(primary, sizeof(primary), "%s/primary.nvtx", directory);
     snprintf(crash, sizeof(crash), "%s/crash.nvtx", directory);
     snprintf(crash_header, sizeof(crash_header), "%s/crash-header.nvtx", directory);
@@ -178,7 +178,25 @@ int main(void)
     snprintf(rotate_path, sizeof(rotate_path), "%s/rotate.nvtx", directory);
     snprintf(backup_dir, sizeof(backup_dir), "%s/backups", directory);
     snprintf(truncated, sizeof(truncated), "%s/truncated.nvtx", directory);
+    snprintf(zero_uuid_path, sizeof(zero_uuid_path), "%s/zero-uuid.nvtx", directory);
     CHECK(mkdir(backup_dir, 0700) == 0);
+
+    /* A failed entropy/UUID provider must not create an ambiguous log. */
+    NVTX_LOGGER *zero_logger = NULL;
+    nvtx_uuid_provider zero_uuid = { test_uuid_zero, NULL };
+    CHECK(nvtx_init(&zero_logger, &file_ops, timestamp, zero_uuid) == NVTX_STATUS_SUCCESS);
+    nvtx_builder_config zero_config = {
+        .output_path = zero_uuid_path,
+        .file_ops = &file_ops,
+        .timestamp = timestamp,
+        .uuid = zero_uuid,
+        .registry_version = 2,
+        .os_code = "NEBTEST"
+    };
+    CHECK(nvtx_create_file(zero_logger, &zero_config) == NVTX_STATUS_ERROR);
+    nvtx_destroy(zero_logger);
+    struct stat zero_stat;
+    CHECK(stat(zero_uuid_path, &zero_stat) == 0 && zero_stat.st_size == 0);
 
     /* Variable-size records: 64-byte fixed header + message + 8-byte trailer. */
     NVTX_LOGGER *logger = NULL;
@@ -385,7 +403,7 @@ int main(void)
 
     unlink(primary); unlink(crash); unlink(crash_header);
     unlink(multi); unlink(corrupt); unlink(bad_header);
-    unlink(reset_path); unlink(rotate_path); unlink(backup_file); unlink(truncated);
+    unlink(reset_path); unlink(rotate_path); unlink(backup_file); unlink(truncated); unlink(zero_uuid_path);
     rmdir(backup_dir);
     rmdir(directory);
     puts("NVTX tests passed: sizing, reopen, crash recovery, multi-chunk, CRC tamper, header tamper");
