@@ -510,7 +510,9 @@ static enum nvtx_status nvtx_flush_current_chunk(NVTX_LOGGER *logger)
         return NVTX_STATUS_IO_ERROR;
     }
     if (authenticated) {
-        /* Commit the in-memory chain head only after the file write and sync succeed. */
+        /* Advance the chain head only after the chunk and its CRC are durable. */
+        memcpy(logger->last_chunk_mac, computed_mac, sizeof(logger->last_chunk_mac));
+        nvtx_secure_zero(computed_mac, sizeof(computed_mac));
     }
     return NVTX_STATUS_SUCCESS;
 }
