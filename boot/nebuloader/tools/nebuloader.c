@@ -40,7 +40,7 @@ static int command_sign(int argc, char **argv)
     int rc = 1;
 
     if (argc != 4) {
-        fprintf(stderr, "Usage: nebuloader sign <input.efi> <output.signed.efi> <signing-key.pem>\n");
+        fprintf(stderr, "Usage: nebuloader sign <input.efi> <output.efi> <signing-key.pem>\n");
         return 2;
     }
     input = neb_host_read_file(argv[1], &input_size);
@@ -86,7 +86,7 @@ static int command_encrypt(int argc, char **argv)
 
     memset(&encryption, 0, sizeof(encryption));
     if (argc != 4) {
-        fprintf(stderr, "Usage: nebuloader encrypt <input.signed.efi> <output.efi> <encryption-key.nbkm>\n");
+        fprintf(stderr, "Usage: nebuloader encrypt <input.efi> <output.efi> <encryption-key.nbkm>\n");
         return 2;
     }
     signed_image = neb_host_read_file(argv[1], &signed_size);
