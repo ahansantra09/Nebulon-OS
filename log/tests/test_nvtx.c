@@ -161,7 +161,7 @@ int main(void)
     char directory[] = "/tmp/nvtx-ci-XXXXXX";
     CHECK(mkdtemp(directory) != NULL);
     char primary[512], crash[512], crash_header[512], multi[512], corrupt[512], bad_header[512];
-    char reset_path[512], rotate_path[512], backup_dir[512];
+    char reset_path[512], rotate_path[512], backup_dir[512], truncated[512];
     snprintf(primary, sizeof(primary), "%s/primary.nvtx", directory);
     snprintf(crash, sizeof(crash), "%s/crash.nvtx", directory);
     snprintf(crash_header, sizeof(crash_header), "%s/crash-header.nvtx", directory);
@@ -171,6 +171,7 @@ int main(void)
     snprintf(reset_path, sizeof(reset_path), "%s/reset.nvtx", directory);
     snprintf(rotate_path, sizeof(rotate_path), "%s/rotate.nvtx", directory);
     snprintf(backup_dir, sizeof(backup_dir), "%s/backups", directory);
+    snprintf(truncated, sizeof(truncated), "%s/truncated.nvtx", directory);
     CHECK(mkdir(backup_dir, 0700) == 0);
 
     /* Variable-size records: 64-byte fixed header + message + 8-byte trailer. */
@@ -283,6 +284,16 @@ int main(void)
     CHECK(nvtx_open(logger, bad_header) == NVTX_STATUS_CORRUPTED);
     nvtx_destroy(logger);
 
+    /* A non-empty truncated file is corruption, not a missing log to replace. */
+    fp = fopen(truncated, "wb");
+    CHECK(fp != NULL);
+    CHECK(fwrite("NVTX", 1, 4, fp) == 4);
+    CHECK(fclose(fp) == 0);
+    CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_open(logger, truncated) == NVTX_STATUS_CORRUPTED);
+    nvtx_destroy(logger);
+    CHECK(stat(truncated, &st) == 0 && st.st_size == 4);
+
     /* Reset retains its audit marker instead of deleting it with the old log. */
     CHECK(create_logger(&logger, reset_path) == 0);
     CHECK(write_event(logger, "before reset") == 0);
@@ -338,7 +349,7 @@ int main(void)
 
     unlink(primary); unlink(crash); unlink(crash_header);
     unlink(multi); unlink(corrupt); unlink(bad_header);
-    unlink(reset_path); unlink(rotate_path); unlink(backup_file);
+    unlink(reset_path); unlink(rotate_path); unlink(backup_file); unlink(truncated);
     rmdir(backup_dir);
     rmdir(directory);
     puts("NVTX tests passed: sizing, reopen, crash recovery, multi-chunk, CRC tamper, header tamper");
