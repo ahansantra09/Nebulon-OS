@@ -103,61 +103,86 @@ static bool code_format_valid(const char *code)
 
 static bool parse_field(const char **pp, char *buf, size_t bufsz)
 {
+    if (!pp || !*pp || !buf || bufsz == 0)
+        return false;
     const char *p = *pp;
     size_t i = 0;
+    int overflow = 0;
 
     if (*p == '"') {
+        int closed = 0;
         p++;
-        while (*p && *p != '"') {
-            if (*p == '"' && *(p + 1) == '"') {
-                if (i + 1 < bufsz) buf[i++] = '"';
-                p += 2;
-            } else {
-                if (i + 1 < bufsz) buf[i++] = *p;
+        while (*p) {
+            if (*p == '"') {
+                if (p[1] == '"') {
+                    if (i + 1 < bufsz) buf[i++] = '"';
+                    else overflow = 1;
+                    p += 2;
+                    continue;
+                }
                 p++;
+                closed = 1;
+                break;
             }
+            if (i + 1 < bufsz) buf[i++] = *p;
+            else overflow = 1;
+            p++;
         }
-        if (*p == '"') p++;
-        while (*p && *p != ',') p++;
+        if (!closed)
+            return false;
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (*p && *p != ',' && *p != '\n' && *p != '\r')
+            return false;
     } else {
-        while (*p && *p != ',' && *p != '\n' && *p != '\r' && i + 1 < bufsz) {
-            buf[i++] = *p++;
+        while (*p && *p != ',' && *p != '\n' && *p != '\r') {
+            if (i + 1 < bufsz) buf[i++] = *p;
+            else overflow = 1;
+            p++;
         }
     }
-    buf[i] = '\0';
-    trim(buf);
 
-    if (*p == ',') p++;
+    buf[i] = '\0';
+    if (overflow)
+        return false;
+    trim(buf);
+    if (*p == ',')
+        p++;
     *pp = p;
     return true;
 }
 
 static int parse_line(const char *line, csv_row_t *row, int lineno)
 {
-    const char *p = line;
+    if (!line || !row)
+        return -1;
+    memset(row, 0, sizeof(*row));
     row->line_number = lineno;
 
     char err_buf[32] = {0};
-    parse_field(&p, row->code, sizeof(row->code));
-    parse_field(&p, row->component, sizeof(row->component));
-    parse_field(&p, row->severity, sizeof(row->severity));
-    parse_field(&p, row->failure, sizeof(row->failure));
-    parse_field(&p, err_buf, sizeof(err_buf));
-    row->error_code = (uint32_t)strtoul(err_buf, NULL, 10);
-    parse_field(&p, row->task, sizeof(row->task));
-    parse_field(&p, row->message, sizeof(row->message));
-    parse_field(&p, row->description, sizeof(row->description));
-    parse_field(&p, row->since_version, sizeof(row->since_version));
-    parse_field(&p, row->deprecated, sizeof(row->deprecated));
+    const char *p = line;
+    if (!parse_field(&p, row->code, sizeof(row->code)) ||
+        !parse_field(&p, row->component, sizeof(row->component)) ||
+        !parse_field(&p, row->severity, sizeof(row->severity)) ||
+        !parse_field(&p, row->failure, sizeof(row->failure)) ||
+        !parse_field(&p, err_buf, sizeof(err_buf)) ||
+        !parse_field(&p, row->task, sizeof(row->task)) ||
+        !parse_field(&p, row->message, sizeof(row->message)) ||
+        !parse_field(&p, row->description, sizeof(row->description)) ||
+        !parse_field(&p, row->since_version, sizeof(row->since_version)) ||
+        !parse_field(&p, row->deprecated, sizeof(row->deprecated)))
+        return -1;
 
-    /* count remaining commas to detect extra fields */
-    int extra = 0;
-    while (*p) {
-        if (*p == ',') extra++;
+    errno = 0;
+    char *end = NULL;
+    unsigned long value = strtoul(err_buf, &end, 10);
+    if (errno != 0 || end == err_buf || *end != '\0' || value > UINT32_MAX)
+        return -1;
+    row->error_code = (uint32_t)value;
+
+    while (*p == '\r' || *p == '\n' || *p == ' ' || *p == '\t')
         p++;
-    }
-
-    return extra;
+    return *p == '\0' ? 0 : -1;
 }
 
 static int count_fields(const char *line)
@@ -296,8 +321,12 @@ static csv_file_t csv_load(const char *path)
         }
 
         csv_row_t *row = &f.rows[f.count];
-        int extra = parse_line(line, row, lineno);
-        (void)extra;
+        if (parse_line(line, row, lineno) != 0) {
+            fprintf(stderr, "error: line %d: malformed or overlong CSV row\\n", lineno);
+            csv_free(&f);
+            fclose(fp);
+            return f;
+        }
         f.count++;
     }
 
@@ -376,7 +405,11 @@ static int cmd_validate(const char *path)
         }
 
         csv_row_t row;
-        parse_line(line, &row, lineno);
+        if (parse_line(line, &row, lineno) != 0) {
+            fprintf(stderr, "error: line %d: malformed or overlong CSV row\\n", lineno);
+            errors++;
+            continue;
+        }
 
         /* code format */
         if (!code_format_valid(row.code)) {
