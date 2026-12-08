@@ -315,7 +315,7 @@ jobs:
           NBM="boot/nbm/build/bin/nbm"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TMP/test-device.priv.pem"
           openssl pkey -in "$TMP/test-device.priv.pem" -pubout -out "$TMP/test-device.pub.pem"
-          "$NBM" encrypt -keygen "$TMP/test.nbkm"
+          "$GITHUB_WORKSPACE/crypto/key-management/build/bin/nebkey" encryption nbkm-generate "$TMP/test.nbkm"
           "$NBM" encrypt -key "$TMP/test.nbkm" "$SOURCE" "$TMP/input.nbm"
           "$NBM" package --payload "$TMP/input.nbm" --keyfile "$TMP/test.nbkm" \
             --device-public-key "$TMP/test-device.pub.pem" --output "$TMP/test-package.nbm"
@@ -338,7 +338,7 @@ jobs:
             exit 1
           fi
           for DEVICE in A B; do
-            "$NBM" encrypt -keygen "$TMP/device-$DEVICE.nbkm"
+            "$GITHUB_WORKSPACE/crypto/key-management/build/bin/nebkey" encryption nbkm-generate "$TMP/device-$DEVICE.nbkm"
             "$NBM" encrypt -key "$TMP/device-$DEVICE.nbkm" "$SOURCE" "$TMP/device-$DEVICE-input.nbm"
             "$NBM" package --payload "$TMP/device-$DEVICE-input.nbm" \
               --keyfile "$TMP/device-$DEVICE.nbkm" \
@@ -506,7 +506,7 @@ jobs:
           # The first QEMU boot must reject this package because the TPM has
           # not yet been provisioned with the matching device identity.
           STAGE2_KEY="$RUNNER_TEMP/stage2.nbkm"
-          boot/nbm/build/bin/nbm encrypt -keygen "$STAGE2_KEY"
+          crypto/key-management/build/bin/nebkey encryption nbkm-generate "$STAGE2_KEY"
           boot/nebuloader/build/bin/nebuloader sign \
             "$RUNNER_TEMP/nebuloader-secureboot.efi" \
             "$RUNNER_TEMP/nebuloader-signed.efi" \
@@ -919,7 +919,7 @@ jobs:
             NBDE_OUTPUT="$RUNNER_TEMP/device-wrapping/nbm-$index.nbm"
             NBM_KEY="$RUNNER_TEMP/device-wrapping/nbm-$index.nbkm"
             NBM_PAYLOAD="$RUNNER_TEMP/device-wrapping/nbm-$index-payload.nbm"
-            boot/nbm/build/bin/nbm encrypt -keygen "$NBM_KEY"
+            crypto/key-management/build/bin/nebkey encryption nbkm-generate "$NBM_KEY"
             boot/nbm/build/bin/nbm encrypt -key "$NBM_KEY" "$NBM_SOURCE" "$NBM_PAYLOAD"
             if boot/nebuloader/build/bin/nebuloader package \
               --payload "$NBM_PAYLOAD" --keyfile "$NBM_KEY" \
