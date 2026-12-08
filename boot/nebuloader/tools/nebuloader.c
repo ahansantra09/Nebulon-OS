@@ -136,12 +136,12 @@ static int command_package(int argc, char **argv)
         else if (!strcmp(argv[i], "--output") && i + 1 < argc)
             output = argv[++i];
         else {
-            fprintf(stderr, "Usage: nebuloader package --payload-nben <encrypted-efi.efi> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <output.efi>\n");
+            fprintf(stderr, "Usage: nebuloader package --payload <encrypted-efi.efi> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <output.efi>\n");
             return 2;
         }
     }
     if (payload == NULL || keyfile == NULL || device_key == NULL || output == NULL) {
-        fprintf(stderr, "Usage: nebuloader package --payload-nben <efi.nben> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <efi.nbde>\n");
+        fprintf(stderr, "Usage: nebuloader package --payload <encrypted-efi.efi> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <output.efi>\n");
         return 2;
     }
     return neb_nbde_host_build_file(payload, keyfile, device_key, output,
@@ -154,8 +154,8 @@ int main(int argc, char **argv)
         fprintf(stderr,
             "Nebuloader host tool\n"
             "  nebuloader sign <input.efi> <output.signed.efi> <signing-key.pem>\n"
-            "  nebuloader encrypt <input.signed.efi> <output.nben> <encryption-key.nbkm>\n"
-            "  nebuloader package --payload-nben <efi.nben> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <efi.nbde>\n");
+            "  nebuloader encrypt <input.signed.efi> <output.efi> <encryption-key.nbkm>\n"
+            "  nebuloader package --payload <encrypted-efi.efi> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <output.efi>\n");
         return argc < 2 ? 2 : 0;
     }
     if (!strcmp(argv[1], "sign")) return command_sign(argc - 1, argv + 1);
