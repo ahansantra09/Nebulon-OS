@@ -282,6 +282,15 @@ jobs:
             fi
           done
           echo "Encrypted NBM round-trip, GCM tamper, wrong-type and truncation tests passed."
+          # Encryption/decryption must update bytes in place without changing the .nbm name.
+          INPLACE="$TMP/in-place.nbm"
+          cp "$NORMAL" "$INPLACE"
+          boot/nbm/build/bin/nbm encrypt -key "$KEY" "$INPLACE"
+          test "$(head -c 4 "$INPLACE")" = "NBEN"
+          test "$(basename "$INPLACE")" = "in-place.nbm"
+          boot/nbm/build/bin/nbm decrypt -key "$KEY" "$INPLACE"
+          cmp "$NORMAL" "$INPLACE"
+          echo "PASS: in-place NBM encryption/decryption preserves the .nbm filename."
 
       - name: Exercise NBDE v1 packaging and OAEP key binding
         shell: bash
