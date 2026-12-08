@@ -18,6 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <fcntl.h>
 
 static uint64_t get_current_time_us(void *ctx)
 {
@@ -32,14 +33,13 @@ static void generate_random_uuid(uint8_t out[16], void *ctx)
     (void)ctx;
     FILE *f = fopen("/dev/urandom", "rb");
     if (f) {
-        fread(out, 1, 16, f);
-        fclose(f);
-    } else {
-        /* fallback: use time-based pseudo-random */
-        srand((unsigned)time(NULL));
-        for (int i = 0; i < 16; i++)
-            out[i] = (uint8_t)(rand() & 0xFF);
+        size_t got = fread(out, 1, 16, f);
+        (void)fclose(f);
+        if (got == 16)
+            return;
     }
+    /* UUID failure is explicit; never substitute predictable pseudo-randomness. */
+    memset(out, 0, 16);
 }
 
 /* POSIX file I/O for host tools */
@@ -78,7 +78,8 @@ static int host_truncate(void *handle, uint32_t new_size)
 
 static int host_sync(void *handle)
 {
-    return (fflush((FILE *)handle) == 0) ? 0 : -1;
+    FILE *fp = (FILE *)handle;
+    return (fflush(fp) == 0 && fsync(fileno(fp)) == 0) ? 0 : -1;
 }
 
 static int host_close(void *handle)

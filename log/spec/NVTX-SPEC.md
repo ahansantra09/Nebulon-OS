@@ -194,10 +194,9 @@ Where:
 | message_length | On-disk size |
 |----------------|-------------|
 | 0              | 72 bytes    |
-| 1              | 72 bytes    |
-| 1              | 72 bytes    |
-| 4              | 72 bytes    |
-| 5              | 80 bytes    |
+| 1              | 80 bytes    |
+| 8              | 80 bytes    |
+| 9              | 88 bytes    |
 | ...            | ...         |
 | 497            | 568 bytes   |
 | 500            | 576 bytes   |

@@ -1118,8 +1118,6 @@ enum nvtx_status nvtx_write_event(
     if (strlen(component) > 7 || strlen(source) > 7 ||
         (task && strlen(task) > 15))
         return NVTX_STATUS_INVALID_PARAM;
-    if (failure > 1)
-        return NVTX_STATUS_INVALID_PARAM;
 
     /* Mark the file dirty and persist that state before touching any
      * record bytes. A crash can then never leave newly committed records
