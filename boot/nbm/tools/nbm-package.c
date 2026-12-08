@@ -20,12 +20,12 @@ int nbm_cmd_package(int argc, char **argv)
         else if (!strcmp(argv[i], "--output") && i + 1 < argc)
             output = argv[++i];
         else {
-            fprintf(stderr, "Usage: nbm package --payload-nben <encrypted-nbm.nbm> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <output.nbm>\n");
+            fprintf(stderr, "Usage: nbm package --payload <encrypted-nbm.nbm> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <output.nbm>\n");
             return 2;
         }
     }
     if (payload == NULL || keyfile == NULL || device_key == NULL || output == NULL) {
-        fprintf(stderr, "Usage: nbm package --payload-nben <nbm.nben> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <nbm.nbde>\n");
+        fprintf(stderr, "Usage: nbm package --payload <encrypted-nbm.nbm> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <output.nbm>\n");
         return 2;
     }
     return neb_nbde_host_build_file(payload, keyfile, device_key, output,
