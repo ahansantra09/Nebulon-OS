@@ -1547,78 +1547,71 @@ enum nvtx_status nvtx_get_stats(
     uint32_t valid = 0;
     uint32_t corrupted = 0;
 
-    uint32_t chunk_offset = NVTX_FILE_HEADER_SIZE;
-    while (chunk_offset + NVTX_CHUNK_HEADER_SIZE <= logger->file_size) {
+    for (uint32_t chunk_offset = NVTX_FILE_HEADER_SIZE;
+         chunk_offset <= logger->file_size &&
+         NVTX_CHUNK_SIZE <= logger->file_size - chunk_offset;
+         chunk_offset += NVTX_CHUNK_SIZE) {
         struct nvtx_chunk_header chunk_hdr;
-        if (logger->ops->read(logger->file_handle, chunk_offset,
-                              &chunk_hdr, sizeof(chunk_hdr)) != 0) {
-            chunk_offset += NVTX_CHUNK_SIZE;
-            continue;
-        }
-
-        if (memcmp(chunk_hdr.magic, NVTX_CHUNK_MAGIC, 4) != 0) {
-            chunk_offset += NVTX_CHUNK_SIZE;
+        if (!nvtx_validate_chunk_disk(logger, chunk_offset, &chunk_hdr)) {
+            total++;
+            corrupted++;
             continue;
         }
 
         uint32_t rec_offset = chunk_offset + NVTX_CHUNK_HEADER_SIZE;
-        uint32_t rec_end = chunk_offset + NVTX_CHUNK_HEADER_SIZE +
-                           chunk_hdr.records_data_size;
-
-        while (rec_offset + NVTX_RECORD_MIN_SIZE <= rec_end &&
-               rec_offset + NVTX_RECORD_MIN_SIZE <= logger->file_size) {
-
+        uint32_t rec_end = rec_offset + chunk_hdr.records_data_size;
+        while (rec_offset <= rec_end &&
+               NVTX_RECORD_MIN_SIZE <= rec_end - rec_offset) {
             uint8_t fixed_buf[NVTX_RECORD_MIN_SIZE];
             if (logger->ops->read(logger->file_handle, rec_offset,
-                                  fixed_buf, NVTX_RECORD_MIN_SIZE) != 0) {
-                rec_offset += NVTX_RECORD_MIN_SIZE;
-                total++;
-                corrupted++;
-                continue;
-            }
+                                  fixed_buf, sizeof(fixed_buf)) != 0)
+                return NVTX_STATUS_IO_ERROR;
 
             if (memcmp(fixed_buf, NVTX_FREE_RECORD_MAGIC, 4) == 0) {
                 uint32_t free_size = 0;
                 memcpy(&free_size, fixed_buf + 4, sizeof(free_size));
-                if (free_size == 0)
-                    free_size = NVTX_RECORD_MIN_SIZE;
-                rec_offset += NVTX_ALIGN_RECORD(free_size);
+                uint32_t remaining = rec_end - rec_offset;
+                if (free_size < NVTX_RECORD_MIN_SIZE ||
+                    free_size > remaining ||
+                    free_size > UINT32_MAX - (NVTX_RECORD_ALIGN - 1)) {
+                    total++;
+                    corrupted++;
+                    break;
+                }
+                uint32_t aligned_free = NVTX_ALIGN_RECORD(free_size);
+                if (aligned_free > remaining) {
+                    total++;
+                    corrupted++;
+                    break;
+                }
+                rec_offset += aligned_free;
                 continue;
             }
 
             uint16_t on_disk_size = 0;
             memcpy(&on_disk_size, fixed_buf + 6, sizeof(on_disk_size));
-
             if (on_disk_size < NVTX_RECORD_MIN_SIZE ||
                 on_disk_size > NVTX_RECORD_MAX_SIZE ||
-                rec_offset + on_disk_size > rec_end ||
-                rec_offset + on_disk_size > logger->file_size) {
-                rec_offset += NVTX_RECORD_MIN_SIZE;
+                on_disk_size > rec_end - rec_offset) {
                 total++;
                 corrupted++;
+                rec_offset += NVTX_RECORD_MIN_SIZE;
                 continue;
             }
 
-            struct nvtx_record rec;
-            memset(&rec, 0, sizeof(rec));
+            struct nvtx_record record;
+            memset(&record, 0, sizeof(record));
             if (logger->ops->read(logger->file_handle, rec_offset,
-                                  &rec, on_disk_size) != 0) {
-                rec_offset += on_disk_size;
-                total++;
-                corrupted++;
-                continue;
-            }
+                                  &record, on_disk_size) != 0)
+                return NVTX_STATUS_IO_ERROR;
 
             total++;
-            if (nvtx_validate_record(&rec, rec_offset) == NVTX_STATUS_SUCCESS)
+            if (nvtx_validate_record(&record, rec_offset) == NVTX_STATUS_SUCCESS)
                 valid++;
             else
                 corrupted++;
-
             rec_offset += on_disk_size;
         }
-
-        chunk_offset += NVTX_CHUNK_SIZE;
     }
 
     if (total_events)
@@ -1627,7 +1620,6 @@ enum nvtx_status nvtx_get_stats(
         *valid_events = valid;
     if (corrupted_events)
         *corrupted_events = corrupted;
-
     return NVTX_STATUS_SUCCESS;
 }
 
