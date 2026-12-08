@@ -235,6 +235,7 @@ $(NEBULOADER_TOOL): $(NEBULOADER_TOOL_SOURCES) $(CRYPTO_LIB)
 	$(CC) -D_GNU_SOURCE -std=c17 -Wall -Wextra -Werror -O2 \
 		-I$(HOST_COMMON)/include/security \
 		-I$(ROOT)/crypto/encryption/host/include/encryption \
+		-I$(ROOT)/crypto/encryption/include \
 		-I$(HOST_COMMON)/include/host \
 		-o $@ $(NEBULOADER_TOOL_SOURCES) $(CRYPTO_LIB) -lcrypto
 
