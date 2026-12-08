@@ -292,10 +292,11 @@ int main(int argc, char **argv)
             return 1;
         }
     } else {
-        /* Open existing or create new */
+        /* Create only when the path is genuinely absent. Never turn an
+         * I/O error, unsupported version, or corrupt log into destructive
+         * recreation: preserve the original for forensic recovery. */
         st = nvtx_open(logger, output_path);
-        if (st != NVTX_STATUS_SUCCESS) {
-            /* file doesn't exist, create it */
+        if (st == NVTX_STATUS_NOT_FOUND) {
             nvtx_builder_config cfg = {
                 .output_path       = output_path,
                 .file_ops          = &ops,
@@ -305,11 +306,12 @@ int main(int argc, char **argv)
                 .registry_version  = 0,
             };
             st = nvtx_create_file(logger, &cfg);
-            if (st != NVTX_STATUS_SUCCESS) {
-                fprintf(stderr, "Error: cannot create '%s' (status %d)\n", output_path, st);
-                nvtx_destroy(logger);
-                return 1;
-            }
+        }
+        if (st != NVTX_STATUS_SUCCESS) {
+            fprintf(stderr, "Error: refusing to overwrite '%s' (status %d)\n",
+                    output_path, st);
+            nvtx_destroy(logger);
+            return 1;
         }
     }
 
