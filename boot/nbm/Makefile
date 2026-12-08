@@ -272,35 +272,16 @@ $(OBJ_DIR)/tools/common/host/keyfile.o
 # Key management (crypto/key-management)
 # ============================================================
 #
-# Keys are organised by FILE FORMAT, not by tool: every .nbm in the
-# system is signed with the one Ed25519 pair under
-# security/nbm/keys/ and encrypted with the one AES-256 master key
-# under encryption/nbm/keys/, and the code that generates each key
-# lives beside the key it produces.  boot/nbm/tools therefore holds
-# no key material and no key-generation code - nbm-sign and
-# nbm-encrypt just link these objects.
-#
-# security/common/tools/ holds the format-agnostic PEM pair writer
-# shared by every per-format keygen (security/nbm/, security/nbt/,
-# ...); it is compiled here as a bare object, never archived.
-# boot/nbt/Makefile compiles the same sources for nbt-sign.
-
+# Publisher trust identities are separate by role, but the generator is
+# universal. All format signers call the one shared PEM writer; nebkey is
+# the canonical operator interface.
 KEYMGMT_DIR       := $(ROOT)/crypto/key-management
 KEYSEC_COMMON_DIR := $(KEYMGMT_DIR)/security/common
 KEYSEC_NBM_DIR    := $(KEYMGMT_DIR)/security/nbm
 KEYENC_NBM_DIR    := $(KEYMGMT_DIR)/encryption/nbm
 
-KEYSEC_NBM_SRC := \
-$(wildcard $(KEYSEC_NBM_DIR)/tools/*.c) \
-$(wildcard $(KEYSEC_COMMON_DIR)/tools/*.c)
-
-KEYENC_NBM_SRC := $(wildcard $(KEYENC_NBM_DIR)/tools/*.c)
-
-KEYSEC_NBM_OBJ := \
-$(patsubst $(KEYSEC_NBM_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/nbm/%.o,\
-           $(filter $(KEYSEC_NBM_DIR)/tools/%,$(KEYSEC_NBM_SRC))) \
-$(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o,\
-           $(filter $(KEYSEC_COMMON_DIR)/tools/%,$(KEYSEC_NBM_SRC)))
+KEYSEC_NBM_SRC := $(wildcard $(KEYSEC_COMMON_DIR)/tools/*.c)
+KEYSEC_NBM_OBJ := $(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o,$(KEYSEC_NBM_SRC))
 
 KEYENC_NBM_OBJ := $(patsubst $(KEYENC_NBM_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/encryption/nbm/%.o,$(KEYENC_NBM_SRC))
 
@@ -701,7 +682,7 @@ install: all
 # Extra private key-generation headers for the unified NBM entrypoints.
 $(OBJ_DIR)/tools/nbm-sign/src/nbm_sign.o: $(TOOLS_DIR)/nbm-sign/src/nbm_sign.c $(ROOT)/boot/nbm/Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_sign -I$(TOOLS_DIR)/nbm-sign/include -I$(KEYSEC_NBM_DIR)/tools -c $< -o $@
+	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_sign -I$(TOOLS_DIR)/nbm-sign/include -I$(KEYSEC_NBM_DIR)/tools -I$(KEYSEC_COMMON_DIR)/tools -c $< -o $@
 
 $(OBJ_DIR)/tools/nbm-encrypt/src/nbm_encrypt.o: $(TOOLS_DIR)/nbm-encrypt/src/nbm_encrypt.c $(ROOT)/boot/nbm/Makefile
 	@mkdir -p $(dir $@)

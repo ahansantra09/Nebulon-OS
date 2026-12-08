@@ -12,7 +12,7 @@
 
 #include "cli.h"
 #include "sign.h"
-#include "keygen.h"
+#include "pem.h"
 
 #include <stdio.h>
 
@@ -36,7 +36,7 @@ main(int argc, char **argv)
     }
 
     if (args.keygen != NULL) {
-        return ncfgsign_keygen(args.keygen);
+        return neb_pem_generate_keypair(args.keygen, "boot/ncfg/security/src/neb_verify.c (NCFG_TRUSTED_PUBKEY)") == 0 ? 0 : 1;
     }
 
     return ncfgsign_run(&args);

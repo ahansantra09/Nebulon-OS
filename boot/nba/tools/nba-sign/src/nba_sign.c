@@ -12,7 +12,7 @@
 
 #include "cli.h"
 #include "sign.h"
-#include "keygen.h"
+#include "pem.h"
 
 #include <stdio.h>
 
@@ -36,7 +36,7 @@ main(int argc, char **argv)
     }
 
     if (args.keygen != NULL) {
-        return nbasign_keygen(args.keygen);
+        return neb_pem_generate_keypair(args.keygen, "boot/nba/security/src/neb_verify.c (NBA_TRUSTED_PUBKEY)") == 0 ? 0 : 1;
     }
 
     return nbasign_run(&args);

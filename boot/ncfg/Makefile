@@ -152,28 +152,16 @@ $(OBJ_DIR)/tools/common/host/hostfile.o
 # Key management (crypto/key-management)
 # ============================================================
 #
-# Keys are organised by FILE FORMAT: every .ncfg is signed with the
-# one Ed25519 pair under security/ncfg/keys/, and the code that
-# generates it lives beside the key.  boot/ncfg/tools therefore holds
-# no key material and no key-generation code - ncfg-sign links these
-# objects and exposes them as `-keygen`.
-#
-# security/common/tools/ is the format-agnostic PEM pair writer
-# shared by every per-format keygen (compiled as a bare object).
-
+# Publisher trust identities are separate by role, but the generator is
+# universal. All format signers call the one shared PEM writer; nebkey is
+# the canonical operator interface.
 KEYMGMT_DIR       := $(ROOT)/crypto/key-management
 KEYSEC_COMMON_DIR := $(KEYMGMT_DIR)/security/common
 KEYSEC_NCFG_DIR   := $(KEYMGMT_DIR)/security/ncfg
 
-KEYSEC_NCFG_SRC := \
-$(wildcard $(KEYSEC_NCFG_DIR)/tools/*.c) \
-$(wildcard $(KEYSEC_COMMON_DIR)/tools/*.c)
+KEYSEC_NCFG_SRC := $(wildcard $(KEYSEC_COMMON_DIR)/tools/*.c)
+KEYSEC_NCFG_OBJ := $(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o,$(KEYSEC_NCFG_SRC))
 
-KEYSEC_NCFG_OBJ := \
-$(patsubst $(KEYSEC_NCFG_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/ncfg/%.o,\
-           $(filter $(KEYSEC_NCFG_DIR)/tools/%,$(KEYSEC_NCFG_SRC))) \
-$(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o,\
-           $(filter $(KEYSEC_COMMON_DIR)/tools/%,$(KEYSEC_NCFG_SRC)))
 
 
 
@@ -547,4 +535,4 @@ install: all
 # Extra private key-generation header for the unified NCFG signer.
 $(OBJ_DIR)/tools/ncfg-sign/src/ncfg_sign.o: $(TOOLS_DIR)/ncfg-sign/src/ncfg_sign.c $(ROOT)/boot/ncfg/Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_sign -I$(TOOLS_DIR)/ncfg-sign/include -I$(KEYSEC_NCFG_DIR)/tools -c $< -o $@
+	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_sign -I$(TOOLS_DIR)/ncfg-sign/include -I$(KEYSEC_NCFG_DIR)/tools -I$(KEYSEC_COMMON_DIR)/tools -c $< -o $@
