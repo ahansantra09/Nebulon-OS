@@ -48,6 +48,13 @@ jobs:
             libssl-dev zlib1g-dev libpng-dev \
             qemu-system-x86 ovmf gdisk dosfstools swtpm swtpm-tools tpm2-tools sbsigntool python3-virt-firmware
 
+      - name: Build and test universal key management
+        run: |
+          set -euo pipefail
+          make -C crypto/key-management clean
+          make -C crypto/key-management test
+          make -C crypto/key-management list
+
       - name: Verify device-unique TPM wrapping-key provisioning
         shell: bash
         run: |
