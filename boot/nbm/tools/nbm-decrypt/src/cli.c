@@ -25,7 +25,7 @@ nbmdecrypt_usage(const char *prog)
         "\n"
         "Options:\n"
         "  -key <file>   AES-256-GCM master key file (required)\n"
-        "  -dir <dir>    batch-decrypt every *.nbm.enc in <dir>\n"
+        "  -dir <dir>    batch-decrypt every encrypted *.nbm in <dir>\n"
         "  -r            recurse into subdirectories (with -dir)\n"
         "  -v            verbose output\n"
         "  -n            dry run: authenticate, write nothing\n"
@@ -36,7 +36,7 @@ nbmdecrypt_usage(const char *prog)
         "\n"
         "Examples:\n"
         "  %s -key boot/key-management/encryption/nbm/keys/encryption.key \\\n"
-        "     boot/nbm/build/bin/Recovery.nbm.enc\n"
+        "     boot/nbm/build/bin/Recovery.nbm\n"
         "  %s -key boot/key-management/encryption/nbm/keys/encryption.key -dir build/ -r\n",
         prog, prog, prog, prog);
 }
@@ -130,7 +130,7 @@ nbmdecrypt_parse(int argc, char **argv, NBMDECRYPT_ARGS *args)
     }
 
     if (args->batch_dir == NULL && args->input == NULL) {
-        fprintf(stderr, "error: no input .nbm.enc file given\n");
+        fprintf(stderr, "error: no input .nbm file given\n");
         return NBM_PARSE_ERR;
     }
 
