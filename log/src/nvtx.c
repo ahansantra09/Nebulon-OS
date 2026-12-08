@@ -1065,7 +1065,7 @@ enum nvtx_status nvtx_write_event(
         return NVTX_STATUS_INVALID_PARAM;
     if (failure > 1)
         return NVTX_STATUS_INVALID_PARAM;
-    if (strlen(component) > 7 || strlen(source) > 7 ||
+    if (strlen(component) > 7 || strlen(source) > 15 ||
         (task && strlen(task) > 15))
         return NVTX_STATUS_INVALID_PARAM;
 

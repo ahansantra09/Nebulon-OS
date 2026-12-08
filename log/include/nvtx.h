@@ -145,7 +145,7 @@ typedef struct nvtx_rotation_policy {
 struct nvtx_record_resolved {
     struct nvtx_record base;           /* the raw record with indices */
     char component[8];                 /* resolved from string pool */
-    char source[8];                    /* resolved from string pool */
+    char source[16];                   /* resolved from string pool */
     char task[16];                     /* resolved from string pool */
 };
 

@@ -152,7 +152,7 @@ static int copy_file(const char *from, const char *to)
 static int write_event(NVTX_LOGGER *logger, const char *message)
 {
     return nvtx_write_event(logger, "TEST0001", NVTX_SEVERITY_INFO, 0, 0,
-                            "NBLD", "tests", "nvtx", 7, 0, NULL,
+                            "NBLD", "security", "nvtx", 7, 0, NULL,
                             message) == NVTX_STATUS_SUCCESS ? 0 : -1;
 }
 
