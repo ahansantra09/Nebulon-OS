@@ -190,7 +190,7 @@ static void print_record_xml(const struct nvtx_file_header *header,
     msg_buf[msg_len] = '\0';
 
     /* Escape XML special characters in message */
-    char xml_msg[NVTX_MAX_MESSAGE_LENGTH * 2 + 1];
+    char xml_msg[NVTX_MAX_MESSAGE_LENGTH * 6 + 1];
     int mi = 0;
     for (uint16_t i = 0; i < msg_len; i++) {
         char c = msg_buf[i];
@@ -615,20 +615,21 @@ int main(int argc, char **argv)
     if (show_all) {
         /* Collect all .nvtx files from the same directory */
         char dir_buf[4096];
-        strncpy(dir_buf, input_path, sizeof(dir_buf) - 1);
-        dir_buf[sizeof(dir_buf) - 1] = '\0';
+        size_t input_len = strlen(input_path);
+        if (input_len >= sizeof(dir_buf)) {
+            fprintf(stderr, "Error: input path is too long\n");
+            return 1;
+        }
+        memcpy(dir_buf, input_path, input_len + 1);
 
         /* Find directory */
         char *last_slash = strrchr(dir_buf, '/');
         char dir_path[4096];
-        char target_name[256];
         if (last_slash) {
             *last_slash = '\0';
-            strcpy(dir_path, dir_buf);
-            strcpy(target_name, last_slash + 1);
+            memcpy(dir_path, dir_buf, strlen(dir_buf) + 1);
         } else {
-            strcpy(dir_path, ".");
-            strcpy(target_name, dir_buf);
+            memcpy(dir_path, ".", 2);
         }
 
         DIR *d = opendir(dir_path);
@@ -645,11 +646,23 @@ int main(int argc, char **argv)
             size_t nlen = strlen(ent->d_name);
             if (nlen > 5 && strcmp(ent->d_name + nlen - 5, ".nvtx") == 0) {
                 char full_path[4096];
+                int path_len;
                 if (strcmp(dir_path, ".") == 0)
-                    snprintf(full_path, sizeof(full_path), "%s", ent->d_name);
+                    path_len = snprintf(full_path, sizeof(full_path), "%s", ent->d_name);
                 else
-                    snprintf(full_path, sizeof(full_path), "%s/%s", dir_path, ent->d_name);
+                    path_len = snprintf(full_path, sizeof(full_path), "%s/%s", dir_path, ent->d_name);
+                if (path_len < 0 || (size_t)path_len >= sizeof(full_path)) {
+                    fprintf(stderr, "Warning: skipping overlong log path\n");
+                    continue;
+                }
                 files[file_count] = strdup(full_path);
+                if (!files[file_count]) {
+                    fprintf(stderr, "Error: out of memory collecting log files\n");
+                    closedir(d);
+                    for (int k = 0; k < file_count; k++)
+                        free(files[k]);
+                    return 1;
+                }
                 file_count++;
             }
         }
