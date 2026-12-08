@@ -1086,6 +1086,31 @@ void nvtx_record_resolve(
     out->task[sizeof(out->task) - 1] = '\0';
 }
 
+static int nvtx_event_code_valid(const char *code)
+{
+    if (!code || strlen(code) != 8)
+        return 0;
+    int prefix4 = 1;
+    for (unsigned i = 0; i < 4; i++)
+        if (code[i] < 'A' || code[i] > 'Z')
+            prefix4 = 0;
+    if (prefix4) {
+        for (unsigned i = 4; i < 8; i++)
+            if (code[i] < '0' || code[i] > '9')
+                return 0;
+        return 1;
+    }
+    for (unsigned i = 0; i < 3; i++)
+        if (code[i] < 'A' || code[i] > 'Z')
+            return 0;
+    if (code[3] != '_')
+        return 0;
+    for (unsigned i = 4; i < 8; i++)
+        if (code[i] < '0' || code[i] > '9')
+            return 0;
+    return 1;
+}
+
 /* ================================================================
  *  Write Event (chunk-aware, immediate flush, variable-length, v4)
  * ================================================================ */
@@ -1108,8 +1133,7 @@ enum nvtx_status nvtx_write_event(
         return NVTX_STATUS_ERROR;
     if (!event_code || !component || !source)
         return NVTX_STATUS_INVALID_PARAM;
-    size_t event_code_length = strlen(event_code);
-    if (event_code_length == 0 || event_code_length > 8)
+    if (!nvtx_event_code_valid(event_code))
         return NVTX_STATUS_INVALID_PARAM;
     if (severity > NVTX_SEVERITY_CRITICAL)
         return NVTX_STATUS_INVALID_PARAM;
@@ -1194,6 +1218,12 @@ enum nvtx_status nvtx_write_event(
     }
 
     if (need_new_chunk) {
+        if (logger->file_size > NVTX_MAX_FILE_SIZE -
+                                NVTX_CHUNK_SIZE - NVTX_FOOTER_SIZE ||
+            logger->record_count == UINT32_MAX ||
+            logger->next_sequence == 0 ||
+            logger->next_sequence == UINT32_MAX)
+            return NVTX_STATUS_FULL;
         if (logger->current_chunk_offset != 0) {
             enum nvtx_status st = nvtx_flush_current_chunk(logger);
             if (st != NVTX_STATUS_SUCCESS)
