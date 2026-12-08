@@ -539,6 +539,44 @@ enum nvtx_status nvtx_init(
     return NVTX_STATUS_SUCCESS;
 }
 
+static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
+                                    struct nvtx_chunk_header *out_header)
+{
+    struct nvtx_chunk_header chunk;
+    if (!logger || !logger->file_handle || offset < NVTX_FILE_HEADER_SIZE ||
+        offset > logger->file_size ||
+        NVTX_CHUNK_SIZE > logger->file_size - offset)
+        return 0;
+    if (logger->ops->read(logger->file_handle, offset, &chunk, sizeof(chunk)) != 0)
+        return 0;
+    if (memcmp(chunk.magic, NVTX_CHUNK_MAGIC, 4) != 0 ||
+        chunk.chunk_size != NVTX_CHUNK_SIZE ||
+        chunk.header_size != NVTX_CHUNK_HEADER_SIZE ||
+        chunk.records_data_size > NVTX_CHUNK_DATA_SIZE ||
+        chunk.records_data_size > NVTX_CHUNK_SIZE - NVTX_CHUNK_HEADER_SIZE ||
+        nvtx_compute_chunk_header_checksum(&chunk) != chunk.header_crc32)
+        return 0;
+
+    uint8_t buffer[1024];
+    uint32_t crc = nvtx_crc32_init();
+    uint32_t remaining = chunk.records_data_size;
+    uint32_t data_offset = offset + NVTX_CHUNK_HEADER_SIZE;
+    while (remaining > 0) {
+        uint32_t amount = remaining < sizeof(buffer) ?
+                          remaining : (uint32_t)sizeof(buffer);
+        if (logger->ops->read(logger->file_handle, data_offset, buffer, amount) != 0)
+            return 0;
+        crc = nvtx_crc32_update(crc, buffer, amount);
+        data_offset += amount;
+        remaining -= amount;
+    }
+    if (nvtx_crc32_finalize(crc) != chunk.records_crc32)
+        return 0;
+    if (out_header)
+        *out_header = chunk;
+    return 1;
+}
+
 void nvtx_destroy(NVTX_LOGGER *logger)
 {
     if (!logger)
@@ -618,35 +656,65 @@ enum nvtx_status nvtx_open(
         }
     }
 
-    if (logger->header.chunk_count > 0) {
-        logger->current_chunk_offset = logger->header.last_chunk_offset;
-        if (logger->current_chunk_offset < NVTX_FILE_HEADER_SIZE ||
-            logger->current_chunk_offset > logger->file_size ||
-            NVTX_CHUNK_SIZE > logger->file_size - logger->current_chunk_offset ||
-            logger->ops->read(handle, logger->current_chunk_offset,
-                              &logger->current_chunk, sizeof(logger->current_chunk)) != 0 ||
-            memcmp(logger->current_chunk.magic, NVTX_CHUNK_MAGIC, 4) != 0 ||
-            logger->current_chunk.chunk_size != NVTX_CHUNK_SIZE ||
-            logger->current_chunk.header_size != NVTX_CHUNK_HEADER_SIZE ||
-            logger->current_chunk.records_data_size > NVTX_CHUNK_DATA_SIZE ||
-            nvtx_compute_chunk_header_checksum(&logger->current_chunk) !=
-                logger->current_chunk.header_crc32) {
-            if (logger->ops->close)
-                (void)logger->ops->close(handle);
-            logger->file_handle = NULL;
-            logger->is_open = 0;
-            return NVTX_STATUS_CORRUPTED;
-        }
-        logger->current_chunk.flags |= 0x0001;
-    } else if ((logger->header.last_chunk_offset != 0 &&
-                logger->header.last_chunk_offset != NVTX_FILE_HEADER_SIZE) ||
-               logger->file_size != NVTX_FILE_HEADER_SIZE) {
+    if (logger->file_size < NVTX_FILE_HEADER_SIZE ||
+        ((logger->file_size - NVTX_FILE_HEADER_SIZE) % NVTX_CHUNK_SIZE) != 0) {
         if (logger->ops->close)
             (void)logger->ops->close(handle);
         logger->file_handle = NULL;
         logger->is_open = 0;
         return NVTX_STATUS_CORRUPTED;
     }
+
+    /* Rebuild the chunk index from fixed extents. This recovers a committed
+     * chunk even if power failed after its chunk commit but before the file
+     * header index was updated. Corrupt chunks are skipped, never rewritten. */
+    uint32_t physical_chunks =
+        (logger->file_size - NVTX_FILE_HEADER_SIZE) / NVTX_CHUNK_SIZE;
+    if (physical_chunks > (NVTX_MAX_FILE_SIZE / NVTX_CHUNK_SIZE)) {
+        if (logger->ops->close)
+            (void)logger->ops->close(handle);
+        logger->file_handle = NULL;
+        logger->is_open = 0;
+        return NVTX_STATUS_CORRUPTED;
+    }
+
+    logger->header.chunk_count = physical_chunks;
+    logger->header.first_chunk_offset = NVTX_FILE_HEADER_SIZE;
+    logger->header.last_chunk_offset = physical_chunks ?
+        NVTX_FILE_HEADER_SIZE + (physical_chunks - 1) * NVTX_CHUNK_SIZE :
+        NVTX_FILE_HEADER_SIZE;
+    logger->record_count = 0;
+    uint32_t max_sequence = 0;
+    logger->current_chunk_offset = 0;
+
+    for (uint32_t i = 0; i < physical_chunks; i++) {
+        uint32_t chunk_offset = NVTX_FILE_HEADER_SIZE + i * NVTX_CHUNK_SIZE;
+        struct nvtx_chunk_header chunk;
+        if (!nvtx_validate_chunk_disk(logger, chunk_offset, &chunk))
+            continue;
+        if (UINT32_MAX - logger->record_count < chunk.record_count) {
+            if (logger->ops->close)
+                (void)logger->ops->close(handle);
+            logger->file_handle = NULL;
+            logger->is_open = 0;
+            return NVTX_STATUS_CORRUPTED;
+        }
+        logger->record_count += chunk.record_count;
+        if (chunk.last_record_id > max_sequence)
+            max_sequence = (uint32_t)chunk.last_record_id;
+        if (i == physical_chunks - 1) {
+            logger->current_chunk_offset = chunk_offset;
+            logger->current_chunk = chunk;
+            logger->current_chunk.flags |= 0x0001;
+        }
+    }
+
+    logger->next_sequence = max_sequence + 1;
+    if (logger->next_sequence == 0)
+        logger->next_sequence = 1;
+    logger->header.total_record_count = logger->record_count;
+    logger->header.global_sequence = max_sequence;
+    logger->header.file_size = logger->file_size;
 
     return NVTX_STATUS_SUCCESS;
 }
