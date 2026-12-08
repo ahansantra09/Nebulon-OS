@@ -25,52 +25,68 @@
  * HMAC-SHA256 (RFC 2104)
  * ============================================================ */
 
-static void hmac_sha256_parts(const uint8_t *key, size_t key_len,
-                                const uint8_t *p1, size_t n1,
-                                const uint8_t *p2, size_t n2,
-                                const uint8_t *p3, size_t n3,
-                                uint8_t out[HKDF_SHA256_HASH_SIZE])
+void hmac_sha256_init(HMAC_SHA256_CTX *ctx,
+                     const uint8_t *key, size_t key_len)
 {
-    uint8_t k_pad[SHA256_BLOCK_SIZE], o_key[SHA256_BLOCK_SIZE];
-    uint8_t i_key[SHA256_BLOCK_SIZE], inner_hash[SHA256_HASH_SIZE];
+    uint8_t key_block[SHA256_BLOCK_SIZE];
+    uint8_t digest[SHA256_HASH_SIZE];
+    uint8_t ipad[SHA256_BLOCK_SIZE];
+    uint8_t opad[SHA256_BLOCK_SIZE];
     size_t i;
-    SHA256_CTX ctx;
 
-    memset(k_pad, 0, sizeof(k_pad));
-    if (key_len > SHA256_BLOCK_SIZE) {
-        neb_sha256(key, key_len, k_pad);
-    } else if (key_len != 0) {
-        memcpy(k_pad, key, key_len);
+    if (!ctx)
+        return;
+    memset(key_block, 0, sizeof(key_block));
+    if (key && key_len > SHA256_BLOCK_SIZE) {
+        neb_sha256(key, key_len, digest);
+        memcpy(key_block, digest, sizeof(digest));
+    } else if (key && key_len != 0) {
+        memcpy(key_block, key, key_len);
     }
     for (i = 0; i < SHA256_BLOCK_SIZE; ++i) {
-        i_key[i] = (uint8_t)(k_pad[i] ^ IPAD);
-        o_key[i] = (uint8_t)(k_pad[i] ^ OPAD);
+        ipad[i] = (uint8_t)(key_block[i] ^ IPAD);
+        opad[i] = (uint8_t)(key_block[i] ^ OPAD);
     }
+    sha256_init(&ctx->inner);
+    sha256_update(&ctx->inner, ipad, sizeof(ipad));
+    sha256_init(&ctx->outer);
+    sha256_update(&ctx->outer, opad, sizeof(opad));
+    memset(key_block, 0, sizeof(key_block));
+    memset(digest, 0, sizeof(digest));
+    memset(ipad, 0, sizeof(ipad));
+    memset(opad, 0, sizeof(opad));
+}
 
-    sha256_init(&ctx);
-    sha256_update(&ctx, i_key, sizeof(i_key));
-    if (n1) sha256_update(&ctx, p1, n1);
-    if (n2) sha256_update(&ctx, p2, n2);
-    if (n3) sha256_update(&ctx, p3, n3);
-    sha256_final(&ctx, inner_hash);
+void hmac_sha256_update(HMAC_SHA256_CTX *ctx,
+                        const uint8_t *data, size_t data_len)
+{
+    if (!ctx || (!data && data_len != 0))
+        return;
+    if (data_len != 0)
+        sha256_update(&ctx->inner, data, data_len);
+}
 
-    sha256_init(&ctx);
-    sha256_update(&ctx, o_key, sizeof(o_key));
-    sha256_update(&ctx, inner_hash, sizeof(inner_hash));
-    sha256_final(&ctx, out);
-
-    memset(&ctx, 0, sizeof(ctx));
-    memset(k_pad, 0, sizeof(k_pad));
-    memset(o_key, 0, sizeof(o_key));
-    memset(i_key, 0, sizeof(i_key));
+void hmac_sha256_final(HMAC_SHA256_CTX *ctx,
+                       uint8_t out[HKDF_SHA256_HASH_SIZE])
+{
+    uint8_t inner_hash[SHA256_HASH_SIZE];
+    if (!ctx || !out)
+        return;
+    sha256_final(&ctx->inner, inner_hash);
+    sha256_update(&ctx->outer, inner_hash, sizeof(inner_hash));
+    sha256_final(&ctx->outer, out);
     memset(inner_hash, 0, sizeof(inner_hash));
+    memset(ctx, 0, sizeof(*ctx));
 }
 
 void hmac_sha256(const uint8_t *key, size_t key_len,
                  const uint8_t *msg, size_t msg_len,
                  uint8_t out[HKDF_SHA256_HASH_SIZE])
 {
-    hmac_sha256_parts(key, key_len, msg, msg_len, NULL, 0, NULL, 0, out);
+    HMAC_SHA256_CTX ctx;
+    hmac_sha256_init(&ctx, key, key_len);
+    hmac_sha256_update(&ctx, msg, msg_len);
+    hmac_sha256_final(&ctx, out);
 }
 
 /* ============================================================

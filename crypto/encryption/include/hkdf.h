@@ -12,9 +12,19 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "sha256.h"
 
 #define HKDF_SHA256_KEY_SIZE    32
 #define HKDF_SHA256_HASH_SIZE   32
+
+typedef struct {
+    SHA256_CTX inner;
+    SHA256_CTX outer;
+} HMAC_SHA256_CTX;
+
+void hmac_sha256_init(HMAC_SHA256_CTX *ctx, const uint8_t *key, size_t key_len);
+void hmac_sha256_update(HMAC_SHA256_CTX *ctx, const uint8_t *data, size_t data_len);
+void hmac_sha256_final(HMAC_SHA256_CTX *ctx, uint8_t out[HKDF_SHA256_HASH_SIZE]);
 
 /*
  * HMAC-SHA256 (RFC 2104).
