@@ -217,6 +217,14 @@ int main(void)
     CHECK(nvtx_cursor_init(logger, &boot_cursor) == NVTX_STATUS_SUCCESS);
     CHECK(nvtx_cursor_next(&boot_cursor, &boot_record) == NVTX_STATUS_SUCCESS);
     CHECK(memcmp(boot_record.boot_session_id, nvtx_get_boot_session_id(logger), 16) == 0);
+    struct nvtx_file_header primary_header;
+    fp = fopen(primary, "rb");
+    CHECK(fp != NULL);
+    CHECK(fread(&primary_header, sizeof(primary_header), 1, fp) == 1);
+    CHECK(fclose(fp) == 0);
+    struct nvtx_record_resolved resolved_record;
+    nvtx_record_resolve(&primary_header, &boot_record, &resolved_record);
+    CHECK(strcmp(resolved_record.source, "security") == 0);
     nvtx_destroy(logger);
 
     /* Simulate power loss: leave a dirty file without a footer. */
