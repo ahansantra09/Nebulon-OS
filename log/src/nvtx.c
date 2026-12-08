@@ -828,7 +828,7 @@ enum nvtx_status nvtx_open(
                 (void)logger->ops->close(handle);
             logger->file_handle = NULL;
             logger->is_open = 0;
-            return NVTX_STATUS_AUTH_FAILED;
+            return NVTX_STATUS_AUTH_CHAIN_FAILED;
         }
         if (chunk_status == 2)
             break; /* uncommitted empty final extent after a power loss */
@@ -861,7 +861,7 @@ enum nvtx_status nvtx_open(
             (void)logger->ops->close(handle);
         logger->file_handle = NULL;
         logger->is_open = 0;
-        return NVTX_STATUS_AUTH_FAILED;
+        return NVTX_STATUS_AUTH_CHAIN_FAILED;
     }
     logger->header.chunk_count = valid_chunks;
     logger->header.first_chunk_offset = first_valid_offset;

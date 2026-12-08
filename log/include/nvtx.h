@@ -30,6 +30,7 @@ enum nvtx_status {
     NVTX_STATUS_VERSION_MISMATCH= 7,
     NVTX_STATUS_AUTH_REQUIRED   = 8,
     NVTX_STATUS_AUTH_FAILED     = 9,
+    NVTX_STATUS_AUTH_CHAIN_FAILED = 10,
 };
 
 /* ================================================================
