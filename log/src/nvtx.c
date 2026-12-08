@@ -402,7 +402,8 @@ enum nvtx_status nvtx_init(
     nvtx_uuid_provider uuid)
 {
     if (!out_logger || !ops || !ops->open || !ops->read || !ops->write ||
-        !ops->truncate || !ops->sync || !ops->close || !ops->get_size)
+        !ops->truncate || !ops->sync || !ops->close || !ops->get_size ||
+        !timestamp.get_utc_us || !uuid.generate)
         return NVTX_STATUS_INVALID_PARAM;
 
     NVTX_LOGGER *l = (NVTX_LOGGER *)calloc(1, sizeof(NVTX_LOGGER));
@@ -432,6 +433,9 @@ static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
         chunk.header_size != NVTX_CHUNK_HEADER_SIZE ||
         chunk.records_data_size > NVTX_CHUNK_DATA_SIZE ||
         chunk.records_data_size > NVTX_CHUNK_SIZE - NVTX_CHUNK_HEADER_SIZE ||
+        (chunk.flags & (uint16_t)~0x0001u) != 0 ||
+        chunk.record_count > chunk.records_data_size / NVTX_RECORD_MIN_SIZE ||
+        (chunk.record_count == 0 && chunk.last_record_id != 0) ||
         nvtx_compute_chunk_header_checksum(&chunk) != chunk.header_crc32)
         return 0;
 
@@ -507,8 +511,13 @@ enum nvtx_status nvtx_open(
         return NVTX_STATUS_NOT_FOUND;
     }
 
-    if (logger->ops->read(handle, 0, &logger->header, sizeof(logger->header)) != 0)
+    if (logger->ops->read(handle, 0, &logger->header, sizeof(logger->header)) != 0) {
+        if (logger->ops->close)
+            (void)logger->ops->close(handle);
+        logger->file_handle = NULL;
+        logger->is_open = 0;
         return NVTX_STATUS_IO_ERROR;
+    }
     if (nvtx_validate_header(&logger->header, file_size) != NVTX_STATUS_SUCCESS) {
         if (logger->ops->close)
             (void)logger->ops->close(handle);
@@ -535,14 +544,19 @@ enum nvtx_status nvtx_open(
         }
     }
 
-    if (logger->file_size < NVTX_FILE_HEADER_SIZE ||
-        ((logger->file_size - NVTX_FILE_HEADER_SIZE) % NVTX_CHUNK_SIZE) != 0) {
+    if (logger->file_size < NVTX_FILE_HEADER_SIZE) {
         if (logger->ops->close)
             (void)logger->ops->close(handle);
         logger->file_handle = NULL;
         logger->is_open = 0;
         return NVTX_STATUS_CORRUPTED;
     }
+    /* An incomplete trailing extent has no committed chunk header and is
+     * excluded from the writable region. It is overwritten by the next
+     * allocation, never mistaken for a complete chunk. */
+    logger->file_size = NVTX_FILE_HEADER_SIZE +
+        ((logger->file_size - NVTX_FILE_HEADER_SIZE) / NVTX_CHUNK_SIZE) *
+            NVTX_CHUNK_SIZE;
 
     /* Rebuild the chunk index from fixed extents. This recovers a committed
      * chunk even if power failed after its chunk commit but before the file
@@ -607,6 +621,7 @@ enum nvtx_status nvtx_create_file(
         !config->file_ops->write || !config->file_ops->truncate ||
         !config->file_ops->sync || !config->file_ops->close ||
         !config->file_ops->get_size || !config->output_path ||
+        !config->timestamp.get_utc_us || !config->uuid.generate ||
         strlen(config->output_path) >= sizeof(logger->file_path))
         return NVTX_STATUS_INVALID_PARAM;
 
@@ -718,9 +733,10 @@ enum nvtx_status nvtx_validate_footer(
     const struct nvtx_file_footer *footer,
     uint32_t file_size)
 {
-    (void)file_size;
     if (!footer)
         return NVTX_STATUS_INVALID_PARAM;
+    if (file_size < NVTX_FILE_HEADER_SIZE + NVTX_FOOTER_SIZE)
+        return NVTX_STATUS_CORRUPTED;
 
     if (memcmp(footer->magic, NVTX_FOOTER_MAGIC, 4) != 0)
         return NVTX_STATUS_CORRUPTED;
@@ -745,7 +761,8 @@ enum nvtx_status nvtx_validate_record(
     if (!record)
         return NVTX_STATUS_INVALID_PARAM;
 
-    if (offset != 0 && offset < NVTX_FILE_HEADER_SIZE)
+    if (offset != 0 &&
+        (offset < NVTX_FILE_HEADER_SIZE || (offset % NVTX_RECORD_ALIGN) != 0))
         return NVTX_STATUS_CORRUPTED;
 
     if (memcmp(record->magic, NVTX_RECORD_MAGIC, 4) != 0)
@@ -834,6 +851,8 @@ enum nvtx_status nvtx_cursor_next(nvtx_cursor_t *cursor, struct nvtx_record *rec
             if (computed_hdr_crc != chunk_hdr.header_crc32 ||
                 chunk_hdr.chunk_size != NVTX_CHUNK_SIZE ||
                 chunk_hdr.header_size != NVTX_CHUNK_HEADER_SIZE ||
+                (chunk_hdr.flags & (uint16_t)~0x0001u) != 0 ||
+                chunk_hdr.record_count > chunk_hdr.records_data_size / NVTX_RECORD_MIN_SIZE ||
                 chunk_hdr.records_data_size > NVTX_CHUNK_DATA_SIZE ||
                 cursor->current_offset > l->file_size ||
                 NVTX_CHUNK_HEADER_SIZE + chunk_hdr.records_data_size >
@@ -885,9 +904,19 @@ enum nvtx_status nvtx_cursor_next(nvtx_cursor_t *cursor, struct nvtx_record *rec
             if (memcmp(fixed_buf, NVTX_FREE_RECORD_MAGIC, 4) == 0) {
                 uint32_t free_size = 0;
                 memcpy(&free_size, fixed_buf + 4, sizeof(free_size));
-                if (free_size == 0)
-                    free_size = NVTX_RECORD_MIN_SIZE;
-                cursor->record_offset += NVTX_ALIGN_RECORD(free_size);
+                uint32_t remaining = cursor->records_end - cursor->record_offset;
+                if (free_size < NVTX_RECORD_MIN_SIZE ||
+                    free_size > remaining ||
+                    free_size > UINT32_MAX - (NVTX_RECORD_ALIGN - 1)) {
+                    cursor->record_offset = cursor->records_end;
+                    continue;
+                }
+                uint32_t aligned_free = NVTX_ALIGN_RECORD(free_size);
+                if (aligned_free > remaining) {
+                    cursor->record_offset = cursor->records_end;
+                    continue;
+                }
+                cursor->record_offset += aligned_free;
                 cursor->record_index++;
                 continue;
             }
@@ -1008,6 +1037,9 @@ enum nvtx_status nvtx_write_event(
 {
     if (!logger || !logger->is_open)
         return NVTX_STATUS_ERROR;
+    if (logger->record_count == UINT32_MAX ||
+        logger->next_sequence == 0 || logger->next_sequence == UINT32_MAX)
+        return NVTX_STATUS_FULL;
     if (!event_code || !component || !source)
         return NVTX_STATUS_INVALID_PARAM;
     if (!nvtx_event_code_valid(event_code))
@@ -1220,6 +1252,10 @@ enum nvtx_status nvtx_finalize(NVTX_LOGGER *logger)
     enum nvtx_status st = nvtx_flush_footer(logger);
     if (st != NVTX_STATUS_SUCCESS)
         return st;
+    /* The footer must be durable before the header advertises a clean file. */
+    if (!logger->ops->sync ||
+        logger->ops->sync(logger->file_handle) != 0)
+        return NVTX_STATUS_IO_ERROR;
 
     logger->header.file_size = logger->file_size + NVTX_FOOTER_SIZE;
     logger->header.total_record_count = logger->record_count;
@@ -1249,15 +1285,23 @@ enum nvtx_status nvtx_finalize(NVTX_LOGGER *logger)
 static enum nvtx_status nvtx_start_new_log(NVTX_LOGGER *logger)
 {
     uint8_t log_uuid[16] = {0};
+    uint8_t machine_uuid[16];
+    char os_code[16];
+    uint32_t registry_version;
     if (!logger || !logger->is_open || !logger->file_handle ||
         !logger->ops->truncate)
         return NVTX_STATUS_INVALID_PARAM;
+    memcpy(machine_uuid, logger->header.machine_uuid, sizeof(machine_uuid));
+    memcpy(os_code, logger->header.os_code, sizeof(os_code));
+    registry_version = logger->header.registry_version;
     if (logger->uuid.generate)
         logger->uuid.generate(log_uuid, logger->uuid.context);
     if (logger->ops->truncate(logger->file_handle, 0) != 0)
         return NVTX_STATUS_IO_ERROR;
     memset(&logger->header, 0, sizeof(logger->header));
-    nvtx_default_init_header(&logger->header, log_uuid, NULL);
+    nvtx_default_init_header(&logger->header, log_uuid, machine_uuid);
+    logger->header.registry_version = registry_version;
+    memcpy(logger->header.os_code, os_code, sizeof(os_code));
     if (logger->timestamp.get_utc_us)
         logger->header.creation_time_utc_us =
             logger->timestamp.get_utc_us(logger->timestamp.context);
@@ -1470,6 +1514,8 @@ enum nvtx_status nvtx_get_stats(
 {
     if (!logger)
         return NVTX_STATUS_INVALID_PARAM;
+    if (!logger->is_open || !logger->file_handle)
+        return NVTX_STATUS_ERROR;
 
     uint32_t total = 0;
     uint32_t valid = 0;
