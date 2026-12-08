@@ -729,7 +729,7 @@ neb_enc_batch_encrypt(
             if (probe == NULL) { failures++; continue; }
             (void)fread(&magic, 1, sizeof(magic), probe);
             fclose(probe);
-            if (memcmp(&magic, NEB_ENC_MAGIC, 4) == 0) continue;
+            if (magic == NEB_ENC_MAGIC_LE) continue;
 
             uint16_t file_type = neb_enc_file_type_from_name(entry->d_name);
             if (neb_enc_encrypt_file(ctx, full_path, full_path, file_type) == 0) {
@@ -797,7 +797,7 @@ neb_enc_batch_decrypt(
             if (probe == NULL) { failures++; continue; }
             (void)fread(&magic, 1, sizeof(magic), probe);
             fclose(probe);
-            if (memcmp(&magic, NEB_ENC_MAGIC, 4) != 0) continue;
+            if (magic != NEB_ENC_MAGIC_LE) continue;
 
             if (neb_enc_decrypt_file(ctx, full_path, full_path) == 0) {
                 count++;
