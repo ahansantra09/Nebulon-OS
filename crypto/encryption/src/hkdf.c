@@ -131,9 +131,15 @@ void hkdf_expand(const uint8_t prk[HKDF_SHA256_HASH_SIZE],
 
     while(okm_len > 0)
     {
-        /* RFC 5869 requires the complete info string; stream it into HMAC. */
-        hmac_sha256_parts(prk, HKDF_SHA256_HASH_SIZE,
-                          T, T_len, info, info ? info_len : 0, &counter, 1, T);
+        /* RFC 5869: T(i) = HMAC(PRK, T(i-1) || info || counter). */
+        HMAC_SHA256_CTX hmac;
+        hmac_sha256_init(&hmac, prk, HKDF_SHA256_HASH_SIZE);
+        if (T_len)
+            hmac_sha256_update(&hmac, T, T_len);
+        if (info && info_len)
+            hmac_sha256_update(&hmac, info, info_len);
+        hmac_sha256_update(&hmac, &counter, 1);
+        hmac_sha256_final(&hmac, T);
         T_len = HKDF_SHA256_HASH_SIZE;
 
         /* Copy to output */
