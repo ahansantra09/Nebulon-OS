@@ -1355,9 +1355,12 @@ enum nvtx_status nvtx_rotate(
  *  Log Rotation with Backup
  * ================================================================ */
 
-static void nvtx_format_boot_filename(uint64_t us, char *buf, size_t buf_size)
+static void nvtx_format_boot_filename(uint64_t us, const uint8_t file_uuid[16],
+                                       char *buf, size_t buf_size)
 {
-    snprintf(buf, buf_size, "Boot_%016llx.nvtx", (unsigned long long)us);
+    snprintf(buf, buf_size, "Boot_%016llx_%02x%02x%02x%02x.nvtx",
+             (unsigned long long)us, file_uuid[0], file_uuid[1],
+             file_uuid[2], file_uuid[3]);
 }
 
 enum nvtx_status nvtx_rotate_backup(
@@ -1399,7 +1402,8 @@ enum nvtx_status nvtx_rotate_backup(
     uint64_t now = logger->timestamp.get_utc_us ?
         logger->timestamp.get_utc_us(logger->timestamp.context) : 0;
     char name[64], path[512];
-    nvtx_format_boot_filename(now, name, sizeof(name));
+    nvtx_format_boot_filename(now, logger->header.log_uuid,
+                               name, sizeof(name));
     int plen = snprintf(path, sizeof(path), "%s/%s", backup_dir, name);
     if (plen < 0 || (size_t)plen >= sizeof(path))
         return NVTX_STATUS_INVALID_PARAM;
