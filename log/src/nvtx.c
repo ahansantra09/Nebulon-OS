@@ -587,10 +587,11 @@ static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
         return authenticated ? -1 : 0;
 
     if (authenticated) {
-        if (!logger->integrity_enabled ||
-            !nvtx_constant_time_equal(chunk.previous_mac,
-                                      logger->last_chunk_mac, 32))
+        if (!logger->integrity_enabled)
             return -1;
+        if (!nvtx_constant_time_equal(chunk.previous_mac,
+                                     logger->last_chunk_mac, 32))
+            return -2;
         if (chunk.records_data_size == 0 && chunk.record_count == 0) {
             uint8_t zero_mac[32] = {0};
             return nvtx_constant_time_equal(chunk.chunk_mac, zero_mac, 32) ? 2 : -1;
@@ -626,14 +627,14 @@ static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
     if (nvtx_crc32_finalize(crc) != chunk.records_crc32) {
         if (authenticated)
             nvtx_secure_zero(&hmac, sizeof(hmac));
-        return authenticated ? -1 : 0;
+        return authenticated ? -4 : 0;
     }
     if (authenticated) {
         hmac_sha256_final(&hmac, computed_mac);
         int valid = nvtx_constant_time_equal(computed_mac, chunk.chunk_mac, 32);
         nvtx_secure_zero(computed_mac, sizeof(computed_mac));
         if (!valid)
-            return -1;
+            return -3;
         memcpy(logger->last_chunk_mac, chunk.chunk_mac, 32);
     }
     if (out_header)
@@ -828,7 +829,13 @@ enum nvtx_status nvtx_open(
                 (void)logger->ops->close(handle);
             logger->file_handle = NULL;
             logger->is_open = 0;
-            return NVTX_STATUS_AUTH_CHAIN_FAILED;
+            if (chunk_status == -2)
+                return NVTX_STATUS_AUTH_CHAIN_FAILED;
+            if (chunk_status == -3)
+                return NVTX_STATUS_AUTH_MAC_FAILED;
+            if (chunk_status == -4)
+                return NVTX_STATUS_AUTH_INTEGRITY_FAILED;
+            return NVTX_STATUS_AUTH_FAILED;
         }
         if (chunk_status == 2)
             break; /* uncommitted empty final extent after a power loss */

@@ -31,6 +31,8 @@ enum nvtx_status {
     NVTX_STATUS_AUTH_REQUIRED   = 8,
     NVTX_STATUS_AUTH_FAILED     = 9,
     NVTX_STATUS_AUTH_CHAIN_FAILED = 10,
+    NVTX_STATUS_AUTH_MAC_FAILED = 11,
+    NVTX_STATUS_AUTH_INTEGRITY_FAILED = 12,
 };
 
 /* ================================================================
