@@ -2,7 +2,7 @@
 CC ?= cc
 AR ?= ar
 CFLAGS ?= -O2
-CPPFLAGS += -Iinclude
+CPPFLAGS += -D_POSIX_C_SOURCE=200809L -Iinclude
 CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Werror
 
 BUILD_DIR := build

@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <dirent.h>
 #include <time.h>
 
 #define CHECK(x) do { if (!(x)) { \
@@ -160,12 +161,17 @@ int main(void)
     char directory[] = "/tmp/nvtx-ci-XXXXXX";
     CHECK(mkdtemp(directory) != NULL);
     char primary[512], crash[512], crash_header[512], multi[512], corrupt[512], bad_header[512];
+    char reset_path[512], rotate_path[512], backup_path[512], backup_dir[512];
     snprintf(primary, sizeof(primary), "%s/primary.nvtx", directory);
     snprintf(crash, sizeof(crash), "%s/crash.nvtx", directory);
     snprintf(crash_header, sizeof(crash_header), "%s/crash-header.nvtx", directory);
     snprintf(multi, sizeof(multi), "%s/multi.nvtx", directory);
     snprintf(corrupt, sizeof(corrupt), "%s/corrupt.nvtx", directory);
     snprintf(bad_header, sizeof(bad_header), "%s/bad-header.nvtx", directory);
+    snprintf(reset_path, sizeof(reset_path), "%s/reset.nvtx", directory);
+    snprintf(rotate_path, sizeof(rotate_path), "%s/rotate.nvtx", directory);
+    snprintf(backup_dir, sizeof(backup_dir), "%s/backups", directory);
+    CHECK(mkdir(backup_dir, 0700) == 0);
 
     /* Variable-size records: 64-byte fixed header + message + 8-byte trailer. */
     NVTX_LOGGER *logger = NULL;
@@ -272,8 +278,60 @@ int main(void)
     CHECK(nvtx_open(logger, bad_header) == NVTX_STATUS_CORRUPTED);
     nvtx_destroy(logger);
 
+    /* Reset retains its audit marker instead of deleting it with the old log. */
+    CHECK(create_logger(&logger, reset_path) == 0);
+    CHECK(write_event(logger, "before reset") == 0);
+    CHECK(nvtx_reset(logger) == NVTX_STATUS_SUCCESS);
+    CHECK(count_records(logger) == 1);
+    nvtx_cursor_t reset_cursor;
+    struct nvtx_record reset_record;
+    CHECK(nvtx_cursor_init(logger, &reset_cursor) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_cursor_next(&reset_cursor, &reset_record) == NVTX_STATUS_SUCCESS);
+    CHECK(memcmp(reset_record.event_code, "BOOT0028", 8) == 0);
+    nvtx_destroy(logger);
+
+    /* Rotation reopens the file handle and leaves a usable fresh log. */
+    CHECK(create_logger(&logger, rotate_path) == 0);
+    CHECK(write_event(logger, "before rotation") == 0);
+    nvtx_rotation_policy rotate_policy = {
+        .max_file_size = 0, .max_records = 1, .max_age_seconds = 0
+    };
+    CHECK(nvtx_rotate(logger, &rotate_policy) == NVTX_STATUS_SUCCESS);
+    CHECK(count_records(logger) == 0);
+    CHECK(write_event(logger, "after rotation") == 0);
+    CHECK(nvtx_finalize(logger) == NVTX_STATUS_SUCCESS);
+    nvtx_destroy(logger);
+
+    /* Backup rotation copies a finalized log and starts a fresh writable log. */
+    CHECK(create_logger(&logger, rotate_path) == 0);
+    CHECK(write_event(logger, "backup me") == 0);
+    CHECK(nvtx_rotate_backup(logger, backup_dir, 0, &rotate_policy) == NVTX_STATUS_SUCCESS);
+    CHECK(count_records(logger) == 0);
+    nvtx_destroy(logger);
+    DIR *backup_listing = opendir(backup_dir);
+    CHECK(backup_listing != NULL);
+    struct dirent *backup_entry;
+    char backup_file[512] = {0};
+    while ((backup_entry = readdir(backup_listing)) != NULL) {
+        size_t n = strlen(backup_entry->d_name);
+        if (n > 5 && strcmp(backup_entry->d_name + n - 5, ".nvtx") == 0) {
+            snprintf(backup_file, sizeof(backup_file), "%s/%s",
+                     backup_dir, backup_entry->d_name);
+            break;
+        }
+    }
+    CHECK(closedir(backup_listing) == 0);
+    CHECK(backup_file[0] != '\0');
+    CHECK(nvtx_init(&logger, &file_ops, timestamp, uuid_provider) == NVTX_STATUS_SUCCESS);
+    CHECK(nvtx_open(logger, backup_file) == NVTX_STATUS_SUCCESS);
+    CHECK(count_records(logger) == 1);
+    CHECK(nvtx_compact(logger, NVTX_FILE_HEADER_SIZE) == NVTX_STATUS_FULL);
+    nvtx_destroy(logger);
+
     unlink(primary); unlink(crash); unlink(crash_header);
     unlink(multi); unlink(corrupt); unlink(bad_header);
+    unlink(reset_path); unlink(rotate_path); unlink(backup_file);
+    rmdir(backup_dir);
     rmdir(directory);
     puts("NVTX tests passed: sizing, reopen, crash recovery, multi-chunk, CRC tamper, header tamper");
     return 0;
