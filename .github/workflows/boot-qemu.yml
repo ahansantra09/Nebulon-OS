@@ -305,7 +305,7 @@ jobs:
           test "$(stat -c %s "$TMP/unwrapped.nbkm")" -eq 114
           test "$(head -c 4 "$TMP/unwrapped.nbkm")" = "NBKM"
           tail -c +449 "$TMP/test.nbde" > "$TMP/payload.nbm.enc"
-          "$NBM" decrypt -key "$TMP/unwrapped.nbkm" "$TMP/payload.nbm.nben" "$TMP/roundtrip.nbm"
+          "$NBM" decrypt -key "$TMP/unwrapped.nbkm" $TMP/payload.nbm.enc "$TMP/roundtrip.nbm"
           cmp "$SOURCE" "$TMP/roundtrip.nbm"
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$TMP/wrong-device.priv.pem"
           if openssl pkeyutl -decrypt -inkey "$TMP/wrong-device.priv.pem" \
