@@ -11,7 +11,7 @@ int nbm_cmd_package(int argc, char **argv)
     int i;
 
     for (i = 1; i < argc; ++i) {
-        if (!strcmp(argv[i], "--payload-nben") && i + 1 < argc)
+        if (!strcmp(argv[i], "--payload") && i + 1 < argc)
             payload = argv[++i];
         else if (!strcmp(argv[i], "--keyfile") && i + 1 < argc)
             keyfile = argv[++i];
@@ -20,7 +20,7 @@ int nbm_cmd_package(int argc, char **argv)
         else if (!strcmp(argv[i], "--output") && i + 1 < argc)
             output = argv[++i];
         else {
-            fprintf(stderr, "Usage: nbm package --payload-nben <nbm.nben> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <nbm.nbde>\n");
+            fprintf(stderr, "Usage: nbm package --payload-nben <encrypted-nbm.nbm> --keyfile <key.nbkm> --device-public-key <rsa3072.pem> --output <output.nbm>\n");
             return 2;
         }
     }
