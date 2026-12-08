@@ -310,7 +310,7 @@ int main(void)
 
     /* String-pool exhaustion is explicit and must not erase metadata. */
     CHECK(create_logger(&logger, reset_path) == 0);
-    uint32_t before_pool_full = count_records(logger);
+    int before_pool_full = count_records(logger);
     enum nvtx_status pool_status = NVTX_STATUS_SUCCESS;
     char unique_source[16];
     for (uint32_t i = 0; i < 260; i++) {
