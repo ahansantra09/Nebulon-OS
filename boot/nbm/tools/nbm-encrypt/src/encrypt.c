@@ -57,21 +57,13 @@ nbm_gate(const char *path)
 static int
 encrypt_one(const NEB_ENC_CTX *ctx, const char *input, const char *output)
 {
-    char auto_output[NEB_ENC_MAX_PATH];
-    int n;
-
     if (nbm_gate(input) != 0) {
         return 1;
     }
 
+    /* Encryption changes bytes, never the artifact's .nbm filename. */
     if (output == NULL) {
-        n = snprintf(auto_output, sizeof(auto_output), "%s%s",
-                     input, NEB_ENC_EXTENSION);
-        if (n < 0 || (size_t)n >= sizeof(auto_output)) {
-            fprintf(stderr, "error: output path too long for '%s'\n", input);
-            return 1;
-        }
-        output = auto_output;
+        output = input; /* host layer reads the complete input before writing */
     }
 
     if (neb_enc_encrypt_file(ctx, input, output, NEB_ENC_FILE_NBM) != 0) {
