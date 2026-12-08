@@ -686,6 +686,21 @@ neb_enc_should_encrypt(const char *filename)
 
 
 
+static int
+read_file_magic(const char *path, uint32_t *magic)
+{
+    FILE *probe;
+    size_t got;
+
+    if (path == NULL || magic == NULL) return -1;
+    probe = fopen(path, "rb");
+    if (probe == NULL) return -1;
+    got = fread(magic, 1, sizeof(*magic), probe);
+    fclose(probe);
+    return got == sizeof(*magic) ? 0 : -1;
+}
+
+
 int
 neb_enc_batch_encrypt(
     const NEB_ENC_CTX *ctx,
@@ -725,10 +740,10 @@ neb_enc_batch_encrypt(
         /* NBM-only selection. Keep the .nbm name and detect state by magic. */
         if (neb_enc_should_encrypt(entry->d_name)) {
             uint32_t magic = 0;
-            FILE *probe = fopen(full_path, "rb");
-            if (probe == NULL) { failures++; continue; }
-            (void)fread(&magic, 1, sizeof(magic), probe);
-            fclose(probe);
+            if (read_file_magic(full_path, &magic) != 0) {
+                failures++;
+                continue;
+            }
             if (magic == NEB_ENC_MAGIC_LE) continue;
 
             uint16_t file_type = neb_enc_file_type_from_name(entry->d_name);
@@ -793,10 +808,10 @@ neb_enc_batch_decrypt(
         /* NBM-only: inspect the NBEN header; keep the .nbm name. */
         if (neb_enc_should_encrypt(entry->d_name)) {
             uint32_t magic = 0;
-            FILE *probe = fopen(full_path, "rb");
-            if (probe == NULL) { failures++; continue; }
-            (void)fread(&magic, 1, sizeof(magic), probe);
-            fclose(probe);
+            if (read_file_magic(full_path, &magic) != 0) {
+                failures++;
+                continue;
+            }
             if (magic != NEB_ENC_MAGIC_LE) continue;
 
             if (neb_enc_decrypt_file(ctx, full_path, full_path) == 0) {
