@@ -383,10 +383,17 @@ boot_get_time_us(void *ctx)
 static void
 boot_uuid_generate(uint8_t out[16], void *ctx)
 {
+    static uint64_t sequence = 1;
     (void)ctx;
     uint64_t t = boot_get_time_us(NULL);
-    for(int i = 0; i < 16; i++)
-        out[i] = (uint8_t)((t >> (i * 3)) ^ (i * 0x37) ^ 0xA5);
+    uint64_t seq = sequence++;
+    for(int i = 0; i < 8; i++) {
+        out[i] = (uint8_t)(t >> (i * 8));
+        out[i + 8] = (uint8_t)(seq >> (i * 8));
+    }
+    /* RFC 4122 variant/version bits; this UUID is an identifier, not a key. */
+    out[6] = (uint8_t)((out[6] & 0x0F) | 0x40);
+    out[8] = (uint8_t)((out[8] & 0x3F) | 0x80);
 }
 
 
@@ -405,11 +412,13 @@ static int uefi_file_open(const char *path_ascii, void **handle)
     if(!path_ascii || !handle || !g_nvtx_root)
         return -1;
 
-    /* Convert ASCII path to CHAR16 */
+    /* Convert ASCII path to CHAR16; accept either host-style separator. */
     CHAR16 path_wide[128];
     int i;
     for(i = 0; i < 127 && path_ascii[i]; i++)
-        path_wide[i] = (CHAR16)path_ascii[i];
+        path_wide[i] = path_ascii[i] == '/' ? L'\\' : (CHAR16)path_ascii[i];
+    if (path_ascii[i] != '\0')
+        return -1;
     path_wide[i] = L'\0';
 
     /* Allocate file context */
@@ -445,10 +454,13 @@ static int uefi_file_read(void *handle, uint32_t offset, void *buf, uint32_t siz
     uefi_file_ctx *ctx = (uefi_file_ctx *)handle;
     if(!ctx || !ctx->handle)
         return -1;
-    uefi_call_wrapper(ctx->handle->SetPosition, 2, ctx->handle, (UINTN)offset);
+    EFI_STATUS st = uefi_call_wrapper(ctx->handle->SetPosition, 2,
+                                      ctx->handle, (UINTN)offset);
+    if (EFI_ERROR(st))
+        return -1;
     UINTN read_size = size;
-    EFI_STATUS st = uefi_call_wrapper(ctx->handle->Read, 3, ctx->handle, &read_size, buf);
-    return EFI_ERROR(st) ? -1 : 0;
+    st = uefi_call_wrapper(ctx->handle->Read, 3, ctx->handle, &read_size, buf);
+    return (EFI_ERROR(st) || read_size != size) ? -1 : 0;
 }
 
 static int uefi_file_write(void *handle, uint32_t offset, const void *buf, uint32_t size)
@@ -456,10 +468,13 @@ static int uefi_file_write(void *handle, uint32_t offset, const void *buf, uint3
     uefi_file_ctx *ctx = (uefi_file_ctx *)handle;
     if(!ctx || !ctx->handle)
         return -1;
-    uefi_call_wrapper(ctx->handle->SetPosition, 2, ctx->handle, (UINTN)offset);
+    EFI_STATUS st = uefi_call_wrapper(ctx->handle->SetPosition, 2,
+                                      ctx->handle, (UINTN)offset);
+    if (EFI_ERROR(st))
+        return -1;
     UINTN write_size = size;
-    EFI_STATUS st = uefi_call_wrapper(ctx->handle->Write, 3, ctx->handle, &write_size, buf);
-    return EFI_ERROR(st) ? -1 : 0;
+    st = uefi_call_wrapper(ctx->handle->Write, 3, ctx->handle, &write_size, buf);
+    return (EFI_ERROR(st) || write_size != size) ? -1 : 0;
 }
 
 static int uefi_file_sync(void *handle)
@@ -476,9 +491,14 @@ static int uefi_file_close(void *handle)
     uefi_file_ctx *ctx = (uefi_file_ctx *)handle;
     if(!ctx)
         return -1;
-    if(ctx->handle)
-        uefi_call_wrapper(ctx->handle->Close, 1, ctx->handle);
-    return 0;
+    int result = 0;
+    if(ctx->handle) {
+        EFI_STATUS st = uefi_call_wrapper(ctx->handle->Close, 1, ctx->handle);
+        if (EFI_ERROR(st))
+            result = -1;
+    }
+    FreePool(ctx);
+    return result;
 }
 
 static int uefi_file_get_size(void *handle, uint32_t *out_size)
@@ -526,6 +546,123 @@ static int uefi_file_truncate(void *handle, uint32_t new_size)
 }
 
 
+static int uefi_path_to_char16(const char *ascii, CHAR16 *wide, UINTN capacity)
+{
+    if (!ascii || !wide || capacity == 0)
+        return -1;
+    UINTN i = 0;
+    while (ascii[i] && i + 1 < capacity) {
+        wide[i] = ascii[i] == '/' ? L'\\' : (CHAR16)ascii[i];
+        i++;
+    }
+    if (ascii[i] != '\0')
+        return -1;
+    wide[i] = L'\0';
+    return 0;
+}
+
+static int uefi_ensure_directory(const char *path)
+{
+    CHAR16 wide[128];
+    if (!g_nvtx_root || uefi_path_to_char16(path, wide, 128) != 0)
+        return -1;
+    EFI_FILE_PROTOCOL *dir = NULL;
+    EFI_STATUS st = uefi_call_wrapper(g_nvtx_root->Open, 5,
+        g_nvtx_root, &dir, wide,
+        EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
+        EFI_FILE_DIRECTORY);
+    if (EFI_ERROR(st) || !dir)
+        return -1;
+    st = uefi_call_wrapper(dir->Close, 1, dir);
+    return EFI_ERROR(st) ? -1 : 0;
+}
+
+static int uefi_file_list_dir(const char *dir_path, const char *ext,
+                              char names[][256], uint32_t max_names,
+                              uint32_t *out_count)
+{
+    if (!g_nvtx_root || !names || !out_count || max_names == 0)
+        return -1;
+    CHAR16 wide[128];
+    if (uefi_path_to_char16(dir_path, wide, 128) != 0)
+        return -1;
+    EFI_FILE_PROTOCOL *dir = NULL;
+    EFI_STATUS st = uefi_call_wrapper(g_nvtx_root->Open, 5,
+        g_nvtx_root, &dir, wide, EFI_FILE_MODE_READ, 0);
+    if (EFI_ERROR(st) || !dir)
+        return -1;
+
+    UINTN info_capacity = sizeof(EFI_FILE_INFO) + 256 * sizeof(CHAR16);
+    EFI_FILE_INFO *info = (EFI_FILE_INFO *)AllocatePool(info_capacity);
+    if (!info) {
+        uefi_call_wrapper(dir->Close, 1, dir);
+        return -1;
+    }
+
+    uint32_t count = 0;
+    size_t ext_len = ext ? strlen(ext) : 0;
+    int result = 0;
+    for (;;) {
+        UINTN info_size = info_capacity;
+        st = uefi_call_wrapper(dir->Read, 3, dir, &info_size, info);
+        if (EFI_ERROR(st)) { result = -1; break; }
+        if (info_size == 0) break;
+        if (info->Attribute & EFI_FILE_DIRECTORY)
+            continue;
+
+        char name[256];
+        UINTN n = 0;
+        while (info->FileName[n] && n < sizeof(name) - 1) {
+            if (info->FileName[n] > 0x7F) { n = 0; break; }
+            name[n] = (char)info->FileName[n];
+            n++;
+        }
+        if (n == 0 || info->FileName[n] != L'\0')
+            continue;
+        name[n] = '\0';
+        if (ext_len > n || (ext_len && strcmp(name + n - ext_len, ext) != 0))
+            continue;
+
+        /* Keep the lexicographically oldest bounded set. Backup names carry
+         * sortable UTC timestamps, so retention remains deterministic. */
+        uint32_t pos = 0;
+        while (pos < count && strcmp(names[pos], name) <= 0)
+            pos++;
+        if (pos >= max_names)
+            continue;
+        if (count < max_names)
+            count++;
+        for (uint32_t j = count - 1; j > pos; j--)
+            memcpy(names[j], names[j - 1], 256);
+        memset(names[pos], 0, 256);
+        memcpy(names[pos], name, n + 1);
+    }
+
+    FreePool(info);
+    EFI_STATUS close_status = uefi_call_wrapper(dir->Close, 1, dir);
+    if (EFI_ERROR(close_status))
+        result = -1;
+    *out_count = count;
+    return result;
+}
+
+static int uefi_file_delete_file(const char *path)
+{
+    if (!g_nvtx_root)
+        return -1;
+    CHAR16 wide[128];
+    if (uefi_path_to_char16(path, wide, 128) != 0)
+        return -1;
+    EFI_FILE_PROTOCOL *file = NULL;
+    EFI_STATUS st = uefi_call_wrapper(g_nvtx_root->Open, 5,
+        g_nvtx_root, &file, wide,
+        EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0);
+    if (EFI_ERROR(st) || !file)
+        return -1;
+    st = uefi_call_wrapper(file->Delete, 1, file);
+    return EFI_ERROR(st) ? -1 : 0;
+}
+
 /* ================================================================
  *  NvtxInit — open or create Boot.nvtx
  *  NOTE: nvtx_init() stores a POINTER to ops/ts/uuid, not a copy.
@@ -541,6 +678,8 @@ static nvtx_file_ops uefi_ops = {
     .sync     = uefi_file_sync,
     .close    = uefi_file_close,
     .get_size = uefi_file_get_size,
+    .list_dir = uefi_file_list_dir,
+    .delete_file = uefi_file_delete_file,
 };
 
 static nvtx_timestamp_provider uefi_ts = {
@@ -560,6 +699,8 @@ NvtxInit(
 {
     g_nvtx_root = Root;
     EFI_STATUS Status;
+    if (!Root || uefi_ensure_directory("\\EFI\\NEBULON\\log\\archive") != 0)
+        return EFI_DEVICE_ERROR;
 
     Status = nvtx_init(&g_nvtx_boot, &uefi_ops, uefi_ts, uefi_uuid);
     if(Status != NVTX_STATUS_SUCCESS)
@@ -599,7 +740,9 @@ nvtx_check_rotate(void)
         .max_file_size = NVTX_MAX_FILE_SIZE,
         .max_records   = 0,
     };
-    nvtx_rotate(g_nvtx_boot, &policy);
+    (void)nvtx_rotate_backup(g_nvtx_boot,
+                             "\\EFI\\NEBULON\\log\\archive",
+                             5, &policy);
 }
 
 
