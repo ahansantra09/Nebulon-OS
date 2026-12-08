@@ -6,7 +6,7 @@ Date: 2026-09-01
 
 ## 1. Overview
 
-NVTX is the full OS event logger for Nebulon OS, providing an EVTX-grade chunked binary format with variable-length records. It is crash-safe, high-performance, and fully implementable in C17 with POSIX/bare-metal APIs.
+NVTX is the full OS event logger for Nebulon OS, providing an EVTX-inspired chunked binary format with variable-length records. It implements committed-chunk recovery and is fully implementable in C17 with POSIX/bare-metal APIs. Performance claims require separate benchmarks.
 
 **Design Principles:**
 1. `.nvtx` files contain self-describing event records in chunked layout.
@@ -236,7 +236,7 @@ Offset  Hex     Size     Field
 
 ## 7. Free-Space Record
 
-When a record is deleted or the log is rotated, the space is filled with a free-space record:
+Legacy free-space record representation (reserved for compatible readers; current compaction does not emit these records):
 
 - **Size:** 196 bytes (fixed)
 - **Magic:** `0xDEADDEAD`
@@ -529,3 +529,11 @@ struct nvtx_file_footer {
 ---
 
 This specification is complete.
+
+
+## 12. Rotation and Compaction Contract
+
+- Rotation with backup finalizes the active file, copies the complete validated file into the archive, and starts a new active file while preserving the current boot-session UUID.
+- The Nebuloader wrapper retains the five newest timestamp-ordered archive files.
+- Reset creates a new log and writes the `BOOT0028` audit event into that new log.
+- Compaction is deliberately fail-closed. Until a transactional rewrite/replace primitive is implemented, `nvtx_compact` returns `NVTX_STATUS_FULL` when the requested target cannot be met. It must not overwrite records with free markers or claim that the file shrank.
