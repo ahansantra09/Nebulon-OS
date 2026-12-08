@@ -1254,6 +1254,41 @@ enum nvtx_status nvtx_finalize(NVTX_LOGGER *logger)
  *  Rotation
  * ================================================================ */
 
+static enum nvtx_status nvtx_start_new_log(NVTX_LOGGER *logger)
+{
+    uint8_t log_uuid[16] = {0};
+    if (!logger || !logger->is_open || !logger->file_handle ||
+        !logger->ops->truncate)
+        return NVTX_STATUS_INVALID_PARAM;
+    if (logger->uuid.generate)
+        logger->uuid.generate(log_uuid, logger->uuid.context);
+    if (logger->ops->truncate(logger->file_handle, 0) != 0)
+        return NVTX_STATUS_IO_ERROR;
+    memset(&logger->header, 0, sizeof(logger->header));
+    nvtx_default_init_header(&logger->header, log_uuid, NULL);
+    if (logger->timestamp.get_utc_us)
+        logger->header.creation_time_utc_us =
+            logger->timestamp.get_utc_us(logger->timestamp.context);
+    logger->header.header_checksum = nvtx_compute_header_checksum(&logger->header);
+    if (logger->ops->write(logger->file_handle, 0, &logger->header,
+                           sizeof(logger->header)) != 0)
+        return NVTX_STATUS_IO_ERROR;
+    if (logger->ops->sync && logger->ops->sync(logger->file_handle) != 0)
+        return NVTX_STATUS_IO_ERROR;
+    nvtx_default_init_footer(&logger->footer, log_uuid);
+    logger->footer.footer_checksum = nvtx_compute_footer_checksum(&logger->footer);
+    memset(&logger->current_chunk, 0, sizeof(logger->current_chunk));
+    logger->file_size = NVTX_FILE_HEADER_SIZE;
+    logger->record_count = 0;
+    logger->next_sequence = 1;
+    logger->current_chunk_offset = 0;
+    return NVTX_STATUS_SUCCESS;
+}
+
+/* ================================================================
+ *  Rotation
+ * ================================================================ */
+
 enum nvtx_status nvtx_rotate(
     NVTX_LOGGER *logger,
     const nvtx_rotation_policy *policy)
@@ -1262,55 +1297,26 @@ enum nvtx_status nvtx_rotate(
         return NVTX_STATUS_INVALID_PARAM;
     if (!logger->is_open)
         return NVTX_STATUS_ERROR;
-
-    uint32_t current_size = logger->file_size;
-    int needs_rotation = 0;
-
-    if (policy->max_file_size > 0 && current_size >= policy->max_file_size)
-        needs_rotation = 1;
-    if (policy->max_records > 0 && logger->record_count >= policy->max_records)
-        needs_rotation = 1;
-
-    if (!needs_rotation && policy->max_age_seconds > 0 && logger->timestamp.get_utc_us) {
-        uint64_t now_us = logger->timestamp.get_utc_us(logger->timestamp.context);
-        uint64_t created_us = logger->header.creation_time_utc_us;
-        if (now_us > created_us) {
-            uint64_t age_seconds = (now_us - created_us) / 1000000ULL;
-            if (age_seconds >= (uint64_t)policy->max_age_seconds)
-                needs_rotation = 1;
-        }
+    int rotate = (policy->max_file_size && logger->file_size >= policy->max_file_size) ||
+                 (policy->max_records && logger->record_count >= policy->max_records);
+    if (!rotate && policy->max_age_seconds && logger->timestamp.get_utc_us) {
+        uint64_t now = logger->timestamp.get_utc_us(logger->timestamp.context);
+        rotate = now > logger->header.creation_time_utc_us &&
+                 (now - logger->header.creation_time_utc_us) / 1000000ULL >=
+                    policy->max_age_seconds;
     }
-
-    if (!needs_rotation)
+    if (!rotate)
         return NVTX_STATUS_SUCCESS;
-
     enum nvtx_status st = nvtx_finalize(logger);
     if (st != NVTX_STATUS_SUCCESS)
         return st;
-
-    if (logger->ops->truncate)
-        logger->ops->truncate(logger->file_handle, NVTX_FILE_HEADER_SIZE);
-
-    memset(&logger->header, 0, sizeof(logger->header));
-    uint8_t zero_uuid[16] = {0};
-    nvtx_default_init_header(&logger->header, zero_uuid, zero_uuid);
-
-    if (logger->timestamp.get_utc_us)
-        logger->header.creation_time_utc_us =
-            logger->timestamp.get_utc_us(logger->timestamp.context);
-
-    logger->header.header_checksum = nvtx_compute_header_checksum(&logger->header);
-    logger->ops->write(logger->file_handle, 0, &logger->header, sizeof(logger->header));
-
-    nvtx_default_init_footer(&logger->footer, zero_uuid);
-    logger->footer.footer_checksum = nvtx_compute_footer_checksum(&logger->footer);
-
-    logger->file_size            = NVTX_FILE_HEADER_SIZE;
-    logger->record_count         = 0;
-    logger->next_sequence        = 1;
-    logger->current_chunk_offset = 0;
-
-    return NVTX_STATUS_SUCCESS;
+    void *handle = NULL;
+    if (logger->ops->open(logger->file_path, &handle) != 0 || !handle)
+        return NVTX_STATUS_IO_ERROR;
+    logger->file_handle = handle;
+    logger->is_open = 1;
+    logger->owns_handle = 1;
+    return nvtx_start_new_log(logger);
 }
 
 /* ================================================================
@@ -1319,14 +1325,7 @@ enum nvtx_status nvtx_rotate(
 
 static void nvtx_format_boot_filename(uint64_t us, char *buf, size_t buf_size)
 {
-    time_t secs = (time_t)(us / 1000000ULL);
-    struct tm tm_buf;
-    struct tm *tm = gmtime_r(&secs, &tm_buf);
-    if (tm && buf_size >= 28) {
-        strftime(buf, buf_size, "Boot_%Y%m%d_%H%M%S.nvtx", tm);
-    } else {
-        snprintf(buf, buf_size, "Boot_%016llx.nvtx", (unsigned long long)us);
-    }
+    snprintf(buf, buf_size, "Boot_%016llx.nvtx", (unsigned long long)us);
 }
 
 enum nvtx_status nvtx_rotate_backup(
@@ -1339,135 +1338,96 @@ enum nvtx_status nvtx_rotate_backup(
         return NVTX_STATUS_INVALID_PARAM;
     if (!logger->is_open)
         return NVTX_STATUS_ERROR;
-
-    uint32_t current_size = logger->file_size;
-    int needs_rotation = 0;
-
-    if (policy->max_file_size > 0 && current_size >= policy->max_file_size)
-        needs_rotation = 1;
-    if (policy->max_records > 0 && logger->record_count >= policy->max_records)
-        needs_rotation = 1;
-
-    if (!needs_rotation && policy->max_age_seconds > 0 && logger->timestamp.get_utc_us) {
-        uint64_t now_us = logger->timestamp.get_utc_us(logger->timestamp.context);
-        uint64_t created_us = logger->header.creation_time_utc_us;
-        if (now_us > created_us) {
-            uint64_t age_seconds = (now_us - created_us) / 1000000ULL;
-            if (age_seconds >= (uint64_t)policy->max_age_seconds)
-                needs_rotation = 1;
-        }
+    int rotate = (policy->max_file_size && logger->file_size >= policy->max_file_size) ||
+                 (policy->max_records && logger->record_count >= policy->max_records);
+    if (!rotate && policy->max_age_seconds && logger->timestamp.get_utc_us) {
+        uint64_t now = logger->timestamp.get_utc_us(logger->timestamp.context);
+        rotate = now > logger->header.creation_time_utc_us &&
+                 (now - logger->header.creation_time_utc_us) / 1000000ULL >=
+                    policy->max_age_seconds;
     }
-
-    if (!needs_rotation)
+    if (!rotate)
         return NVTX_STATUS_SUCCESS;
 
     enum nvtx_status st = nvtx_finalize(logger);
     if (st != NVTX_STATUS_SUCCESS)
         return st;
-
-    void *reopen_handle = NULL;
-    if (logger->ops->open(logger->file_path, &reopen_handle) != 0 || !reopen_handle)
+    void *source = NULL;
+    if (logger->ops->open(logger->file_path, &source) != 0 || !source)
         return NVTX_STATUS_IO_ERROR;
-    logger->file_handle = reopen_handle;
+    logger->file_handle = source;
+    logger->is_open = 1;
+    logger->owns_handle = 1;
 
-    uint64_t now_us = 0;
-    if (logger->timestamp.get_utc_us)
-        now_us = logger->timestamp.get_utc_us(logger->timestamp.context);
-
-    char backup_name[64];
-    nvtx_format_boot_filename(now_us, backup_name, sizeof(backup_name));
-
-    size_t dir_len = strlen(backup_dir);
-    char backup_path[512];
-    if (dir_len + 1 + strlen(backup_name) + 1 > sizeof(backup_path)) {
-        return NVTX_STATUS_ERROR;
-    }
-    snprintf(backup_path, sizeof(backup_path), "%s/%s", backup_dir, backup_name);
-
-    void *backup_handle = NULL;
-    if (logger->ops->open(backup_path, &backup_handle) != 0 || !backup_handle)
-        return NVTX_STATUS_IO_ERROR;
-
-    uint8_t copy_buf[4096];
     uint32_t disk_size = 0;
-    if (logger->ops->get_size)
-        logger->ops->get_size(logger->file_handle, &disk_size);
-    if (disk_size == 0)
-        disk_size = logger->file_size;
-    uint32_t remaining = disk_size;
-    uint32_t src_offset = 0;
-    uint32_t dst_offset = 0;
-
-    while (remaining > 0) {
-        uint32_t to_read = remaining < sizeof(copy_buf) ? remaining : sizeof(copy_buf);
-        if (logger->ops->read(logger->file_handle, src_offset, copy_buf, to_read) != 0) {
-            logger->ops->close(backup_handle);
-            return NVTX_STATUS_IO_ERROR;
-        }
-        if (logger->ops->write(backup_handle, dst_offset, copy_buf, to_read) != 0) {
-            logger->ops->close(backup_handle);
-            return NVTX_STATUS_IO_ERROR;
-        }
-        src_offset += to_read;
-        dst_offset += to_read;
-        remaining -= to_read;
+    if (!logger->ops->get_size ||
+        logger->ops->get_size(source, &disk_size) != 0 ||
+        disk_size < NVTX_FILE_HEADER_SIZE + NVTX_FOOTER_SIZE)
+        return NVTX_STATUS_IO_ERROR;
+    uint64_t now = logger->timestamp.get_utc_us ?
+        logger->timestamp.get_utc_us(logger->timestamp.context) : 0;
+    char name[64], path[512];
+    nvtx_format_boot_filename(now, name, sizeof(name));
+    int plen = snprintf(path, sizeof(path), "%s/%s", backup_dir, name);
+    if (plen < 0 || (size_t)plen >= sizeof(path))
+        return NVTX_STATUS_INVALID_PARAM;
+    void *backup = NULL;
+    if (logger->ops->open(path, &backup) != 0 || !backup)
+        return NVTX_STATUS_IO_ERROR;
+    if (logger->ops->truncate && logger->ops->truncate(backup, 0) != 0) {
+        (void)logger->ops->close(backup);
+        return NVTX_STATUS_IO_ERROR;
     }
+    uint8_t buffer[4096];
+    for (uint32_t off = 0; off < disk_size;) {
+        uint32_t n = disk_size - off;
+        if (n > sizeof(buffer)) n = (uint32_t)sizeof(buffer);
+        if (logger->ops->read(source, off, buffer, n) != 0 ||
+            logger->ops->write(backup, off, buffer, n) != 0) {
+            (void)logger->ops->close(backup);
+            return NVTX_STATUS_IO_ERROR;
+        }
+        off += n;
+    }
+    if ((logger->ops->sync && logger->ops->sync(backup) != 0) ||
+        (logger->ops->close && logger->ops->close(backup) != 0))
+        return NVTX_STATUS_IO_ERROR;
 
-    if (logger->ops->sync)
-        logger->ops->sync(backup_handle);
-    if (logger->ops->close)
-        logger->ops->close(backup_handle);
+    st = nvtx_start_new_log(logger);
+    if (st != NVTX_STATUS_SUCCESS)
+        return st;
 
-    if (logger->ops->truncate)
-        logger->ops->truncate(logger->file_handle, NVTX_FILE_HEADER_SIZE);
-
-    memset(&logger->header, 0, sizeof(logger->header));
-    uint8_t zero_uuid[16] = {0};
-    nvtx_default_init_header(&logger->header, zero_uuid, zero_uuid);
-
-    if (logger->timestamp.get_utc_us)
-        logger->header.creation_time_utc_us =
-            logger->timestamp.get_utc_us(logger->timestamp.context);
-
-    logger->header.header_checksum = nvtx_compute_header_checksum(&logger->header);
-    logger->ops->write(logger->file_handle, 0, &logger->header, sizeof(logger->header));
-
-    nvtx_default_init_footer(&logger->footer, zero_uuid);
-    logger->footer.footer_checksum = nvtx_compute_footer_checksum(&logger->footer);
-
-    logger->file_size            = NVTX_FILE_HEADER_SIZE;
-    logger->record_count         = 0;
-    logger->next_sequence        = 1;
-    logger->current_chunk_offset = 0;
-
-    if (max_backups > 0 && logger->ops->list_dir && logger->ops->delete_file) {
-        char (*names)[256] = (char (*)[256])calloc(max_backups > 256 ? 256 : max_backups, 256);
-        if (names) {
-            uint32_t count = 0;
-            uint32_t limit = max_backups > 256 ? 256 : max_backups;
-            if (logger->ops->list_dir(backup_dir, ".nvtx", names, limit, &count) == 0) {
-                while (count > max_backups) {
-                    uint32_t oldest_idx = 0;
-                    for (uint32_t i = 1; i < count; i++) {
-                        if (strcmp(names[i], names[oldest_idx]) < 0)
-                            oldest_idx = i;
-                    }
-                    char oldest_path[512];
-                    snprintf(oldest_path, sizeof(oldest_path), "%s/%s", backup_dir, names[oldest_idx]);
-                    logger->ops->delete_file(oldest_path);
-
-                    if (oldest_idx < count - 1)
-                        memmove(names[oldest_idx], names[oldest_idx + 1],
-                                (count - oldest_idx - 1) * 256);
-                    count--;
-                }
-            }
+    if (max_backups && logger->ops->list_dir && logger->ops->delete_file) {
+        uint32_t limit = max_backups >= 255 ? 256 : max_backups + 1;
+        char (*names)[256] = (char (*)[256])calloc(limit, 256);
+        if (!names) return NVTX_STATUS_ERROR;
+        uint32_t count = 0;
+        if (logger->ops->list_dir(backup_dir, ".nvtx", names, limit, &count) != 0) {
             free(names);
+            return NVTX_STATUS_IO_ERROR;
         }
+        while (count > max_backups) {
+            uint32_t oldest = 0;
+            for (uint32_t i = 1; i < count; i++)
+                if (strcmp(names[i], names[oldest]) < 0) oldest = i;
+            char old_path[512];
+            int n = snprintf(old_path, sizeof(old_path), "%s/%s",
+                             backup_dir, names[oldest]);
+            if (n < 0 || (size_t)n >= sizeof(old_path) ||
+                logger->ops->delete_file(old_path) != 0) {
+                free(names);
+                return NVTX_STATUS_IO_ERROR;
+            }
+            if (oldest + 1 < count)
+                memmove(names[oldest], names[oldest + 1],
+                        (count - oldest - 1) * 256);
+            count--;
+        }
+        free(names);
     }
-
     return NVTX_STATUS_SUCCESS;
 }
+
 
 /* ================================================================
  *  Log Compaction (delete oldest boot)
@@ -1669,42 +1629,18 @@ enum nvtx_status nvtx_compact(
 enum nvtx_status nvtx_reset(
     NVTX_LOGGER *logger)
 {
-    if (!logger)
-        return NVTX_STATUS_INVALID_PARAM;
-    if (!logger->is_open)
+    if (!logger || !logger->is_open)
         return NVTX_STATUS_ERROR;
-
-    nvtx_write_event(logger, "BOOT0028", NVTX_SEVERITY_WARN, 0, 0,
-                     "NBLD", "boot", "log_clear", 0, 0, NULL,
-                     "Event log was reset/cleared by operator");
-
-    if (logger->ops->truncate)
-        logger->ops->truncate(logger->file_handle, 0);
-
-    uint8_t log_uuid[16] = {0};
-    if (logger->uuid.generate)
-        logger->uuid.generate(log_uuid, logger->uuid.context);
-
-    nvtx_default_init_header(&logger->header, log_uuid, NULL);
-    if (logger->timestamp.get_utc_us)
-        logger->header.creation_time_utc_us =
-            logger->timestamp.get_utc_us(logger->timestamp.context);
-    logger->header.header_checksum = nvtx_compute_header_checksum(&logger->header);
-
-    if (logger->ops->write(logger->file_handle, 0,
-                           &logger->header, sizeof(logger->header)) != 0)
-        return NVTX_STATUS_IO_ERROR;
-
-    nvtx_default_init_footer(&logger->footer, log_uuid);
-    logger->footer.footer_checksum = nvtx_compute_footer_checksum(&logger->footer);
-
-    logger->file_size            = NVTX_FILE_HEADER_SIZE;
-    logger->record_count         = 0;
-    logger->next_sequence        = 1;
-    logger->current_chunk_offset = 0;
-
-    return NVTX_STATUS_SUCCESS;
+    enum nvtx_status st = nvtx_start_new_log(logger);
+    if (st != NVTX_STATUS_SUCCESS)
+        return st;
+    return nvtx_write_event(logger, "BOOT0028", NVTX_SEVERITY_WARN, 0, 0,
+                            "NBLD", "boot", "log_clear", 0, 0, NULL,
+                            "Event log was reset/cleared by operator");
 }
+
+/* ================================================================
+ *  Statistics
 
 /* ================================================================
  *  Statistics (chunk-aware, variable-length)
