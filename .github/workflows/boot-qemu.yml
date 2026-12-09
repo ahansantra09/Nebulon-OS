@@ -12,6 +12,7 @@ on:
       - "log/**"
       - "kernel/**"
       - "drivers/**"
+      - "filesystems/**"
       - ".github/workflows/boot-qemu.yml"
   workflow_dispatch:
 
