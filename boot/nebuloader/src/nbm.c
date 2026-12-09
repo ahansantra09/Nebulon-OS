@@ -87,6 +87,8 @@ nbm_mark_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
         Protocol, Base, Length, NBM_MEMORY_XP);
 }
 
+static EFI_STATUS nbm_clear_image_attributes(EFI_PHYSICAL_ADDRESS Base, UINTN Pages);
+
 static EFI_STATUS
 nbm_free_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
 {
@@ -739,6 +741,7 @@ NbmLoadModule(
         Status = nbm_mark_staging_pages(PlainAddress, PlainPages);
         if (EFI_ERROR(Status)) {
             nbm_secure_zero(plain_buf, PlainPages * (UINTN)NBM_PAGE_SIZE);
+            (void)nbm_clear_image_attributes(PlainAddress, PlainPages);
             (void)uefi_call_wrapper(BS->FreePages, 2, PlainAddress, PlainPages);
             PlainAddress = 0;
             PlainPages = 0;
