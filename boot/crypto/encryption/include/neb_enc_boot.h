@@ -70,7 +70,7 @@ int neb_enc_boot_validate_header(
 /*
  * Decrypt an encrypted file buffer.
  *
- * master_key: 32-byte per-artifact DEK
+ * master_key: 32-byte per-artifact DEK (legacy parameter name)
  * salt: reserved compatibility argument; ignored in direct-DEK mode
  * data: pointer to entire file (header + ciphertext + tag)
  * data_size: total file size
