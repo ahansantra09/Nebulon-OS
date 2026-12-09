@@ -5,9 +5,7 @@
  * Uses OpenSSL for cryptographic operations.
  *
  * Key hierarchy:
- *   Master Key (32 bytes)
- *     -> HKDF-SHA256("NBE-FILE-KEY", file_id)
- *     -> File Key (32 bytes)
+ *   Per-artifact DEK (32 random bytes)
  *     -> AES-256-GCM(nonce, plaintext)
  *     -> ciphertext + 16-byte GCM tag
  *
@@ -26,79 +24,7 @@
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <openssl/sha.h>
-#include <openssl/hmac.h>
 #include <openssl/err.h>
-
-
-/* ================================================================
- * HKDF-SHA256 (local implementation — extract then expand)
- * ================================================================ */
-
-static int
-hkdf_sha256_extract(
-    const uint8_t *salt, size_t salt_len,
-    const uint8_t *ikm, size_t ikm_len,
-    uint8_t prk_out[32])
-{
-    unsigned int md_len = 32;
-    const uint8_t *s = (salt_len > 0) ? salt : (const uint8_t *)"\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
-    size_t sl = (salt_len > 0) ? salt_len : 32;
-    HMAC(EVP_sha256(), s, (int)sl, ikm, ikm_len, prk_out, &md_len);
-    return 0;
-}
-
-static int
-hkdf_sha256_expand(
-    const uint8_t prk[32],
-    const uint8_t *info, size_t info_len,
-    uint8_t *okm, size_t okm_len)
-{
-    uint8_t block[32];
-    unsigned int md_len = 32;
-    size_t done = 0;
-    uint8_t counter = 1;
-
-    while (done < okm_len) {
-        /* HMAC(prk, (counter-1) || info) with counter appended */
-        uint8_t input[256];
-        size_t input_len = 0;
-
-        if (done > 0) {
-            memcpy(input, block, 32);
-            input_len = 32;
-        }
-        if (info_len > 0 && input_len + info_len <= sizeof(input)) {
-            memcpy(input + input_len, info, info_len);
-            input_len += info_len;
-        }
-        input[input_len] = counter;
-        input_len++;
-
-        HMAC(EVP_sha256(), prk, 32, input, input_len, block, &md_len);
-
-        size_t to_copy = okm_len - done;
-        if (to_copy > 32) to_copy = 32;
-        memcpy(okm + done, block, to_copy);
-        done += to_copy;
-        counter++;
-    }
-    return 0;
-}
-
-static int
-neb_hkdf_sha256(
-    const uint8_t *ikm, size_t ikm_len,
-    const uint8_t *salt, size_t salt_len,
-    const uint8_t *info, size_t info_len,
-    uint8_t *okm, size_t okm_len)
-{
-    uint8_t prk[32];
-    hkdf_sha256_extract(salt, salt_len, ikm, ikm_len, prk);
-    hkdf_sha256_expand(prk, info, info_len, okm, okm_len);
-    /* Secure zeroize PRK */
-    OPENSSL_cleanse(prk, sizeof(prk));
-    return 0;
-}
 
 
 /* ================================================================
@@ -134,7 +60,7 @@ neb_enc_init_with_salt(NEB_ENC_CTX *ctx, const uint8_t master_key[32],
 
 
 /* ================================================================
- * File Key Derivation
+ * Per-artifact DEK access
  * ================================================================ */
 
 void
@@ -143,12 +69,11 @@ neb_enc_derive_file_key(
     const uint8_t *file_id, size_t file_id_len,
     uint8_t file_key_out[32])
 {
-    neb_hkdf_sha256(
-        ctx->master_key, 32,
-        ctx->salt, 32,
-        file_id, file_id_len,
-        file_key_out, 32
-    );
+    (void)file_id;
+    (void)file_id_len;
+    /* NBKM contains the random 256-bit DEK for this one artifact.
+       No master-key fan-out or deterministic sub-key derivation. */
+    memcpy(file_key_out, ctx->master_key, 32);
 }
 
 
@@ -214,7 +139,7 @@ neb_enc_encrypt_buffer(
         return -1;
     }
 
-    /* Derive file key from master key + file type as context */
+    /* Use the artifact's random DEK directly; NBDE wraps this same DEK per device. */
     uint8_t file_key[32];
     uint8_t file_id[12];
     memcpy(file_id, ctx->key_id, 8);
