@@ -94,7 +94,7 @@ HOST_CFLAGS := \
 # self-contained shared ELF images so the builder retains SHT_RELA
 # records and the runtime loader can rebase absolute data/function
 # pointers. A fixed-address ET_EXEC silently loses these relocations.
-NBM_LINK_FLAGS := -shared -Bsymbolic --no-undefined -Ttext=0x100000 -e nbm_main
+NBM_LINK_FLAGS := -shared -Bsymbolic --no-undefined -z separate-code -z max-page-size=0x1000 -z noexecstack -Ttext=0x100000 -e nbm_main
 
 NBM_MODULE_CFLAGS := \
 -ffreestanding \
