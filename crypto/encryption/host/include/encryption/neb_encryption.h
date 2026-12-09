@@ -91,7 +91,7 @@ typedef struct {
     uint16_t  key_size;             /* DEK size in bytes */
     uint8_t   key_id[8];            /* DEK identifier (SHA-256(DEK)[0..7]) */
     uint8_t   salt[32];             /* Reserved for NBKM v1 compatibility; zero for DEK mode */
-    uint8_t   master_key[32];       /* Per-artifact DEK (plaintext only in protected build workspace) */
+    uint8_t   master_key[32];       /* Per-artifact DEK; legacy field name */
     uint8_t   tag[16];              /* Reserved, zero-filled */
     uint8_t   reserved[16];         /* Reserved, zero-filled */
 } NEB_ENC_KEYFILE;                   /* Total: 114 bytes */
