@@ -63,7 +63,11 @@ jobs:
           python -m pip install -r "$EDK2/pip-requirements.txt"
           make -C "$EDK2/BaseTools"
           cd "$EDK2"
+          # edksetup.sh reads optional PYTHON_COMMAND before assigning it;
+          # source it without nounset, then restore strict shell checking.
+          set +u
           source edksetup.sh
+          set -u
           build -a X64 -t GCC5 -b RELEASE -p OvmfPkg/OvmfPkgX64.dsc \
             -D SECURE_BOOT_ENABLE=TRUE -D SMM_REQUIRE=TRUE
           CODE="$EDK2/Build/OvmfX64/RELEASE_GCC5/FV/OVMF_CODE.fd"
