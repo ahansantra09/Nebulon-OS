@@ -129,9 +129,8 @@ nbm_clear_image_attributes(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
 /*
  * Apply W^X at UEFI page granularity after all relocations and BSS
  * initialization have finished. Unclassified pages remain read-only/NX.
- * Sections sharing a page are rejected because they cannot safely have
- * different permissions. The NBM entry point must reside in an executable
- * section. Missing firmware support is a hard failure, never a silent
+ * Sections may share a page only when their permission classes match.
+ * The NBM entry point must reside in an executable section. Missing firmware support is a hard failure, never a silent
  * fallback to writable+executable memory.
  */
 static EFI_STATUS
