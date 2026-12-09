@@ -913,7 +913,7 @@ jobs:
           # emulator process is stopped. Startup(STATE) is only valid after
           # this matching Shutdown(STATE); an abrupt stop loses PCR state.
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
-            timeout 15s tpm2_shutdown -s
+            timeout 15s tpm2_shutdown
           swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" -v
           swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" --stop
           stop_swtpm_process
