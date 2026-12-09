@@ -118,6 +118,16 @@ static EFI_STATUS neb_free_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages
     return uefi_call_wrapper(BS->FreePages, 2, base, pages);
 }
 
+static EFI_STATUS neb_erase_loader_plaintext(EFI_PHYSICAL_ADDRESS base, UINTN pages)
+{
+    if (base != 0 && pages != 0)
+        neb_secure_zero((void *)(UINTN)base, (UINTN)pages * NEB_PAGE_SIZE);
+    /* The pages are still writable/NX from neb_mark_loader_staging().
+       Erase before any firmware attribute transition can fail. */
+    return neb_free_loader_staging(base, pages);
+}
+
+
 #define NEB_SERIAL_PORT 0x3F8
 
 static uint8_t neb_serial_inb(uint16_t port)
@@ -534,7 +544,7 @@ efi_main(
         neb_serial_puts(" bytes "); neb_serial_puthex64(bytes_written);
         neb_serial_puts("\\n");
         neb_serial_puts("[NBLD] Stage-2 decrypt/authentication failed\n");
-        (void)neb_free_loader_staging(plain_address, plain_pages);
+        (void)neb_erase_loader_plaintext(plain_address, plain_pages);
         plain_address = 0;
         plain_pages = 0;
         FreePool(neb_data);
@@ -552,7 +562,7 @@ efi_main(
     if (vrc != NEB_VERIFY_OK)
     {
         neb_serial_puts("[NBLD] Stage-2 signature verification failed\n");
-        (void)neb_free_loader_staging(plain_address, plain_pages);
+        (void)neb_erase_loader_plaintext(plain_address, plain_pages);
         plain_address = 0;
         plain_pages = 0;
         return EFI_SECURITY_VIOLATION;
@@ -563,7 +573,7 @@ efi_main(
         neb_verify_security_version((const uint8_t *)plain_data, plain_size));
     if (EFI_ERROR(Status)) {
         neb_serial_puts("[NBLD] anti-rollback rejected Stage-2 image\n");
-        (void)neb_free_loader_staging(plain_address, plain_pages);
+        (void)neb_erase_loader_plaintext(plain_address, plain_pages);
         plain_address = 0;
         plain_pages = 0;
         return EFI_SECURITY_VIOLATION;
@@ -576,7 +586,7 @@ efi_main(
      * the Authenticode-signed PE bytes, not a PE plus trailing data.
      */
     if (plain_size <= NEB_VERIFY_SIG_BLOCK_SIZE) {
-        (void)neb_free_loader_staging(plain_address, plain_pages);
+        (void)neb_erase_loader_plaintext(plain_address, plain_pages);
         plain_address = 0;
         plain_pages = 0;
         return EFI_SECURITY_VIOLATION;
@@ -607,7 +617,7 @@ efi_main(
         &NebHandle
     );
     /* The firmware has consumed the source buffer; erase decrypted PE bytes. */
-    EFI_STATUS wipe_status = neb_free_loader_staging(plain_address, plain_pages);
+    EFI_STATUS wipe_status = neb_erase_loader_plaintext(plain_address, plain_pages);
     plain_address = 0;
     plain_pages = 0;
     if (EFI_ERROR(wipe_status))
