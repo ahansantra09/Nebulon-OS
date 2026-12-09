@@ -147,15 +147,15 @@ int neb_enc_boot_decrypt(
         );
     }
 
-    /* Zero file key */
+    /* Volatile stores prevent the compiler from eliding secret erasure. */
     for(i = 0; i < NEB_ENC_BOOT_KEY_SIZE; i++)
-        file_key[i] = 0;
+        ((volatile uint8_t *)file_key)[i] = 0;
 
     if(rc != 0)
     {
-        /* Zero output on authentication failure */
+        /* Zero output on authentication failure, even under optimization. */
         for(i = 0; i < out_size; i++)
-            out[i] = 0;
+            ((volatile uint8_t *)out)[i] = 0;
         return NEB_ENC_AUTH_FAILED;
     }
 
