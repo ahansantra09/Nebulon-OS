@@ -2,7 +2,7 @@
  * neb_encryption.h - Nebulon Proprietary Code Encryption API
  *
  * AES-256-GCM authenticated encryption for proprietary binaries.
- * Government-grade encryption: AES-256-GCM + HKDF-SHA256 key derivation.
+ * AES-256-GCM with one random 256-bit DEK per artifact.
  *
  * Encrypts:
  *   - .nbm files (Nebulon Binary Modules — boot code)
@@ -10,9 +10,8 @@
  * File format:
  *   [NEB_ENC_HEADER (64 bytes)] [ciphertext] [GCM tag (16 bytes)]
  *
- * Key hierarchy:
- *   Master Key (32 bytes) -> HKDF("NBE-FILE-KEY", file_id) -> File Key (32 bytes)
- *   File Key -> AES-256-GCM(plaintext) -> ciphertext + tag
+ * Key model:
+ *   Per-artifact DEK (32 random bytes) -> AES-256-GCM(plaintext) -> ciphertext + tag
  *
  * Nebulon Security Module v7.0
  */
@@ -62,7 +61,7 @@ typedef struct {
     char      magic[4];             /* "NBEN" */
     uint16_t  version;              /* Format version */
     uint16_t  algorithm;            /* Encryption algorithm */
-    uint8_t   key_id[8];            /* HKDF key identifier */
+    uint8_t   key_id[8];            /* DEK identifier */
     uint8_t   nonce[12];            /* Random GCM nonce */
     uint32_t  plaintext_size;       /* Original file size */
     uint32_t  ciphertext_size;      /* Encrypted data size */
@@ -78,7 +77,7 @@ _Static_assert(sizeof(NEB_ENC_HEADER) == NEB_ENC_HEADER_SIZE,
 #pragma pack(pop)
 
 /* ================================================================
- * Master Key File Layout
+ * Per-artifact DEK Key File Layout
  * ================================================================ */
 
 #define NEB_ENC_KEYFILE_MAGIC        "NBKM"
@@ -88,11 +87,11 @@ _Static_assert(sizeof(NEB_ENC_HEADER) == NEB_ENC_HEADER_SIZE,
 typedef struct {
     char      magic[4];             /* "NBKM" */
     uint16_t  version;              /* Key file version */
-    uint16_t  algorithm;            /* Key derivation algorithm */
+    uint16_t  algorithm;            /* DEK algorithm: AES-256-GCM */
     uint16_t  key_size;             /* Master key size in bytes */
     uint8_t   key_id[8];            /* Key identifier (SHA-256(master_key)[0..7]) */
-    uint8_t   salt[32];             /* HKDF salt */
-    uint8_t   master_key[32];       /* Master key (plaintext key file) */
+    uint8_t   salt[32];             /* Reserved for NBKM v1 compatibility; zero for DEK mode */
+    uint8_t   master_key[32];       /* Per-artifact DEK (plaintext only in protected build workspace) */
     uint8_t   tag[16];              /* Reserved, zero-filled */
     uint8_t   reserved[16];         /* Reserved, zero-filled */
 } NEB_ENC_KEYFILE;                   /* Total: 114 bytes */
@@ -103,9 +102,9 @@ typedef struct {
  * ================================================================ */
 
 typedef struct {
-    uint8_t   master_key[32];       /* Raw master key */
+    uint8_t   master_key[32];       /* Per-artifact DEK */
     uint8_t   key_id[8];            /* Key identifier */
-    uint8_t   salt[32];             /* HKDF salt */
+    uint8_t   salt[32];             /* Reserved compatibility field */
     int       verbose;              /* Verbose output */
     int       dry_run;              /* Don't write files */
 } NEB_ENC_CTX;
@@ -114,11 +113,11 @@ typedef struct {
  * API
  * ================================================================ */
 
-/* Initialize encryption context with master key and specific salt */
+/* Initialize encryption context with the per-artifact DEK. */
 void neb_enc_init_with_salt(NEB_ENC_CTX *ctx, const uint8_t master_key[32],
                             const uint8_t salt[32]);
 
-/* Derive a file-specific key from the master key */
+/* Copy the per-artifact DEK to the AES-GCM key output. file_id is ignored. */
 void neb_enc_derive_file_key(
     const NEB_ENC_CTX *ctx,
     const uint8_t *file_id, size_t file_id_len,
