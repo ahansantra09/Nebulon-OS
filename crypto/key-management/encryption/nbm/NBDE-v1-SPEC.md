@@ -1,6 +1,6 @@
 # NBDE v1 — Device-bound boot-artifact envelope
 
-Status: implemented in the host packager, TPM provisioning utility, transferer and NBM loader. QEMU/swtpm acceptance has passed for Stage-2, normal NBM and recovery NBM. Physical TPM validation and production key rotation remain outstanding.
+Status: direct per-artifact DEK implementation is in the host packager, TPM provisioning utility, transferer and NBM loader. CI/QEMU acceptance is being re-established after the direct-DEK migration. Physical TPM validation and production key rotation remain outstanding.
 
 ## Purpose
 NBDE is an outer device-binding envelope for a complete NBEN v2 encrypted boot artifact. NBEN provides AES-256-GCM payload confidentiality and integrity; NBDE protects the per-artifact NBKM v1 data-encryption key for one TPM identity.
@@ -20,6 +20,11 @@ Each installation receives a distinct RSA-3072 decrypt-only wrapping key generat
 - TPM RSA decrypt object and device-ID NV index are authorized by the device's SHA-256 PCR 7 policy.
 
 The private RSA key must never be exported or copied into an image, repository, CI artifact, or host filesystem.
+
+## Distribution and per-device enrollment
+The common NBEN ciphertext is created once with the artifact's random DEK and can be distributed unchanged. A trusted installer/enrollment service obtains that same DEK from the protected release workspace, reads the target device's TPM public key, and creates that device's NBDE wrapper. It repeats the wrapping operation for each installation; the NBEN payload bytes do not change, while the NBDE device ID and RSA-OAEP ciphertext do.
+
+The plaintext NBKM DEK record is a build/enrollment secret, not a distributable file. It must never be copied to the EFI System Partition, placed in the common public artifact bundle, or committed to source control. The installer must receive it through an authenticated, access-controlled provisioning channel or protected offline release workspace, then erase its working copy after producing the device wrapper. This design deliberately adds no second publisher-encryption layer. If an installation channel cannot protect delivery of the DEK to the trusted installer, per-device wrapping cannot be performed securely without introducing a separate key-transport mechanism.
 
 ## NBEN v2 DEK and authenticated data
 The NBKM v1 key record contains the 32-byte random DEK. The host encryptor and boot decryptor use those exact 32 bytes directly as the AES-256-GCM key; no HKDF fan-out or shared master key is used. The 32-byte salt field is reserved compatibility space and is not used in DEK mode. The complete 64-byte NBEN header is passed as AES-GCM additional authenticated data. The header fields, 12-byte nonce, sizes, file type, flags, key ID and reserved bytes are therefore authenticated with the ciphertext. The GCM tag is 16 bytes.
