@@ -767,29 +767,62 @@ int
 neb_enc_keyfile_load(uint8_t master_key_out[32], uint8_t salt_out[32],
                      const char *keyfile_path)
 {
+    FILE *f;
+    NEB_ENC_KEYFILE kf;
+    uint8_t expected_id[8];
+    uint8_t extra;
+    int valid = 0;
+
     if (!master_key_out || !salt_out || !keyfile_path)
         return -1;
 
-    FILE *f = fopen(keyfile_path, "rb");
+    f = fopen(keyfile_path, "rb");
     if (!f) {
-        fprintf(stderr, "neb_enc: cannot open keyfile '%s'\n", keyfile_path);
+        fprintf(stderr, "neb_enc: cannot open keyfile '%s'\\n", keyfile_path);
         return -1;
     }
 
-    NEB_ENC_KEYFILE kf;
-    if (fread(&kf, 1, sizeof(kf), f) != sizeof(kf)) {
-        fprintf(stderr, "neb_enc: read error on keyfile\n");
-        fclose(f);
-        return -1;
+    memset(&kf, 0, sizeof(kf));
+    memset(expected_id, 0, sizeof(expected_id));
+    if (fread(&kf, 1, sizeof(kf), f) != sizeof(kf))
+        goto done;
+    if (fread(&extra, 1, 1, f) != 0 || ferror(f))
+        goto done;
+
+    if (memcmp(kf.magic, NEB_ENC_KEYFILE_MAGIC, 4) != 0 ||
+        kf.version != NEB_ENC_KEYFILE_VERSION ||
+        kf.algorithm != NEB_ENC_ALG_AES_256_GCM ||
+        kf.key_size != 32)
+        goto done;
+
+    /* NBKM v1 direct-DEK mode reserves salt/tag/tail as all-zero bytes. */
+    {
+        size_t i;
+        for (i = 0; i < sizeof(kf.salt); ++i)
+            if (kf.salt[i] != 0) goto done;
+        for (i = 0; i < sizeof(kf.tag); ++i)
+            if (kf.tag[i] != 0) goto done;
+        for (i = 0; i < sizeof(kf.reserved); ++i)
+            if (kf.reserved[i] != 0) goto done;
     }
+
+    neb_enc_compute_key_id(kf.master_key, sizeof(kf.master_key), expected_id);
+    if (memcmp(expected_id, kf.key_id, sizeof(expected_id)) != 0)
+        goto done;
+
+    memcpy(master_key_out, kf.master_key, sizeof(kf.master_key));
+    memset(salt_out, 0, 32);
+    valid = 1;
+
+done:
     fclose(f);
-
-    if (memcmp(kf.magic, NEB_ENC_KEYFILE_MAGIC, 4) != 0) {
-        fprintf(stderr, "neb_enc: invalid keyfile magic\n");
+    OPENSSL_cleanse(expected_id, sizeof(expected_id));
+    OPENSSL_cleanse(&kf, sizeof(kf));
+    if (!valid) {
+        OPENSSL_cleanse(master_key_out, 32);
+        OPENSSL_cleanse(salt_out, 32);
+        fprintf(stderr, "neb_enc: invalid NBKM DEK record\\n");
         return -1;
     }
-
-    memcpy(master_key_out, kf.master_key, 32);
-    memcpy(salt_out, kf.salt, 32);
     return 0;
 }
