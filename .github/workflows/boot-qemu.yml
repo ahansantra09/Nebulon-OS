@@ -123,7 +123,7 @@ jobs:
             # swtpm_setup takes a plain directory path (unlike swtpm socket).
             swtpm_setup --tpm2 --tpmstate "$STATE"
             swtpm socket --tpmstate "dir=$STATE" \
-              --ctrl "type=unixio,path=$SOCKET.ctrl" --tpm2 \
+              --ctrl "type=unixio,path=$SOCKET" --tpm2 \
               --log "file=$TMP/swtpm-$DEVICE.log",level=20 \
               --flags not-need-init,startup-clear &
             PIDS+=("$!")
