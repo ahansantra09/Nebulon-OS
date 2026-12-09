@@ -1,11 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
 /*
- * nbkm_keyfile.c - NBKM master key file management, part of
+ * nbkm_keyfile.c - NBKM DEK file management, part of
  * boot/key-management/encryption/nbm.
  *
  * The management half of the key: generating the 114-byte NBKM file
  * that `nbm-encrypt -keygen` writes.  This is the only place a
- * master key is ever *created* - boot/nbm/tools never generates key
+ * DEK is ever *created* - boot/nbm/tools never generates key
  * material.
  *
  * The run-time reader (neb_enc_keyfile_load) stays in
@@ -27,9 +27,9 @@
 #include <openssl/crypto.h>
 
 int
-neb_enc_keyfile_generate_random(uint8_t master_key_out[32])
+neb_enc_keyfile_generate_random(uint8_t dek_out[32])
 {
-    if (RAND_bytes(master_key_out, 32) != 1) {
+    if (RAND_bytes(dek_out, 32) != 1) {
         fprintf(stderr, "neb_enc: failed to generate random key\n");
         return -1;
     }
@@ -39,9 +39,9 @@ neb_enc_keyfile_generate_random(uint8_t master_key_out[32])
 int
 neb_enc_keyfile_generate(
     const char *keyfile_path,
-    const uint8_t master_key[32])
+    const uint8_t dek[32])
 {
-    if (!keyfile_path || !master_key)
+    if (!keyfile_path || !dek)
         return -1;
 
     NEB_ENC_KEYFILE kf;
@@ -56,8 +56,8 @@ neb_enc_keyfile_generate(
         fprintf(stderr, "neb_enc: secure salt generation failed\n");
         return -1;
     }
-    neb_enc_compute_key_id(master_key, 32, kf.key_id);
-    memcpy(kf.master_key, master_key, 32);
+    neb_enc_compute_key_id(dek, 32, kf.key_id);
+    memcpy(kf.dek, dek, 32);
 
     /* Create with O_EXCL and mode 0600; never overwrite a previous key. */
     int fd = open(keyfile_path, O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR);
