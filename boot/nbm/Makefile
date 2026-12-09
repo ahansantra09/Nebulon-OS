@@ -276,6 +276,7 @@ $(OBJ_DIR)/tools/common/host/keyfile.o
 # universal. All format signers call the one shared PEM writer; nebkey is
 # the canonical operator interface.
 KEYMGMT_DIR       := $(ROOT)/crypto/key-management
+KEYMGMT_BIN       := $(KEYMGMT_DIR)/build/bin/nebkey
 KEYSEC_COMMON_DIR := $(KEYMGMT_DIR)/security/common
 KEYSEC_NBM_DIR    := $(KEYMGMT_DIR)/security/nbm
 KEYENC_NBM_DIR    := $(KEYMGMT_DIR)/encryption/nbm
@@ -534,7 +535,14 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(B
 	-lcrypto \
 	-o $@
 
-test: dirs $(MKNBM) $(NBM_TOOL_BINS) modules $(MASTER_TEST_BIN)
+$(KEYMGMT_BIN):
+	$(MAKE) -C $(KEYMGMT_DIR) all
+
+test: dirs $(MKNBM) $(NBM_TOOL_BINS) modules $(MASTER_TEST_BIN) $(KEYMGMT_BIN)
+	@if [ ! -s "$(KEYENC_NBM_DIR)/keys/encryption.key" ]; then \
+		mkdir -p "$(KEYENC_NBM_DIR)/keys"; \
+		$(KEYMGMT_BIN) encryption nbkm-generate "$(KEYENC_NBM_DIR)/keys/encryption.key"; \
+	fi
 	$(MASTER_TEST_BIN)
 
 
@@ -630,17 +638,18 @@ NBT_TOOL := $(ROOT)/boot/nbt/build/bin/nbt
 NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
 
 
-deploy: sign-modules $(UNIFIED_TOOL)
+deploy: sign-modules $(UNIFIED_TOOL) $(KEYMGMT_BIN)
 	@set -eu; \
 	if [ ! -f "$(IMG)" ]; then echo "Error: disk image not found: $(IMG)"; exit 1; fi; \
-	if [ ! -f "$(KEYENC_NBM_DIR)/keys/encryption.key" ]; then echo "Error: development encryption key missing: $(KEYENC_NBM_DIR)/keys/encryption.key"; exit 1; fi; \
-	GUID=$$($(NBT_TOOL) list "$(NBT_FILE)" 2>/dev/null | awk '/^ID/ { gsub(/[[:space:]]/, "", $$3); print $$3; exit }'); \
+		GUID=$$($(NBT_TOOL) list "$(NBT_FILE)" 2>/dev/null | awk '/^ID/ { gsub(/[[:space:]]/, "", $$3); print $$3; exit }'); \
 	if [ -z "$GUID" ]; then echo "Error: could not detect partition GUID from NBT."; exit 1; fi; \
 	TMP_DIR=$(mktemp -d); LOOP_DEV=""; MNT="$(ROOT)/boot/build/mnt_efi"; MOUNTED=0; \
 	cleanup() { if [ "$MOUNTED" -eq 1 ]; then sudo umount "$MNT" || true; fi; if [ -n "$LOOP_DEV" ]; then sudo losetup -d "$LOOP_DEV" || true; fi; rm -rf "$TMP_DIR"; }; \
 	trap cleanup EXIT; \
-	"$(UNIFIED_TOOL)" encrypt -key "$(KEYENC_NBM_DIR)/keys/encryption.key" "$(BIN_DIR)/Nebulon_OS.nbm" "$TMP_DIR/Nebulon_OS.nbm"; \
-	"$(UNIFIED_TOOL)" encrypt -key "$(KEYENC_NBM_DIR)/keys/encryption.key" "$(BIN_DIR)/Recovery.nbm" "$TMP_DIR/Recovery.nbm"; \
+	$(KEYMGMT_BIN) encryption nbkm-generate "$TMP_DIR/normal.nbkm"; \
+	$(KEYMGMT_BIN) encryption nbkm-generate "$TMP_DIR/recovery.nbkm"; \
+	"$(UNIFIED_TOOL)" encrypt -key "$TMP_DIR/normal.nbkm" "$(BIN_DIR)/Nebulon_OS.nbm" "$TMP_DIR/Nebulon_OS.nbm"; \
+	"$(UNIFIED_TOOL)" encrypt -key "$TMP_DIR/recovery.nbkm" "$(BIN_DIR)/Recovery.nbm" "$TMP_DIR/Recovery.nbm"; \
 	LOOP_DEV=$(sudo losetup -Pf --show "$(IMG)"); \
 	mkdir -p "$MNT"; sudo mount "$LOOP_DEV"p1 "$MNT"; MOUNTED=1; \
 	sudo mkdir -p "$MNT/EFI/NEBULON/manifest"; \
