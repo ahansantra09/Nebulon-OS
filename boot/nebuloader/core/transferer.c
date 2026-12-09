@@ -567,24 +567,20 @@ efi_main(
      * format-level NBT/NCFG/NBM measurements are performed by Stage-2.
      */
 
-    EFI_DEVICE_PATH *NebPath = FileDevicePath(
-        LoadedImage->DeviceHandle,
-        L"\\EFI\\NEBULON\\nebuloader.efi"
-    );
-    if (NebPath == NULL)
-    {
-        (void)neb_free_loader_staging(plain_address, plain_pages);
-        plain_address = 0;
-        plain_pages = 0;
-        return EFI_OUT_OF_RESOURCES;
-    }
-
+    /*
+     * Stage-2 is supplied entirely from the authenticated plaintext buffer.
+     * Do not associate that buffer with the on-disk path: the on-disk object
+     * is an NBDE envelope, not a PE/COFF image. Passing its path alongside a
+     * decrypted SourceBuffer can make firmware apply path-based image
+     * authentication to the encrypted file instead of the supplied PE image.
+     */
     EFI_HANDLE NebHandle = NULL;
+    neb_serial_puts("[NBLD] Loading authenticated Stage-2 buffer\\n");
     Status = uefi_call_wrapper(
         BS->LoadImage, 6,
         FALSE,
         ImageHandle,
-        NebPath,
+        NULL,
         plain_data, (UINTN)plain_size,
         &NebHandle
     );
@@ -596,8 +592,13 @@ efi_main(
         return EFI_SECURITY_VIOLATION;
     neb_serial_puts("[NBLD] Stage-2 plaintext staging pages NX and erased\n");
 
-    if (EFI_ERROR(Status))
+    if (EFI_ERROR(Status)) {
+        neb_serial_puts("[NBLD] Stage-2 LoadImage failed: ");
+        neb_serial_puthex64(Status);
+        neb_serial_puts("\\n");
         return Status;
+    }
+    neb_serial_puts("[NBLD] Stage-2 LoadImage accepted\\n");
 
     Status = uefi_call_wrapper(
         BS->StartImage, 3,
