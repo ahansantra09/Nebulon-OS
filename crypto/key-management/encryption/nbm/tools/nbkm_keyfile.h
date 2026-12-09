@@ -1,5 +1,5 @@
 /*
- * nbkm_keyfile.h - the NBKM master key file format, management side.
+ * nbkm_keyfile.h - the NBKM DEK file format, management side.
  *
  * Generation half of the format: creating the 114-byte NBKM file.
  * The layout (NEB_ENC_KEYFILE, the NBKM magic/version) and the
@@ -15,20 +15,20 @@
 #include <stdint.h>
 
 /*
- * Fill master_key_out with 32 cryptographically random bytes.
+ * Fill dek_out with 32 cryptographically random bytes.
  * Returns 0 on success, -1 on error.
  */
 int neb_enc_keyfile_generate_random(
-    uint8_t master_key_out[32]
+    uint8_t dek_out[32]
 );
 
 /*
- * Write the plaintext NBKM file (mode 0600) holding master_key.
+ * Write the plaintext NBKM file (mode 0600) holding dek.
  * Returns 0 on success, -1 on error.
  */
 int neb_enc_keyfile_generate(
     const char *keyfile_path,
-    const uint8_t master_key[32]
+    const uint8_t dek[32]
 );
 
 #endif /* KEYMGMT_ENC_NBM_NBKM_KEYFILE_H */
