@@ -761,7 +761,7 @@ jobs:
             swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock.ctrl" -i
             # Restarting the swtpm process preserves TPM state but leaves
             # the TPM unstarted; resume preserved volatile PCRs, do not CLEAR.
-            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" tpm2_startup -s
+            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock.ctrl" tpm2_startup -s
           }
           stop_swtpm_process() {
             if [[ -n "${SWTPM_PID:-}" ]]; then
@@ -798,7 +798,7 @@ jobs:
               -device ich9-ahci,id=ahci \
               -device ide-hd,drive=systemdisk,bus=ahci.0,bootindex=1 \
               -boot order=c \
-              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock" \
+              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
               -tpmdev emulator,id=tpm0,chardev=chrtpm \
               -device tpm-tis,tpmdev=tpm0 \
               -display none \
@@ -916,7 +916,7 @@ jobs:
           # Save TPM volatile state (including measured PCRs) before the
           # emulator process is stopped. Startup(STATE) is only valid after
           # this matching Shutdown(STATE); an abrupt stop loses PCR state.
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock.ctrl" \
             timeout 15s tpm2_shutdown
           swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" -v
           swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" --stop
@@ -924,13 +924,13 @@ jobs:
 
           start_host_swtpm
           echo "===== PCR7 BEFORE TPM KEY PROVISIONING ====="
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock.ctrl" \
             timeout 15s tpm2_pcrread -o "$RUNNER_TEMP/pcr7-before.bin" sha256:7
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock.ctrl" \
             timeout 30s bash crypto/key-management/encryption/nbm/provision-rollback-counters.sh
           # Create a device-unique RSA wrapping key whose authPolicy is the
           # measured PCR 7 state from this firmware boot.
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock.ctrl" \
             timeout 60s bash crypto/key-management/encryption/nbm/provision-device-wrapping-key.sh \
               "$RUNNER_TEMP/device-wrapping"
 
@@ -1091,9 +1091,9 @@ jobs:
           stop_swtpm_process
           dump_esp_nvtx
           start_host_swtpm
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock.ctrl" \
             timeout 15s tpm2_pcrread -o "$RUNNER_TEMP/pcr7-after.bin" sha256:7
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock.ctrl" \
             timeout 15s tpm2_pcrread -o "$RUNNER_TEMP/pcr4-after.bin" sha256:4
           cmp "$RUNNER_TEMP/pcr7-before.bin" "$RUNNER_TEMP/pcr7-after.bin"
           test -n "$(od -An -tx1 -v "$RUNNER_TEMP/pcr4-after.bin" | tr -d ' 0\\n')"
@@ -1104,15 +1104,15 @@ jobs:
           ATTEMPT_TMP="$RUNNER_TEMP/boot-attempt-test"
           mkdir -p "$ATTEMPT_TMP"
           for attempt in 1 2 3; do
-            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock.ctrl" \
               tpm2_startauthsession --policy-session -S "$ATTEMPT_TMP/attempt.session"
-            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock.ctrl" \
               tpm2_policypcr -S "$ATTEMPT_TMP/attempt.session" \
                 -l sha256:7 -f "$RUNNER_TEMP/pcr7-after.bin"
-            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock.ctrl" \
               tpm2_nvincrement -C 0x01800008 \
                 -P "session:$ATTEMPT_TMP/attempt.session" 0x01800008
-            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
+            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock.ctrl" \
               tpm2_flushcontext "$ATTEMPT_TMP/attempt.session"
           done
           echo "Advanced TPM boot-attempt counter three times; NCFG Boot.fail remains non-authoritative."
