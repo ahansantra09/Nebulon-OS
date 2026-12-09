@@ -748,7 +748,7 @@ jobs:
             rm -f "$RUNNER_TEMP/swtpm.sock" "$RUNNER_TEMP/swtpm.sock.ctrl"
             swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
               --server type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
-              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
+              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
               --tpm2 --log file="$RUNNER_TEMP/swtpm.log",level=20 &
             SWTPM_PID=$!
             for attempt in {1..40}; do
@@ -815,7 +815,7 @@ jobs:
               -device ich9-ahci,id=ahci \
               -device ide-hd,drive=systemdisk,bus=ahci.0,bootindex=1 \
               -boot order=c \
-              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
+              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock" \
               -tpmdev emulator,id=tpm0,chardev=chrtpm \
               -device tpm-tis,tpmdev=tpm0 \
               -display none \
@@ -1298,7 +1298,7 @@ jobs:
           rm -f "$SWTPM_SOCKET" "$SWTPM_SOCKET.ctrl" "$QMP_SOCKET"
           swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
             --server type=unixio,path="$SWTPM_SOCKET" \
-            --ctrl type=unixio,path="$SWTPM_SOCKET.ctrl" --tpm2 \
+            --ctrl type=unixio,path="$SWTPM_SOCKET" --tpm2 \
             --log file="$RUNNER_TEMP/swtpm-recovery.log" &
           SWTPM_PID=$!
           for _ in $(seq 1 50); do
@@ -1317,7 +1317,7 @@ jobs:
             -device ahci,id=ahci \
             -device ide-hd,drive=disk0,bus=ahci.0 \
             -boot order=c \
-            -chardev socket,id=chrtpm,path="$SWTPM_SOCKET.ctrl" \
+            -chardev socket,id=chrtpm,path="$SWTPM_SOCKET" \
             -tpmdev emulator,id=tpm0,chardev=chrtpm \
             -device tpm-tis,tpmdev=tpm0 \
             -display none \
