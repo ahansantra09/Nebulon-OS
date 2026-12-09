@@ -408,7 +408,7 @@ jobs:
           boot/nbt/build/bin/nbt verify \
             boot/build/mnt_efi/EFI/NEBULON/nebulon.nbt
 
-          make -C boot/nba sign
+          # NBA verify depends on sign; run it once to avoid rebuilding the 300 MiB splash twice.
           make -C boot/nba verify
 
       - name: Build Nebuloader with COM1 serial diagnostics
