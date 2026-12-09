@@ -441,6 +441,7 @@ efi_main(
         memset(master_key, 0, sizeof(master_key));
         memset(master_salt, 0, sizeof(master_salt));
         memset(nbkm, 0, sizeof(nbkm));
+        neb_serial_puts("[NBLD] Stage-2 NBEN payload length rejected\\n");
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }
@@ -456,6 +457,14 @@ efi_main(
         memset(master_key, 0, sizeof(master_key));
         memset(master_salt, 0, sizeof(master_salt));
         memset(nbkm, 0, sizeof(nbkm));
+        neb_serial_puts("[NBLD] Stage-2 NBEN header rejected\\n");
+        neb_serial_puts("  version "); neb_serial_puthex64(hdr->version);
+        neb_serial_puts(" type "); neb_serial_puthex64(hdr->file_type);
+        neb_serial_puts(" flags "); neb_serial_puthex64(hdr->flags);
+        neb_serial_puts(" plain "); neb_serial_puthex64(hdr->plaintext_size);
+        neb_serial_puts(" cipher "); neb_serial_puthex64(hdr->ciphertext_size);
+        neb_serial_puts(" tag "); neb_serial_puthex64(hdr->tag_size);
+        neb_serial_puts("\\n");
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }
@@ -464,6 +473,7 @@ efi_main(
             memset(master_key, 0, sizeof(master_key));
             memset(master_salt, 0, sizeof(master_salt));
             memset(nbkm, 0, sizeof(nbkm));
+            neb_serial_puts("[NBLD] Stage-2 NBEN reserved bytes rejected\\n");
             FreePool(neb_data);
             return EFI_SECURITY_VIOLATION;
         }
@@ -511,6 +521,10 @@ efi_main(
         ((volatile uint8_t *)key_hash)[key_i] = 0;
 
     if (dec_rc != NEB_ENC_OK || bytes_written != plain_size32) {
+        neb_serial_puts("[NBLD] Stage-2 decrypt result ");
+        neb_serial_puthex64((UINT64)(INT64)dec_rc);
+        neb_serial_puts(" bytes "); neb_serial_puthex64(bytes_written);
+        neb_serial_puts("\\n");
         neb_serial_puts("[NBLD] Stage-2 decrypt/authentication failed\n");
         (void)neb_free_loader_staging(plain_address, plain_pages);
         plain_address = 0;
