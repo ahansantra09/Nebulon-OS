@@ -78,13 +78,13 @@ nbm_mark_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
 
     /* Decrypted staging pages must be writable for AES-GCM output, but NX. */
     Status = uefi_call_wrapper(
-        Protocol->ClearMemoryAttributes, 4,
-        Protocol, Base, Length, NBM_MEMORY_RO);
+        Protocol->SetMemoryAttributes, 4,
+        Protocol, Base, Length, NBM_MEMORY_XP);
     if (EFI_ERROR(Status))
         return Status;
     return uefi_call_wrapper(
-        Protocol->SetMemoryAttributes, 4,
-        Protocol, Base, Length, NBM_MEMORY_XP);
+        Protocol->ClearMemoryAttributes, 4,
+        Protocol, Base, Length, NBM_MEMORY_RO);
 }
 
 static EFI_STATUS nbm_clear_image_attributes(EFI_PHYSICAL_ADDRESS Base, UINTN Pages);
@@ -776,9 +776,9 @@ NbmLoadModule(
         plain_buf = (VOID *)(UINTN)PlainAddress;
         Status = nbm_mark_staging_pages(PlainAddress, PlainPages);
         if (EFI_ERROR(Status)) {
-            nbm_secure_zero(plain_buf, PlainPages * (UINTN)NBM_PAGE_SIZE);
-            (void)nbm_clear_image_attributes(PlainAddress, PlainPages);
-            (void)uefi_call_wrapper(BS->FreePages, 2, PlainAddress, PlainPages);
+            EFI_STATUS cleanup = nbm_free_staging_pages(PlainAddress, PlainPages);
+            if (EFI_ERROR(cleanup))
+                (void)uefi_call_wrapper(BS->FreePages, 2, PlainAddress, PlainPages);
             PlainAddress = 0;
             PlainPages = 0;
             memset(master_key, 0, sizeof(master_key));
@@ -925,7 +925,9 @@ NbmLoadModule(
         (void)nbm_free_staging_pages(PlainAddress, PlainPages);
         PlainAddress = 0;
         PlainPages = 0;
-        (void)uefi_call_wrapper(BS->FreePages, 2, ImageAddress, Pages);
+        EFI_STATUS cleanup = nbm_free_staging_pages(ImageAddress, Pages);
+        if (EFI_ERROR(cleanup))
+            (void)uefi_call_wrapper(BS->FreePages, 2, ImageAddress, Pages);
         return EFI_SECURITY_VIOLATION;
     }
 
