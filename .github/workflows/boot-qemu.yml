@@ -45,22 +45,36 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential gcc binutils make nasm \
+            build-essential gcc binutils make nasm acpica-tools uuid-dev python3-venv \
             libssl-dev zlib1g-dev libpng-dev \
             qemu-system-x86 ovmf gdisk dosfstools swtpm swtpm-tools tpm2-tools sbsigntool python3-virt-firmware
+
+      - name: Cache upstream EDK2 source, BaseTools and OVMF build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/edk2
+            ${{ runner.temp }}/edk2-venv
+          key: ${{ runner.os }}-ovmf-edk2-stable202505-smm-tpm2-v1
+          restore-keys: |
+            ${{ runner.os }}-ovmf-edk2-stable202505-
 
       - name: Build upstream OVMF with memory-attribute protocol
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get install -y acpica-tools uuid-dev python3-venv
           EDK2="$RUNNER_TEMP/edk2"
-          git clone --depth 1 --branch edk2-stable202505 https://github.com/tianocore/edk2.git "$EDK2"
-          git -C "$EDK2" submodule update --init --recursive --depth 1
-          python3 -m venv "$RUNNER_TEMP/edk2-venv"
+          if [[ ! -d "$EDK2/.git" ]]; then
+            rm -rf "$EDK2"
+            git clone --depth 1 --branch edk2-stable202505 https://github.com/tianocore/edk2.git "$EDK2"
+            git -C "$EDK2" submodule update --init --recursive --depth 1
+          fi
+          if [[ ! -x "$RUNNER_TEMP/edk2-venv/bin/python" ]]; then
+            python3 -m venv "$RUNNER_TEMP/edk2-venv"
+            "$RUNNER_TEMP/edk2-venv/bin/python" -m pip install --upgrade pip
+            "$RUNNER_TEMP/edk2-venv/bin/python" -m pip install -r "$EDK2/pip-requirements.txt"
+          fi
           source "$RUNNER_TEMP/edk2-venv/bin/activate"
-          python -m pip install --upgrade pip
-          python -m pip install -r "$EDK2/pip-requirements.txt"
           make -C "$EDK2/BaseTools"
           cd "$EDK2"
           # edksetup.sh reads optional PYTHON_COMMAND before assigning it;
