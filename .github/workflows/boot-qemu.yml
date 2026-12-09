@@ -252,15 +252,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          KEY="crypto/key-management/encryption/nbm/keys/encryption.key"
           NORMAL="boot/nbm/build/bin/Nebulon_OS.nbm"
           RECOVERY="boot/nbm/build/bin/Recovery.nbm"
           TMP="$RUNNER_TEMP/nbm-encryption-tests"
           mkdir -p "$TMP"
           for KIND in normal recovery; do
             if [[ "$KIND" == normal ]]; then SOURCE="$NORMAL"; else SOURCE="$RECOVERY"; fi
+            KEY="$TMP/$KIND.nbkm"
             ENCRYPTED="$TMP/$KIND.nbm"
             ROUNDTRIP="$TMP/$KIND.roundtrip.nbm"
+            "$GITHUB_WORKSPACE/crypto/key-management/build/bin/nebkey" encryption nbkm-generate "$KEY"
             boot/nbm/build/bin/nbm encrypt -key "$KEY" "$SOURCE" "$ENCRYPTED"
             test -s "$ENCRYPTED"
             boot/nbm/build/bin/nbm decrypt -key "$KEY" "$ENCRYPTED" "$ROUNDTRIP"
@@ -297,11 +298,13 @@ jobs:
           echo "Encrypted NBM round-trip, GCM tamper, wrong-type and truncation tests passed."
           # Encryption/decryption must update bytes in place without changing the .nbm name.
           INPLACE="$TMP/in-place.nbm"
+          INPLACE_KEY="$TMP/in-place.nbkm"
+          "$GITHUB_WORKSPACE/crypto/key-management/build/bin/nebkey" encryption nbkm-generate "$INPLACE_KEY"
           cp "$NORMAL" "$INPLACE"
-          boot/nbm/build/bin/nbm encrypt -key "$KEY" "$INPLACE"
+          boot/nbm/build/bin/nbm encrypt -key "$INPLACE_KEY" "$INPLACE"
           test "$(head -c 4 "$INPLACE")" = "NBEN"
           test "$(basename "$INPLACE")" = "in-place.nbm"
-          boot/nbm/build/bin/nbm decrypt -key "$KEY" "$INPLACE"
+          boot/nbm/build/bin/nbm decrypt -key "$INPLACE_KEY" "$INPLACE"
           cmp "$NORMAL" "$INPLACE"
           echo "PASS: in-place NBM encryption/decryption preserves the .nbm filename."
 
@@ -337,11 +340,14 @@ jobs:
             echo "Wrong device private key unexpectedly unwrapped NBKM."
             exit 1
           fi
+          # One package-time DEK encrypts the artifact exactly once. Every device
+          # receives that identical NBEN payload, but its own TPM public key
+          # wraps the same DEK into a different NBDE envelope.
+          "$GITHUB_WORKSPACE/crypto/key-management/build/bin/nebkey" encryption nbkm-generate "$TMP/shared-artifact.nbkm"
+          "$NBM" encrypt -key "$TMP/shared-artifact.nbkm" "$SOURCE" "$TMP/shared-artifact.nbm"
           for DEVICE in A B; do
-            "$GITHUB_WORKSPACE/crypto/key-management/build/bin/nebkey" encryption nbkm-generate "$TMP/device-$DEVICE.nbkm"
-            "$NBM" encrypt -key "$TMP/device-$DEVICE.nbkm" "$SOURCE" "$TMP/device-$DEVICE-input.nbm"
-            "$NBM" package --payload "$TMP/device-$DEVICE-input.nbm" \
-              --keyfile "$TMP/device-$DEVICE.nbkm" \
+            "$NBM" package --payload "$TMP/shared-artifact.nbm" \
+              --keyfile "$TMP/shared-artifact.nbkm" \
               --device-public-key "$RUNNER_TEMP/device-key-provisioning/device-$DEVICE/device-wrapping-public.pem" \
               --output "$TMP/device-$DEVICE.nbm"
           done
@@ -359,8 +365,12 @@ jobs:
               payload_size = struct.unpack_from("<Q", package, 32)[0]
               assert len(package) == 448 + payload_size
               assert package[448:452] == b"NBEN"
-          assert (out / "device-A.nbm").read_bytes()[12:28] != (out / "device-B.nbm").read_bytes()[12:28]
-          print("PASS: NBDE v1 RSA-OAEP unwrap, NBEN v2 round-trip, wrong-key rejection, and TPM identity binding.")
+          a = (out / "device-A.nbm").read_bytes()
+          b = (out / "device-B.nbm").read_bytes()
+          assert a[12:28] != b[12:28], "device IDs must differ"
+          assert a[64:448] != b[64:448], "device-wrapped DEKs must differ"
+          assert a[448:] == b[448:], "the encrypted NBEN artifact must be byte-identical across devices"
+          print("PASS: one package-time DEK, identical NBEN payload across devices, distinct TPM wrappers, RSA-OAEP unwrap, and wrong-key rejection.")
           PY
 
       - name: Build and run NBT tests
