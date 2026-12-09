@@ -755,6 +755,9 @@ jobs:
             test -S "$RUNNER_TEMP/swtpm-host.sock"
             test -S "$RUNNER_TEMP/swtpm-host.sock.ctrl"
             swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock.ctrl" -i
+            # Restarting the swtpm process preserves TPM state but leaves
+            # the TPM unstarted; resume preserved volatile PCRs, do not CLEAR.
+            TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" tpm2_startup -s
           }
           stop_swtpm_process() {
             if [[ -n "${SWTPM_PID:-}" ]]; then
