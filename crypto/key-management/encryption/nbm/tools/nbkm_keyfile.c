@@ -51,13 +51,9 @@ neb_enc_keyfile_generate(
     kf.algorithm = NEB_ENC_ALG_AES_256_GCM;
     kf.key_size = 32;
 
-    if (RAND_bytes(kf.salt, sizeof(kf.salt)) != 1) {
-        OPENSSL_cleanse(&kf, sizeof(kf));
-        fprintf(stderr, "neb_enc: secure salt generation failed\n");
-        return -1;
-    }
+    /* Reserved NBKM v1 salt stays zero in direct-DEK mode. */
     neb_enc_compute_key_id(dek, 32, kf.key_id);
-    memcpy(kf.dek, dek, 32);
+    memcpy(kf.master_key, dek, 32);
 
     /* Create with O_EXCL and mode 0600; never overwrite a previous key. */
     int fd = open(keyfile_path, O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR);
