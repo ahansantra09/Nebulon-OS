@@ -579,6 +579,7 @@ efi_main(
     plain_pages = 0;
     if (EFI_ERROR(wipe_status))
         return EFI_SECURITY_VIOLATION;
+    neb_serial_puts("[NBLD] Stage-2 plaintext staging pages NX and erased\n");
 
     if (EFI_ERROR(Status))
         return Status;
