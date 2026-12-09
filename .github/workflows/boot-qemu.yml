@@ -999,9 +999,9 @@ jobs:
           sudo umount "$NBDE_MNT"
           sudo losetup -d "$NBDE_LOOP"
 
-          # Clear volatile PCRs but preserve NV storage before firmware reboot.
-          TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
-            timeout 10s tpm2_shutdown -c
+          # Stop swtpm through its control socket. swtpm persists NV state
+          # on orderly stop; do not issue TPM2_Shutdown(CLEAR), which would
+          # discard the volatile PCR state needed for the measured reboot.
           swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock.ctrl" --stop
           stop_swtpm_process
 
