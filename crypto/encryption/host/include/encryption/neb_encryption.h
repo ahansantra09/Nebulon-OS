@@ -88,8 +88,8 @@ typedef struct {
     char      magic[4];             /* "NBKM" */
     uint16_t  version;              /* Key file version */
     uint16_t  algorithm;            /* DEK algorithm: AES-256-GCM */
-    uint16_t  key_size;             /* Master key size in bytes */
-    uint8_t   key_id[8];            /* Key identifier (SHA-256(master_key)[0..7]) */
+    uint16_t  key_size;             /* DEK size in bytes */
+    uint8_t   key_id[8];            /* DEK identifier (SHA-256(DEK)[0..7]) */
     uint8_t   salt[32];             /* Reserved for NBKM v1 compatibility; zero for DEK mode */
     uint8_t   master_key[32];       /* Per-artifact DEK (plaintext only in protected build workspace) */
     uint8_t   tag[16];              /* Reserved, zero-filled */
@@ -102,7 +102,7 @@ typedef struct {
  * ================================================================ */
 
 typedef struct {
-    uint8_t   master_key[32];       /* Per-artifact DEK */
+    uint8_t   master_key[32];       /* Per-artifact DEK; legacy field name */
     uint8_t   key_id[8];            /* Key identifier */
     uint8_t   salt[32];             /* Reserved compatibility field */
     int       verbose;              /* Verbose output */
