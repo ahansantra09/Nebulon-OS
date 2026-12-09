@@ -188,8 +188,7 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
             (flags & NBM_SECTION_EXECUTE))
             return EFI_SECURITY_VIOLATION;
 
-        if (Section->file_offset % NBM_PAGE_SIZE != 0 ||
-            Section->file_offset > AllocationLength ||
+        if (Section->file_offset > AllocationLength ||
             Section->memory_size > AllocationLength - Section->file_offset)
             return EFI_SECURITY_VIOLATION;
 
