@@ -730,16 +730,20 @@ jobs:
           trap cleanup_qemu EXIT
           SWTPM_PID=""
           start_qemu_swtpm() {
-            rm -f "$RUNNER_TEMP/swtpm.sock"
+            # Keep the TPM command channel and swtpm control channel distinct.
+            # QEMU and tpm2-tools use the server socket; swtpm_ioctl uses .ctrl.
+            rm -f "$RUNNER_TEMP/swtpm.sock" "$RUNNER_TEMP/swtpm.sock.ctrl"
             swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
-              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
+              --server type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
+              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
               --tpm2 --log file="$RUNNER_TEMP/swtpm.log",level=20 &
             SWTPM_PID=$!
             for attempt in {1..40}; do
-              [[ -S "$RUNNER_TEMP/swtpm.sock" ]] && break
+              [[ -S "$RUNNER_TEMP/swtpm.sock" && -S "$RUNNER_TEMP/swtpm.sock.ctrl" ]] && break
               sleep 0.25
             done
             test -S "$RUNNER_TEMP/swtpm.sock"
+            test -S "$RUNNER_TEMP/swtpm.sock.ctrl"
           }
           start_host_swtpm() {
             rm -f "$RUNNER_TEMP/swtpm-host.sock" "$RUNNER_TEMP/swtpm-host.sock.ctrl"
@@ -914,8 +918,8 @@ jobs:
           # this matching Shutdown(STATE); an abrupt stop loses PCR state.
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
             timeout 15s tpm2_shutdown
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" -v
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" --stop
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" -v
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" --stop
           stop_swtpm_process
 
           start_host_swtpm
