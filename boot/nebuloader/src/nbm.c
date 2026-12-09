@@ -898,6 +898,7 @@ NbmLoadModule(
         uefi_call_wrapper(BS->FreePages, 2, ImageAddress, Pages);
         return EFI_SECURITY_VIOLATION;
     }
+    DBG_PUTS("[NBLD] NBM plaintext staging pages NX and erased\n");
 
     DBG_PUTS("[NBLD] NBM parser started\n");
 
