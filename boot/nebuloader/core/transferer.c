@@ -64,7 +64,9 @@ static EFI_STATUS neb_mark_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages
     status = uefi_call_wrapper(
         BS->LocateProtocol, 3,
         &gNebMemoryAttributeProtocolGuid, NULL, (VOID **)&protocol);
-    if (EFI_ERROR(status) || protocol == NULL ||
+    if (EFI_ERROR(status))
+        return status;
+    if (protocol == NULL ||
         protocol->SetMemoryAttributes == NULL ||
         protocol->ClearMemoryAttributes == NULL)
         return EFI_UNSUPPORTED;
@@ -497,12 +499,16 @@ efi_main(
         }
     }
 
+    neb_serial_puts("[NBLD] Stage-2 NBEN header accepted\\n");
     plain_size32 = hdr->plaintext_size;
     plain_pages = EFI_SIZE_TO_PAGES(plain_size32);
     Status = uefi_call_wrapper(
         BS->AllocatePages, 4,
         AllocateAnyPages, EfiLoaderData, plain_pages, &plain_address);
     if (EFI_ERROR(Status)) {
+        neb_serial_puts("[NBLD] Stage-2 plaintext AllocatePages failed ");
+        neb_serial_puthex64(Status);
+        neb_serial_puts("\\n");
         plain_pages = 0;
         memset(master_key, 0, sizeof(master_key));
         memset(master_salt, 0, sizeof(master_salt));
@@ -513,6 +519,9 @@ efi_main(
     plain_buf = (uint8_t *)(UINTN)plain_address;
     Status = neb_mark_loader_staging(plain_address, plain_pages);
     if (EFI_ERROR(Status)) {
+        neb_serial_puts("[NBLD] Stage-2 plaintext NX/RW protection failed ");
+        neb_serial_puthex64(Status);
+        neb_serial_puts("\\n");
         EFI_STATUS cleanup = neb_free_loader_staging(plain_address, plain_pages);
         if (EFI_ERROR(cleanup))
             (void)uefi_call_wrapper(BS->FreePages, 2, plain_address, plain_pages);
