@@ -53,6 +53,57 @@ nbm_memory_attribute_protocol(NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL **Protocol)
         &gNbmMemoryAttributeProtocolGuid, NULL, (VOID **)Protocol);
 }
 
+static void
+nbm_secure_zero(VOID *Buffer, UINTN Size)
+{
+    volatile UINT8 *p = (volatile UINT8 *)Buffer;
+    while (Size-- != 0)
+        *p++ = 0;
+}
+
+static EFI_STATUS
+nbm_mark_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
+{
+    NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL *Protocol = NULL;
+    EFI_STATUS Status;
+    UINT64 Length = (UINT64)Pages * NBM_PAGE_SIZE;
+
+    if (Pages == 0 || Length == 0)
+        return EFI_INVALID_PARAMETER;
+    Status = nbm_memory_attribute_protocol(&Protocol);
+    if (EFI_ERROR(Status) || Protocol == NULL ||
+        Protocol->SetMemoryAttributes == NULL ||
+        Protocol->ClearMemoryAttributes == NULL)
+        return EFI_UNSUPPORTED;
+
+    /* Decrypted staging pages must be writable for AES-GCM output, but NX. */
+    Status = uefi_call_wrapper(
+        Protocol->ClearMemoryAttributes, 4,
+        Protocol, Base, Length, NBM_MEMORY_RO);
+    if (EFI_ERROR(Status))
+        return Status;
+    return uefi_call_wrapper(
+        Protocol->SetMemoryAttributes, 4,
+        Protocol, Base, Length, NBM_MEMORY_XP);
+}
+
+static EFI_STATUS
+nbm_free_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
+{
+    UINT64 Length;
+    EFI_STATUS Status;
+
+    if (Base == 0 || Pages == 0)
+        return EFI_SUCCESS;
+    Length = (UINT64)Pages * NBM_PAGE_SIZE;
+    nbm_secure_zero((VOID *)(UINTN)Base, (UINTN)Length);
+
+    Status = nbm_clear_image_attributes(Base, Pages);
+    if (EFI_ERROR(Status))
+        return Status;
+    return uefi_call_wrapper(BS->FreePages, 2, Base, Pages);
+}
+
 static EFI_STATUS
 nbm_clear_image_attributes(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
 {
@@ -447,8 +498,10 @@ NbmLoadModule(
     UINTN ImageSize = 0;
 
     EFI_PHYSICAL_ADDRESS ImageAddress = 0;
+    EFI_PHYSICAL_ADDRESS PlainAddress = 0;
 
     UINTN Pages;
+    UINTN PlainPages = 0;
 
 
     if(Root == NULL ||
@@ -670,13 +723,30 @@ NbmLoadModule(
             return EFI_BAD_BUFFER_SIZE;
         }
 
-        plain_buf = AllocatePool(plain_size);
-        if (plain_buf == NULL) {
+        PlainPages = EFI_SIZE_TO_PAGES(plain_size);
+        Status = uefi_call_wrapper(
+            BS->AllocatePages, 4,
+            AllocateAnyPages, EfiLoaderData, PlainPages, &PlainAddress);
+        if (EFI_ERROR(Status)) {
+            PlainPages = 0;
             memset(master_key, 0, sizeof(master_key));
             memset(master_salt, 0, sizeof(master_salt));
             memset(nbkm, 0, sizeof(nbkm));
             FreePool(ImageBuffer);
-            return EFI_OUT_OF_RESOURCES;
+            return Status;
+        }
+        plain_buf = (VOID *)(UINTN)PlainAddress;
+        Status = nbm_mark_staging_pages(PlainAddress, PlainPages);
+        if (EFI_ERROR(Status)) {
+            nbm_secure_zero(plain_buf, PlainPages * (UINTN)NBM_PAGE_SIZE);
+            (void)uefi_call_wrapper(BS->FreePages, 2, PlainAddress, PlainPages);
+            PlainAddress = 0;
+            PlainPages = 0;
+            memset(master_key, 0, sizeof(master_key));
+            memset(master_salt, 0, sizeof(master_salt));
+            memset(nbkm, 0, sizeof(nbkm));
+            FreePool(ImageBuffer);
+            return EFI_SECURITY_VIOLATION;
         }
 
         drc = neb_enc_boot_decrypt(
@@ -697,7 +767,9 @@ NbmLoadModule(
         if (drc != NEB_ENC_OK || bytes_written != plain_size) {
             for (i = 0; i < plain_size; ++i)
                 ((volatile uint8_t *)plain_buf)[i] = 0;
-            FreePool(plain_buf);
+            (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+            PlainAddress = 0;
+            PlainPages = 0;
             FreePool(ImageBuffer);
             return EFI_SECURITY_VIOLATION;
         }
@@ -717,7 +789,8 @@ NbmLoadModule(
         if(vrc != NEB_VERIFY_OK)
         {
             DBG_PUTS("[NBLD] NBM signature verification failed\n");
-            FreePool(ImageBuffer);
+            (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+            PlainAddress = 0; PlainPages = 0; ImageBuffer = NULL;
             return EFI_SECURITY_VIOLATION;
         }
         DBG_PUTS("[NBLD] NBM signature verified\n");
@@ -725,7 +798,8 @@ NbmLoadModule(
             NEB_TPM_ARTIFACT_NBM,
             neb_verify_security_version((const uint8_t *)ImageBuffer, ImageSize));
         if (EFI_ERROR(Status)) {
-            FreePool(ImageBuffer);
+            (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+            PlainAddress = 0; PlainPages = 0; ImageBuffer = NULL;
             return EFI_SECURITY_VIOLATION;
         }
         /*
@@ -738,7 +812,8 @@ NbmLoadModule(
                 ImageBuffer, ImageSize, "Nebulon: verified NBM image");
             if (EFI_ERROR(tpm_status)) {
                 DBG_PUTS("[NBLD] mandatory TPM PCR4 measurement failed\n");
-                FreePool(ImageBuffer);
+                (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+                PlainAddress = 0; PlainPages = 0; ImageBuffer = NULL;
                 return EFI_SECURITY_VIOLATION;
             }
             DBG_PUTS("[NBLD] TPM PCR4 measurement extended\n");
@@ -796,7 +871,8 @@ NbmLoadModule(
 
     if(EFI_ERROR(Status))
     {
-        FreePool(ImageBuffer);
+        (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+        PlainAddress = 0; PlainPages = 0; ImageBuffer = NULL;
         return Status;
     }
 
@@ -809,9 +885,16 @@ NbmLoadModule(
 
     DBG_PUTS("[NBLD] NBM image copied\n");
 
-    FreePool(
-        ImageBuffer
-    );
+    /* Plaintext exists only in this NX staging allocation; erase it now. */
+    Status = nbm_free_staging_pages(PlainAddress, PlainPages);
+    PlainAddress = 0;
+    PlainPages = 0;
+    ImageBuffer = NULL;
+    if (EFI_ERROR(Status)) {
+        (void)nbm_clear_image_attributes(ImageAddress, Pages);
+        uefi_call_wrapper(BS->FreePages, 2, ImageAddress, Pages);
+        return EFI_SECURITY_VIOLATION;
+    }
 
     DBG_PUTS("[NBLD] NBM parser started\n");
 
