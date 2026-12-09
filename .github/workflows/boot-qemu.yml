@@ -730,31 +730,35 @@ jobs:
           trap cleanup_qemu EXIT
           SWTPM_PID=""
           start_qemu_swtpm() {
-            # Use the QEMU-documented Unix control socket as the TPM endpoint.
-            # QEMU, tpm2-tools, and swtpm_ioctl all address this same socket.
-            rm -f "$RUNNER_TEMP/swtpm.sock"
+            # swtpm exposes a TPM command server and a separate control socket.
+            # QEMU and tpm2-tools use the server; swtpm_ioctl uses .ctrl.
+            rm -f "$RUNNER_TEMP/swtpm.sock" "$RUNNER_TEMP/swtpm.sock.ctrl"
             swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
-              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
+              --server type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
+              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
               --tpm2 --log file="$RUNNER_TEMP/swtpm.log",level=20 &
             SWTPM_PID=$!
             for attempt in {1..40}; do
-              [[ -S "$RUNNER_TEMP/swtpm.sock" ]] && break
+              [[ -S "$RUNNER_TEMP/swtpm.sock" && -S "$RUNNER_TEMP/swtpm.sock.ctrl" ]] && break
               sleep 0.25
             done
             test -S "$RUNNER_TEMP/swtpm.sock"
+            test -S "$RUNNER_TEMP/swtpm.sock.ctrl"
           }
           start_host_swtpm() {
-            rm -f "$RUNNER_TEMP/swtpm-host.sock"
+            rm -f "$RUNNER_TEMP/swtpm-host.sock" "$RUNNER_TEMP/swtpm-host.sock.ctrl"
             swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
-              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm-host.sock" \
+              --server type=unixio,path="$RUNNER_TEMP/swtpm-host.sock" \
+              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm-host.sock.ctrl" \
               --tpm2 --log file="$RUNNER_TEMP/swtpm-host.log",level=20 &
             SWTPM_PID=$!
             for attempt in {1..40}; do
-              [[ -S "$RUNNER_TEMP/swtpm-host.sock" ]] && break
+              [[ -S "$RUNNER_TEMP/swtpm-host.sock" && -S "$RUNNER_TEMP/swtpm-host.sock.ctrl" ]] && break
               sleep 0.25
             done
             test -S "$RUNNER_TEMP/swtpm-host.sock"
-            swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock" -i
+            test -S "$RUNNER_TEMP/swtpm-host.sock.ctrl"
+            swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock.ctrl" -i
             # Restarting the swtpm process preserves TPM state but leaves
             # the TPM unstarted; resume preserved volatile PCRs, do not CLEAR.
             TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" tpm2_startup -s
@@ -914,8 +918,8 @@ jobs:
           # this matching Shutdown(STATE); an abrupt stop loses PCR state.
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
             timeout 15s tpm2_shutdown
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" -v
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" --stop
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" -v
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" --stop
           stop_swtpm_process
 
           start_host_swtpm
@@ -1002,7 +1006,7 @@ jobs:
           # Stop swtpm through its control socket. swtpm persists NV state
           # on orderly stop; do not issue TPM2_Shutdown(CLEAR), which would
           # discard the volatile PCR state needed for the measured reboot.
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock" --stop
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock.ctrl" --stop
           stop_swtpm_process
 
           # Return to QEMU's control-channel mode. Recreate the QEMU
@@ -1082,8 +1086,8 @@ jobs:
           set -e
           QEMU_PID=""
           echo "QEMU second-boot forced disconnect status: $qemu_second_status"
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" -v
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" --stop
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" -v
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" --stop
           stop_swtpm_process
           dump_esp_nvtx
           start_host_swtpm
