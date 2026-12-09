@@ -882,7 +882,7 @@ jobs:
           # Provision against the live PCR7 state, then reset the same VM.
           KEY_MISSING=0
           for attempt in {1..60}; do
-            if grep -Fq "[NBLD] TPM encryption key not provisioned" "$RUNNER_TEMP/qemu-serial.log"; then
+            if grep -Fq "[NBLD] TPM encryption key not provisioned or PCR policy rejected" "$RUNNER_TEMP/qemu-serial.log"; then
               KEY_MISSING=1
               break
             fi
