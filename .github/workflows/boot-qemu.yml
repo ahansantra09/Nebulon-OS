@@ -805,7 +805,7 @@ jobs:
               -monitor none \
               -no-reboot \
               -no-shutdown \
-              -d guest_errors,unimp,cpu_reset,in_asm,int \
+              -d guest_errors,unimp,cpu_reset \
               -D "$RUNNER_TEMP/qemu-debug.log" &
             QEMU_PID=$!
           }
@@ -1002,7 +1002,7 @@ jobs:
           # Clear volatile PCRs but preserve NV storage before firmware reboot.
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" \
             timeout 10s tpm2_shutdown -c
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock.ctrl" -s
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock.ctrl" --stop
           stop_swtpm_process
 
           # Return to QEMU's control-channel mode. Recreate the QEMU
