@@ -15,6 +15,189 @@
 
 #define NBM_PATH_PREFIX L"\\EFI\\NEBULON\\"
 #define NBM_MAX_FILE_SIZE (64U * 1024U * 1024U)
+#define NBM_PAGE_SIZE 4096ULL
+#define NBM_MEMORY_XP 0x0000000000004000ULL
+#define NBM_MEMORY_RO 0x0000000000020000ULL
+
+/*
+ * UEFI 2.10 Memory Attribute Protocol. Kept local to the boot loader:
+ * no separate driver or runtime file is placed on the EFI System Partition.
+ */
+typedef struct _NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL;
+typedef EFI_STATUS (EFIAPI *NBM_GET_MEMORY_ATTRIBUTES)(
+    NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL *, EFI_PHYSICAL_ADDRESS, UINT64, UINT64 *);
+typedef EFI_STATUS (EFIAPI *NBM_SET_MEMORY_ATTRIBUTES)(
+    NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL *, EFI_PHYSICAL_ADDRESS, UINT64, UINT64);
+typedef EFI_STATUS (EFIAPI *NBM_CLEAR_MEMORY_ATTRIBUTES)(
+    NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL *, EFI_PHYSICAL_ADDRESS, UINT64, UINT64);
+
+struct _NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL {
+    NBM_GET_MEMORY_ATTRIBUTES GetMemoryAttributes;
+    NBM_SET_MEMORY_ATTRIBUTES SetMemoryAttributes;
+    NBM_CLEAR_MEMORY_ATTRIBUTES ClearMemoryAttributes;
+};
+
+static EFI_GUID gNbmMemoryAttributeProtocolGuid = {
+    0xf4560cf6, 0x40ec, 0x4b4a,
+    { 0xa1, 0x92, 0xbf, 0x1d, 0x57, 0xd0, 0xb1, 0x89 }
+};
+
+static EFI_STATUS
+nbm_memory_attribute_protocol(NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL **Protocol)
+{
+    if (Protocol == NULL)
+        return EFI_INVALID_PARAMETER;
+    *Protocol = NULL;
+    return uefi_call_wrapper(
+        BS->LocateProtocol, 3,
+        &gNbmMemoryAttributeProtocolGuid, NULL, (VOID **)Protocol);
+}
+
+static EFI_STATUS
+nbm_clear_image_attributes(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
+{
+    NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL *Protocol = NULL;
+    EFI_STATUS Status;
+    UINT64 Length = (UINT64)Pages * NBM_PAGE_SIZE;
+
+    if (Pages == 0 || Length == 0)
+        return EFI_INVALID_PARAMETER;
+    Status = nbm_memory_attribute_protocol(&Protocol);
+    if (EFI_ERROR(Status) || Protocol == NULL ||
+        Protocol->ClearMemoryAttributes == NULL)
+        return EFI_UNSUPPORTED;
+
+    Status = uefi_call_wrapper(
+        Protocol->ClearMemoryAttributes, 4,
+        Protocol, Base, Length, NBM_MEMORY_XP | NBM_MEMORY_RO);
+    return Status;
+}
+
+/*
+ * Apply W^X at UEFI page granularity after all relocations and BSS
+ * initialization have finished. Unclassified pages remain read-only/NX.
+ * Sections sharing a page are rejected because they cannot safely have
+ * different permissions. The NBM entry point must reside in an executable
+ * section. Missing firmware support is a hard failure, never a silent
+ * fallback to writable+executable memory.
+ */
+static EFI_STATUS
+nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
+                         UINTN Pages)
+{
+    NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL *Protocol = NULL;
+    EFI_STATUS Status;
+    UINT64 AllocationLength;
+    UINT64 page_start[NBM_MAX_SECTIONS];
+    UINT64 page_end[NBM_MAX_SECTIONS];
+    UINT32 page_flags[NBM_MAX_SECTIONS];
+    UINT32 protected_count = 0;
+    int entry_is_executable = 0;
+
+    if (Handle == NULL || Handle->header == NULL ||
+        Handle->sections == NULL || Pages == 0)
+        return EFI_INVALID_PARAMETER;
+
+    AllocationLength = (UINT64)Pages * NBM_PAGE_SIZE;
+    if (AllocationLength / NBM_PAGE_SIZE != Pages)
+        return EFI_BAD_BUFFER_SIZE;
+
+    Status = nbm_memory_attribute_protocol(&Protocol);
+    if (EFI_ERROR(Status) || Protocol == NULL ||
+        Protocol->SetMemoryAttributes == NULL ||
+        Protocol->ClearMemoryAttributes == NULL)
+        return EFI_UNSUPPORTED;
+
+    /* Start with the entire allocation read-only and non-executable. */
+    Status = uefi_call_wrapper(
+        Protocol->SetMemoryAttributes, 4,
+        Protocol, Base, AllocationLength, NBM_MEMORY_XP | NBM_MEMORY_RO);
+    if (EFI_ERROR(Status))
+        return Status;
+
+    if (Handle->header->section_count == 0 ||
+        Handle->header->section_count > NBM_MAX_SECTIONS)
+        return EFI_SECURITY_VIOLATION;
+
+    for (UINT32 i = 0; i < Handle->header->section_count; ++i) {
+        NBM_SECTION *Section = &Handle->sections[i];
+        UINT64 start, raw_end, end;
+        UINT32 flags = Section->flags;
+
+        if (!(flags & NBM_SECTION_ALLOCATE) || Section->memory_size == 0)
+            continue;
+
+        if ((flags & NBM_SECTION_WRITE) &&
+            (flags & NBM_SECTION_EXECUTE))
+            return EFI_SECURITY_VIOLATION;
+
+        if (Section->file_offset % NBM_PAGE_SIZE != 0 ||
+            Section->file_offset > AllocationLength ||
+            Section->memory_size > AllocationLength - Section->file_offset)
+            return EFI_SECURITY_VIOLATION;
+
+        start = Section->file_offset;
+        raw_end = start + Section->memory_size;
+        if (raw_end > UINT64_MAX - (NBM_PAGE_SIZE - 1))
+            return EFI_BAD_BUFFER_SIZE;
+        end = (raw_end + NBM_PAGE_SIZE - 1) & ~(NBM_PAGE_SIZE - 1);
+        if (end > AllocationLength || end <= start)
+            return EFI_SECURITY_VIOLATION;
+
+        for (UINT32 j = 0; j < protected_count; ++j) {
+            if (start < page_end[j] && page_start[j] < end)
+                return EFI_SECURITY_VIOLATION;
+        }
+        if (protected_count >= NBM_MAX_SECTIONS)
+            return EFI_OUT_OF_RESOURCES;
+
+        page_start[protected_count] = start;
+        page_end[protected_count] = end;
+        page_flags[protected_count] = flags;
+        protected_count++;
+
+        if ((flags & NBM_SECTION_EXECUTE) &&
+            Handle->header->entry_point >= start &&
+            Handle->header->entry_point < raw_end)
+            entry_is_executable = 1;
+    }
+
+    if (!entry_is_executable)
+        return EFI_SECURITY_VIOLATION;
+
+    for (UINT32 i = 0; i < protected_count; ++i) {
+        EFI_PHYSICAL_ADDRESS Address = Base + page_start[i];
+        UINT64 Length = page_end[i] - page_start[i];
+        UINT32 flags = page_flags[i];
+
+        if (flags & NBM_SECTION_EXECUTE) {
+            /* Executable pages are immutable: RX, never RWX. */
+            Status = uefi_call_wrapper(
+                Protocol->SetMemoryAttributes, 4,
+                Protocol, Address, Length, NBM_MEMORY_RO);
+            if (!EFI_ERROR(Status)) {
+                Status = uefi_call_wrapper(
+                    Protocol->ClearMemoryAttributes, 4,
+                    Protocol, Address, Length, NBM_MEMORY_XP);
+            }
+        } else if (flags & NBM_SECTION_WRITE) {
+            /* Writable data is NX and remains writable. */
+            Status = uefi_call_wrapper(
+                Protocol->ClearMemoryAttributes, 4,
+                Protocol, Address, Length, NBM_MEMORY_RO);
+        } else {
+            /* Read-only data, metadata and constants are NX + RO. */
+            Status = uefi_call_wrapper(
+                Protocol->SetMemoryAttributes, 4,
+                Protocol, Address, Length, NBM_MEMORY_XP | NBM_MEMORY_RO);
+        }
+
+        if (EFI_ERROR(Status))
+            return Status;
+    }
+
+    return EFI_SUCCESS;
+}
 
 
 /*
@@ -723,6 +906,21 @@ NbmLoadModule(
 
     DBG_PUTS("[NBLD] NBM relocation completed\n");
 
+    /*
+     * Lock the final relocated image before it can be executed:
+     * executable sections become RX, writable sections become RW/NX,
+     * and all other allocated pages stay RO/NX.
+     */
+    Status = nbm_protect_loaded_image(Handle, ImageAddress, Pages);
+    if (EFI_ERROR(Status)) {
+        DBG_PUTS("[NBLD] NBM memory protection unavailable or rejected image\n");
+        nbm_close(Handle);
+        (void)nbm_clear_image_attributes(ImageAddress, Pages);
+        uefi_call_wrapper(BS->FreePages, 2, ImageAddress, Pages);
+        return EFI_SECURITY_VIOLATION;
+    }
+    DBG_PUTS("[NBLD] NBM W^X memory protection applied\n");
+
     Handle->flags = Pages;
 
     DBG_PUTS("[NBLD] NBM module loaded\n");
@@ -798,11 +996,14 @@ NbmUnloadModule(
 
 
 
-    nbm_close(
-        Handle
-    );
+    if(Pages)
+    {
+        EFI_STATUS ProtectStatus = nbm_clear_image_attributes(Address, Pages);
+        if (EFI_ERROR(ProtectStatus))
+            return EFI_SECURITY_VIOLATION;
+    }
 
-
+    nbm_close(Handle);
 
     if(Pages)
     {
