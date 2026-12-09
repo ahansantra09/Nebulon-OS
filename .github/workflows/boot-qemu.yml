@@ -49,6 +49,31 @@ jobs:
             libssl-dev zlib1g-dev libpng-dev \
             qemu-system-x86 ovmf gdisk dosfstools swtpm swtpm-tools tpm2-tools sbsigntool python3-virt-firmware
 
+      - name: Build upstream OVMF with memory-attribute protocol
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y acpica-tools uuid-dev python3-venv
+          EDK2="$RUNNER_TEMP/edk2"
+          git clone --depth 1 --branch edk2-stable202505 https://github.com/tianocore/edk2.git "$EDK2"
+          git -C "$EDK2" submodule update --init --recursive --depth 1
+          python3 -m venv "$RUNNER_TEMP/edk2-venv"
+          source "$RUNNER_TEMP/edk2-venv/bin/activate"
+          python -m pip install --upgrade pip
+          python -m pip install -r "$EDK2/pip-requirements.txt"
+          make -C "$EDK2/BaseTools"
+          cd "$EDK2"
+          source edksetup.sh
+          build -a X64 -t GCC5 -b RELEASE -p OvmfPkg/OvmfPkgX64.dsc \
+            -D SECURE_BOOT_ENABLE=TRUE -D SMM_REQUIRE=TRUE
+          CODE="$EDK2/Build/OvmfX64/RELEASE_GCC5/FV/OVMF_CODE.fd"
+          VARS="$EDK2/Build/OvmfX64/RELEASE_GCC5/FV/OVMF_VARS.fd"
+          test -s "$CODE"
+          test -s "$VARS"
+          echo "NEB_OVMF_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "NEB_OVMF_VARS=$VARS" >> "$GITHUB_ENV"
+          echo "Built upstream OVMF with CpuDxe EFI memory-attribute protocol."
+
       - name: Build and test universal key management
         run: |
           set -euo pipefail
@@ -665,14 +690,10 @@ jobs:
         run: |
           set -euo pipefail
           ESP="$RUNNER_TEMP/nebulon-esp"
-          CODE="/usr/share/OVMF/OVMF_CODE_4M.secboot.fd"
-          VARS_TEMPLATE="/usr/share/OVMF/OVMF_VARS_4M.fd"
-          if [[ ! -f "$CODE" || ! -f "$VARS_TEMPLATE" ]]; then
-            CODE="/usr/share/OVMF/OVMF_CODE.secboot.fd"
-            VARS_TEMPLATE="/usr/share/OVMF/OVMF_VARS.fd"
-          fi
-          test -f "$CODE"
-          test -f "$VARS_TEMPLATE"
+          CODE="$NEB_OVMF_CODE"
+          VARS_TEMPLATE="$NEB_OVMF_VARS"
+          test -s "$CODE"
+          test -s "$VARS_TEMPLATE"
           # Enroll a short-lived CI-only platform PK/KEK/db certificate.
           # This proves firmware Secure Boot authenticates the transferer;
           # it is not a production Nebulon signing key.
@@ -1161,7 +1182,7 @@ jobs:
           set -euo pipefail
           IMG="$RUNNER_TEMP/nebulon-system.img"
           VARS="$RUNNER_TEMP/OVMF_VARS.fd"
-          CODE="/usr/share/OVMF/OVMF_CODE_4M.ms.fd"
+          CODE="$NEB_OVMF_CODE"
           SWTPM_SOCKET="$RUNNER_TEMP/swtpm-recovery.sock"
           SERIAL_LOG="$RUNNER_TEMP/qemu-recovery-serial.log"
           QEMU_DEBUG="$RUNNER_TEMP/qemu-recovery-debug.log"
@@ -1191,8 +1212,7 @@ jobs:
           trap cleanup_recovery EXIT
 
           [[ -f "$IMG" && -f "$VARS" && -d "$RUNNER_TEMP/swtpm-state" ]]
-          [[ -f "$CODE" ]] || CODE="/usr/share/OVMF/OVMF_CODE.ms.fd"
-          [[ -f "$CODE" ]]
+          [[ -s "$CODE" ]]
 
           # Build a correctly signed NCFG with Boot.fail set to zero. The TPM's
           # monotonic attempt/success difference (three) must trigger recovery.
