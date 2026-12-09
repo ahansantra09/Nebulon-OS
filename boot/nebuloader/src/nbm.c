@@ -141,9 +141,11 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
     NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL *Protocol = NULL;
     EFI_STATUS Status;
     UINT64 AllocationLength;
+    UINT64 raw_start[NBM_MAX_SECTIONS];
+    UINT64 raw_end_saved[NBM_MAX_SECTIONS];
     UINT64 page_start[NBM_MAX_SECTIONS];
     UINT64 page_end[NBM_MAX_SECTIONS];
-    UINT32 page_flags[NBM_MAX_SECTIONS];
+    UINT32 page_perm[NBM_MAX_SECTIONS];
     UINT32 protected_count = 0;
     int entry_is_executable = 0;
 
@@ -189,28 +191,39 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
             Section->memory_size > AllocationLength - Section->file_offset)
             return EFI_SECURITY_VIOLATION;
 
-        start = Section->file_offset;
-        raw_end = start + Section->memory_size;
+        raw_end = Section->file_offset + Section->memory_size;
         if (raw_end > UINT64_MAX - (NBM_PAGE_SIZE - 1))
             return EFI_BAD_BUFFER_SIZE;
+        start = Section->file_offset & ~(NBM_PAGE_SIZE - 1);
         end = (raw_end + NBM_PAGE_SIZE - 1) & ~(NBM_PAGE_SIZE - 1);
         if (end > AllocationLength || end <= start)
             return EFI_SECURITY_VIOLATION;
 
+        /* Permission classes: 1=RX, 2=RW/NX, 0=RO/NX. */
+        UINT32 permission = (flags & NBM_SECTION_EXECUTE) ? 1U :
+                            ((flags & NBM_SECTION_WRITE) ? 2U : 0U);
         for (UINT32 j = 0; j < protected_count; ++j) {
-            if (start < page_end[j] && page_start[j] < end)
+            /* Real byte ranges may never overlap. Shared pages are allowed
+               only when both sections require identical page permissions. */
+            if (Section->file_offset < raw_end_saved[j] &&
+                raw_start[j] < raw_end)
+                return EFI_SECURITY_VIOLATION;
+            if (start < page_end[j] && page_start[j] < end &&
+                page_perm[j] != permission)
                 return EFI_SECURITY_VIOLATION;
         }
         if (protected_count >= NBM_MAX_SECTIONS)
             return EFI_OUT_OF_RESOURCES;
 
+        raw_start[protected_count] = Section->file_offset;
+        raw_end_saved[protected_count] = raw_end;
         page_start[protected_count] = start;
         page_end[protected_count] = end;
-        page_flags[protected_count] = flags;
+        page_perm[protected_count] = permission;
         protected_count++;
 
-        if ((flags & NBM_SECTION_EXECUTE) &&
-            Handle->header->entry_point >= start &&
+        if (permission == 1U &&
+            Handle->header->entry_point >= Section->file_offset &&
             Handle->header->entry_point < raw_end)
             entry_is_executable = 1;
     }
@@ -221,9 +234,9 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
     for (UINT32 i = 0; i < protected_count; ++i) {
         EFI_PHYSICAL_ADDRESS Address = Base + page_start[i];
         UINT64 Length = page_end[i] - page_start[i];
-        UINT32 flags = page_flags[i];
+        UINT32 permission = page_perm[i];
 
-        if (flags & NBM_SECTION_EXECUTE) {
+        if (permission == 1U) {
             /* Executable pages are immutable: RX, never RWX. */
             Status = uefi_call_wrapper(
                 Protocol->SetMemoryAttributes, 4,
@@ -233,7 +246,7 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
                     Protocol->ClearMemoryAttributes, 4,
                     Protocol, Address, Length, NBM_MEMORY_XP);
             }
-        } else if (flags & NBM_SECTION_WRITE) {
+        } else if (permission == 2U) {
             /* Writable data is NX and remains writable. */
             Status = uefi_call_wrapper(
                 Protocol->ClearMemoryAttributes, 4,
