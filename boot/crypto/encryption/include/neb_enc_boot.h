@@ -2,7 +2,7 @@
  * neb_enc_boot.h - Freestanding Boot-Time Encryption API
  *
  * Decrypts encrypted NBM/EFI files during UEFI boot.
- * Uses AES-256-GCM + HKDF-SHA256 (freestanding, no OpenSSL).
+ * Uses AES-256-GCM with a per-artifact 256-bit DEK (freestanding, no OpenSSL).
  *
  * Nebulon Security Module v7.0
  */
@@ -22,15 +22,10 @@
 #define NEB_ENC_BOOT_TAG_SIZE       16
 #define NEB_ENC_BOOT_KEY_SIZE       32
 
-/* File types for key derivation isolation */
+/* NBEN artifact types. Each artifact has its own independent DEK. */
 #define NEB_ENC_FILE_NBM            0x01
 #define NEB_ENC_FILE_EFI            0x02
 #define NEB_ENC_FILE_KERNEL         0x03
-
-/* HKDF info strings for per-file key derivation */
-#define NEB_ENC_HKDF_INFO_NBM       "Nebulon-NBM-FileKey"
-#define NEB_ENC_HKDF_INFO_EFI       "Nebulon-EFI-FileKey"
-#define NEB_ENC_HKDF_INFO_KERNEL    "Nebulon-KRN-FileKey"
 
 /* Result codes */
 #define NEB_ENC_OK                  0
@@ -48,7 +43,7 @@ typedef struct {
     char      magic[4];             /* "NBEN" */
     uint16_t  version;              /* Format version */
     uint16_t  algorithm;            /* 1 = AES-256-GCM */
-    uint8_t   key_id[8];            /* HKDF key identifier */
+    uint8_t   key_id[8];            /* SHA-256(DEK)[0..7] identifier */
     uint8_t   nonce[12];            /* GCM nonce */
     uint32_t  plaintext_size;       /* Original file size */
     uint32_t  ciphertext_size;      /* Encrypted data size */
@@ -75,8 +70,8 @@ int neb_enc_boot_validate_header(
 /*
  * Decrypt an encrypted file buffer.
  *
- * master_key: 32-byte master encryption key
- * salt: 32-byte HKDF salt paired with the master key
+ * master_key: 32-byte per-artifact DEK
+ * salt: reserved compatibility argument; ignored in direct-DEK mode
  * data: pointer to entire file (header + ciphertext + tag)
  * data_size: total file size
  * out: output buffer (must be >= header->plaintext_size)
