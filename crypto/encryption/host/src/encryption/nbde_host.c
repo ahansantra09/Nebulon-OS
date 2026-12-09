@@ -50,6 +50,7 @@ static int read_keyfile(const char *path, NBKM_FILE *key)
     if (fread(&extra, 1, 1, f) != 0 || ferror(f)) goto done;
     if (memcmp(key->magic, "NBKM", 4) != 0 || key->version != 1 ||
         key->algorithm != 1 || key->key_size != 32 ||
+        !all_zero(key->salt, sizeof(key->salt)) ||
         !all_zero(key->tag, sizeof(key->tag)) ||
         !all_zero(key->reserved, sizeof(key->reserved))) goto done;
     if (SHA256(key->master_key, sizeof(key->master_key), digest) == NULL ||
