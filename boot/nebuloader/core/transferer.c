@@ -410,9 +410,16 @@ efi_main(
             FreePool(neb_data);
             return EFI_SECURITY_VIOLATION;
         }
+        for (UINTN i = 18; i < 50; ++i) {
+            if (nbkm[i] != 0) {
+                neb_secure_zero(nbkm, sizeof(nbkm));
+                FreePool(neb_data);
+                return EFI_SECURITY_VIOLATION;
+            }
+        }
         for (UINTN i = 82; i < sizeof(nbkm); ++i) {
             if (nbkm[i] != 0) {
-                memset(nbkm, 0, sizeof(nbkm));
+                neb_secure_zero(nbkm, sizeof(nbkm));
                 FreePool(neb_data);
                 return EFI_SECURITY_VIOLATION;
             }
@@ -453,7 +460,8 @@ efi_main(
         hdr->plaintext_size > NEB_MAX_LOADER_SIZE ||
         hdr->plaintext_size != hdr->ciphertext_size ||
         hdr->flags != 0x0001U ||
-        hdr->reserved != 0) {
+        hdr->reserved != 0 ||
+        memcmp(hdr->key_id, nbkm + 10, 8) != 0) {
         memset(master_key, 0, sizeof(master_key));
         memset(master_salt, 0, sizeof(master_salt));
         memset(nbkm, 0, sizeof(nbkm));
