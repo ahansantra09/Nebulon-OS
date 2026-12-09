@@ -2,14 +2,13 @@
  * neb_enc_boot.c - Freestanding Boot-Time Decryption
  *
  * Decrypts encrypted NBM/EFI files during UEFI boot.
- * Uses AES-256-GCM + HKDF-SHA256 (freestanding, no OpenSSL).
+ * Uses AES-256-GCM with the per-artifact 256-bit DEK (freestanding, no OpenSSL).
  *
  * Nebulon Security Module v7.0
  */
 
 #include "neb_enc_boot.h"
 #include "gcm.h"
-#include "hkdf.h"
 
 /* ============================================================
  * Header Validation
@@ -96,7 +95,7 @@ int neb_enc_boot_decrypt(
     int rc;
     size_t i;
 
-    if(master_key == NULL || salt == NULL || data == NULL ||
+    if(master_key == NULL || data == NULL ||
        out == NULL || bytes_written == NULL)
         return NEB_ENC_BAD_KEY;
 
@@ -118,21 +117,11 @@ int neb_enc_boot_decrypt(
     if(out_size < header->plaintext_size)
         return NEB_ENC_ALLOC_FAILED;
 
-    /* Derive file key: HKDF(salt=keyfile_salt, ikm=master_key, info=file_id)
-     * file_id = header->key_id(8) || file_type(2) || flags(2) = 12 bytes
-     * This matches the host-side neb_encryption.c key derivation. */
-    {
-        uint8_t file_id[12];
-        for(i = 0; i < 8; i++)
-            file_id[i] = header->key_id[i];
-        file_id[8] = (uint8_t)(header->file_type & 0xFF);
-        file_id[9] = (uint8_t)((header->file_type >> 8) & 0xFF);
-        file_id[10] = (uint8_t)(header->flags & 0xFF);
-        file_id[11] = (uint8_t)((header->flags >> 8) & 0xFF);
-
-        hkdf_sha256(salt, NEB_ENC_BOOT_KEY_SIZE, master_key, NEB_ENC_BOOT_KEY_SIZE,
-                    file_id, 12, file_key, NEB_ENC_BOOT_KEY_SIZE);
-    }
+    /* NBKM's 32-byte secret is the random DEK for this artifact.
+       Every device unwraps the same DEK from its own NBDE wrapper. */
+    (void)salt;
+    for(i = 0; i < NEB_ENC_BOOT_KEY_SIZE; i++)
+        file_key[i] = master_key[i];
 
     /* Decrypt: AES-256-GCM */
     {
