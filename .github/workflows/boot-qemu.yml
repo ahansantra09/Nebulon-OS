@@ -421,6 +421,12 @@ jobs:
 
       - name: Inspect linked NBM loader symbols
         run: |
+          echo "===== Embedded boot security runtime symbols ====="
+          nm -n boot/nebuloader/build/transferer.so | grep -q " neb_enc_boot_decrypt$"
+          nm -n boot/nebuloader/build/nebuloader.so | grep -q " neb_enc_boot_decrypt$"
+          nm -n boot/nebuloader/build/nebuloader.so | grep -q " NbmLoadModule$"
+          nm -n boot/nebuloader/build/nebuloader.so | grep -q " nbm_protect_loaded_image$"
+          echo "Decryption and NBM memory protection are linked into the EFI images."
           echo "===== NBM loader symbols ====="
           nm -n boot/nebuloader/build/nebuloader.so | grep -E "NbmLoadModule|NbmExecuteModule" || true
           echo "===== Undefined NBM loader symbols ====="
