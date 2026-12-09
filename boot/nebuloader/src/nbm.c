@@ -128,6 +128,16 @@ nbm_free_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
     return uefi_call_wrapper(BS->FreePages, 2, Base, Pages);
 }
 
+static EFI_STATUS
+nbm_erase_plaintext_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
+{
+    if (Base != 0 && Pages != 0)
+        nbm_secure_zero((VOID *)(UINTN)Base, (UINTN)Pages * NBM_PAGE_SIZE);
+    /* Plaintext staging remains writable/NX until this cleanup call. */
+    return nbm_free_staging_pages(Base, Pages);
+}
+
+
 
 /*
  * Apply W^X at UEFI page granularity after all relocations and BSS
@@ -792,7 +802,7 @@ NbmLoadModule(
         if (drc != NEB_ENC_OK || bytes_written != plain_size) {
             for (i = 0; i < plain_size; ++i)
                 ((volatile uint8_t *)plain_buf)[i] = 0;
-            (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+            (void)nbm_erase_plaintext_pages(PlainAddress, PlainPages);
             PlainAddress = 0;
             PlainPages = 0;
             FreePool(ImageBuffer);
@@ -814,7 +824,7 @@ NbmLoadModule(
         if(vrc != NEB_VERIFY_OK)
         {
             DBG_PUTS("[NBLD] NBM signature verification failed\n");
-            (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+            (void)nbm_erase_plaintext_pages(PlainAddress, PlainPages);
             PlainAddress = 0; PlainPages = 0; ImageBuffer = NULL;
             return EFI_SECURITY_VIOLATION;
         }
@@ -823,7 +833,7 @@ NbmLoadModule(
             NEB_TPM_ARTIFACT_NBM,
             neb_verify_security_version((const uint8_t *)ImageBuffer, ImageSize));
         if (EFI_ERROR(Status)) {
-            (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+            (void)nbm_erase_plaintext_pages(PlainAddress, PlainPages);
             PlainAddress = 0; PlainPages = 0; ImageBuffer = NULL;
             return EFI_SECURITY_VIOLATION;
         }
@@ -837,7 +847,7 @@ NbmLoadModule(
                 ImageBuffer, ImageSize, "Nebulon: verified NBM image");
             if (EFI_ERROR(tpm_status)) {
                 DBG_PUTS("[NBLD] mandatory TPM PCR4 measurement failed\n");
-                (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+                (void)nbm_erase_plaintext_pages(PlainAddress, PlainPages);
                 PlainAddress = 0; PlainPages = 0; ImageBuffer = NULL;
                 return EFI_SECURITY_VIOLATION;
             }
@@ -896,7 +906,7 @@ NbmLoadModule(
 
     if(EFI_ERROR(Status))
     {
-        (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+        (void)nbm_erase_plaintext_pages(PlainAddress, PlainPages);
         PlainAddress = 0; PlainPages = 0; ImageBuffer = NULL;
         return Status;
     }
@@ -908,7 +918,7 @@ NbmLoadModule(
        installed only after nbm_load() completes all writes. */
     Status = nbm_mark_staging_pages(ImageAddress, Pages);
     if (EFI_ERROR(Status)) {
-        (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+        (void)nbm_erase_plaintext_pages(PlainAddress, PlainPages);
         PlainAddress = 0;
         PlainPages = 0;
         EFI_STATUS cleanup = nbm_free_staging_pages(ImageAddress, Pages);
@@ -925,7 +935,7 @@ NbmLoadModule(
     DBG_PUTS("[NBLD] NBM image copied\n");
 
     /* Plaintext exists only in this NX staging allocation; erase it now. */
-    Status = nbm_free_staging_pages(PlainAddress, PlainPages);
+    Status = nbm_erase_plaintext_pages(PlainAddress, PlainPages);
     PlainAddress = 0;
     PlainPages = 0;
     ImageBuffer = NULL;
