@@ -283,6 +283,10 @@ KEYENC_NBM_DIR    := $(KEYMGMT_DIR)/encryption/nbm
 KEYSEC_NBM_SRC := $(wildcard $(KEYSEC_COMMON_DIR)/tools/*.c)
 KEYSEC_NBM_OBJ := $(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o,$(KEYSEC_NBM_SRC))
 
+# Canonical NBM encryption-key generator lives in crypto/key-management.
+# The source-list assignment was missing, so KEYENC_NBM_OBJ expanded empty
+# and the unified CLI failed to link nbmencrypt_keygen.
+KEYENC_NBM_SRC := $(wildcard $(KEYENC_NBM_DIR)/tools/*.c)
 KEYENC_NBM_OBJ := $(patsubst $(KEYENC_NBM_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/encryption/nbm/%.o,$(KEYENC_NBM_SRC))
 
 
