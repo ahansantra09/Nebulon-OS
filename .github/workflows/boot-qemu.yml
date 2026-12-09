@@ -123,7 +123,8 @@ jobs:
             # swtpm_setup takes a plain directory path (unlike swtpm socket).
             swtpm_setup --tpm2 --tpmstate "$STATE"
             swtpm socket --tpmstate "dir=$STATE" \
-              --ctrl "type=unixio,path=$SOCKET" --tpm2 \
+              --server "type=unixio,path=$SOCKET" \ --tpm2 \
+              --ctrl "type=unixio,path=$SOCKET.ctrl" --tpm2 \
               --log "file=$TMP/swtpm-$DEVICE.log",level=20 \
               --flags not-need-init,startup-clear &
             PIDS+=("$!")
@@ -132,6 +133,7 @@ jobs:
               sleep 0.1
             done
             test -S "$SOCKET"
+            test -S "$SOCKET.ctrl"
             export TPM2TOOLS_TCTI="swtpm:path=$SOCKET"
             bash crypto/key-management/encryption/nbm/provision-device-wrapping-key.sh "$OUT"
             tpm2_readpublic -c 0x81010002 >/dev/null
@@ -745,7 +747,8 @@ jobs:
           start_qemu_swtpm() {
             rm -f "$RUNNER_TEMP/swtpm.sock" "$RUNNER_TEMP/swtpm.sock"
             swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
-              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
+              --server type=unixio,path="$RUNNER_TEMP/swtpm.sock" \ \
+              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
               --tpm2 --log file="$RUNNER_TEMP/swtpm.log",level=20 &
             SWTPM_PID=$!
             for attempt in {1..40}; do
@@ -753,12 +756,15 @@ jobs:
               sleep 0.25
             done
             test -S "$RUNNER_TEMP/swtpm.sock"
+            test -S "$RUNNER_TEMP/swtpm.sock.ctrl"
             test -S "$RUNNER_TEMP/swtpm.sock"
+            test -S "$RUNNER_TEMP/swtpm.sock.ctrl"
           }
           start_host_swtpm() {
             rm -f "$RUNNER_TEMP/swtpm-host.sock" "$RUNNER_TEMP/swtpm-host.sock"
             swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
-              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm-host.sock" \
+              --server type=unixio,path="$RUNNER_TEMP/swtpm-host.sock" \ \
+              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm-host.sock.ctrl" \
               --tpm2 --log file="$RUNNER_TEMP/swtpm-host.log",level=20 &
             SWTPM_PID=$!
             for attempt in {1..40}; do
@@ -766,8 +772,10 @@ jobs:
               sleep 0.25
             done
             test -S "$RUNNER_TEMP/swtpm-host.sock"
+            test -S "$RUNNER_TEMP/swtpm-host.sock.ctrl"
             test -S "$RUNNER_TEMP/swtpm-host.sock"
-            swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock" -i
+            test -S "$RUNNER_TEMP/swtpm-host.sock.ctrl"
+            swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock.ctrl" -i
             # Restarting the swtpm process preserves TPM state but leaves
             # the TPM unstarted; resume preserved volatile PCRs, do not CLEAR.
             TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm-host.sock" tpm2_startup -s
@@ -807,7 +815,7 @@ jobs:
               -device ich9-ahci,id=ahci \
               -device ide-hd,drive=systemdisk,bus=ahci.0,bootindex=1 \
               -boot order=c \
-              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock" \
+              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
               -tpmdev emulator,id=tpm0,chardev=chrtpm \
               -device tpm-tis,tpmdev=tpm0 \
               -display none \
@@ -927,8 +935,8 @@ jobs:
           # this matching Shutdown(STATE); an abrupt stop loses PCR state.
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
             timeout 15s tpm2_shutdown
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" -v
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" --stop
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" -v
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" --stop
           stop_swtpm_process
 
           start_host_swtpm
@@ -1015,7 +1023,7 @@ jobs:
           # Stop swtpm through its control socket. swtpm persists NV state
           # on orderly stop; do not issue TPM2_Shutdown(CLEAR), which would
           # discard the volatile PCR state needed for the measured reboot.
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock" --stop
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm-host.sock.ctrl" --stop
           stop_swtpm_process
 
           # Return to QEMU's control-channel mode. Recreate the QEMU
@@ -1095,8 +1103,8 @@ jobs:
           set -e
           QEMU_PID=""
           echo "QEMU second-boot forced disconnect status: $qemu_second_status"
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" -v
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" --stop
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" -v
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" --stop
           stop_swtpm_process
           dump_esp_nvtx
           start_host_swtpm
@@ -1289,7 +1297,8 @@ jobs:
           # Reuse the provisioned TPM NV key and Secure Boot variables.
           rm -f "$SWTPM_SOCKET" "$QMP_SOCKET"
           swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
-            --ctrl type=unixio,path="$SWTPM_SOCKET" --tpm2 \
+            --server type=unixio,path="$SWTPM_SOCKET" \ --tpm2 \
+            --ctrl type=unixio,path="$SWTPM_SOCKET.ctrl" --tpm2 \
             --log file="$RUNNER_TEMP/swtpm-recovery.log" &
           SWTPM_PID=$!
           for _ in $(seq 1 50); do
@@ -1308,7 +1317,7 @@ jobs:
             -device ahci,id=ahci \
             -device ide-hd,drive=disk0,bus=ahci.0 \
             -boot order=c \
-            -chardev socket,id=chrtpm,path="$SWTPM_SOCKET" \
+            -chardev socket,id=chrtpm,path="$SWTPM_SOCKET.ctrl" \
             -tpmdev emulator,id=tpm0,chardev=chrtpm \
             -device tpm-tis,tpmdev=tpm0 \
             -display none \
