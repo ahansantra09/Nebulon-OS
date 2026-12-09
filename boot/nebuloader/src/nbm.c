@@ -87,8 +87,6 @@ nbm_mark_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
         Protocol, Base, Length, NBM_MEMORY_RO);
 }
 
-static EFI_STATUS nbm_clear_image_attributes(EFI_PHYSICAL_ADDRESS Base, UINTN Pages);
-
 static EFI_STATUS
 nbm_free_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
 {
@@ -130,25 +128,6 @@ nbm_free_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
     return uefi_call_wrapper(BS->FreePages, 2, Base, Pages);
 }
 
-static EFI_STATUS
-nbm_clear_image_attributes(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
-{
-    NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL *Protocol = NULL;
-    EFI_STATUS Status;
-    UINT64 Length = (UINT64)Pages * NBM_PAGE_SIZE;
-
-    if (Pages == 0 || Length == 0)
-        return EFI_INVALID_PARAMETER;
-    Status = nbm_memory_attribute_protocol(&Protocol);
-    if (EFI_ERROR(Status) || Protocol == NULL ||
-        Protocol->ClearMemoryAttributes == NULL)
-        return EFI_UNSUPPORTED;
-
-    Status = uefi_call_wrapper(
-        Protocol->ClearMemoryAttributes, 4,
-        Protocol, Base, Length, NBM_MEMORY_XP | NBM_MEMORY_RO);
-    return Status;
-}
 
 /*
  * Apply W^X at UEFI page granularity after all relocations and BSS
@@ -1036,8 +1015,7 @@ NbmLoadModule(
     if (EFI_ERROR(Status)) {
         DBG_PUTS("[NBLD] NBM memory protection unavailable or rejected image\n");
         nbm_close(Handle);
-        (void)nbm_clear_image_attributes(ImageAddress, Pages);
-        uefi_call_wrapper(BS->FreePages, 2, ImageAddress, Pages);
+        (void)nbm_free_staging_pages(ImageAddress, Pages);
         return EFI_SECURITY_VIOLATION;
     }
     DBG_PUTS("[NBLD] NBM W^X memory protection applied\n");
