@@ -92,15 +92,39 @@ static EFI_STATUS nbm_clear_image_attributes(EFI_PHYSICAL_ADDRESS Base, UINTN Pa
 static EFI_STATUS
 nbm_free_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
 {
+    NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL *Protocol = NULL;
     UINT64 Length;
     EFI_STATUS Status;
 
     if (Base == 0 || Pages == 0)
         return EFI_SUCCESS;
     Length = (UINT64)Pages * NBM_PAGE_SIZE;
+
+    Status = nbm_memory_attribute_protocol(&Protocol);
+    if (EFI_ERROR(Status) || Protocol == NULL ||
+        Protocol->SetMemoryAttributes == NULL ||
+        Protocol->ClearMemoryAttributes == NULL)
+        return EFI_UNSUPPORTED;
+
+    /* First make every page writable-but-NX, including partially locked RX
+       pages after a failed protection pass. Never wipe through a read-only
+       mapping and never leave a writable+executable page while cleaning. */
+    Status = uefi_call_wrapper(
+        Protocol->ClearMemoryAttributes, 4,
+        Protocol, Base, Length, NBM_MEMORY_RO);
+    if (EFI_ERROR(Status))
+        return Status;
+    Status = uefi_call_wrapper(
+        Protocol->SetMemoryAttributes, 4,
+        Protocol, Base, Length, NBM_MEMORY_XP);
+    if (EFI_ERROR(Status))
+        return Status;
+
     nbm_secure_zero((VOID *)(UINTN)Base, (UINTN)Length);
 
-    Status = nbm_clear_image_attributes(Base, Pages);
+    Status = uefi_call_wrapper(
+        Protocol->ClearMemoryAttributes, 4,
+        Protocol, Base, Length, NBM_MEMORY_XP | NBM_MEMORY_RO);
     if (EFI_ERROR(Status))
         return Status;
     return uefi_call_wrapper(BS->FreePages, 2, Base, Pages);
@@ -893,6 +917,18 @@ NbmLoadModule(
 
     DBG_PUTS("[NBLD] NBM pages allocated\n");
 
+    /* The module image is writable only while being copied/relocated, and
+       remains NX throughout that phase. Final section permissions are
+       installed only after nbm_load() completes all writes. */
+    Status = nbm_mark_staging_pages(ImageAddress, Pages);
+    if (EFI_ERROR(Status)) {
+        (void)nbm_free_staging_pages(PlainAddress, PlainPages);
+        PlainAddress = 0;
+        PlainPages = 0;
+        (void)uefi_call_wrapper(BS->FreePages, 2, ImageAddress, Pages);
+        return EFI_SECURITY_VIOLATION;
+    }
+
     for(UINTN i = 0; i < ImageSize; i++)
     {
         ((UINT8 *)ImageAddress)[i] = ((UINT8 *)ImageBuffer)[i];
@@ -906,8 +942,7 @@ NbmLoadModule(
     PlainPages = 0;
     ImageBuffer = NULL;
     if (EFI_ERROR(Status)) {
-        (void)nbm_clear_image_attributes(ImageAddress, Pages);
-        uefi_call_wrapper(BS->FreePages, 2, ImageAddress, Pages);
+        (void)nbm_free_staging_pages(ImageAddress, Pages);
         return EFI_SECURITY_VIOLATION;
     }
     DBG_PUTS("[NBLD] NBM plaintext staging pages NX and erased\n");
@@ -925,12 +960,7 @@ NbmLoadModule(
     {
         nbm_report_failure("open", Result);
 
-        uefi_call_wrapper(
-                BS->FreePages,
-                2,
-                ImageAddress,
-                Pages
-            );
+        (void)nbm_free_staging_pages(ImageAddress, Pages);
         return EFI_LOAD_ERROR;
     }
 
@@ -970,12 +1000,7 @@ NbmLoadModule(
             nbm_report_failure("import resolve", Result);
 
             nbm_close(Handle);
-            uefi_call_wrapper(
-                    BS->FreePages,
-                    2,
-                    ImageAddress,
-                    Pages
-                );
+            (void)nbm_free_staging_pages(ImageAddress, Pages);
 
             return EFI_LOAD_ERROR;
         }
@@ -993,12 +1018,7 @@ NbmLoadModule(
         nbm_report_failure("load", Result);
 
         nbm_close(Handle);
-        uefi_call_wrapper(
-                BS->FreePages,
-                2,
-                ImageAddress,
-                Pages
-            );
+        (void)nbm_free_staging_pages(ImageAddress, Pages);
 
         return EFI_LOAD_ERROR;
     }
@@ -1097,22 +1117,12 @@ NbmUnloadModule(
 
     if(Pages)
     {
-        EFI_STATUS ProtectStatus = nbm_clear_image_attributes(Address, Pages);
-        if (EFI_ERROR(ProtectStatus))
+        EFI_STATUS FreeStatus = nbm_free_staging_pages(Address, Pages);
+        if (EFI_ERROR(FreeStatus))
             return EFI_SECURITY_VIOLATION;
     }
 
     nbm_close(Handle);
-
-    if(Pages)
-    {
-        uefi_call_wrapper(
-            BS->FreePages,
-            2,
-            Address,
-            Pages
-        );
-    }
 
 
     return EFI_SUCCESS;
