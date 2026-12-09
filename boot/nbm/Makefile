@@ -633,6 +633,7 @@ rebuild: clean all
 
 
 IMG ?= $(ROOT)/vm/nebulon.img
+DEVICE_PUBLIC_KEY ?=
 
 NBT_TOOL := $(ROOT)/boot/nbt/build/bin/nbt
 NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
@@ -641,6 +642,7 @@ NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
 deploy: sign-modules $(UNIFIED_TOOL) $(KEYMGMT_BIN)
 	@set -eu; \
 	if [ ! -f "$(IMG)" ]; then echo "Error: disk image not found: $(IMG)"; exit 1; fi; \
+	if [ -z "$(DEVICE_PUBLIC_KEY)" ] || [ ! -s "$(DEVICE_PUBLIC_KEY)" ]; then echo "Error: set DEVICE_PUBLIC_KEY to the target TPM wrapping public key."; exit 1; fi; \
 		GUID=$$($(NBT_TOOL) list "$(NBT_FILE)" 2>/dev/null | awk '/^ID/ { gsub(/[[:space:]]/, "", $$3); print $$3; exit }'); \
 	if [ -z "$GUID" ]; then echo "Error: could not detect partition GUID from NBT."; exit 1; fi; \
 	TMP_DIR=$(mktemp -d); LOOP_DEV=""; MNT="$(ROOT)/boot/build/mnt_efi"; MOUNTED=0; \
@@ -648,8 +650,10 @@ deploy: sign-modules $(UNIFIED_TOOL) $(KEYMGMT_BIN)
 	trap cleanup EXIT; \
 	$(KEYMGMT_BIN) encryption nbkm-generate "$TMP_DIR/normal.nbkm"; \
 	$(KEYMGMT_BIN) encryption nbkm-generate "$TMP_DIR/recovery.nbkm"; \
-	"$(UNIFIED_TOOL)" encrypt -key "$TMP_DIR/normal.nbkm" "$(BIN_DIR)/Nebulon_OS.nbm" "$TMP_DIR/Nebulon_OS.nbm"; \
-	"$(UNIFIED_TOOL)" encrypt -key "$TMP_DIR/recovery.nbkm" "$(BIN_DIR)/Recovery.nbm" "$TMP_DIR/Recovery.nbm"; \
+	"$(UNIFIED_TOOL)" encrypt -key "$TMP_DIR/normal.nbkm" "$(BIN_DIR)/Nebulon_OS.nbm" "$TMP_DIR/Nebulon_OS.payload.nbm"; \
+	"$(UNIFIED_TOOL)" encrypt -key "$TMP_DIR/recovery.nbkm" "$(BIN_DIR)/Recovery.nbm" "$TMP_DIR/Recovery.payload.nbm"; \
+	"$(UNIFIED_TOOL)" package --payload "$TMP_DIR/Nebulon_OS.payload.nbm" --keyfile "$TMP_DIR/normal.nbkm" --device-public-key "$(DEVICE_PUBLIC_KEY)" --output "$TMP_DIR/Nebulon_OS.nbm"; \
+	"$(UNIFIED_TOOL)" package --payload "$TMP_DIR/Recovery.payload.nbm" --keyfile "$TMP_DIR/recovery.nbkm" --device-public-key "$(DEVICE_PUBLIC_KEY)" --output "$TMP_DIR/Recovery.nbm"; \
 	LOOP_DEV=$(sudo losetup -Pf --show "$(IMG)"); \
 	mkdir -p "$MNT"; sudo mount "$LOOP_DEV"p1 "$MNT"; MOUNTED=1; \
 	sudo mkdir -p "$MNT/EFI/NEBULON/manifest"; \
@@ -657,7 +661,7 @@ deploy: sign-modules $(UNIFIED_TOOL) $(KEYMGMT_BIN)
 	sudo install -m 0644 "$TMP_DIR/Recovery.nbm" "$MNT/EFI/NEBULON/manifest/Recovery.nbm"; \
 	sudo find "$$MNT/EFI/NEBULON/manifest/" -maxdepth 1 -type f -name "*.nbm" -delete; \
 	sync; sudo umount "$MNT"; MOUNTED=0; sudo losetup -d "$LOOP_DEV"; LOOP_DEV=""; \
-	echo "Encrypted NBM deployment complete (development key; not production provisioning).";
+	echo "Device-bound NBDE NBM deployment complete; normal and recovery use independent DEKs.";
 
 
 
