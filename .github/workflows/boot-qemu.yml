@@ -812,7 +812,7 @@ jobs:
               -device ich9-ahci,id=ahci \
               -device ide-hd,drive=systemdisk,bus=ahci.0,bootindex=1 \
               -boot order=c \
-              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock" \
+              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
               -tpmdev emulator,id=tpm0,chardev=chrtpm \
               -device tpm-tis,tpmdev=tpm0 \
               -display none \
@@ -1314,7 +1314,7 @@ jobs:
             -device ahci,id=ahci \
             -device ide-hd,drive=disk0,bus=ahci.0 \
             -boot order=c \
-            -chardev socket,id=chrtpm,path="$SWTPM_SOCKET" \
+            -chardev socket,id=chrtpm,path="$SWTPM_SOCKET.ctrl" \
             -tpmdev emulator,id=tpm0,chardev=chrtpm \
             -device tpm-tis,tpmdev=tpm0 \
             -display none \
