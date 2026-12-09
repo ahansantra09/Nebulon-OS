@@ -295,6 +295,16 @@ jobs:
               exit 1
             fi
           done
+          python3 - "$TMP/normal.nbkm" "$TMP/recovery.nbkm" <<'PY'
+          import pathlib, sys
+          normal, recovery = (pathlib.Path(p).read_bytes() for p in sys.argv[1:])
+          for record in (normal, recovery):
+              assert len(record) == 114 and record[:4] == b"NBKM"
+              assert record[18:50] == bytes(32), "NBKM direct-DEK reserved salt must be zero"
+              assert record[82:] == bytes(32), "NBKM reserved trailer must be zero"
+          assert normal[10:18] != recovery[10:18], "normal and recovery must use different DEKs"
+          print("PASS: normal and recovery artifacts have independent random DEKs.")
+          PY
           echo "Encrypted NBM round-trip, GCM tamper, wrong-type and truncation tests passed."
           # Encryption/decryption must update bytes in place without changing the .nbm name.
           INPLACE="$TMP/in-place.nbm"
