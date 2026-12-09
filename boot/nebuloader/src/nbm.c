@@ -110,13 +110,13 @@ nbm_free_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
        pages after a failed protection pass. Never wipe through a read-only
        mapping and never leave a writable+executable page while cleaning. */
     Status = uefi_call_wrapper(
-        Protocol->ClearMemoryAttributes, 4,
-        Protocol, Base, Length, NBM_MEMORY_RO);
+        Protocol->SetMemoryAttributes, 4,
+        Protocol, Base, Length, NBM_MEMORY_XP);
     if (EFI_ERROR(Status))
         return Status;
     Status = uefi_call_wrapper(
-        Protocol->SetMemoryAttributes, 4,
-        Protocol, Base, Length, NBM_MEMORY_XP);
+        Protocol->ClearMemoryAttributes, 4,
+        Protocol, Base, Length, NBM_MEMORY_RO);
     if (EFI_ERROR(Status))
         return Status;
 
