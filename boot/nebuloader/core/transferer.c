@@ -25,6 +25,84 @@
 #include "sha256.h"
 
 #define NEB_MAX_LOADER_SIZE (32U * 1024U * 1024U)
+#define NEB_PAGE_SIZE 4096ULL
+#define NEB_MEMORY_XP 0x0000000000004000ULL
+#define NEB_MEMORY_RO 0x0000000000020000ULL
+
+typedef struct _NEB_EFI_MEMORY_ATTRIBUTE_PROTOCOL NEB_EFI_MEMORY_ATTRIBUTE_PROTOCOL;
+typedef EFI_STATUS (EFIAPI *NEB_SET_MEMORY_ATTRIBUTES)(
+    NEB_EFI_MEMORY_ATTRIBUTE_PROTOCOL *, EFI_PHYSICAL_ADDRESS, UINT64, UINT64);
+typedef EFI_STATUS (EFIAPI *NEB_CLEAR_MEMORY_ATTRIBUTES)(
+    NEB_EFI_MEMORY_ATTRIBUTE_PROTOCOL *, EFI_PHYSICAL_ADDRESS, UINT64, UINT64);
+
+struct _NEB_EFI_MEMORY_ATTRIBUTE_PROTOCOL {
+    VOID *GetMemoryAttributes;
+    NEB_SET_MEMORY_ATTRIBUTES SetMemoryAttributes;
+    NEB_CLEAR_MEMORY_ATTRIBUTES ClearMemoryAttributes;
+};
+
+static EFI_GUID gNebMemoryAttributeProtocolGuid = {
+    0xf4560cf6, 0x40ec, 0x4b4a,
+    { 0xa1, 0x92, 0xbf, 0x1d, 0x57, 0xd0, 0xb1, 0x89 }
+};
+
+static void neb_secure_zero(void *buffer, UINTN size)
+{
+    volatile uint8_t *p = (volatile uint8_t *)buffer;
+    while (size-- != 0)
+        *p++ = 0;
+}
+
+static EFI_STATUS neb_mark_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages)
+{
+    NEB_EFI_MEMORY_ATTRIBUTE_PROTOCOL *protocol = NULL;
+    EFI_STATUS status;
+    UINT64 length = (UINT64)pages * NEB_PAGE_SIZE;
+
+    if (pages == 0 || length == 0)
+        return EFI_INVALID_PARAMETER;
+    status = uefi_call_wrapper(
+        BS->LocateProtocol, 3,
+        &gNebMemoryAttributeProtocolGuid, NULL, (VOID **)&protocol);
+    if (EFI_ERROR(status) || protocol == NULL ||
+        protocol->SetMemoryAttributes == NULL ||
+        protocol->ClearMemoryAttributes == NULL)
+        return EFI_UNSUPPORTED;
+
+    status = uefi_call_wrapper(
+        protocol->ClearMemoryAttributes, 4,
+        protocol, base, length, NEB_MEMORY_RO);
+    if (EFI_ERROR(status))
+        return status;
+    return uefi_call_wrapper(
+        protocol->SetMemoryAttributes, 4,
+        protocol, base, length, NEB_MEMORY_XP);
+}
+
+static EFI_STATUS neb_free_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages)
+{
+    NEB_EFI_MEMORY_ATTRIBUTE_PROTOCOL *protocol = NULL;
+    EFI_STATUS status;
+    UINT64 length;
+
+    if (base == 0 || pages == 0)
+        return EFI_SUCCESS;
+    length = (UINT64)pages * NEB_PAGE_SIZE;
+    neb_secure_zero((void *)(UINTN)base, (UINTN)length);
+
+    status = uefi_call_wrapper(
+        BS->LocateProtocol, 3,
+        &gNebMemoryAttributeProtocolGuid, NULL, (VOID **)&protocol);
+    if (EFI_ERROR(status) || protocol == NULL ||
+        protocol->ClearMemoryAttributes == NULL)
+        return EFI_UNSUPPORTED;
+    status = uefi_call_wrapper(
+        protocol->ClearMemoryAttributes, 4,
+        protocol, base, length, NEB_MEMORY_XP | NEB_MEMORY_RO);
+    if (EFI_ERROR(status))
+        return status;
+    return uefi_call_wrapper(BS->FreePages, 2, base, pages);
+}
 
 #define NEB_SERIAL_PORT 0x3F8
 
@@ -259,6 +337,8 @@ efi_main(
     uint32_t plain_size32;
     uint32_t bytes_written = 0;
     uint8_t *plain_buf = NULL;
+    EFI_PHYSICAL_ADDRESS plain_address = 0;
+    UINTN plain_pages = 0;
     int dec_rc;
     int is_nbde = 0;
 
@@ -376,13 +456,30 @@ efi_main(
     }
 
     plain_size32 = hdr->plaintext_size;
-    plain_buf = AllocatePool(plain_size32);
-    if (!plain_buf) {
+    plain_pages = EFI_SIZE_TO_PAGES(plain_size32);
+    Status = uefi_call_wrapper(
+        BS->AllocatePages, 4,
+        AllocateAnyPages, EfiLoaderData, plain_pages, &plain_address);
+    if (EFI_ERROR(Status)) {
+        plain_pages = 0;
         memset(master_key, 0, sizeof(master_key));
         memset(master_salt, 0, sizeof(master_salt));
         memset(nbkm, 0, sizeof(nbkm));
         FreePool(neb_data);
-        return EFI_OUT_OF_RESOURCES;
+        return Status;
+    }
+    plain_buf = (uint8_t *)(UINTN)plain_address;
+    Status = neb_mark_loader_staging(plain_address, plain_pages);
+    if (EFI_ERROR(Status)) {
+        neb_secure_zero(plain_buf, plain_pages * (UINTN)NEB_PAGE_SIZE);
+        (void)uefi_call_wrapper(BS->FreePages, 2, plain_address, plain_pages);
+        plain_address = 0;
+        plain_pages = 0;
+        memset(master_key, 0, sizeof(master_key));
+        memset(master_salt, 0, sizeof(master_salt));
+        memset(nbkm, 0, sizeof(nbkm));
+        FreePool(neb_data);
+        return EFI_SECURITY_VIOLATION;
     }
 
     dec_rc = neb_enc_boot_decrypt(
@@ -400,7 +497,9 @@ efi_main(
 
     if (dec_rc != NEB_ENC_OK || bytes_written != plain_size32) {
         neb_serial_puts("[NBLD] Stage-2 decrypt/authentication failed\n");
-        FreePool(plain_buf);
+        (void)neb_free_loader_staging(plain_address, plain_pages);
+        plain_address = 0;
+        plain_pages = 0;
         FreePool(neb_data);
         return EFI_SECURITY_VIOLATION;
     }
@@ -416,7 +515,9 @@ efi_main(
     if (vrc != NEB_VERIFY_OK)
     {
         neb_serial_puts("[NBLD] Stage-2 signature verification failed\n");
-        FreePool(plain_data);
+        (void)neb_free_loader_staging(plain_address, plain_pages);
+        plain_address = 0;
+        plain_pages = 0;
         return EFI_SECURITY_VIOLATION;
     }
 
@@ -425,7 +526,9 @@ efi_main(
         neb_verify_security_version((const uint8_t *)plain_data, plain_size));
     if (EFI_ERROR(Status)) {
         neb_serial_puts("[NBLD] anti-rollback rejected Stage-2 image\n");
-        FreePool(plain_data);
+        (void)neb_free_loader_staging(plain_address, plain_pages);
+        plain_address = 0;
+        plain_pages = 0;
         return EFI_SECURITY_VIOLATION;
     }
 
@@ -436,7 +539,9 @@ efi_main(
      * the Authenticode-signed PE bytes, not a PE plus trailing data.
      */
     if (plain_size <= NEB_VERIFY_SIG_BLOCK_SIZE) {
-        FreePool(plain_data);
+        (void)neb_free_loader_staging(plain_address, plain_pages);
+        plain_address = 0;
+        plain_pages = 0;
         return EFI_SECURITY_VIOLATION;
     }
     plain_size -= NEB_VERIFY_SIG_BLOCK_SIZE;
@@ -453,7 +558,9 @@ efi_main(
     );
     if (NebPath == NULL)
     {
-        FreePool(plain_data);
+        (void)neb_free_loader_staging(plain_address, plain_pages);
+        plain_address = 0;
+        plain_pages = 0;
         return EFI_OUT_OF_RESOURCES;
     }
 
@@ -466,7 +573,12 @@ efi_main(
         plain_data, (UINTN)plain_size,
         &NebHandle
     );
-    FreePool(plain_data);
+    /* The firmware has consumed the source buffer; erase decrypted PE bytes. */
+    EFI_STATUS wipe_status = neb_free_loader_staging(plain_address, plain_pages);
+    plain_address = 0;
+    plain_pages = 0;
+    if (EFI_ERROR(wipe_status))
+        return EFI_SECURITY_VIOLATION;
 
     if (EFI_ERROR(Status))
         return Status;
