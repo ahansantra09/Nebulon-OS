@@ -675,9 +675,16 @@ NbmLoadModule(
                 FreePool(ImageBuffer);
                 return EFI_SECURITY_VIOLATION;
             }
+            for (i = 18; i < 50; ++i) {
+                if (nbkm[i] != 0) {
+                    nbm_secure_zero(nbkm, sizeof(nbkm));
+                    FreePool(ImageBuffer);
+                    return EFI_SECURITY_VIOLATION;
+                }
+            }
             for (i = 82; i < sizeof(nbkm); ++i) {
                 if (nbkm[i] != 0) {
-                    memset(nbkm, 0, sizeof(nbkm));
+                    nbm_secure_zero(nbkm, sizeof(nbkm));
                     FreePool(ImageBuffer);
                     return EFI_SECURITY_VIOLATION;
                 }
@@ -713,7 +720,8 @@ NbmLoadModule(
         if (neb_enc_boot_validate_header(ench, (uint32_t)encrypted_size) != NEB_ENC_OK ||
             ench->file_type != NEB_ENC_FILE_NBM ||
             ench->flags != 0x0001U ||
-            ench->reserved != 0) {
+            ench->reserved != 0 ||
+            memcmp(ench->key_id, nbkm + 10, 8) != 0) {
             memset(master_key, 0, sizeof(master_key));
             memset(master_salt, 0, sizeof(master_salt));
             memset(nbkm, 0, sizeof(nbkm));
