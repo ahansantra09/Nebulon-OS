@@ -1066,6 +1066,9 @@ jobs:
 
           grep -Fq "[NBLD] Nebuloader started" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBT parsed OK" "$RUNNER_TEMP/qemu-serial.log"
+          grep -Fq "[NBLD] Stage-2 plaintext staging pages NX and erased" "$RUNNER_TEMP/qemu-serial.log"
+          grep -Fq "[NBLD] NBM plaintext staging pages NX and erased" "$RUNNER_TEMP/qemu-serial.log"
+          grep -Fq "[NBLD] NBM W^X memory protection applied" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] NBM module loaded" "$RUNNER_TEMP/qemu-serial.log"
           grep -Fq "[NBLD] TPM PCR4 measurement extended" "$RUNNER_TEMP/qemu-serial.log"
 
