@@ -70,13 +70,13 @@ static EFI_STATUS neb_mark_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages
         return EFI_UNSUPPORTED;
 
     status = uefi_call_wrapper(
-        protocol->ClearMemoryAttributes, 4,
-        protocol, base, length, NEB_MEMORY_RO);
+        protocol->SetMemoryAttributes, 4,
+        protocol, base, length, NEB_MEMORY_XP);
     if (EFI_ERROR(status))
         return status;
     return uefi_call_wrapper(
-        protocol->SetMemoryAttributes, 4,
-        protocol, base, length, NEB_MEMORY_XP);
+        protocol->ClearMemoryAttributes, 4,
+        protocol, base, length, NEB_MEMORY_RO);
 }
 
 static EFI_STATUS neb_free_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages)
@@ -88,14 +88,28 @@ static EFI_STATUS neb_free_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages
     if (base == 0 || pages == 0)
         return EFI_SUCCESS;
     length = (UINT64)pages * NEB_PAGE_SIZE;
-    neb_secure_zero((void *)(UINTN)base, (UINTN)length);
 
     status = uefi_call_wrapper(
         BS->LocateProtocol, 3,
         &gNebMemoryAttributeProtocolGuid, NULL, (VOID **)&protocol);
     if (EFI_ERROR(status) || protocol == NULL ||
+        protocol->SetMemoryAttributes == NULL ||
         protocol->ClearMemoryAttributes == NULL)
         return EFI_UNSUPPORTED;
+
+    /* Enforce NX before removing RO, then erase the complete page allocation. */
+    status = uefi_call_wrapper(
+        protocol->SetMemoryAttributes, 4,
+        protocol, base, length, NEB_MEMORY_XP);
+    if (EFI_ERROR(status))
+        return status;
+    status = uefi_call_wrapper(
+        protocol->ClearMemoryAttributes, 4,
+        protocol, base, length, NEB_MEMORY_RO);
+    if (EFI_ERROR(status))
+        return status;
+
+    neb_secure_zero((void *)(UINTN)base, (UINTN)length);
     status = uefi_call_wrapper(
         protocol->ClearMemoryAttributes, 4,
         protocol, base, length, NEB_MEMORY_XP | NEB_MEMORY_RO);
@@ -471,8 +485,9 @@ efi_main(
     plain_buf = (uint8_t *)(UINTN)plain_address;
     Status = neb_mark_loader_staging(plain_address, plain_pages);
     if (EFI_ERROR(Status)) {
-        neb_secure_zero(plain_buf, plain_pages * (UINTN)NEB_PAGE_SIZE);
-        (void)uefi_call_wrapper(BS->FreePages, 2, plain_address, plain_pages);
+        EFI_STATUS cleanup = neb_free_loader_staging(plain_address, plain_pages);
+        if (EFI_ERROR(cleanup))
+            (void)uefi_call_wrapper(BS->FreePages, 2, plain_address, plain_pages);
         plain_address = 0;
         plain_pages = 0;
         memset(master_key, 0, sizeof(master_key));
