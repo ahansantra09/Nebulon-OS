@@ -69,7 +69,7 @@ jobs:
           source edksetup.sh
           set -u
           build -a X64 -t GCC5 -b RELEASE -p OvmfPkg/OvmfPkgX64.dsc \
-            -D SECURE_BOOT_ENABLE=TRUE -D SMM_REQUIRE=TRUE
+            -D SECURE_BOOT_ENABLE=TRUE -D SMM_REQUIRE=TRUE -D TPM2_ENABLE=TRUE
           CODE="$EDK2/Build/OvmfX64/RELEASE_GCC5/FV/OVMF_CODE.fd"
           VARS="$EDK2/Build/OvmfX64/RELEASE_GCC5/FV/OVMF_VARS.fd"
           test -s "$CODE"
