@@ -257,37 +257,43 @@ static nxfs_status_t init_bitmap(nvl_volume_t *vol)
 {
     uint32_t cluster_size = vol->header.cluster_size;
     uint64_t bitmap_clusters = vol->header.bitmap_size;
+    uint64_t bitmap_bytes64;
+    uint8_t *bitmap;
 
-    void *buf = calloc(1, cluster_size);
-    if (!buf)
+    if (bitmap_clusters == 0 ||
+        bitmap_clusters > (uint64_t)SIZE_MAX / cluster_size)
         return NXFS_ERR_NOMEM;
 
-    /* Clear bitmap to all-free */
-    for (uint64_t c = 0; c < bitmap_clusters; c++) {
-        memset(buf, 0, cluster_size);
-        nxfs_status_t st = nvl_write_cluster(vol, vol->header.bitmap_start + c, buf);
+    bitmap_bytes64 = bitmap_clusters * cluster_size;
+    bitmap = (uint8_t *)calloc(1, (size_t)bitmap_bytes64);
+    if (!bitmap)
+        return NXFS_ERR_NOMEM;
+
+    /* Build the complete bitmap in memory. The former implementation
+       performed a read+write for every metadata cluster; on a 25 GiB
+       volume that meant hundreds of thousands of redundant I/Os. */
+    for (uint64_t cl = 0; cl <= vol->header.data_start; ++cl) {
+        uint64_t byte_idx = cl / 8;
+        uint32_t bit_idx = (uint32_t)(cl % 8);
+        if (byte_idx >= bitmap_bytes64) {
+            free(bitmap);
+            return NXFS_ERR_CORRUPT;
+        }
+        bitmap[byte_idx] |= (uint8_t)(1U << bit_idx);
+    }
+
+    /* Persist each bitmap cluster exactly once. */
+    for (uint64_t c = 0; c < bitmap_clusters; ++c) {
+        nxfs_status_t st = nvl_write_cluster(
+            vol, vol->header.bitmap_start + c,
+            bitmap + (size_t)c * cluster_size);
         if (st != NXFS_OK) {
-            free(buf);
+            free(bitmap);
             return st;
         }
     }
 
-    /* Mark system clusters as used:
-     * - Clusters 0..data_start are all system metadata (data_start = root dir) */
-    for (uint64_t cl = 0; cl <= vol->header.data_start; cl++) {
-        uint64_t byte_idx = cl / 8;
-        uint32_t bit_idx = cl % 8;
-        if (byte_idx < bitmap_clusters * cluster_size) {
-            uint64_t buf_offset = byte_idx / cluster_size;
-            uint32_t buf_byte = byte_idx % cluster_size;
-            memset(buf, 0, cluster_size);
-            nvl_read_cluster(vol, vol->header.bitmap_start + buf_offset, buf);
-            ((uint8_t *)buf)[buf_byte] |= (1 << bit_idx);
-            nvl_write_cluster(vol, vol->header.bitmap_start + buf_offset, buf);
-        }
-    }
-
-    free(buf);
+    free(bitmap);
     return NXFS_OK;
 }
 
