@@ -13,7 +13,7 @@ This is an interchange/export representation. It is suitable for XML-aware proce
 | Windows Event field | NVTX source |
 |---|---|
 | Provider Name | Nebulon- plus the resolved NVTX component |
-| EventID | Decimal numeric suffix of the 8-character NVTX event code |
+| EventID | Numeric suffix of the 8-character NVTX event code (decimal when digits-only; hexadecimal when A-F is present) |
 | Version | 0 |
 | Level | INFO=4, WARN=3, CRITICAL=1 |
 | Task / Opcode | 0; original task name is retained in EventData |
@@ -22,7 +22,7 @@ This is an interchange/export representation. It is suitable for XML-aware proce
 | EventRecordID | NVTX per-log record sequence |
 | Correlation ActivityID | Boot-session UUID |
 | Execution ProcessID | NVTX process ID |
-| Execution ThreadID | NVTX CPU identifier (documented as CPU, not an OS thread) |
+| Execution ProcessID | NVTX process ID; CPU remains a named EventData field |
 | Channel | Nebulon/Boot |
 | Computer | Stable Nebulon device identifier derived from the machine UUID |
 | EventData | EventCode, OSCode, Severity, Component, Source, Task, Failure, ErrorCode, Message, BootSessionID, CPU and Sequence |
