@@ -88,6 +88,7 @@ struct nvtx_service {
     uint32_t queue_capacity;
     uint32_t queue_count;
     uint32_t next_sink_id;
+    uint8_t draining;
     nvtx_service_stats stats;
 };
 
@@ -141,9 +142,11 @@ static int valid_event_code(const char *code)
 {
     if (!code || strlen(code) != 8)
         return 0;
-    for (unsigned i = 0; i < 4; ++i)
+    for (unsigned i = 0; i < 3; ++i)
         if (code[i] < 'A' || code[i] > 'Z')
             return 0;
+    if (!((code[3] >= 'A' && code[3] <= 'Z') || code[3] == '_'))
+        return 0;
     for (unsigned i = 4; i < 8; ++i)
         if (code[i] < '0' || code[i] > '9')
             return 0;
@@ -398,15 +401,9 @@ enum nvtx_service_status nvtx_service_emit(
     int redact = 0;
 
     if (!s || !event || !valid_event_code(event->event_code) ||
-        (event->failure > 1) || !event->message ||
+        event->failure > 1 || !event->message ||
         strlen(event->message) > NVTX_MAX_MESSAGE_LENGTH)
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, event->principal, NVTX_ACTION_WRITE, NULL)) {
-        service_lock(s);
-        ++s->stats.denied;
-        service_unlock(s);
-        return NVTX_SERVICE_DENIED;
-    }
 
     service_lock(s);
     struct service_event_definition *e = find_event(s, event->event_code);
@@ -419,22 +416,41 @@ enum nvtx_service_status nvtx_service_emit(
         service_unlock(s);
         return NVTX_SERVICE_NOT_FOUND;
     }
+    definition = *e;
+    channel = *ch;
+    service_unlock(s);
+
+    if (!authorized(s, event->principal, NVTX_ACTION_WRITE,
+                    definition.channel_name)) {
+        service_lock(s);
+        ++s->stats.denied;
+        service_unlock(s);
+        return NVTX_SERVICE_DENIED;
+    }
+
+    service_lock(s);
+    e = find_event(s, event->event_code);
+    ch = find_channel(s, definition.channel_name);
+    if (!e || !ch) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
     if (!(ch->flags & NVTX_CHANNEL_ENABLED)) {
         service_unlock(s);
         return NVTX_SERVICE_DISABLED;
     }
-    if (!(ch->severity_mask & (1u << (e->level <= 2 ? e->level : 0)))) {
+    if (!(ch->severity_mask & (1u << (definition.level == 1 || definition.level == 2 ?
+                                      NVTX_SEVERITY_CRITICAL :
+                                      definition.level == 3 ? NVTX_SEVERITY_WARN :
+                                      NVTX_SEVERITY_INFO)))) {
         service_unlock(s);
         return NVTX_SERVICE_DISABLED;
     }
-    definition = *e;
-    channel = *ch;
-
     if (!(definition.flags & NVTX_EVENT_NO_RATE_LIMIT) &&
         s->config.now_seconds) {
         now = s->config.now_seconds(s->config.context);
-        uint32_t limit = definition.rate_per_minute ?
-            definition.rate_per_minute : s->config.default_rate_per_minute;
+        uint32_t limit = e->rate_per_minute ?
+            e->rate_per_minute : s->config.default_rate_per_minute;
         if (limit) {
             if (now < e->rate_window ||
                 now - e->rate_window >= SERVICE_RATE_WINDOW_SECONDS) {
@@ -449,11 +465,20 @@ enum nvtx_service_status nvtx_service_emit(
             ++e->rate_count;
         }
     }
-    if (s->queue_count >= s->queue_capacity) {
-        ++s->stats.queue_dropped;
-        service_unlock(s);
-        return NVTX_SERVICE_FULL;
+    service_unlock(s);
+
+    if (definition.flags & NVTX_EVENT_SENSITIVE)
+        redact = 1;
+    if (s->config.redact) {
+        int policy = s->config.redact(s->config.context, event->principal,
+                                      definition.provider_guid,
+                                      definition.event_code, event->message);
+        if (policy < 0)
+            return NVTX_SERVICE_POLICY_ERROR;
+        if (policy > 0)
+            redact = 1;
     }
+
     memset(&item, 0, sizeof(item));
     item.principal = event->principal;
     (void)copy_string(item.provider_guid, sizeof(item.provider_guid),
@@ -468,29 +493,37 @@ enum nvtx_service_status nvtx_service_emit(
     item.pid = event->pid;
     item.cpu_id = event->cpu_id;
     item.failure = event->failure;
-    if (definition.flags & NVTX_EVENT_SENSITIVE)
-        redact = 1;
-    if (s->config.redact) {
-        int policy = s->config.redact(s->config.context, event->principal,
-                                      definition.provider_guid,
-                                      definition.event_code, event->message);
-        if (policy < 0) {
-            service_unlock(s);
-            return NVTX_SERVICE_POLICY_ERROR;
-        }
-        if (policy > 0)
-            redact = 1;
-    }
     if (redact)
         (void)copy_string(item.message, sizeof(item.message), "[REDACTED]");
     else
         (void)copy_string(item.message, sizeof(item.message), event->message);
+
+    service_lock(s);
+    ch = find_channel(s, definition.channel_name);
+    if (!ch || !(ch->flags & NVTX_CHANNEL_ENABLED)) {
+        service_unlock(s);
+        return NVTX_SERVICE_DISABLED;
+    }
+    if (s->queue_count >= s->queue_capacity) {
+        ++s->stats.queue_dropped;
+        service_unlock(s);
+        return NVTX_SERVICE_FULL;
+    }
     s->queue[s->queue_count++] = item;
     ++s->stats.accepted;
     refresh_stats_locked(s);
     service_unlock(s);
     (void)channel;
     return NVTX_SERVICE_SUCCESS;
+}
+
+static uint8_t service_to_nvtx_severity(uint8_t level)
+{
+    if (level == 1 || level == 2)
+        return NVTX_SEVERITY_CRITICAL;
+    if (level == 3)
+        return NVTX_SEVERITY_WARN;
+    return NVTX_SEVERITY_INFO;
 }
 
 enum nvtx_service_status nvtx_service_drain(
@@ -504,6 +537,14 @@ enum nvtx_service_status nvtx_service_drain(
     if (max_events == 0)
         max_events = UINT32_MAX;
 
+    service_lock(s);
+    if (s->draining) {
+        service_unlock(s);
+        return NVTX_SERVICE_FULL;
+    }
+    s->draining = 1;
+    service_unlock(s);
+
     while (persisted < max_events) {
         struct service_queue_item item;
         struct service_event_definition definition;
@@ -513,6 +554,7 @@ enum nvtx_service_status nvtx_service_drain(
 
         service_lock(s);
         if (s->queue_count == 0) {
+            s->draining = 0;
             refresh_stats_locked(s);
             service_unlock(s);
             break;
@@ -528,30 +570,35 @@ enum nvtx_service_status nvtx_service_drain(
         }
         definition = *e;
         channel = *ch;
+        queue_remove_front(s); /* claim the event; only one drain worker runs */
         for (uint32_t i = 0; i < NVTX_SERVICE_MAX_SINKS; ++i)
             if (s->sinks[i].used &&
                 strcmp(s->sinks[i].channel_name, item.channel_name) == 0 &&
                 sink_count < NVTX_SERVICE_MAX_SINKS)
                 sinks[sink_count++] = s->sinks[i];
+        refresh_stats_locked(s);
         service_unlock(s);
 
         enum nvtx_status write_status = nvtx_write_event(
-            channel.logger, item.event_code,
-            definition.level <= 2 ? definition.level :
-                (definition.level == 3 ? NVTX_SEVERITY_INFO :
-                 definition.level == 4 ? NVTX_SEVERITY_WARN :
-                 NVTX_SEVERITY_CRITICAL),
+            channel.logger, item.event_code, service_to_nvtx_severity(definition.level),
             item.failure, definition.error_code, item.component,
             item.source, item.task, item.pid, item.cpu_id, NULL, item.message);
 
         if (write_status != NVTX_STATUS_SUCCESS) {
             service_lock(s);
+            queue_insert_front(s, &item);
             ++s->stats.storage_failures;
+            s->draining = 0;
+            refresh_stats_locked(s);
             service_unlock(s);
             if (out_persisted)
                 *out_persisted = persisted;
             return NVTX_SERVICE_STORAGE_ERROR;
         }
+
+        service_lock(s);
+        ++s->stats.persisted;
+        service_unlock(s);
 
         if (channel.archive_directory[0] &&
             (channel.rotation.max_file_size || channel.rotation.max_records ||
@@ -562,6 +609,8 @@ enum nvtx_service_status nvtx_service_drain(
             if (rotate_status != NVTX_STATUS_SUCCESS) {
                 service_lock(s);
                 ++s->stats.storage_failures;
+                s->draining = 0;
+                refresh_stats_locked(s);
                 service_unlock(s);
                 if (out_persisted)
                     *out_persisted = persisted + 1u;
@@ -572,20 +621,15 @@ enum nvtx_service_status nvtx_service_drain(
         struct nvtx_record_resolved resolved;
         memset(&resolved, 0, sizeof(resolved));
         memcpy(resolved.base.event_code, item.event_code, 8);
-        resolved.base.severity = definition.level <= 2 ? definition.level :
-            (definition.level == 3 ? NVTX_SEVERITY_INFO :
-             definition.level == 4 ? NVTX_SEVERITY_WARN :
-             NVTX_SEVERITY_CRITICAL);
+        resolved.base.severity = service_to_nvtx_severity(definition.level);
         resolved.base.failure = item.failure;
         resolved.base.error_code = definition.error_code;
         resolved.base.pid = item.pid;
         resolved.base.cpu_id = item.cpu_id;
         resolved.base.sequence = nvtx_get_sequence(channel.logger);
         resolved.base.message_length = (uint16_t)strlen(item.message);
-        memcpy(resolved.base.message, item.message,
-               resolved.base.message_length);
-        (void)copy_string(resolved.component, sizeof(resolved.component),
-                          item.component);
+        memcpy(resolved.base.message, item.message, resolved.base.message_length);
+        (void)copy_string(resolved.component, sizeof(resolved.component), item.component);
         (void)copy_string(resolved.source, sizeof(resolved.source), item.source);
         (void)copy_string(resolved.task, sizeof(resolved.task), item.task);
 
@@ -593,18 +637,13 @@ enum nvtx_service_status nvtx_service_drain(
             sinks[i].callback(sinks[i].context, item.channel_name,
                 item.provider_guid, definition.event_id, definition.level,
                 definition.keywords, &resolved);
-
-        service_lock(s);
-        /* Only remove the head if it is still the event just persisted. */
-        if (s->queue_count > 0 &&
-            s->queue[0].principal == item.principal &&
-            strcmp(s->queue[0].event_code, item.event_code) == 0)
-            queue_remove_front(s);
-        ++s->stats.persisted;
-        refresh_stats_locked(s);
-        service_unlock(s);
         ++persisted;
     }
+
+    service_lock(s);
+    s->draining = 0;
+    refresh_stats_locked(s);
+    service_unlock(s);
     if (out_persisted)
         *out_persisted = persisted;
     return NVTX_SERVICE_SUCCESS;
