@@ -644,6 +644,18 @@ static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
     return 1;
 }
 
+int nvtx_is_authenticated(NVTX_LOGGER *logger)
+{
+    return logger && logger->is_open &&
+           (logger->header.flags & NVTX_FLAG_AUTHENTICATED) != 0 &&
+           logger->integrity_enabled;
+}
+
+const uint8_t *nvtx_get_integrity_key_id(NVTX_LOGGER *logger)
+{
+    return nvtx_is_authenticated(logger) ? logger->header.auth_key_id : NULL;
+}
+
 void nvtx_discard(NVTX_LOGGER *logger)
 {
     if (!logger)
