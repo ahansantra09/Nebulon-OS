@@ -108,6 +108,8 @@ typedef struct nvtx_event_manifest {
     const char *provider_guid;
     const char *channel_name;
     const char *event_code;        /* stable 8-character NVTX code */
+    const char *component;         /* four-character NVTX component */
+    const char *source;            /* source subsystem, max 15 bytes */
     uint16_t event_id;             /* provider-local stable event ID */
     uint8_t level;                 /* Windows-compatible 0..5 mapping */
     uint8_t task;
