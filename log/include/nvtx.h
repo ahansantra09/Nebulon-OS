@@ -176,6 +176,9 @@ void nvtx_destroy(NVTX_LOGGER *logger);
 /* Release a logger after a failed open. nvtx_open closes its file handle
  * on every failure path; this avoids retrying a stale firmware handle. */
 void nvtx_discard(NVTX_LOGGER *logger);
+/* True only while an open log carries mandatory v5 HMAC authentication. */
+int nvtx_is_authenticated(NVTX_LOGGER *logger);
+const uint8_t *nvtx_get_integrity_key_id(NVTX_LOGGER *logger);
 
 /* ================================================================
  *  Lifecycle
