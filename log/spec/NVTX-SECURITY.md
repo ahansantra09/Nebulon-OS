@@ -22,6 +22,7 @@ NVTX is not currently Windows-equivalent. The items below distinguish implemente
 - Footer written and synchronized before the clean header is committed.
 - Stable boot-session UUID across records and log rotation.
 - Unique event-code registry validation in CI.
+- Windows Event schema XML export with a standard Events/Event/System/EventData envelope; this is an interchange representation, not native EVTX or a security boundary.
 - Backup rotation and bounded archive retention in the Nebuloader UEFI wrapper.
 - Reset writes an audit marker into the new log.
 - Strict C17 build and fault-injection regression tests.
@@ -48,4 +49,4 @@ NVTX is not currently Windows-equivalent. The items below distinguish implemente
 
 ## Important distinction
 
-The current CI tests prove structural integrity and accidental-corruption handling under the tested scenarios. They do **not** prove that logs are tamper-proof against an attacker who can modify the EFI partition, nor that the overall operating system has Windows-level security.
+The current CI tests prove structural integrity, authenticated-log checks and the tested accidental-corruption handling scenarios. The XML exporter is covered by a strict-build smoke test for its event envelope and escaping; it does not prove Windows Event Viewer compatibility or native EVTX interoperability. They do **not** prove that logs are tamper-proof against an attacker who can modify the EFI partition, nor that the overall operating system has Windows-level security.
