@@ -67,6 +67,7 @@ struct service_queue_item {
     uint32_t pid;
     uint16_t cpu_id;
     uint8_t failure;
+    uint8_t level;
 };
 
 struct service_sink {
@@ -428,6 +429,7 @@ enum nvtx_service_status nvtx_service_emit(
     struct service_queue_item item;
     uint64_t now = 0;
     int redact = 0;
+    int queue_evicted = 0;
 
     if (!s || !event || !valid_event_code(event->event_code) ||
         event->failure > 1 || !event->message ||
@@ -524,6 +526,7 @@ enum nvtx_service_status nvtx_service_emit(
     item.pid = event->pid;
     item.cpu_id = event->cpu_id;
     item.failure = event->failure;
+    item.level = definition.level;
     if (redact) {
         (void)copy_string(item.message, sizeof(item.message), "[REDACTED]");
         service_audit(s, "EVLG0008", "Sensitive event message redacted by privacy policy", event->pid);
@@ -538,15 +541,34 @@ enum nvtx_service_status nvtx_service_emit(
         return NVTX_SERVICE_DISABLED;
     }
     if (s->queue_count >= s->queue_capacity) {
+        uint32_t victim = s->queue_count;
+        if (definition.level == 1 || definition.level == 2) {
+            for (uint32_t i = 0; i < s->queue_count; ++i) {
+                if (s->queue[i].level != 1 && s->queue[i].level != 2) {
+                    victim = i;
+                    break;
+                }
+            }
+        }
+        if (victim == s->queue_count) {
+            ++s->stats.queue_dropped;
+            service_unlock(s);
+            service_audit(s, "EVLG0002", "Bounded event queue is full; event rejected", event->pid);
+            return NVTX_SERVICE_FULL;
+        }
+        if (victim + 1u < s->queue_count)
+            memmove(&s->queue[victim], &s->queue[victim + 1u],
+                    (size_t)(s->queue_count - victim - 1u) * sizeof(s->queue[0]));
+        --s->queue_count;
         ++s->stats.queue_dropped;
-        service_unlock(s);
-        service_audit(s, "EVLG0002", "Bounded event queue is full; event rejected", event->pid);
-        return NVTX_SERVICE_FULL;
+        queue_evicted = 1;
     }
     s->queue[s->queue_count++] = item;
     ++s->stats.accepted;
     refresh_stats_locked(s);
     service_unlock(s);
+    if (queue_evicted)
+        service_audit(s, "EVLG0002", "Low-priority event evicted to preserve a critical event", event->pid);
     (void)channel;
     return NVTX_SERVICE_SUCCESS;
 }
