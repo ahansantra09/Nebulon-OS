@@ -220,6 +220,7 @@ static unsigned int xml_event_level(uint8_t severity)
 static void print_record_xml(const struct nvtx_file_header *header,
                              const struct nvtx_record *rec, int index)
 {
+    (void)index;
     char timestamp[64];
     char boot_uuid[37];
     char machine_uuid[37];
@@ -422,6 +423,8 @@ static int dump_file(const char *path, int verbose, int raw, int json, int xml,
                      uint64_t start_time, uint64_t end_time, int xml_boot_num,
                      const char *xml_boot_file, const uint8_t *integrity_key)
 {
+    (void)xml_boot_num;
+    (void)xml_boot_file;
     if (verify_log_authentication(path, integrity_key) != 0) {
         g_dump_error = 1;
         return 0;
