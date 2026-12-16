@@ -1,6 +1,6 @@
 # Nebulon Event Trace (NVTX)
 
-NVTX is Nebulon's structured event-log subsystem. It is an EVTX-inspired binary log format, not a claim of Windows Event Log feature parity.
+NVTX is Nebulon's structured event-log subsystem. Its native .nvtx storage format is independent of Microsoft's binary .evtx format. The host dumper exports Windows Event schema XML (Events / Event / System / EventData) for inspection and data interchange; this does not make .nvtx files native .evtx files.
 
 ## Runtime location
 
@@ -28,8 +28,8 @@ make -C log test
 make -C log all
 ```
 
-The test suite covers record sizing, reopen, abrupt shutdown recovery, a torn file-header commit, multi-chunk traversal, chunk tampering, header tampering, reset, rotation, backup rotation and fail-closed compaction.
+The test suite covers record sizing, reopen, abrupt shutdown recovery, a torn file-header commit, multi-chunk traversal, chunk tampering, header tampering, reset, rotation, backup rotation and fail-closed compaction. nvtxdump emits Windows Event schema XML by default (-x); use -L for the legacy text view and -j for JSON.
 
 ## Guarantees and limits
 
-CRC32 detects accidental corruption; it is not a cryptographic authenticity mechanism. See [NVTX Security](spec/NVTX-SECURITY.md) for the current threat model and the remaining work required before claiming Windows-equivalent protection.
+CRC32 detects accidental corruption; it is not a cryptographic authenticity mechanism. See [NVTX Security](spec/NVTX-SECURITY.md) for the current threat model and [Windows Event interoperability](spec/NVTX-WINDOWS-EVENT-INTEROP.md) for the XML mapping and remaining work. XML interoperability is not native .evtx binary compatibility or Windows Event Log service parity.
