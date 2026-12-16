@@ -824,6 +824,8 @@ enum nvtx_service_status nvtx_service_forward_pending(
         return NVTX_SERVICE_FULL;
     nvtx_query_filter_t filter;
     memset(&filter, 0, sizeof(filter));
+    filter.after_sequence = after_sequence;
+    filter.max_results = max_records;
     enum nvtx_status st = nvtx_query_events(channel.logger, &filter, records,
                                              max_records, &count);
     if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND) {
@@ -832,10 +834,22 @@ enum nvtx_service_status nvtx_service_forward_pending(
     }
     for (uint32_t i = 0; i < count; ++i) {
         struct nvtx_record_resolved *r = &records[i];
-        if (r->base.sequence <= after_sequence)
+        struct service_event_definition definition;
+        int have_definition = 0;
+        service_lock(s);
+        struct service_event_definition *e = find_event(s, r->base.event_code);
+        if (e) {
+            definition = *e;
+            have_definition = 1;
+        }
+        service_unlock(s);
+        if (!have_definition || (definition.flags & NVTX_EVENT_NO_FORWARD)) {
+            last = r->base.sequence;
             continue;
-        if (callback(context, channel_name, "", 0,
-                     r->base.severity, 0, r) != 0)
+        }
+        if (callback(context, channel_name, definition.provider_guid,
+                     definition.event_id, definition.level,
+                     definition.keywords, r) != 0)
             break;
         last = r->base.sequence;
         ++forwarded;
