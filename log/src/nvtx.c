@@ -2028,6 +2028,14 @@ enum nvtx_status nvtx_query_events(
             break;
 
         if (filter) {
+            if (filter->after_sequence > 0 &&
+                rec.sequence <= filter->after_sequence)
+                continue;
+            if (filter->before_sequence > 0 &&
+                rec.sequence >= filter->before_sequence)
+                continue;
+            if (filter->failures_only && !rec.failure)
+                continue;
             if (filter->start_time > 0 && rec.timestamp_utc_us < filter->start_time)
                 continue;
             if (filter->end_time > 0 && rec.timestamp_utc_us > filter->end_time)
