@@ -67,6 +67,15 @@ static const nvtx_event_manifest builtin_events[] = {
     { "1f6d7e10-4a12-4b20-8f01-000000000005", "Security", "BOOT0025", "SECU", "security", 25, 1, 0, 0, 0, UINT64_C(1) | UINT64_C(2), 11, NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL, 0, "ncfg_verify", "Critical: NCFG version rollback" },
     { "1f6d7e10-4a12-4b20-8f01-000000000005", "Security", "BOOT0026", "SECU", "security", 26, 1, 0, 0, 0, UINT64_C(1) | UINT64_C(2), 12, NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL, 0, "nbm_verify", "Critical: NBM version rollback" },
     { "1f6d7e10-4a12-4b20-8f01-000000000001", "Boot", "BOOT0028", "NBLD", "boot", 28, 3, 0, 0, 0, UINT64_C(0), 0, 0, 0, "log_clear", "Log cleared" },
+    { "1f6d7e10-4a12-4b20-8f01-000000000005", "Security", "EVLG0001", "SECU", "security", 1, 3, 0, 0, 0, UINT64_C(1) | UINT64_C(2), 100, NVTX_EVENT_AUDIT | 0, 0, "access_denied", "Event logging access denied" },
+    { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0002", "NLOG", "eventlog", 2, 3, 0, 0, 0, UINT64_C(1), 101, NVTX_EVENT_AUDIT | 0, 0, "queue_overflow", "Event logging queue overflow" },
+    { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0003", "NLOG", "eventlog", 3, 3, 0, 0, 0, UINT64_C(1), 102, NVTX_EVENT_AUDIT | 0, 0, "channel_clear", "Event channel cleared" },
+    { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0004", "NLOG", "eventlog", 4, 3, 0, 0, 0, UINT64_C(1), 103, NVTX_EVENT_AUDIT | 0, 0, "forward_failure", "Remote event forwarding failed" },
+    { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0005", "NLOG", "eventlog", 5, 4, 0, 0, 0, UINT64_C(1), 104, NVTX_EVENT_AUDIT | 0, 0, "channel_state", "Event channel state changed" },
+    { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0006", "NLOG", "eventlog", 6, 3, 0, 0, 0, UINT64_C(1), 105, NVTX_EVENT_AUDIT | 0, 0, "rate_limited", "Event producer rate limited" },
+    { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0007", "NLOG", "eventlog", 7, 1, 0, 0, 0, UINT64_C(1) | UINT64_C(2), 106, NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL, 0, "archive_failure", "Event archive rotation failed" },
+    { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0008", "NLOG", "eventlog", 8, 4, 0, 0, 0, UINT64_C(1), 107, NVTX_EVENT_AUDIT | 0, 0, "message_redacte", "Sensitive event data redacted" },
+    { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0009", "NLOG", "eventlog", 9, 4, 0, 0, 0, UINT64_C(1), 108, NVTX_EVENT_AUDIT | 0, 0, "provider_regist", "Event provider registered" },
 };
 
 enum nvtx_service_status nvtx_service_register_builtin_catalog(NVTX_SERVICE *service)
