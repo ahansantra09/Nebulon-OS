@@ -1,0 +1,825 @@
+/*
+ * nvtx_service.c - provider/channel policy, bounded ingestion and delivery.
+ *
+ * This layer deliberately does not alter the NVTX on-disk format. It adds
+ * the OS event-service semantics around the native NVTX writer.
+ */
+#include "nvtx_service.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define SERVICE_NAME_BYTES 64u
+#define SERVICE_PATH_BYTES 256u
+#define SERVICE_TASK_BYTES 16u
+#define SERVICE_SOURCE_BYTES 16u
+#define SERVICE_MESSAGE_BYTES (NVTX_MAX_MESSAGE_LENGTH + 1u)
+#define SERVICE_RATE_WINDOW_SECONDS 60u
+
+struct service_provider {
+    char guid[37];
+    char name[SERVICE_NAME_BYTES];
+    uint32_t flags;
+    uint8_t used;
+};
+
+struct service_channel {
+    char name[SERVICE_NAME_BYTES];
+    char archive_directory[SERVICE_PATH_BYTES];
+    NVTX_LOGGER *logger;
+    nvtx_rotation_policy rotation;
+    uint32_t max_archives;
+    uint32_t severity_mask;
+    uint32_t flags;
+    uint8_t used;
+};
+
+struct service_event_definition {
+    char provider_guid[37];
+    char channel_name[SERVICE_NAME_BYTES];
+    char event_code[9];
+    char component[8];
+    char source[SERVICE_SOURCE_BYTES];
+    char task_name[SERVICE_TASK_BYTES];
+    char message_template[SERVICE_TEMPLATE_MAX + 1u];
+    uint16_t event_id;
+    uint8_t level;
+    uint8_t task;
+    uint8_t opcode;
+    uint64_t keywords;
+    uint32_t error_code;
+    uint32_t flags;
+    uint32_t rate_per_minute;
+    uint64_t rate_window;
+    uint32_t rate_count;
+    uint8_t used;
+};
+
+struct service_queue_item {
+    uint64_t principal;
+    char provider_guid[37];
+    char channel_name[SERVICE_NAME_BYTES];
+    char event_code[9];
+    char component[8];
+    char source[SERVICE_SOURCE_BYTES];
+    char task[SERVICE_TASK_BYTES];
+    char message[SERVICE_MESSAGE_BYTES];
+    uint32_t pid;
+    uint16_t cpu_id;
+    uint8_t failure;
+};
+
+struct service_sink {
+    uint32_t id;
+    uint64_t principal;
+    char channel_name[SERVICE_NAME_BYTES];
+    nvtx_service_subscriber_fn callback;
+    void *context;
+    uint8_t used;
+};
+
+struct nvtx_service {
+    nvtx_service_config config;
+    struct service_provider providers[NVTX_SERVICE_MAX_PROVIDERS];
+    struct service_channel channels[NVTX_SERVICE_MAX_CHANNELS];
+    struct service_event_definition events[NVTX_SERVICE_MAX_EVENTS];
+    struct service_queue_item queue[NVTX_SERVICE_MAX_QUEUE];
+    struct service_sink sinks[NVTX_SERVICE_MAX_SINKS];
+    uint32_t queue_capacity;
+    uint32_t queue_count;
+    uint32_t next_sink_id;
+    nvtx_service_stats stats;
+};
+
+static void service_lock(NVTX_SERVICE *s)
+{
+    if (s->config.lock)
+        s->config.lock(s->config.context);
+}
+
+static void service_unlock(NVTX_SERVICE *s)
+{
+    if (s->config.unlock)
+        s->config.unlock(s->config.context);
+}
+
+static int copy_string(char *dst, size_t capacity, const char *src)
+{
+    size_t n;
+    if (!dst || capacity == 0 || !src)
+        return -1;
+    n = strlen(src);
+    if (n >= capacity)
+        return -1;
+    memcpy(dst, src, n + 1u);
+    return 0;
+}
+
+static int valid_guid(const char *guid)
+{
+    static const unsigned dash_positions[] = {8, 13, 18, 23};
+    if (!guid || strlen(guid) != 36)
+        return 0;
+    for (unsigned i = 0; i < 36; ++i) {
+        int dash = 0;
+        for (unsigned j = 0; j < 4; ++j)
+            if (i == dash_positions[j])
+                dash = 1;
+        if (dash) {
+            if (guid[i] != '-')
+                return 0;
+        } else if (!((guid[i] >= '0' && guid[i] <= '9') ||
+                     (guid[i] >= 'a' && guid[i] <= 'f') ||
+                     (guid[i] >= 'A' && guid[i] <= 'F'))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int valid_event_code(const char *code)
+{
+    if (!code || strlen(code) != 8)
+        return 0;
+    for (unsigned i = 0; i < 4; ++i)
+        if (code[i] < 'A' || code[i] > 'Z')
+            return 0;
+    for (unsigned i = 4; i < 8; ++i)
+        if (code[i] < '0' || code[i] > '9')
+            return 0;
+    return 1;
+}
+
+static struct service_provider *find_provider(NVTX_SERVICE *s, const char *guid)
+{
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_PROVIDERS; ++i)
+        if (s->providers[i].used && strcmp(s->providers[i].guid, guid) == 0)
+            return &s->providers[i];
+    return NULL;
+}
+
+static struct service_channel *find_channel(NVTX_SERVICE *s, const char *name)
+{
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_CHANNELS; ++i)
+        if (s->channels[i].used && strcmp(s->channels[i].name, name) == 0)
+            return &s->channels[i];
+    return NULL;
+}
+
+static struct service_event_definition *find_event(NVTX_SERVICE *s,
+                                                    const char *code)
+{
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i)
+        if (s->events[i].used && strcmp(s->events[i].event_code, code) == 0)
+            return &s->events[i];
+    return NULL;
+}
+
+static int authorized(NVTX_SERVICE *s, uint64_t principal,
+                      enum nvtx_service_action action, const char *channel)
+{
+    if (!s->config.authorize)
+        return 0; /* deny by default: no implicit root/trust bypass */
+    return s->config.authorize(s->config.context, principal, action, channel) == 1;
+}
+
+static void refresh_stats_locked(NVTX_SERVICE *s)
+{
+    s->stats.queued = s->queue_count;
+    s->stats.providers = 0;
+    s->stats.channels = 0;
+    s->stats.events = 0;
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_PROVIDERS; ++i)
+        s->stats.providers += s->providers[i].used ? 1u : 0u;
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_CHANNELS; ++i)
+        s->stats.channels += s->channels[i].used ? 1u : 0u;
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i)
+        s->stats.events += s->events[i].used ? 1u : 0u;
+}
+
+static void queue_remove_front(NVTX_SERVICE *s)
+{
+    if (s->queue_count > 1)
+        memmove(&s->queue[0], &s->queue[1],
+                (size_t)(s->queue_count - 1u) * sizeof(s->queue[0]));
+    if (s->queue_count > 0) {
+        --s->queue_count;
+        memset(&s->queue[s->queue_count], 0, sizeof(s->queue[0]));
+    }
+}
+
+static void queue_insert_front(NVTX_SERVICE *s,
+                               const struct service_queue_item *item)
+{
+    if (s->queue_count >= s->queue_capacity)
+        return;
+    if (s->queue_count > 0)
+        memmove(&s->queue[1], &s->queue[0],
+                (size_t)s->queue_count * sizeof(s->queue[0]));
+    s->queue[0] = *item;
+    ++s->queue_count;
+}
+
+enum nvtx_service_status nvtx_service_create(
+    NVTX_SERVICE **out_service, const nvtx_service_config *config)
+{
+    NVTX_SERVICE *s;
+    if (!out_service || !config || (!!config->lock != !!config->unlock))
+        return NVTX_SERVICE_INVALID;
+    *out_service = NULL;
+    s = (NVTX_SERVICE *)calloc(1, sizeof(*s));
+    if (!s)
+        return NVTX_SERVICE_FULL;
+    s->config = *config;
+    s->queue_capacity = config->queue_capacity ?
+        config->queue_capacity : NVTX_SERVICE_MAX_QUEUE;
+    if (s->queue_capacity > NVTX_SERVICE_MAX_QUEUE) {
+        free(s);
+        return NVTX_SERVICE_INVALID;
+    }
+    s->next_sink_id = 1;
+    *out_service = s;
+    return NVTX_SERVICE_SUCCESS;
+}
+
+void nvtx_service_destroy(NVTX_SERVICE *service)
+{
+    if (!service)
+        return;
+    /* Clear queued message material before releasing memory. */
+    volatile unsigned char *p = (volatile unsigned char *)service->queue;
+    size_t n = sizeof(service->queue);
+    while (n--)
+        *p++ = 0;
+    free(service);
+}
+
+enum nvtx_service_status nvtx_service_register_provider(
+    NVTX_SERVICE *s, const nvtx_provider_manifest *m)
+{
+    if (!s || !m || !valid_guid(m->guid) || !m->name ||
+        strlen(m->name) == 0 || strlen(m->name) > NVTX_SERVICE_NAME_MAX)
+        return NVTX_SERVICE_INVALID;
+    if (!authorized(s, 0, NVTX_ACTION_CONFIGURE, NULL))
+        return NVTX_SERVICE_DENIED;
+    service_lock(s);
+    if (find_provider(s, m->guid)) {
+        service_unlock(s);
+        return NVTX_SERVICE_INVALID;
+    }
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_PROVIDERS; ++i) {
+        if (!s->providers[i].used) {
+            struct service_provider *p = &s->providers[i];
+            if (copy_string(p->guid, sizeof(p->guid), m->guid) != 0 ||
+                copy_string(p->name, sizeof(p->name), m->name) != 0) {
+                service_unlock(s);
+                return NVTX_SERVICE_INVALID;
+            }
+            p->flags = m->flags;
+            p->used = 1;
+            refresh_stats_locked(s);
+            service_unlock(s);
+            return NVTX_SERVICE_SUCCESS;
+        }
+    }
+    service_unlock(s);
+    return NVTX_SERVICE_FULL;
+}
+
+enum nvtx_service_status nvtx_service_register_channel(
+    NVTX_SERVICE *s, const nvtx_channel_config *c)
+{
+    if (!s || !c || !c->name || !c->logger ||
+        strlen(c->name) == 0 || strlen(c->name) > NVTX_SERVICE_NAME_MAX ||
+        (c->archive_directory &&
+         strlen(c->archive_directory) >= SERVICE_PATH_BYTES) ||
+        (c->severity_mask & ~0x7u) != 0)
+        return NVTX_SERVICE_INVALID;
+    if (!authorized(s, 0, NVTX_ACTION_CONFIGURE, c->name))
+        return NVTX_SERVICE_DENIED;
+    service_lock(s);
+    if (find_channel(s, c->name)) {
+        service_unlock(s);
+        return NVTX_SERVICE_INVALID;
+    }
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_CHANNELS; ++i) {
+        if (!s->channels[i].used) {
+            struct service_channel *ch = &s->channels[i];
+            if (copy_string(ch->name, sizeof(ch->name), c->name) != 0 ||
+                (c->archive_directory &&
+                 copy_string(ch->archive_directory,
+                             sizeof(ch->archive_directory),
+                             c->archive_directory) != 0)) {
+                service_unlock(s);
+                return NVTX_SERVICE_INVALID;
+            }
+            ch->logger = c->logger;
+            ch->max_archives = c->max_archives;
+            ch->rotation.max_file_size = c->max_file_size;
+            ch->rotation.max_records = c->max_records;
+            ch->rotation.max_age_seconds = c->max_age_seconds;
+            ch->severity_mask = c->severity_mask ? c->severity_mask : 0x7u;
+            ch->flags = c->flags | NVTX_CHANNEL_ENABLED;
+            ch->used = 1;
+            refresh_stats_locked(s);
+            service_unlock(s);
+            return NVTX_SERVICE_SUCCESS;
+        }
+    }
+    service_unlock(s);
+    return NVTX_SERVICE_FULL;
+}
+
+enum nvtx_service_status nvtx_service_register_event(
+    NVTX_SERVICE *s, const nvtx_event_manifest *m)
+{
+    if (!s || !m || !valid_guid(m->provider_guid) ||
+        !m->channel_name || !valid_event_code(m->event_code) ||
+        !m->component || strlen(m->component) == 0 ||
+        strlen(m->component) > 7 || !m->source ||
+        strlen(m->source) > 15 || (m->task_name &&
+        strlen(m->task_name) >= SERVICE_TASK_BYTES) ||
+        (m->message_template &&
+        strlen(m->message_template) > NVTX_SERVICE_TEMPLATE_MAX) ||
+        m->level > 5 || m->reserved != 0)
+        return NVTX_SERVICE_INVALID;
+    if (!authorized(s, 0, NVTX_ACTION_CONFIGURE, m->channel_name))
+        return NVTX_SERVICE_DENIED;
+    service_lock(s);
+    if (!find_provider(s, m->provider_guid) ||
+        !find_channel(s, m->channel_name) || find_event(s, m->event_code)) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i) {
+        if (!s->events[i].used) {
+            struct service_event_definition *e = &s->events[i];
+            if (copy_string(e->provider_guid, sizeof(e->provider_guid),
+                            m->provider_guid) != 0 ||
+                copy_string(e->channel_name, sizeof(e->channel_name),
+                            m->channel_name) != 0 ||
+                copy_string(e->event_code, sizeof(e->event_code),
+                            m->event_code) != 0 ||
+                copy_string(e->component, sizeof(e->component),
+                            m->component) != 0 ||
+                copy_string(e->source, sizeof(e->source), m->source) != 0 ||
+                (m->task_name && copy_string(e->task_name,
+                    sizeof(e->task_name), m->task_name) != 0) ||
+                (m->message_template && copy_string(e->message_template,
+                    sizeof(e->message_template), m->message_template) != 0)) {
+                service_unlock(s);
+                return NVTX_SERVICE_INVALID;
+            }
+            e->event_id = m->event_id;
+            e->level = m->level;
+            e->task = m->task;
+            e->opcode = m->opcode;
+            e->keywords = m->keywords;
+            e->error_code = m->error_code;
+            e->flags = m->flags;
+            e->rate_per_minute = m->rate_per_minute;
+            e->used = 1;
+            refresh_stats_locked(s);
+            service_unlock(s);
+            return NVTX_SERVICE_SUCCESS;
+        }
+    }
+    service_unlock(s);
+    return NVTX_SERVICE_FULL;
+}
+
+enum nvtx_service_status nvtx_service_emit(
+    NVTX_SERVICE *s, const nvtx_service_event *event)
+{
+    struct service_event_definition definition;
+    struct service_channel channel;
+    struct service_queue_item item;
+    uint64_t now = 0;
+    int redact = 0;
+
+    if (!s || !event || !valid_event_code(event->event_code) ||
+        (event->failure > 1) || !event->message ||
+        strlen(event->message) > NVTX_MAX_MESSAGE_LENGTH)
+        return NVTX_SERVICE_INVALID;
+    if (!authorized(s, event->principal, NVTX_ACTION_WRITE, NULL)) {
+        service_lock(s);
+        ++s->stats.denied;
+        service_unlock(s);
+        return NVTX_SERVICE_DENIED;
+    }
+
+    service_lock(s);
+    struct service_event_definition *e = find_event(s, event->event_code);
+    if (!e) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    struct service_channel *ch = find_channel(s, e->channel_name);
+    if (!ch) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    if (!(ch->flags & NVTX_CHANNEL_ENABLED)) {
+        service_unlock(s);
+        return NVTX_SERVICE_DISABLED;
+    }
+    if (!(ch->severity_mask & (1u << (e->level <= 2 ? e->level : 0)))) {
+        service_unlock(s);
+        return NVTX_SERVICE_DISABLED;
+    }
+    definition = *e;
+    channel = *ch;
+
+    if (!(definition.flags & NVTX_EVENT_NO_RATE_LIMIT) &&
+        s->config.now_seconds) {
+        now = s->config.now_seconds(s->config.context);
+        uint32_t limit = definition.rate_per_minute ?
+            definition.rate_per_minute : s->config.default_rate_per_minute;
+        if (limit) {
+            if (now < e->rate_window ||
+                now - e->rate_window >= SERVICE_RATE_WINDOW_SECONDS) {
+                e->rate_window = now;
+                e->rate_count = 0;
+            }
+            if (e->rate_count >= limit) {
+                ++s->stats.rate_limited;
+                service_unlock(s);
+                return NVTX_SERVICE_RATE_LIMITED;
+            }
+            ++e->rate_count;
+        }
+    }
+    if (s->queue_count >= s->queue_capacity) {
+        ++s->stats.queue_dropped;
+        service_unlock(s);
+        return NVTX_SERVICE_FULL;
+    }
+    memset(&item, 0, sizeof(item));
+    item.principal = event->principal;
+    (void)copy_string(item.provider_guid, sizeof(item.provider_guid),
+                      definition.provider_guid);
+    (void)copy_string(item.channel_name, sizeof(item.channel_name),
+                      definition.channel_name);
+    (void)copy_string(item.event_code, sizeof(item.event_code),
+                      definition.event_code);
+    (void)copy_string(item.component, sizeof(item.component), definition.component);
+    (void)copy_string(item.source, sizeof(item.source), definition.source);
+    (void)copy_string(item.task, sizeof(item.task), definition.task_name);
+    item.pid = event->pid;
+    item.cpu_id = event->cpu_id;
+    item.failure = event->failure;
+    if (definition.flags & NVTX_EVENT_SENSITIVE)
+        redact = 1;
+    if (s->config.redact) {
+        int policy = s->config.redact(s->config.context, event->principal,
+                                      definition.provider_guid,
+                                      definition.event_code, event->message);
+        if (policy < 0) {
+            service_unlock(s);
+            return NVTX_SERVICE_POLICY_ERROR;
+        }
+        if (policy > 0)
+            redact = 1;
+    }
+    if (redact)
+        (void)copy_string(item.message, sizeof(item.message), "[REDACTED]");
+    else
+        (void)copy_string(item.message, sizeof(item.message), event->message);
+    s->queue[s->queue_count++] = item;
+    ++s->stats.accepted;
+    refresh_stats_locked(s);
+    service_unlock(s);
+    (void)channel;
+    return NVTX_SERVICE_SUCCESS;
+}
+
+enum nvtx_service_status nvtx_service_drain(
+    NVTX_SERVICE *s, uint32_t max_events, uint32_t *out_persisted)
+{
+    uint32_t persisted = 0;
+    if (!s)
+        return NVTX_SERVICE_INVALID;
+    if (out_persisted)
+        *out_persisted = 0;
+    if (max_events == 0)
+        max_events = UINT32_MAX;
+
+    while (persisted < max_events) {
+        struct service_queue_item item;
+        struct service_event_definition definition;
+        struct service_channel channel;
+        struct service_sink sinks[NVTX_SERVICE_MAX_SINKS];
+        uint32_t sink_count = 0;
+
+        service_lock(s);
+        if (s->queue_count == 0) {
+            refresh_stats_locked(s);
+            service_unlock(s);
+            break;
+        }
+        item = s->queue[0];
+        struct service_event_definition *e = find_event(s, item.event_code);
+        struct service_channel *ch = find_channel(s, item.channel_name);
+        if (!e || !ch) {
+            queue_remove_front(s);
+            ++s->stats.storage_failures;
+            service_unlock(s);
+            continue;
+        }
+        definition = *e;
+        channel = *ch;
+        for (uint32_t i = 0; i < NVTX_SERVICE_MAX_SINKS; ++i)
+            if (s->sinks[i].used &&
+                strcmp(s->sinks[i].channel_name, item.channel_name) == 0 &&
+                sink_count < NVTX_SERVICE_MAX_SINKS)
+                sinks[sink_count++] = s->sinks[i];
+        service_unlock(s);
+
+        enum nvtx_status write_status = nvtx_write_event(
+            channel.logger, item.event_code,
+            definition.level <= 2 ? definition.level :
+                (definition.level == 3 ? NVTX_SEVERITY_INFO :
+                 definition.level == 4 ? NVTX_SEVERITY_WARN :
+                 NVTX_SEVERITY_CRITICAL),
+            item.failure, definition.error_code, item.component,
+            item.source, item.task, item.pid, item.cpu_id, NULL, item.message);
+
+        if (write_status != NVTX_STATUS_SUCCESS) {
+            service_lock(s);
+            ++s->stats.storage_failures;
+            service_unlock(s);
+            if (out_persisted)
+                *out_persisted = persisted;
+            return NVTX_SERVICE_STORAGE_ERROR;
+        }
+
+        if (channel.archive_directory[0] &&
+            (channel.rotation.max_file_size || channel.rotation.max_records ||
+             channel.rotation.max_age_seconds)) {
+            enum nvtx_status rotate_status = nvtx_rotate_backup(
+                channel.logger, channel.archive_directory,
+                channel.max_archives, &channel.rotation);
+            if (rotate_status != NVTX_STATUS_SUCCESS) {
+                service_lock(s);
+                ++s->stats.storage_failures;
+                service_unlock(s);
+                if (out_persisted)
+                    *out_persisted = persisted + 1u;
+                return NVTX_SERVICE_STORAGE_ERROR;
+            }
+        }
+
+        struct nvtx_record_resolved resolved;
+        memset(&resolved, 0, sizeof(resolved));
+        memcpy(resolved.base.event_code, item.event_code, 8);
+        resolved.base.severity = definition.level <= 2 ? definition.level :
+            (definition.level == 3 ? NVTX_SEVERITY_INFO :
+             definition.level == 4 ? NVTX_SEVERITY_WARN :
+             NVTX_SEVERITY_CRITICAL);
+        resolved.base.failure = item.failure;
+        resolved.base.error_code = definition.error_code;
+        resolved.base.pid = item.pid;
+        resolved.base.cpu_id = item.cpu_id;
+        resolved.base.sequence = nvtx_get_sequence(channel.logger);
+        resolved.base.message_length = (uint16_t)strlen(item.message);
+        memcpy(resolved.base.message, item.message,
+               resolved.base.message_length);
+        (void)copy_string(resolved.component, sizeof(resolved.component),
+                          item.component);
+        (void)copy_string(resolved.source, sizeof(resolved.source), item.source);
+        (void)copy_string(resolved.task, sizeof(resolved.task), item.task);
+
+        for (uint32_t i = 0; i < sink_count; ++i)
+            sinks[i].callback(sinks[i].context, item.channel_name,
+                item.provider_guid, definition.event_id, definition.level,
+                definition.keywords, &resolved);
+
+        service_lock(s);
+        /* Only remove the head if it is still the event just persisted. */
+        if (s->queue_count > 0 &&
+            s->queue[0].principal == item.principal &&
+            strcmp(s->queue[0].event_code, item.event_code) == 0)
+            queue_remove_front(s);
+        ++s->stats.persisted;
+        refresh_stats_locked(s);
+        service_unlock(s);
+        ++persisted;
+    }
+    if (out_persisted)
+        *out_persisted = persisted;
+    return NVTX_SERVICE_SUCCESS;
+}
+
+enum nvtx_service_status nvtx_service_query(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
+    const nvtx_query_filter_t *filter, struct nvtx_record_resolved *results,
+    uint32_t capacity, uint32_t *out_count)
+{
+    struct service_channel channel;
+    if (!s || !channel_name || !results || capacity == 0 || !out_count)
+        return NVTX_SERVICE_INVALID;
+    *out_count = 0;
+    if (!authorized(s, principal, NVTX_ACTION_READ, channel_name)) {
+        service_lock(s);
+        ++s->stats.denied;
+        service_unlock(s);
+        return NVTX_SERVICE_DENIED;
+    }
+    service_lock(s);
+    struct service_channel *ch = find_channel(s, channel_name);
+    if (!ch) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    channel = *ch;
+    service_unlock(s);
+    enum nvtx_status st = nvtx_query_events(channel.logger, filter, results,
+                                             capacity, out_count);
+    if (st == NVTX_STATUS_SUCCESS)
+        return NVTX_SERVICE_SUCCESS;
+    return st == NVTX_STATUS_NOT_FOUND ? NVTX_SERVICE_SUCCESS :
+           NVTX_SERVICE_STORAGE_ERROR;
+}
+
+enum nvtx_service_status nvtx_service_clear(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name)
+{
+    NVTX_LOGGER *logger;
+    if (!s || !channel_name)
+        return NVTX_SERVICE_INVALID;
+    if (!authorized(s, principal, NVTX_ACTION_CLEAR, channel_name)) {
+        service_lock(s);
+        ++s->stats.denied;
+        service_unlock(s);
+        return NVTX_SERVICE_DENIED;
+    }
+    service_lock(s);
+    struct service_channel *ch = find_channel(s, channel_name);
+    if (!ch) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    if (ch->flags & NVTX_CHANNEL_PROTECTED) {
+        service_unlock(s);
+        return NVTX_SERVICE_DENIED;
+    }
+    logger = ch->logger;
+    service_unlock(s);
+    return nvtx_reset(logger) == NVTX_STATUS_SUCCESS ?
+        NVTX_SERVICE_SUCCESS : NVTX_SERVICE_STORAGE_ERROR;
+}
+
+enum nvtx_service_status nvtx_service_set_channel_enabled(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name, int enabled)
+{
+    if (!s || !channel_name || (enabled != 0 && enabled != 1))
+        return NVTX_SERVICE_INVALID;
+    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, channel_name))
+        return NVTX_SERVICE_DENIED;
+    service_lock(s);
+    struct service_channel *ch = find_channel(s, channel_name);
+    if (!ch) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    if (enabled)
+        ch->flags |= NVTX_CHANNEL_ENABLED;
+    else
+        ch->flags &= ~NVTX_CHANNEL_ENABLED;
+    service_unlock(s);
+    return NVTX_SERVICE_SUCCESS;
+}
+
+enum nvtx_service_status nvtx_service_subscribe(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
+    nvtx_service_subscriber_fn callback, void *context,
+    uint32_t *out_subscription)
+{
+    if (!s || !channel_name || !callback || !out_subscription)
+        return NVTX_SERVICE_INVALID;
+    *out_subscription = 0;
+    if (!authorized(s, principal, NVTX_ACTION_SUBSCRIBE, channel_name))
+        return NVTX_SERVICE_DENIED;
+    service_lock(s);
+    if (!find_channel(s, channel_name)) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_SINKS; ++i) {
+        if (!s->sinks[i].used) {
+            struct service_sink *sink = &s->sinks[i];
+            sink->id = s->next_sink_id++;
+            if (sink->id == 0)
+                sink->id = s->next_sink_id++;
+            sink->principal = principal;
+            (void)copy_string(sink->channel_name,
+                              sizeof(sink->channel_name), channel_name);
+            sink->callback = callback;
+            sink->context = context;
+            sink->used = 1;
+            *out_subscription = sink->id;
+            service_unlock(s);
+            return NVTX_SERVICE_SUCCESS;
+        }
+    }
+    service_unlock(s);
+    return NVTX_SERVICE_FULL;
+}
+
+enum nvtx_service_status nvtx_service_unsubscribe(
+    NVTX_SERVICE *s, uint64_t principal, uint32_t subscription)
+{
+    if (!s || subscription == 0)
+        return NVTX_SERVICE_INVALID;
+    service_lock(s);
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_SINKS; ++i) {
+        struct service_sink *sink = &s->sinks[i];
+        if (sink->used && sink->id == subscription) {
+            if (sink->principal != principal &&
+                !authorized(s, principal, NVTX_ACTION_CONFIGURE,
+                            sink->channel_name)) {
+                service_unlock(s);
+                return NVTX_SERVICE_DENIED;
+            }
+            memset(sink, 0, sizeof(*sink));
+            service_unlock(s);
+            return NVTX_SERVICE_SUCCESS;
+        }
+    }
+    service_unlock(s);
+    return NVTX_SERVICE_NOT_FOUND;
+}
+
+enum nvtx_service_status nvtx_service_forward_pending(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
+    uint32_t after_sequence, uint32_t max_records,
+    nvtx_service_forward_fn callback, void *context,
+    uint32_t *out_last_sequence, uint32_t *out_forwarded)
+{
+    struct service_channel channel;
+    struct nvtx_record_resolved *records;
+    uint32_t count = 0, forwarded = 0, last = after_sequence;
+    if (!s || !channel_name || !callback || !out_last_sequence ||
+        !out_forwarded || max_records == 0 || max_records > 4096)
+        return NVTX_SERVICE_INVALID;
+    *out_last_sequence = after_sequence;
+    *out_forwarded = 0;
+    if (!authorized(s, principal, NVTX_ACTION_FORWARD, channel_name))
+        return NVTX_SERVICE_DENIED;
+    service_lock(s);
+    struct service_channel *ch = find_channel(s, channel_name);
+    if (!ch) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    if (ch->flags & NVTX_CHANNEL_NO_REMOTE) {
+        service_unlock(s);
+        return NVTX_SERVICE_DENIED;
+    }
+    channel = *ch;
+    service_unlock(s);
+
+    records = (struct nvtx_record_resolved *)calloc(
+        max_records, sizeof(*records));
+    if (!records)
+        return NVTX_SERVICE_FULL;
+    nvtx_query_filter_t filter;
+    memset(&filter, 0, sizeof(filter));
+    enum nvtx_status st = nvtx_query_events(channel.logger, &filter, records,
+                                             max_records, &count);
+    if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND) {
+        free(records);
+        return NVTX_SERVICE_STORAGE_ERROR;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        struct nvtx_record_resolved *r = &records[i];
+        if (r->base.sequence <= after_sequence)
+            continue;
+        if (callback(context, channel_name, "", 0,
+                     r->base.severity, 0, r) != 0)
+            break;
+        last = r->base.sequence;
+        ++forwarded;
+    }
+    free(records);
+    *out_last_sequence = last;
+    *out_forwarded = forwarded;
+    service_lock(s);
+    s->stats.forwarded += forwarded;
+    if (forwarded < count)
+        ++s->stats.forwarding_failures;
+    service_unlock(s);
+    return NVTX_SERVICE_SUCCESS;
+}
+
+enum nvtx_service_status nvtx_service_get_stats(
+    NVTX_SERVICE *s, nvtx_service_stats *out_stats)
+{
+    if (!s || !out_stats)
+        return NVTX_SERVICE_INVALID;
+    service_lock(s);
+    refresh_stats_locked(s);
+    *out_stats = s->stats;
+    service_unlock(s);
+    return NVTX_SERVICE_SUCCESS;
+}
