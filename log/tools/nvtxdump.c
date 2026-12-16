@@ -172,68 +172,122 @@ static void print_record(const struct nvtx_file_header *header,
     printf("\n");
 }
 
+static void xml_print_escaped(const char *text)
+{
+    if (!text)
+        return;
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
+        switch (*p) {
+        case '&':  fputs("&amp;", stdout); break;
+        case '<':  fputs("&lt;", stdout); break;
+        case '>':  fputs("&gt;", stdout); break;
+        case '"':  fputs("&quot;", stdout); break;
+        case '\'': fputs("&apos;", stdout); break;
+        default:
+            /* XML 1.0 forbids most C0 control characters. */
+            if (*p == '\t' || *p == '\n' || *p == '\r' || *p >= 0x20)
+                fputc(*p, stdout);
+            break;
+        }
+    }
+}
+
+static unsigned int xml_event_id(const char event_code[8])
+{
+    unsigned int value = 0;
+    for (size_t i = 4; i < 8; ++i) {
+        if (event_code[i] < '0' || event_code[i] > '9')
+            return 0;
+        value = value * 10u + (unsigned int)(event_code[i] - '0');
+    }
+    return value;
+}
+
+static unsigned int xml_event_level(uint8_t severity)
+{
+    switch (severity) {
+    case NVTX_SEVERITY_CRITICAL: return 1; /* Windows Critical */
+    case NVTX_SEVERITY_WARN:     return 3; /* Windows Warning */
+    case NVTX_SEVERITY_INFO:     return 4; /* Windows Information */
+    default:                     return 0; /* LogAlways / unspecified */
+    }
+}
+
+/*
+ * Emit the Windows Event schema's query/export XML shape. This is an
+ * interoperable XML export, not a native Microsoft .evtx binary encoder.
+ */
 static void print_record_xml(const struct nvtx_file_header *header,
                              const struct nvtx_record *rec, int index)
 {
-    char ts_buf[64];
-    char uuid_str[37];
+    char timestamp[64];
+    char boot_uuid[37];
+    char machine_uuid[37];
+    char provider[32];
 
     struct nvtx_record_resolved resolved;
     nvtx_record_resolve(header, rec, &resolved);
+    format_timestamp(rec->timestamp_utc_us, timestamp, sizeof(timestamp));
+    nvtx_uuid_to_string(rec->boot_session_id, boot_uuid, sizeof(boot_uuid));
+    nvtx_uuid_to_string(header->machine_uuid, machine_uuid, sizeof(machine_uuid));
 
-    format_timestamp(rec->timestamp_utc_us, ts_buf, sizeof(ts_buf));
+    (void)snprintf(provider, sizeof(provider), "Nebulon-%.*s",
+                   (int)sizeof(resolved.component), resolved.component);
 
-    char msg_buf[NVTX_MAX_MESSAGE_LENGTH + 1];
-    uint16_t msg_len = rec->message_length;
-    if (msg_len > NVTX_MAX_MESSAGE_LENGTH)
-        msg_len = NVTX_MAX_MESSAGE_LENGTH;
-    memcpy(msg_buf, rec->message, msg_len);
-    msg_buf[msg_len] = '\0';
+    char message[NVTX_MAX_MESSAGE_LENGTH + 1];
+    size_t message_length = rec->message_length;
+    if (message_length > NVTX_MAX_MESSAGE_LENGTH)
+        message_length = NVTX_MAX_MESSAGE_LENGTH;
+    memcpy(message, rec->message, message_length);
+    message[message_length] = '\0';
 
-    /* Escape XML special characters in message */
-    char xml_msg[NVTX_MAX_MESSAGE_LENGTH * 6 + 1];
-    int mi = 0;
-    for (uint16_t i = 0; i < msg_len; i++) {
-        char c = msg_buf[i];
-        if (c == '&') {
-            xml_msg[mi++] = '&'; xml_msg[mi++] = 'a'; xml_msg[mi++] = 'm'; xml_msg[mi++] = 'p'; xml_msg[mi++] = ';';
-        } else if (c == '<') {
-            xml_msg[mi++] = '&'; xml_msg[mi++] = 'l'; xml_msg[mi++] = 't'; xml_msg[mi++] = ';';
-        } else if (c == '>') {
-            xml_msg[mi++] = '&'; xml_msg[mi++] = 'g'; xml_msg[mi++] = 't'; xml_msg[mi++] = ';';
-        } else if (c == '"') {
-            xml_msg[mi++] = '&'; xml_msg[mi++] = 'q'; xml_msg[mi++] = 'u'; xml_msg[mi++] = 'o'; xml_msg[mi++] = 't'; xml_msg[mi++] = ';';
-        } else if (c == '\'') {
-            xml_msg[mi++] = '&'; xml_msg[mi++] = 'a'; xml_msg[mi++] = 'p'; xml_msg[mi++] = 'o'; xml_msg[mi++] = 's'; xml_msg[mi++] = ';';
-        } else {
-            xml_msg[mi++] = c;
-        }
-    }
-    xml_msg[mi] = '\0';
-
-    nvtx_uuid_to_string(rec->boot_session_id, uuid_str, sizeof(uuid_str));
-
-    printf("    <Event>\n");
-    printf("      <Sequence>%d</Sequence>\n", index);
-    printf("      <Time>%s</Time>\n", ts_buf);
-    printf("      <EventCode>%.8s</EventCode>\n", rec->event_code);
-    printf("      <OSCode>%.16s</OSCode>\n", header->os_code);
-    printf("      <Severity>%s</Severity>\n",
-           nvtx_severity_string((enum nvtx_severity)rec->severity));
-    printf("      <Component>%s</Component>\n", resolved.component);
-    printf("      <Source>%s</Source>\n", resolved.source);
-    printf("      <Task>%s</Task>\n", resolved.task[0] ? resolved.task : "");
-    printf("      <PID>%u</PID>\n", rec->pid);
-    printf("      <CPUID>%u</CPUID>\n", rec->cpu_id);
-    printf("      <Failure>%s</Failure>\n", rec->failure ? "true" : "false");
-    printf("      <ErrorCode>%u</ErrorCode>\n", rec->error_code);
-    printf("      <Message>%s</Message>\n", xml_msg[0] ? xml_msg : "");
-    printf("      <BootSessionID>%s</BootSessionID>\n", uuid_str);
-    printf("      <SequenceNum>%u</SequenceNum>\n", rec->sequence);
-    printf("      <Flags>0x%04x</Flags>\n", rec->flags);
-    printf("    </Event>\n");
+    printf("  <Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\">\n");
+    printf("    <System>\n");
+    printf("      <Provider Name=\"");
+    xml_print_escaped(provider);
+    printf("\" />\n");
+    printf("      <EventID>%u</EventID>\n", xml_event_id(rec->event_code));
+    printf("      <Version>0</Version>\n");
+    printf("      <Level>%u</Level>\n", xml_event_level(rec->severity));
+    printf("      <Task>0</Task>\n");
+    printf("      <Opcode>0</Opcode>\n");
+    printf("      <Keywords>0x0</Keywords>\n");
+    printf("      <TimeCreated SystemTime=\"%sZ\" />\n", timestamp);
+    printf("      <EventRecordID>%u</EventRecordID>\n", rec->sequence);
+    printf("      <Correlation ActivityID=\"{%s}\" />\n", boot_uuid);
+    printf("      <Execution ProcessID=\"%u\" ThreadID=\"%u\" />\n",
+           rec->pid, (unsigned int)rec->cpu_id);
+    printf("      <Channel>Nebulon/Boot</Channel>\n");
+    printf("      <Computer>Nebulon-%s</Computer>\n", machine_uuid);
+    printf("      <Security />\n");
+    printf("    </System>\n");
+    printf("    <EventData>\n");
+#define NVTX_XML_DATA(name, value) do { \
+        printf("      <Data Name=\"" name "\">"); \
+        xml_print_escaped(value); \
+        printf("</Data>\n"); \
+    } while (0)
+    char number[32];
+    NVTX_XML_DATA("EventCode", rec->event_code);
+    NVTX_XML_DATA("OSCode", header->os_code);
+    NVTX_XML_DATA("Severity", nvtx_severity_string((enum nvtx_severity)rec->severity));
+    NVTX_XML_DATA("Component", resolved.component);
+    NVTX_XML_DATA("Source", resolved.source);
+    NVTX_XML_DATA("Task", resolved.task);
+    (void)snprintf(number, sizeof(number), "%u", rec->failure ? 1u : 0u);
+    NVTX_XML_DATA("Failure", number);
+    (void)snprintf(number, sizeof(number), "%u", rec->error_code);
+    NVTX_XML_DATA("ErrorCode", number);
+    NVTX_XML_DATA("Message", message);
+    NVTX_XML_DATA("BootSessionID", boot_uuid);
+    (void)snprintf(number, sizeof(number), "%u", rec->cpu_id);
+    NVTX_XML_DATA("CPU", number);
+    (void)snprintf(number, sizeof(number), "%u", rec->sequence);
+    NVTX_XML_DATA("Sequence", number);
+#undef NVTX_XML_DATA
+    printf("    </EventData>\n");
+    printf("  </Event>\n");
 }
-
 static void print_footer(const struct nvtx_file_footer *ftr, int verbose)
 {
     printf("\n=== NVTX File Footer ===\n");
@@ -418,13 +472,8 @@ static int dump_file(const char *path, int verbose, int raw, int json, int xml,
             data_end -= NVTX_FOOTER_SIZE;
     }
 
-    if (xml) {
-        printf("  <Boot id=\"%d\" file=\"%s\" os_code=\"%.16s\">\n",
-               xml_boot_num, xml_boot_file, header.os_code);
-        printf("    <Events>\n");
-    } else {
+    if (!xml)
         print_header(&header, verbose);
-    }
 
     int record_count = 0;
     int chunk_index = 0;
@@ -798,7 +847,7 @@ int main(int argc, char **argv)
         }
 
         if (xml)
-            printf("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<NVTXLog>\n");
+            printf("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Events>\n");
 
         int total_records = 0;
         for (int fi = 0; fi < file_count; fi++) {
@@ -825,7 +874,7 @@ int main(int argc, char **argv)
         }
 
         if (xml)
-            printf("</NVTXLog>\n");
+            printf("</Events>\n");
         else if (!json)
             printf("\nTotal records across all boots: %d\n", total_records);
     } else {
