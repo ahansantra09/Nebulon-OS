@@ -860,6 +860,7 @@ enum nvtx_service_status nvtx_service_forward_pending(
     struct service_channel channel;
     struct nvtx_record_resolved *records;
     uint32_t count = 0, forwarded = 0, last = after_sequence;
+    int callback_failed = 0;
     if (!s || !channel_name || !callback || !out_last_sequence ||
         !out_forwarded || max_records == 0 || max_records > 4096)
         return NVTX_SERVICE_INVALID;
@@ -905,14 +906,17 @@ enum nvtx_service_status nvtx_service_forward_pending(
             have_definition = 1;
         }
         service_unlock(s);
-        if (!have_definition || (definition.flags & NVTX_EVENT_NO_FORWARD)) {
+        if (!have_definition ||
+            (definition.flags & (NVTX_EVENT_NO_FORWARD | NVTX_EVENT_SENSITIVE))) {
             last = r->base.sequence;
             continue;
         }
         if (callback(context, channel_name, definition.provider_guid,
                      definition.event_id, definition.level,
-                     definition.keywords, r) != 0)
+                     definition.keywords, r) != 0) {
+            callback_failed = 1;
             break;
+        }
         last = r->base.sequence;
         ++forwarded;
     }
@@ -921,9 +925,11 @@ enum nvtx_service_status nvtx_service_forward_pending(
     *out_forwarded = forwarded;
     service_lock(s);
     s->stats.forwarded += forwarded;
-    if (forwarded < count)
+    if (callback_failed)
         ++s->stats.forwarding_failures;
     service_unlock(s);
+    if (callback_failed)
+        service_audit(s, "EVLG0004", "Remote event sink failed; resume from last acknowledged sequence", 0);
     return NVTX_SERVICE_SUCCESS;
 }
 
