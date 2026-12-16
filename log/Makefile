@@ -12,7 +12,7 @@ LIB_DIR := $(BUILD_DIR)/lib
 BIN_DIR := $(BUILD_DIR)/bin
 TEST_DIR := $(BUILD_DIR)/tests
 LIB := $(LIB_DIR)/libnvtx.a
-OBJ := $(OBJ_DIR)/nvtx.o
+OBJ := $(OBJ_DIR)/nvtx.o $(OBJ_DIR)/nvtx_service.o
 TOOLS := $(BIN_DIR)/nvtxdump $(BIN_DIR)/nvtx_builder $(BIN_DIR)/nvtx_extractor $(BIN_DIR)/nvtxcodes
 TEST := $(TEST_DIR)/test_nvtx
 
@@ -22,7 +22,10 @@ all: $(CRYPTO_LIB) $(LIB) tools
 dirs:
 	@mkdir -p $(OBJ_DIR) $(LIB_DIR) $(BIN_DIR) $(TEST_DIR)
 
-$(OBJ): src/nvtx.c include/nvtx.h include/nvtx_format.h | dirs
+$(OBJ_DIR)/nvtx.o: src/nvtx.c include/nvtx.h include/nvtx_format.h | dirs
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/nvtx_service.o: src/nvtx_service.c include/nvtx_service.h include/nvtx.h include/nvtx_format.h | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(CRYPTO_LIB): ../crypto/Makefile ../crypto/encryption/src/hkdf.c ../crypto/encryption/include/hkdf.h ../crypto/verification/src/sha256.c
@@ -75,7 +78,7 @@ test: $(TEST) $(BIN_DIR)/nvtxcodes $(BIN_DIR)/nvtx_builder $(BIN_DIR)/nvtx_extra
 	  echo "NVTX tool and Windows Event XML export tests passed"
 
 list:
-	@printf '%s\n' 'NVTX source:' src/nvtx.c 'Headers:' include/nvtx.h include/nvtx_format.h 'Tools:' $(TOOLS) 'Tests:' tests/test_nvtx.c
+	@printf '%s\n' 'NVTX source:' src/nvtx.c 'Headers:' include/nvtx.h include/nvtx_format.h include/nvtx_service.h 'Tools:' $(TOOLS) 'Tests:' tests/test_nvtx.c
 
 clean:
 	rm -rf $(BUILD_DIR)
