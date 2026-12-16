@@ -64,7 +64,15 @@ test: $(TEST) $(BIN_DIR)/nvtxcodes $(BIN_DIR)/nvtx_builder $(BIN_DIR)/nvtx_extra
 	    echo "extractor unexpectedly accepted a corrupt log"; exit 1; \
 	  fi; \
 	  test "$(cat "$tmp/output.csv")" = "preserve-me"; \
-	  echo "NVTX tool safety tests passed"
+	  $(BIN_DIR)/nvtx_builder -o "$tmp/export.nvtx" -e BOOT0001 -s INFO -c NBLD -S boot -t init_start -m 'XML & <message> "quoted"'; \
+	  $(BIN_DIR)/nvtxdump "$tmp/export.nvtx" > "$tmp/export.xml"; \
+	  grep -Fq '<Events>' "$tmp/export.xml"; \
+	  grep -Fq '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">' "$tmp/export.xml"; \
+	  grep -Fq '<EventID>1</EventID>' "$tmp/export.xml"; \
+	  grep -Fq '<Data Name="Message">XML &amp; &lt;message&gt; &quot;quoted&quot;</Data>' "$tmp/export.xml"; \
+	  grep -Fq '</Events>' "$tmp/export.xml"; \
+	  ! grep -Fq '<NVTXLog>' "$tmp/export.xml"; \
+	  echo "NVTX tool and Windows Event XML export tests passed"
 
 list:
 	@printf '%s\n' 'NVTX source:' src/nvtx.c 'Headers:' include/nvtx.h include/nvtx_format.h 'Tools:' $(TOOLS) 'Tests:' tests/test_nvtx.c
