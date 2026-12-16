@@ -1,0 +1,191 @@
+/*
+ * nvtx_service.h - Nebulon Event Logging Service API.
+ *
+ * Policy/control plane above the NVTX native storage engine. NVTX remains
+ * its own format; provider/channel metadata is supplied by registered
+ * manifests and resolved at runtime.
+ */
+#ifndef NVTX_SERVICE_H
+#define NVTX_SERVICE_H
+
+#include "nvtx.h"
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+#error "NVTX service is a C17 interface"
+#endif
+
+#define NVTX_SERVICE_MAX_PROVIDERS 32u
+#define NVTX_SERVICE_MAX_CHANNELS  16u
+#define NVTX_SERVICE_MAX_EVENTS    256u
+#define NVTX_SERVICE_MAX_QUEUE     64u
+#define NVTX_SERVICE_MAX_SINKS     16u
+#define NVTX_SERVICE_NAME_MAX      63u
+#define NVTX_SERVICE_GUID_LENGTH   36u
+#define NVTX_SERVICE_TEMPLATE_MAX  127u
+
+#define NVTX_EVENT_AUDIT            0x0001u
+#define NVTX_EVENT_SENSITIVE        0x0002u
+#define NVTX_EVENT_NO_FORWARD       0x0004u
+#define NVTX_EVENT_CRITICAL         0x0008u
+#define NVTX_EVENT_NO_RATE_LIMIT    0x0010u
+
+#define NVTX_CHANNEL_ENABLED        0x0001u
+#define NVTX_CHANNEL_AUDIT          0x0002u
+#define NVTX_CHANNEL_PROTECTED      0x0004u
+#define NVTX_CHANNEL_NO_REMOTE      0x0008u
+
+enum nvtx_service_action {
+    NVTX_ACTION_WRITE = 1,
+    NVTX_ACTION_READ,
+    NVTX_ACTION_CLEAR,
+    NVTX_ACTION_CONFIGURE,
+    NVTX_ACTION_EXPORT,
+    NVTX_ACTION_FORWARD,
+    NVTX_ACTION_SUBSCRIBE
+};
+
+enum nvtx_service_status {
+    NVTX_SERVICE_SUCCESS = 0,
+    NVTX_SERVICE_INVALID = 100,
+    NVTX_SERVICE_DENIED,
+    NVTX_SERVICE_NOT_FOUND,
+    NVTX_SERVICE_FULL,
+    NVTX_SERVICE_DISABLED,
+    NVTX_SERVICE_RATE_LIMITED,
+    NVTX_SERVICE_STORAGE_ERROR,
+    NVTX_SERVICE_POLICY_ERROR
+};
+
+typedef struct nvtx_service NVTX_SERVICE;
+
+typedef int (*nvtx_service_authorize_fn)(
+    void *context, uint64_t principal, enum nvtx_service_action action,
+    const char *channel_name);
+typedef void (*nvtx_service_lock_fn)(void *context);
+typedef int (*nvtx_service_redact_fn)(
+    void *context, uint64_t principal, const char *provider_guid,
+    const char *event_code, const char *message);
+typedef int (*nvtx_service_forward_fn)(
+    void *context, const char *channel_name,
+    const char *provider_guid, uint16_t event_id, uint8_t level,
+    uint64_t keywords, const struct nvtx_record_resolved *record);
+typedef void (*nvtx_service_subscriber_fn)(
+    void *context, const char *channel_name,
+    const char *provider_guid, uint16_t event_id, uint8_t level,
+    uint64_t keywords, const struct nvtx_record_resolved *record);
+
+typedef struct nvtx_service_config {
+    void *context;
+    nvtx_service_authorize_fn authorize;
+    nvtx_service_redact_fn redact;
+    nvtx_service_lock_fn lock;
+    nvtx_service_lock_fn unlock;
+    uint32_t queue_capacity;       /* 1..NVTX_SERVICE_MAX_QUEUE */
+    uint32_t default_rate_per_minute;
+} nvtx_service_config;
+
+typedef struct nvtx_provider_manifest {
+    const char *guid;              /* stable RFC 4122 textual GUID */
+    const char *name;
+    uint32_t flags;
+} nvtx_provider_manifest;
+
+typedef struct nvtx_channel_config {
+    const char *name;              /* e.g. System, Security, Application, Boot */
+    NVTX_LOGGER *logger;           /* already opened authenticated logger */
+    const char *archive_directory;
+    uint32_t max_archives;
+    uint32_t max_file_size;
+    uint32_t max_records;
+    uint32_t max_age_seconds;
+    uint32_t severity_mask;        /* bit NVTX_SEVERITY_* */
+    uint32_t flags;
+} nvtx_channel_config;
+
+typedef struct nvtx_event_manifest {
+    const char *provider_guid;
+    const char *channel_name;
+    const char *event_code;        /* stable 8-character NVTX code */
+    uint16_t event_id;             /* provider-local stable event ID */
+    uint8_t level;                 /* Windows-compatible 0..5 mapping */
+    uint8_t task;
+    uint8_t opcode;
+    uint8_t reserved;
+    uint64_t keywords;
+    uint32_t error_code;
+    uint32_t flags;
+    uint32_t rate_per_minute;      /* 0 uses service default; critical can opt out */
+    const char *task_name;
+    const char *message_template;
+} nvtx_event_manifest;
+
+typedef struct nvtx_service_event {
+    uint64_t principal;
+    const char *event_code;
+    const char *message;
+    uint32_t pid;
+    uint16_t cpu_id;
+    uint8_t failure;
+    uint8_t reserved;
+} nvtx_service_event;
+
+typedef struct nvtx_service_stats {
+    uint64_t accepted;
+    uint64_t persisted;
+    uint64_t denied;
+    uint64_t rate_limited;
+    uint64_t queue_dropped;
+    uint64_t storage_failures;
+    uint64_t forwarded;
+    uint64_t forwarding_failures;
+    uint32_t queued;
+    uint32_t providers;
+    uint32_t channels;
+    uint32_t events;
+} nvtx_service_stats;
+
+enum nvtx_service_status nvtx_service_create(
+    NVTX_SERVICE **out_service, const nvtx_service_config *config);
+void nvtx_service_destroy(NVTX_SERVICE *service);
+
+enum nvtx_service_status nvtx_service_register_provider(
+    NVTX_SERVICE *service, const nvtx_provider_manifest *manifest);
+enum nvtx_service_status nvtx_service_register_channel(
+    NVTX_SERVICE *service, const nvtx_channel_config *config);
+enum nvtx_service_status nvtx_service_register_event(
+    NVTX_SERVICE *service, const nvtx_event_manifest *manifest);
+
+enum nvtx_service_status nvtx_service_emit(
+    NVTX_SERVICE *service, const nvtx_service_event *event);
+enum nvtx_service_status nvtx_service_drain(
+    NVTX_SERVICE *service, uint32_t max_events, uint32_t *out_persisted);
+
+enum nvtx_service_status nvtx_service_query(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    const nvtx_query_filter_t *filter, struct nvtx_record_resolved *results,
+    uint32_t capacity, uint32_t *out_count);
+enum nvtx_service_status nvtx_service_clear(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name);
+enum nvtx_service_status nvtx_service_set_channel_enabled(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    int enabled);
+
+enum nvtx_service_status nvtx_service_subscribe(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    nvtx_service_subscriber_fn callback, void *context,
+    uint32_t *out_subscription);
+enum nvtx_service_status nvtx_service_unsubscribe(
+    NVTX_SERVICE *service, uint64_t principal, uint32_t subscription);
+
+enum nvtx_service_status nvtx_service_forward_pending(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    uint32_t after_sequence, uint32_t max_records,
+    nvtx_service_forward_fn callback, void *context,
+    uint32_t *out_last_sequence, uint32_t *out_forwarded);
+
+enum nvtx_service_status nvtx_service_get_stats(
+    NVTX_SERVICE *service, nvtx_service_stats *out_stats);
+
+#endif
