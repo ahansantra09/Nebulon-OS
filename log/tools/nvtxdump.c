@@ -683,8 +683,7 @@ static int dump_file(const char *path, int verbose, int raw, int json, int xml,
     }
 
     if (xml) {
-        printf("    </Events>\n");
-        printf("  </Boot>\n");
+        /* Windows Event XML elements are emitted directly under <Events>. */
     } else {
         /* Print only a validated, identity-matched footer. */
         struct nvtx_file_footer footer;
@@ -882,12 +881,12 @@ int main(int argc, char **argv)
             printf("\nTotal records across all boots: %d\n", total_records);
     } else {
         if (xml) {
-            printf("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<NVTXLog>\n");
+            printf("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Events>\n");
             dump_file(input_path, verbose, raw, json, xml,
                       filter_severity, filter_event,
                       start_time, end_time, 1, input_path,
                       have_integrity_key ? integrity_key : NULL);
-            printf("</NVTXLog>\n");
+            printf("</Events>\n");
         } else {
             dump_file(input_path, verbose, raw, json, xml,
                       filter_severity, filter_event,
