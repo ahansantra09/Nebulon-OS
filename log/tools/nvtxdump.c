@@ -195,10 +195,25 @@ static void xml_print_escaped(const char *text)
 static unsigned int xml_event_id(const char event_code[8])
 {
     unsigned int value = 0;
+    unsigned int base = 10;
     for (size_t i = 4; i < 8; ++i) {
-        if (event_code[i] < '0' || event_code[i] > '9')
+        if ((event_code[i] >= 'A' && event_code[i] <= 'F') ||
+            (event_code[i] >= 'a' && event_code[i] <= 'f')) {
+            base = 16;
+            break;
+        }
+    }
+    for (size_t i = 4; i < 8; ++i) {
+        unsigned int digit;
+        if (event_code[i] >= '0' && event_code[i] <= '9')
+            digit = (unsigned int)(event_code[i] - '0');
+        else if (event_code[i] >= 'A' && event_code[i] <= 'F')
+            digit = (unsigned int)(event_code[i] - 'A') + 10u;
+        else if (event_code[i] >= 'a' && event_code[i] <= 'f')
+            digit = (unsigned int)(event_code[i] - 'a') + 10u;
+        else
             return 0;
-        value = value * 10u + (unsigned int)(event_code[i] - '0');
+        value = value * base + digit;
     }
     return value;
 }
@@ -256,8 +271,7 @@ static void print_record_xml(const struct nvtx_file_header *header,
     printf("      <TimeCreated SystemTime=\"%sZ\" />\n", timestamp);
     printf("      <EventRecordID>%u</EventRecordID>\n", rec->sequence);
     printf("      <Correlation ActivityID=\"{%s}\" />\n", boot_uuid);
-    printf("      <Execution ProcessID=\"%u\" ThreadID=\"%u\" />\n",
-           rec->pid, (unsigned int)rec->cpu_id);
+    printf("      <Execution ProcessID=\"%u\" />\n", rec->pid);
     printf("      <Channel>Nebulon/Boot</Channel>\n");
     printf("      <Computer>Nebulon-%s</Computer>\n", machine_uuid);
     printf("      <Security />\n");
