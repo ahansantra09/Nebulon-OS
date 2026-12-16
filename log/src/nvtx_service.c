@@ -200,6 +200,35 @@ static void refresh_stats_locked(NVTX_SERVICE *s)
         s->stats.events += s->events[i].used ? 1u : 0u;
 }
 
+static void service_audit(NVTX_SERVICE *s, const char *event_code,
+                         const char *message, uint32_t pid)
+{
+    struct service_event_definition definition;
+    struct service_channel channel;
+    int found = 0;
+    if (!s || !event_code || !message)
+        return;
+    service_lock(s);
+    struct service_event_definition *e = find_event(s, event_code);
+    if (e) {
+        struct service_channel *ch = find_channel(s, e->channel_name);
+        if (ch) {
+            definition = *e;
+            channel = *ch;
+            found = 1;
+        }
+    }
+    service_unlock(s);
+    if (!found || !(channel.flags & NVTX_CHANNEL_ENABLED))
+        return;
+    (void)nvtx_write_event(channel.logger, definition.event_code,
+        definition.level == 1 || definition.level == 2 ?
+            NVTX_SEVERITY_CRITICAL :
+            definition.level == 3 ? NVTX_SEVERITY_WARN : NVTX_SEVERITY_INFO,
+        0, definition.error_code, definition.component, definition.source,
+        definition.task_name, pid, 0, NULL, message);
+}
+
 static void queue_remove_front(NVTX_SERVICE *s)
 {
     if (s->queue_count > 1)
@@ -425,6 +454,7 @@ enum nvtx_service_status nvtx_service_emit(
         service_lock(s);
         ++s->stats.denied;
         service_unlock(s);
+        service_audit(s, "EVLG0001", "Event write denied by channel access policy", event->pid);
         return NVTX_SERVICE_DENIED;
     }
 
@@ -460,6 +490,7 @@ enum nvtx_service_status nvtx_service_emit(
             if (e->rate_count >= limit) {
                 ++s->stats.rate_limited;
                 service_unlock(s);
+                service_audit(s, "EVLG0006", "Event producer exceeded its rate limit", event->pid);
                 return NVTX_SERVICE_RATE_LIMITED;
             }
             ++e->rate_count;
@@ -493,10 +524,12 @@ enum nvtx_service_status nvtx_service_emit(
     item.pid = event->pid;
     item.cpu_id = event->cpu_id;
     item.failure = event->failure;
-    if (redact)
+    if (redact) {
         (void)copy_string(item.message, sizeof(item.message), "[REDACTED]");
-    else
+        service_audit(s, "EVLG0008", "Sensitive event message redacted by privacy policy", event->pid);
+    } else {
         (void)copy_string(item.message, sizeof(item.message), event->message);
+    }
 
     service_lock(s);
     ch = find_channel(s, definition.channel_name);
@@ -507,6 +540,7 @@ enum nvtx_service_status nvtx_service_emit(
     if (s->queue_count >= s->queue_capacity) {
         ++s->stats.queue_dropped;
         service_unlock(s);
+        service_audit(s, "EVLG0002", "Bounded event queue is full; event rejected", event->pid);
         return NVTX_SERVICE_FULL;
     }
     s->queue[s->queue_count++] = item;
@@ -612,6 +646,7 @@ enum nvtx_service_status nvtx_service_drain(
                 s->draining = 0;
                 refresh_stats_locked(s);
                 service_unlock(s);
+                service_audit(s, "EVLG0007", "Event log archive rotation failed", item.pid);
                 if (out_persisted)
                     *out_persisted = persisted + 1u;
                 return NVTX_SERVICE_STORAGE_ERROR;
@@ -704,8 +739,10 @@ enum nvtx_service_status nvtx_service_clear(
     }
     logger = ch->logger;
     service_unlock(s);
-    return nvtx_reset(logger) == NVTX_STATUS_SUCCESS ?
-        NVTX_SERVICE_SUCCESS : NVTX_SERVICE_STORAGE_ERROR;
+    if (nvtx_reset(logger) != NVTX_STATUS_SUCCESS)
+        return NVTX_SERVICE_STORAGE_ERROR;
+    service_audit(s, "EVLG0003", "Operator cleared an event channel", 0);
+    return NVTX_SERVICE_SUCCESS;
 }
 
 enum nvtx_service_status nvtx_service_set_channel_enabled(
@@ -726,6 +763,9 @@ enum nvtx_service_status nvtx_service_set_channel_enabled(
     else
         ch->flags &= ~NVTX_CHANNEL_ENABLED;
     service_unlock(s);
+    service_audit(s, "EVLG0005", enabled ?
+        "Event channel enabled by administrator" :
+        "Event channel disabled by administrator", 0);
     return NVTX_SERVICE_SUCCESS;
 }
 
