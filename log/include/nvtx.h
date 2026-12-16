@@ -324,6 +324,9 @@ typedef struct nvtx_query_filter {
     uint64_t    start_time;        /* 0 = no lower bound */
     uint64_t    end_time;          /* 0 = no upper bound */
     uint32_t    max_results;       /* 0 = unlimited */
+    uint32_t    after_sequence;    /* exclusive lower sequence bound; 0 = none */
+    uint32_t    before_sequence;   /* exclusive upper sequence bound; 0 = none */
+    uint8_t     failures_only;     /* nonzero returns only failure records */
 } nvtx_query_filter_t;
 
 enum nvtx_status nvtx_query_events(
