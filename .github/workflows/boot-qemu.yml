@@ -745,22 +745,19 @@ jobs:
           trap cleanup_qemu EXIT
           SWTPM_PID=""
           start_qemu_swtpm() {
-            rm -f "$RUNNER_TEMP/swtpm.sock" "$RUNNER_TEMP/swtpm.sock.ctrl"
-            # QEMU attaches to the control socket and asks swtpm to create
-            # its private command channel with CMD_SET_DATAFD. Host TPM2 tools
-            # use the conventional command socket plus its .ctrl companion.
+            # QEMU's emulator backend connects to swtpm's Unix control
+            # socket directly. This is the upstream QEMU/swtpm arrangement;
+            # do not create a separate --server command socket in this mode.
+            rm -f "$RUNNER_TEMP/swtpm.sock"
             swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
-              --server type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
-              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
+              --ctrl type=unixio,path="$RUNNER_TEMP/swtpm.sock" \
               --tpm2 --log file="$RUNNER_TEMP/swtpm.log",level=20 &
             SWTPM_PID=$!
             for attempt in {1..40}; do
-              [[ -S "$RUNNER_TEMP/swtpm.sock" && -S "$RUNNER_TEMP/swtpm.sock.ctrl" ]] && break
+              [[ -S "$RUNNER_TEMP/swtpm.sock" ]] && break
               sleep 0.25
             done
             test -S "$RUNNER_TEMP/swtpm.sock"
-            test -S "$RUNNER_TEMP/swtpm.sock.ctrl"
-
           }
           start_host_swtpm() {
             rm -f "$RUNNER_TEMP/swtpm-host.sock" "$RUNNER_TEMP/swtpm-host.sock.ctrl"
@@ -817,7 +814,7 @@ jobs:
               -device ich9-ahci,id=ahci \
               -device ide-hd,drive=systemdisk,bus=ahci.0,bootindex=1 \
               -boot order=c \
-              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock.ctrl" \
+              -chardev socket,id=chrtpm,path="$RUNNER_TEMP/swtpm.sock" \
               -tpmdev emulator,id=tpm0,chardev=chrtpm \
               -device tpm-tis,tpmdev=tpm0 \
               -display none \
@@ -937,8 +934,8 @@ jobs:
           # this matching Shutdown(STATE); an abrupt stop loses PCR state.
           TPM2TOOLS_TCTI="swtpm:path=$RUNNER_TEMP/swtpm.sock" \
             timeout 15s tpm2_shutdown
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" -v
-          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock.ctrl" --stop
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" -v
+          swtpm_ioctl --unix "$RUNNER_TEMP/swtpm.sock" --stop
           stop_swtpm_process
 
           start_host_swtpm
@@ -1298,9 +1295,10 @@ jobs:
 
           # Reuse the provisioned TPM NV key and Secure Boot variables.
           rm -f "$SWTPM_SOCKET" "$SWTPM_SOCKET.ctrl" "$QMP_SOCKET"
+          # QEMU's TPM emulator talks directly to this swtpm control socket.
           swtpm socket --tpmstate dir="$RUNNER_TEMP/swtpm-state" \
             --ctrl type=unixio,path="$SWTPM_SOCKET" --tpm2 \
-            --log file="$RUNNER_TEMP/swtpm-recovery.log" &
+            --log file="$RUNNER_TEMP/swtpm-recovery.log",level=20 &
           SWTPM_PID=$!
           for _ in $(seq 1 50); do
             [[ -S "$SWTPM_SOCKET" ]] && break
