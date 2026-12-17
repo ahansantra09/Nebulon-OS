@@ -162,9 +162,13 @@ jobs:
           # Let OVMF complete its measured firmware path. Save swtpm's
           # volatile PCR state before QEMU sends CMD_SHUTDOWN and closes it.
           sleep 20
-          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -v
-          make -C vm stop
+          # Release QEMU's control-channel connection without sending
+          # CMD_SHUTDOWN; the TPM remains live for the host state-save command.
+          NEB_QEMU_FORCE_STOP=1 make -C vm stop
           wait "$VM_JOB" || true
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -v
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -s
+          make -C vm tpm-stop
           test ! -s vm/runtime/qemu.pid || {
             cat qemu-provision.log
             echo "QEMU did not release its PID file"; exit 1;
