@@ -6,9 +6,9 @@ Date: 2026-09-01
 
 ## 1. Overview
 
-NVTX is the full OS event logger for Nebulon OS, providing an EVTX-inspired chunked binary format with variable-length records. It implements committed-chunk recovery and is fully implementable in C17 with POSIX/bare-metal APIs. Performance claims require separate benchmarks.
+NVTX is the full OS event logger for Nebulon OS, providing an NVTX-native chunked binary format inspired by event-log design patterns with variable-length records. It implements committed-chunk recovery and is fully implementable in C17 with POSIX/bare-metal APIs. Performance claims require separate benchmarks.
 
-**Design Principles:**
+**Format boundary:** NVTX is not a Microsoft EVTX file and is not binary-compatible with it. Similar chunk sizing or conceptual fields do not imply compatibility. Windows Event XML is a separate export representation.\n\n**Design Principles:**
 1. `.nvtx` files contain self-describing event records in chunked layout.
 2. v5 authenticated logs use HMAC-SHA-256 for the file header and each chunk; every chunk MAC includes the previous committed chunk MAC.
 2. Each chunk has its own CRC32 and dirty flag for granular recovery.
