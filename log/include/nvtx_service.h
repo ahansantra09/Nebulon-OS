@@ -100,6 +100,10 @@ typedef int (*nvtx_service_queue_load_fn)(
     void *context, void *buffer, size_t capacity, size_t *out_size);
 typedef int (*nvtx_service_queue_save_fn)(
     void *context, const void *buffer, size_t size);
+typedef int (*nvtx_service_catalog_load_fn)(
+    void *context, void *buffer, size_t capacity, size_t *out_size);
+typedef int (*nvtx_service_catalog_save_fn)(
+    void *context, const void *buffer, size_t size);
 
 typedef struct nvtx_service_config {
     void *context;
@@ -114,6 +118,9 @@ typedef struct nvtx_service_config {
     nvtx_service_queue_load_fn queue_load; /* both callbacks or neither */
     nvtx_service_queue_save_fn queue_save; /* atomic durable snapshot */
     uint8_t require_durable_queue;
+    nvtx_service_catalog_load_fn catalog_load; /* both callbacks or neither */
+    nvtx_service_catalog_save_fn catalog_save; /* atomic authenticated snapshot */
+    uint8_t require_durable_catalog;
 } nvtx_service_config;
 
 typedef struct nvtx_provider_manifest {
