@@ -996,6 +996,7 @@ enum nvtx_service_status nvtx_service_query_ex(
          filter->use_cpu_id > 1)))
         return NVTX_SERVICE_INVALID;
     *out_count = 0;
+    memset(results, 0, (size_t)capacity * sizeof(results[0]));
     if (!authorized(s, principal, NVTX_ACTION_READ, channel_name)) {
         service_lock(s);
         ++s->stats.denied;
