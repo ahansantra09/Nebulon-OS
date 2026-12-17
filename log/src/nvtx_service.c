@@ -1058,6 +1058,64 @@ enum nvtx_service_status nvtx_service_clear(
     return NVTX_SERVICE_SUCCESS;
 }
 
+enum nvtx_service_status nvtx_service_update_channel(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
+    const nvtx_channel_update *update)
+{
+    char archive_directory[SERVICE_PATH_BYTES];
+    if (!s || !channel_name || !update ||
+        !update->severity_mask || (update->severity_mask & ~0x7u) != 0 ||
+        (update->flags & ~(NVTX_CHANNEL_ENABLED | NVTX_CHANNEL_AUDIT |
+          NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_NO_REMOTE)) != 0 ||
+        (update->archive_directory &&
+         strlen(update->archive_directory) >= sizeof(archive_directory)))
+        return NVTX_SERVICE_INVALID;
+    archive_directory[0] = '\0';
+    if (update->archive_directory &&
+        copy_string(archive_directory, sizeof(archive_directory),
+                    update->archive_directory) != 0)
+        return NVTX_SERVICE_INVALID;
+    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, channel_name)) {
+        service_count_denied(s);
+        return NVTX_SERVICE_DENIED;
+    }
+    service_lock(s);
+    struct service_channel *ch = find_channel(s, channel_name);
+    if (!ch) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    if (((ch->flags & NVTX_CHANNEL_PROTECTED) &&
+         !(update->flags & NVTX_CHANNEL_PROTECTED)) ||
+        ((ch->flags & NVTX_CHANNEL_AUDIT) &&
+         (!(update->flags & NVTX_CHANNEL_AUDIT) ||
+          !(update->flags & NVTX_CHANNEL_ENABLED)))) {
+        ++s->stats.denied;
+        service_unlock(s);
+        service_audit(s, "EVLG0001",
+            "Attempt to weaken protected or audit channel policy denied", 0);
+        return NVTX_SERVICE_DENIED;
+    }
+    if (strcmp(ch->name, "Security") == 0) {
+        update->flags; /* Security policy is enforced below, not caller-controlled. */
+        ch->flags = update->flags | NVTX_CHANNEL_AUDIT |
+                    NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_ENABLED;
+        ch->severity_mask = 0x7u;
+    } else {
+        ch->flags = update->flags;
+        ch->severity_mask = update->severity_mask;
+    }
+    (void)copy_string(ch->archive_directory, sizeof(ch->archive_directory),
+                      archive_directory);
+    ch->max_archives = update->max_archives;
+    ch->rotation.max_file_size = update->max_file_size;
+    ch->rotation.max_records = update->max_records;
+    ch->rotation.max_age_seconds = update->max_age_seconds;
+    service_unlock(s);
+    service_audit(s, "EVLG0005", "Event channel policy and retention updated", 0);
+    return NVTX_SERVICE_SUCCESS;
+}
+
 enum nvtx_service_status nvtx_service_set_channel_enabled(
     NVTX_SERVICE *s, uint64_t principal, const char *channel_name, int enabled)
 {
