@@ -20,6 +20,9 @@
 #define SERVICE_QUEUE_IMAGE_MAGIC UINT32_C(0x4E565157)
 #define SERVICE_QUEUE_IMAGE_VERSION 1u
 
+static int valid_event_code(const char *code);
+static int valid_guid(const char *guid);
+
 
 struct service_provider {
     char guid[37];
@@ -159,6 +162,7 @@ static int service_queue_load(NVTX_SERVICE *s)
         const struct service_queue_item *item = &image.items[i];
         if (item->ticket == 0 ||
             !memchr(item->provider_guid, '\0', sizeof(item->provider_guid)) ||
+            !valid_guid(item->provider_guid) ||
             !memchr(item->channel_name, '\0', sizeof(item->channel_name)) ||
             !memchr(item->event_code, '\0', sizeof(item->event_code)) ||
             !valid_event_code(item->event_code) ||
@@ -885,8 +889,8 @@ enum nvtx_service_status nvtx_service_emit(
                (size_t)queue_backup_count * sizeof(queue_backup[0]));
         s->queue_count = queue_backup_count;
         --s->stats.accepted;
-        if (queue_evicted)
-            ++s->stats.queue_dropped;
+        if (queue_evicted && s->stats.queue_dropped)
+            --s->stats.queue_dropped;
         refresh_stats_locked(s);
         service_unlock(s);
         memset(queue_backup, 0, sizeof(queue_backup));
