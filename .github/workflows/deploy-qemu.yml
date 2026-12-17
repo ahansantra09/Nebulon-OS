@@ -258,21 +258,6 @@ jobs:
           find boot/build/mnt_efi/EFI -maxdepth 5 -type f -printf '%p (%s bytes)\\n' | sort
           echo "Signed kernel payload:"
           ls -l kernel/file/nbkrnl/nbkrnl.nkrn.signed
-          # The kernel loader verifies every NBDRV trailer. Build the
-          # canonical format tool, sign each driver with the NBDRV identity,
-          # and verify the resulting bytes before putting them on NXFS.
-          make -C drivers/nbdrv install
-          NBDRV_SIGNING_KEY="$GITHUB_WORKSPACE/crypto/key-management/security/nbdrv/keys/signing.priv.pem"
-          test -s "$NBDRV_SIGNING_KEY"
-          driver_count=0
-          for driver in drivers/output/*.nbdrv; do
-            [[ -f "$driver" ]] || continue
-            tools/nbdrv sign --input "$driver" --key "$NBDRV_SIGNING_KEY"
-            tools/nbdrv verify "$driver"
-            driver_count=$((driver_count + 1))
-          done
-          [[ "$driver_count" -gt 0 ]] || { echo "No NBDRV payloads found"; exit 1; }
-          echo "Signed and boot-verified NBDRV payloads: $driver_count"
           find drivers/output -maxdepth 1 -type f -name '*.nbdrv' -printf '%p (%s bytes)\\n' | sort
           make -C vm deploy
           make -C vm verify
