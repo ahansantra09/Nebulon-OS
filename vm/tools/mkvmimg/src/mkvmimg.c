@@ -68,8 +68,8 @@ mkvmimg_cmd_verify(const char *path)
         return 1;
     }
     printf("verify OK: %s\n", path);
-    printf("  25 GiB-class GPT image, 2 partitions "
-           "(EFI 1 GiB FAT32, SYSTEM 24 GiB unformatted)\n");
+    printf("  10 GiB-class GPT image, 2 partitions "
+           "(EFI 1 GiB FAT32, SYSTEM 9 GiB unformatted)\n");
     return 0;
 }
 
