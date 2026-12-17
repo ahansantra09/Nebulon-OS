@@ -26,7 +26,7 @@ mean implementing Windows ETW, which is a separate tracing/session subsystem.
 | Event levels | Windows-compatible 0..5 metadata in event manifests | Preserve exact level in the durable record/catalog after reboot; current native record severity remains the three NVTX categories |
 | Tasks, opcodes, keywords | Manifest metadata and query filters | Durable catalog association, standard keyword taxonomy and message rendering |
 | Event filtering | Time/sequence/severity/component/event/failure and service provider/ID/level/keyword/PID/error/CPU filters | Query language/parser, stable pagination, bookmark tokens and correct post-filter result limits |
-| Bookmarks | Sequence-based resume positions | Opaque validated bookmark format bound to log UUID and channel; durable bookmark persistence |
+| Bookmarks | Versioned bookmark bound to channel name, immutable log UUID and sequence; every resume query re-authorizes the caller | Optional caller-side durable bookmark storage and authenticated bookmark sealing if bookmarks are ever accepted across trust boundaries |
 | Subscriptions | Authorized in-process subscribers | Async worker, bounded subscriber queues, overflow policy, replay/seek, delivery acknowledgements and callback quiescence |
 | Reliable ingestion | Bounded priority queue; critical/audit synchronous drain | Persistent WAL/spool, crash replay, exactly-once/at-least-once semantics, durable acknowledgements and full-disk policy |
 | Crash recovery | NVTX dirty-state recovery, committed records, CRC and chained HMAC | Power-cut testing on real storage, recovery journal for service queue and archive/catalog transactions |
@@ -42,7 +42,7 @@ mean implementing Windows ETW, which is a separate tracing/session subsystem.
 
 ## Implemented typed message insertion
 
-The service now supports nvtx_service_emit_values. A provider can define a
+The service now supports nvtx_service_emit_values and log-bound query bookmarks. A provider can define a
 message template with %1 through %16, and a producer supplies typed values.
 The formatter accepts strings, signed and unsigned decimal integers,
 hexadecimal integers and booleans. %% produces a literal percent sign.
@@ -57,7 +57,7 @@ identity, rate-limit, redaction and ingestion path.
    API reports durable acceptance.
 2. Persistent provider/event/channel catalog with schema generations and
    transactional NCONFIG updates.
-3. Opaque bookmarks and correct query pagination over filtered results.
+3. Correct query pagination over filtered results; bookmark identity binding is implemented, while durable bookmark storage remains the caller's responsibility.
 4. A real subscription worker with bounded per-subscriber queues and explicit
    delivery semantics.
 5. Built-in mutually authenticated forwarding with encryption, receiver
