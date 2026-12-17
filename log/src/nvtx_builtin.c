@@ -1,7 +1,6 @@
 /* Generated from log/event-codes.csv; do not hand-edit the event table. */
 #include "nvtx_builtin.h"
 #include <string.h>
-#include <string.h>
 
 static const nvtx_provider_manifest builtin_providers[] = {
     { "1f6d7e10-4a12-4b20-8f01-000000000001", "Nebulon Boot Loader", 0 },
