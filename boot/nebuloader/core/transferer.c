@@ -305,12 +305,13 @@ efi_main(
     EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *FileSystem = NULL;
     EFI_FILE_PROTOCOL *Root = NULL;
 
-    /* GNU-EFI requires InitializeLib before using BS, RT, or its
-     * protocol helpers. The transferer uses those globals immediately
-     * after its first diagnostic marker. */
-    InitializeLib(ImageHandle, SystemTable);
-
+    /* Serial I/O is direct port access, so it can mark entry before
+     * GNU-EFI globals are initialized. This separates a firmware handoff
+     * failure from a later library/protocol initialization failure. */
     neb_serial_init();
+    neb_serial_puts("[NBLD] Transferer entry\n");
+
+    InitializeLib(ImageHandle, SystemTable);
     neb_serial_puts("[NBLD] Transferer started\n");
 
     Status = uefi_call_wrapper(
