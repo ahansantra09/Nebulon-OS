@@ -77,6 +77,7 @@ static const nvtx_event_manifest builtin_events[] = {
     { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0007", "NLOG", "eventlog", 7, 1, 0, 0, 0, UINT64_C(1) | UINT64_C(2), 106, NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL, 0, "archive_failure", "Event archive rotation failed" },
     { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0008", "NLOG", "eventlog", 8, 4, 0, 0, 0, UINT64_C(1), 107, NVTX_EVENT_AUDIT | 0, 0, "message_redacte", "Sensitive event data redacted" },
     { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0009", "NLOG", "eventlog", 9, 4, 0, 0, 0, UINT64_C(1), 108, NVTX_EVENT_AUDIT | 0, 0, "provider_regist", "Event provider registered" },
+    { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0010", "NLOG", "eventlog", 10, 3, 0, 0, 0, UINT64_C(1), 109, NVTX_EVENT_AUDIT, 0, "export_failure", "Event export failed" },
 };
 
 enum nvtx_service_status nvtx_service_register_builtin_catalog(NVTX_SERVICE *service, uint64_t principal)
