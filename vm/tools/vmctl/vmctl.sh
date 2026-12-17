@@ -46,12 +46,12 @@ start_tpm(){
   # command socket with CMD_SET_DATAFD. Do not create a --server socket here.
   swtpm socket --tpmstate "dir=$STATE" --ctrl "type=unixio,path=$SOCK.ctrl" --tpm2 &
  else
-  # Host TPM tools use the command socket. After a QEMU measurement pass,
-  # startup-state restores its volatile PCRs; normal provisioning restarts
-  # use startup-clear so the next firmware pass starts with reset PCRs.
+  # Host TPM tools use the command socket. In state-restore mode leave
+  # TPM_Init and TPM2_Startup(STATE) to the caller so the saved volatile
+  # state is loaded before the TPM is started. Normal mode starts clear.
   local startup_type="${NEB_TPM_STARTUP:-clear}"
   if [[ "$startup_type" == "state" ]]; then
-   swtpm socket --tpmstate "dir=$STATE" --server "type=unixio,path=$SOCK" --ctrl "type=unixio,path=$SOCK.ctrl" --tpm2 --flags not-need-init,startup-state &
+   swtpm socket --tpmstate "dir=$STATE" --server "type=unixio,path=$SOCK" --ctrl "type=unixio,path=$SOCK.ctrl" --tpm2 &
   elif [[ "$startup_type" == "clear" ]]; then
    swtpm socket --tpmstate "dir=$STATE" --server "type=unixio,path=$SOCK" --ctrl "type=unixio,path=$SOCK.ctrl" --tpm2 --flags not-need-init,startup-clear &
   else
