@@ -8,7 +8,7 @@ NXFS := $(ROOT)/filesystems/nxfs/build/bin/nxfs_tool
 MKVMIMG := $(BIN)/mkvmimg
 VMFS := $(BIN)/vmfs
 VMCTL := $(ROOT)/vm/tools/vmctl/vmctl.sh
-EFI_MOUNT := $(BUILD)/mnt-efi
+EFI_LBA := 2048
 SYS_LBA := 2099200
 SYS_SECTORS := 50331648
 SYS_BYTES := 25769803776
@@ -66,27 +66,22 @@ format-system: tools
 	sync; rm -f "$(STAGE)"
 	"$(MKVMIMG)" verify "$(IMAGE)"
 
-# deploy requires the boot build staging tree and signed OS payloads.
+# Deploy EFI with mtools directly to the FAT32 partition. This avoids
+# FUSE mount lifecycle/metadata behavior in unattended GitHub runners.
+# SYSTEM is staged separately and written only within its GPT partition.
 deploy: tools
 	@test -f "$(IMAGE)" || { echo "Run make -C vm image first"; exit 1; }
 	@"$(VMCTL)" require-stopped
 	@test -d "$(ROOT)/boot/build/mnt_efi/EFI" || { echo "Missing boot/build/mnt_efi/EFI"; exit 1; }
-	mkdir -p "$(EFI_MOUNT)" "$(BUILD)"
-	"$(VMFS)" mount "$(IMAGE)" "$(EFI_MOUNT)"
-	@set -e; \
-	src="$(ROOT)/boot/build/mnt_efi/EFI"; dst="$(EFI_MOUNT)"; \
-	trap '"$(VMFS)" umount "$(EFI_MOUNT)" >/dev/null 2>&1 || true' EXIT; \
-	find "$src" -mindepth 1 -type d -print | while IFS= read -r d; do \
-	  rel=${d#"$src"/}; mkdir -p "$dst/$rel"; \
-	done; \
-	find "$src" -type f -print | while IFS= read -r f; do \
-	  rel=${f#"$src"/}; mkdir -p "$dst/$(dirname "$rel")"; \
-	  cat "$f" > "$dst/$rel"; \
-	done; sync
+	@command -v mcopy >/dev/null || { echo "mtools (mcopy) is required"; exit 1; }
+	@command -v mdir >/dev/null || { echo "mtools (mdir) is required"; exit 1; }
+	mcopy -s -o -i "$(IMAGE)@@$$(($(EFI_LBA) * 512))" "$(ROOT)/boot/build/mnt_efi/EFI" ::/
+	mdir -i "$(IMAGE)@@$$(($(EFI_LBA) * 512))" ::/EFI/NEBULON/manifest
+	mdir -i "$(IMAGE)@@$$(($(EFI_LBA) * 512))" ::/EFI/NEBULON/Configuration
 	dd if="$(IMAGE)" of="$(STAGE)" bs=512 skip=$(SYS_LBA) count=$(SYS_SECTORS) status=none
 	"$(NXFS)" rm -f "$(STAGE)" "/Nebulon/System32/nbkrnl.nkrn" >/dev/null 2>&1 || true
 	"$(NXFS)" copy-in "$(STAGE)" "$(ROOT)/kernel/file/nbkrnl/nbkrnl.nkrn.signed" "/Nebulon/System32/nbkrnl.nkrn"
-	@set -e; found=0; for f in "$(ROOT)"/drivers/output/*.nbdrv; do [ -f "$$f" ] || continue; found=1; "$(NXFS)" rm -f "$(STAGE)" "/Nebulon/System32/drivers/$(basename "$f")" >/dev/null 2>&1 || true; "$(NXFS)" copy-in "$(STAGE)" "$f" "/Nebulon/System32/drivers/$$(basename "$$f")"; done; [ $$found -eq 1 ] || { echo "No signed NBDRV files in drivers/output"; exit 1; }
+	@set -e; found=0; for f in "$(ROOT)"/drivers/output/*.nbdrv; do [ -f "$$f" ] || continue; found=1; "$(NXFS)" rm -f "$(STAGE)" "/Nebulon/System32/drivers/$$(basename "$$f")" >/dev/null 2>&1 || true; "$(NXFS)" copy-in "$(STAGE)" "$$f" "/Nebulon/System32/drivers/$$(basename "$$f")"; done; [ $$found -eq 1 ] || { echo "No NBDRV files in drivers/output"; exit 1; }
 	dd if="$(STAGE)" of="$(IMAGE)" bs=512 seek=$(SYS_LBA) conv=notrunc,sparse status=none
 	sync; rm -f "$(STAGE)"
 	"$(MKVMIMG)" verify "$(IMAGE)"
