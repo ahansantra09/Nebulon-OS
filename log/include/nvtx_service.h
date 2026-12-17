@@ -88,7 +88,6 @@ typedef struct nvtx_service_config {
     nvtx_service_lock_fn unlock;
     nvtx_service_clock_fn now_seconds;
     nvtx_service_identity_fn resolve_identity;
-    uint64_t configuration_principal;
     uint32_t queue_capacity;       /* 1..NVTX_SERVICE_MAX_QUEUE */
     uint32_t default_rate_per_minute;
 } nvtx_service_config;
