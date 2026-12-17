@@ -79,6 +79,10 @@ jobs:
           make -C boot/nba clean libs
           make -C boot/nebuloader clean
           make -C boot/nebuloader BUILD_MODE=debug all
+          # Record the PE/COFF header so we can confirm the Stage-1 image is
+          # an x86-64 EFI application with a usable entry point and relocations.
+          file boot/nebuloader/build/BOOTX64.EFI | tee bootx64-file.log
+          objdump -p boot/nebuloader/build/BOOTX64.EFI | tee bootx64-pe.log
           STAGE2_DIR="$RUNNER_TEMP/nebuloader-prepared"
           install -d -m 0700 "$STAGE2_DIR"
           tools/nebuloader sign \
