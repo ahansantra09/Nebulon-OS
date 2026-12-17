@@ -48,7 +48,9 @@ crypto/key-management/
 Format Makefiles and boot workflow consume key assets from crypto/key-management/.
 ```
 
-Run `make -C crypto` to build shared primitives and `make -C boot/crypto` to build boot integration. Both Makefiles provide a `list` target.
+Run `make -C crypto` to build shared primitives and `make -C crypto test` to run the primitive tests. The test target includes RFC/NIST known-answer vectors plus independent AES-256 and AES-256-GCM comparisons against OpenSSL EVP (host tests only). Run `make -C boot/crypto` to build boot integration. Both Makefiles provide a `list` target.
+
+The software AES S-box uses fixed-iteration GF(2^8) arithmetic rather than secret-indexed lookup tables. This reduces cache-timing exposure, but C source-level structure alone is not a formal constant-time guarantee; optimized machine code and target hardware still require review. Sensitive round keys, CTR keystream blocks, HMAC pads, HKDF intermediates and PRKs are cleared through volatile-store zeroization helpers.
 
 ## Key custody rules
 
