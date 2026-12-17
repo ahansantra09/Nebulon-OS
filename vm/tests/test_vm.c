@@ -440,7 +440,7 @@ section_image(void)
     CHECK(rc == 0, "mkvmimg create succeeds");
     CHECK(stat(g_image, &st) == 0 &&
           (uint64_t)st.st_size == VMIMG_TOTAL_BYTES,
-          "image capacity is exactly 10,738,823,680 bytes");
+          "image capacity is exactly 10,738,483,712 bytes");
     CHECK(stat(g_image, &st) == 0 &&
           (uint64_t)st.st_blocks * 512 < 64ULL * 1024 * 1024,
           "image is sparse (< 64 MiB physically allocated)");
