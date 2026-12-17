@@ -186,6 +186,17 @@ enum nvtx_service_status nvtx_service_emit_values(
     NVTX_SERVICE *service, uint64_t principal, const char *event_code,
     uint8_t failure, const nvtx_event_value *values, uint32_t value_count);
 
+#define NVTX_SERVICE_BOOKMARK_VERSION 1u
+
+/* A bookmark is a resumable cursor bound to one immutable log UUID and
+ * channel. It is not an authorization token; every use is re-authorized. */
+typedef struct nvtx_service_bookmark {
+    uint32_t version;
+    uint32_t sequence;
+    uint8_t log_uuid[16];
+    char channel_name[NVTX_SERVICE_NAME_MAX + 1u];
+} nvtx_service_bookmark;
+
 typedef struct nvtx_service_query_filter {
     nvtx_query_filter_t storage;
     const char *provider_guid;
@@ -277,6 +288,16 @@ enum nvtx_service_status nvtx_service_emit(
 /* Kernel worker entry point; user-mode callers must use authorized flush. */
 enum nvtx_service_status nvtx_service_drain(
     NVTX_SERVICE *service, uint32_t max_events, uint32_t *out_persisted);
+
+enum nvtx_service_status nvtx_service_bookmark_create(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    uint32_t sequence, nvtx_service_bookmark *out_bookmark);
+enum nvtx_service_status nvtx_service_query_bookmark(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    const nvtx_service_bookmark *bookmark,
+    const nvtx_service_query_filter *filter,
+    struct nvtx_record_resolved *results, uint32_t capacity,
+    uint32_t *out_count);
 
 enum nvtx_service_status nvtx_service_query(
     NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
