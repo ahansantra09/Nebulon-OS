@@ -674,8 +674,16 @@ efi_main(
         plain_data, (UINTN)plain_size,
         &NebHandle
     );
+    neb_serial_puts("[NBLD] Stage-2 LoadImage returned status ");
+    neb_serial_puthex64((uint64_t)Status);
+    neb_serial_puts("\n");
+
     /* The firmware has consumed the source buffer; erase decrypted PE bytes. */
+    neb_serial_puts("[NBLD] Erasing decrypted Stage-2 staging pages\n");
     EFI_STATUS wipe_status = neb_erase_loader_plaintext(plain_address, plain_pages);
+    neb_serial_puts("[NBLD] Stage-2 staging erase returned status ");
+    neb_serial_puthex64((uint64_t)wipe_status);
+    neb_serial_puts("\n");
     plain_address = 0;
     plain_pages = 0;
     if (EFI_ERROR(wipe_status))
