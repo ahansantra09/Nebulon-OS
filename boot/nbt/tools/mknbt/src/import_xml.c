@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define XML_LIMIT (1024U * 1024U)
@@ -110,12 +111,35 @@ static int xml_bool(const char *s, int *v)
     return -1;
 }
 
+static int resolve_disk_path(const char *source, const char *disk,
+                            char *out, size_t cap)
+{
+    const char *slash;
+    size_t prefix;
+    int written;
+    if (!source || !disk || !out || !cap) return -1;
+    if (disk[0] == '/') {
+        if (strlen(disk) >= cap) return -1;
+        strcpy(out, disk);
+        return 0;
+    }
+    slash = strrchr(source, '/');
+    if (!slash) {
+        if (strlen(disk) >= cap) return -1;
+        strcpy(out, disk);
+        return 0;
+    }
+    prefix = (size_t)(slash - source) + 1;
+    written = snprintf(out, cap, "%.*s%s", (int)prefix, source, disk);
+    return written < 0 || (size_t)written >= cap ? -1 : 0;
+}
+
 static int import_entry(const char *tag, const char *end, const char *out,
-                        unsigned *count)
+                        const char *source_path, unsigned *count)
 {
     char name[VALUE_LIMIT] = "", nbm[VALUE_LIMIT] = "", priority_s[32] = "";
     char active_s[8] = "", default_s[8] = "", recovery_s[8] = "";
-    char guid[64] = "", disk[VALUE_LIMIT] = "", partition_s[32] = "";
+    char guid[64] = "", disk[VALUE_LIMIT] = "", resolved_disk[VALUE_LIMIT] = "", partition_s[32] = "";
     CLI_CONTEXT c;
     char *tail;
     long priority;
@@ -139,7 +163,8 @@ static int import_entry(const char *tag, const char *end, const char *out,
         unsigned long part;
         errno = 0; part = strtoul(partition_s, &tail, 10);
         if (errno || !tail || *tail || !part || part > UINT32_MAX || !disk[0]) return -1;
-        if (expand_guid_path(nbm, sizeof(nbm), disk, (unsigned)part) != 0) return -1;
+        if (resolve_disk_path(source_path, disk, resolved_disk, sizeof(resolved_disk)) != 0) return -1;
+        if (expand_guid_path(nbm, sizeof(nbm), resolved_disk, (unsigned)part) != 0) return -1;
     } else if (strstr(nbm, "{GUID}") || disk[0]) return -1;
     if (xml_bool(active_s, &active) || xml_bool(default_s, &def) ||
         xml_bool(recovery_s, &recovery)) return -1;
@@ -160,7 +185,7 @@ static int import_entry(const char *tag, const char *end, const char *out,
         errno = 0; part = strtoul(partition_s, &tail, 10);
         if (errno || !tail || *tail || !part || part > UINT32_MAX) return -1;
         c.partition_id = (uint32_t)part; c.has_partition_id = 1;
-        c.disk = disk;
+        c.disk = resolved_disk;
     }
     if (command_add(&c) != 0) return -1;
     (*count)++;
@@ -222,12 +247,13 @@ int command_import(CLI_CONTEXT *context)
         if (!tag_end || tag_end >= root_end || tag_end == p || tag_end[-1] != '/') {
             fprintf(stderr, "NBT XML: each entry must be an empty element (<entry ... />)\n"); goto done;
         }
-        if (import_entry(p, tag_end, tmp, &count) != 0) {
+        if (import_entry(p, tag_end, tmp, context->source, &count) != 0) {
             fprintf(stderr, "NBT XML: invalid entry near byte %zu\n", (size_t)(p - data)); goto done;
         }
         p = tag_end + 1;
     }
     if (!count) { fprintf(stderr, "NBT XML: no <entry> elements found\n"); goto done; }
+    if (chmod(tmp, 0644) != 0) { perror("NBT output permissions"); goto done; }
     if (rename(tmp, context->file) != 0) { perror("NBT output"); goto done; }
     printf("Imported %u entries from %s into %s\n", count, context->source, context->file);
     result = 0;

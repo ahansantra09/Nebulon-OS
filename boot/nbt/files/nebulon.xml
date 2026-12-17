@@ -3,7 +3,7 @@
     <entry name="Nebulon OS"
            nbm="\NEBULON\manifest\{GUID}.nbm"
            priority="1" active="true" default="true"
-           partition="2" disk="../../vm/Nebulon.img" />
+           partition="2" disk="../../../vm/Nebulon.img" />
     <entry name="Nebulon Recovery"
            nbm="\NEBULON\manifest\Recovery.nbm"
            priority="-1" active="false" recovery="true"
