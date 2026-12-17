@@ -511,7 +511,8 @@ enum nvtx_service_status nvtx_service_register_event(
 {
     if (!s || !m || !valid_guid(m->provider_guid) ||
         !m->channel_name || !valid_event_code(m->event_code) ||
-        !valid_component(m->component) || !m->source ||
+        !valid_component(m->component) ||
+        strncmp(m->event_code, m->component, 4) != 0 || !m->source ||
         strlen(m->source) > 15 || (m->task_name &&
         strlen(m->task_name) >= SERVICE_TASK_BYTES) ||
         (m->message_template &&
