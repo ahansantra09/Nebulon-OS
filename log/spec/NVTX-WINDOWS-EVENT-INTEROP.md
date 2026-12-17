@@ -15,7 +15,7 @@ This is an interchange/export representation. It is suitable for XML-aware proce
 | Provider Name | Registered built-in provider display name; unknown codes fall back to Nebulon- plus component |
 | Provider GUID | Stable Nebulon provider GUID from the built-in event catalog; omitted for unknown codes |
 | EventID | Provider-local numeric Event ID from the built-in catalog; unknown codes fall back to the suffix of the 8-character NVTX event code |
-| Version | 0 |
+| Version | Provider event schema version from the built-in manifest; 0 for unknown codes |
 | Level | Registered Windows-compatible provider level; built-ins map INFO=4, WARN=3, CRITICAL=1 |
 | Task / Opcode | Registered numeric task/opcode metadata; current built-ins use zero; original task name is retained in EventData |
 | Keywords | Registered 64-bit provider keyword mask |
