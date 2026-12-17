@@ -140,7 +140,7 @@ jobs:
           export NEB_SERIAL_STDIO=1
           unset NEB_SERIAL_FILE
           export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-provision-debugcon.log"
-          rm -f "$NEB_SERIAL_FILE" "$NEB_DEBUG_FILE"
+          rm -f "$NEB_DEBUG_FILE"
           make -C vm deploy-efi-bootstrap
           make -C vm start > qemu-provision.log 2>&1 &
           VM_JOB=$!
@@ -231,7 +231,7 @@ jobs:
           export NEB_SERIAL_STDIO=1
           unset NEB_SERIAL_FILE
           export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-debugcon.log"
-          rm -f "$NEB_SERIAL_FILE" "$NEB_DEBUG_FILE"
+          rm -f "$NEB_DEBUG_FILE"
           # Run vmctl directly: GNU make converts QEMU's intentional SIGTERM
           # (143) into make status 2, hiding the actual signal.
           bash vm/tools/vmctl/vmctl.sh start > qemu.log 2>&1 &
@@ -422,7 +422,7 @@ jobs:
           PY
           if ! kill -0 "$QEMU_PID" 2>/dev/null; then
             cat qemu.log
-            cat "$NEB_SERIAL_FILE" 2>/dev/null || true
+            cat qemu.log 2>/dev/null || true
             echo "QEMU exited during the boot window"
             exit 1
           fi
