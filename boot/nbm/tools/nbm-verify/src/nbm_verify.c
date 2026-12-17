@@ -17,7 +17,7 @@
 
 
 int
-main(int argc, char **argv)
+nbm_cmd_verify(int argc, char **argv)
 {
     NBMVERIFY_ARGS args;
     int parsed;
