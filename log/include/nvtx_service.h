@@ -101,7 +101,7 @@ typedef struct nvtx_service_config {
 typedef struct nvtx_provider_manifest {
     const char *guid;              /* stable RFC 4122 textual GUID */
     const char *name;
-    uint32_t flags;
+    uint32_t flags;              /* reserved; must be zero in v1 */
 } nvtx_provider_manifest;
 
 typedef struct nvtx_channel_config {
