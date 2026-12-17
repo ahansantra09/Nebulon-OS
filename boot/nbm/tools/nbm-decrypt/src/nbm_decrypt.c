@@ -17,7 +17,7 @@
 
 
 int
-main(int argc, char **argv)
+nbm_cmd_decrypt(int argc, char **argv)
 {
     NBMDECRYPT_ARGS args;
     int parsed;
