@@ -1,6 +1,6 @@
 # NVTX Event Service — Runtime and Policy Specification
 
-Version: 2.1
+Version: 2.2
 Status: Implementation contract for the C17 service layer
 
 ## 1. Purpose and format boundary
