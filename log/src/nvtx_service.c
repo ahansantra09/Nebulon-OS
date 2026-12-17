@@ -797,8 +797,21 @@ enum nvtx_service_status nvtx_service_emit(
                 nvtx_service_drain(s, 1, &persisted);
             if (durable == NVTX_SERVICE_BUSY)
                 return NVTX_SERVICE_PENDING;
-            if (durable != NVTX_SERVICE_SUCCESS)
-                return persisted ? NVTX_SERVICE_PERSISTED_WARNING : durable;
+            if (durable != NVTX_SERVICE_SUCCESS) {
+                int ticket_pending = 0;
+                service_lock(s);
+                for (uint32_t i = 0; i < s->queue_count; ++i)
+                    if (s->queue[i].ticket == ticket) {
+                        ticket_pending = 1;
+                        break;
+                    }
+                service_unlock(s);
+                /* Only report persisted-with-warning when this producer's
+                 * own ticket was committed, not merely an older queue item. */
+                if (!ticket_pending && persisted)
+                    return NVTX_SERVICE_PERSISTED_WARNING;
+                return durable;
+            }
         }
     }
     return NVTX_SERVICE_SUCCESS;
