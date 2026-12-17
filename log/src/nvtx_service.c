@@ -94,12 +94,25 @@ struct service_queue_image {
     struct service_queue_item items[NVTX_SERVICE_MAX_QUEUE];
 };
 
+struct service_channel_policy {
+    char name[SERVICE_NAME_BYTES];
+    char archive_directory[SERVICE_PATH_BYTES];
+    uint32_t max_archives;
+    uint32_t max_file_size;
+    uint32_t max_records;
+    uint32_t max_age_seconds;
+    uint32_t severity_mask;
+    uint32_t flags;
+    uint8_t used;
+};
+
 struct service_catalog_image {
     uint32_t magic;
     uint32_t version;
     uint32_t size;
     struct service_provider providers[NVTX_SERVICE_MAX_PROVIDERS];
     struct service_event_definition events[NVTX_SERVICE_MAX_EVENTS];
+    struct service_channel_policy channels[NVTX_SERVICE_MAX_CHANNELS];
 };
 
 struct service_sink {
@@ -116,6 +129,7 @@ struct nvtx_service {
     struct service_provider providers[NVTX_SERVICE_MAX_PROVIDERS];
     struct service_channel channels[NVTX_SERVICE_MAX_CHANNELS];
     struct service_event_definition events[NVTX_SERVICE_MAX_EVENTS];
+    struct service_channel_policy pending_channels[NVTX_SERVICE_MAX_CHANNELS];
     struct service_queue_item queue[NVTX_SERVICE_MAX_QUEUE];
     struct service_sink sinks[NVTX_SERVICE_MAX_SINKS];
     uint32_t queue_capacity;
@@ -143,6 +157,25 @@ static int service_catalog_save_locked(NVTX_SERVICE *s)
     image->size = (uint32_t)sizeof(*image);
     memcpy(image->providers, s->providers, sizeof(image->providers));
     memcpy(image->events, s->events, sizeof(image->events));
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_CHANNELS; ++i) {
+        const struct service_channel *ch = &s->channels[i];
+        struct service_channel_policy *policy = &image->channels[i];
+        if (ch->used) {
+            (void)copy_string(policy->name, sizeof(policy->name), ch->name);
+            (void)copy_string(policy->archive_directory,
+                              sizeof(policy->archive_directory),
+                              ch->archive_directory);
+            policy->max_archives = ch->max_archives;
+            policy->max_file_size = ch->rotation.max_file_size;
+            policy->max_records = ch->rotation.max_records;
+            policy->max_age_seconds = ch->rotation.max_age_seconds;
+            policy->severity_mask = ch->severity_mask;
+            policy->flags = ch->flags;
+            policy->used = 1;
+        } else if (s->pending_channels[i].used) {
+            *policy = s->pending_channels[i];
+        }
+    }
     int result = s->config.catalog_save(s->config.context, image, sizeof(*image));
     memset(image, 0, sizeof(*image));
     free(image);
@@ -240,8 +273,49 @@ static int service_catalog_load(NVTX_SERVICE *s)
             }
         }
     }
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_CHANNELS; ++i) {
+        struct service_channel_policy *policy = &image->channels[i];
+        if (!policy->used)
+            continue;
+        if (policy->used != 1 ||
+            !memchr(policy->name, '\0', sizeof(policy->name)) ||
+            policy->name[0] == '\0' ||
+            strlen(policy->name) > NVTX_SERVICE_NAME_MAX ||
+            !memchr(policy->archive_directory, '\0',
+                    sizeof(policy->archive_directory)) ||
+            policy->max_archives >= 256u && policy->max_archives != 0 ||
+            policy->max_file_size > NVTX_MAX_FILE_SIZE ||
+            policy->severity_mask == 0 ||
+            (policy->severity_mask & ~0x7u) != 0 ||
+            (policy->flags & ~(NVTX_CHANNEL_ENABLED | NVTX_CHANNEL_AUDIT |
+              NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_NO_REMOTE |
+              NVTX_CHANNEL_SYNC_ALL)) != 0 ||
+            ((policy->max_file_size || policy->max_records ||
+              policy->max_age_seconds) && policy->archive_directory[0] == '\0')) {
+            memset(image, 0, sizeof(*image));
+            free(image);
+            return -1;
+        }
+        for (uint32_t j = i + 1u; j < NVTX_SERVICE_MAX_CHANNELS; ++j)
+            if (image->channels[j].used &&
+                strcmp(policy->name, image->channels[j].name) == 0) {
+                memset(image, 0, sizeof(*image));
+                free(image);
+                return -1;
+            }
+        if (strcmp(policy->name, "Security") == 0 &&
+            ((policy->flags & (NVTX_CHANNEL_ENABLED | NVTX_CHANNEL_AUDIT |
+              NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_SYNC_ALL)) !=
+             (NVTX_CHANNEL_ENABLED | NVTX_CHANNEL_AUDIT |
+              NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_SYNC_ALL))) {
+            memset(image, 0, sizeof(*image));
+            free(image);
+            return -1;
+        }
+    }
     memcpy(s->providers, image->providers, sizeof(s->providers));
     memcpy(s->events, image->events, sizeof(s->events));
+    memcpy(s->pending_channels, image->channels, sizeof(s->pending_channels));
     memset(image, 0, sizeof(*image));
     free(image);
     return 0;
@@ -727,13 +801,36 @@ enum nvtx_service_status nvtx_service_register_channel(
                 return NVTX_SERVICE_INVALID;
             }
             ch->logger = c->logger;
-            ch->max_archives = c->max_archives;
-            ch->rotation.max_file_size = c->max_file_size;
-            ch->rotation.max_records = c->max_records;
-            ch->rotation.max_age_seconds = c->max_age_seconds;
-            ch->severity_mask = c->severity_mask ? c->severity_mask : 0x7u;
-            ch->flags = c->flags;
-            if (strcmp(ch->name, "Boot") == 0)
+            int restored_policy = 0;
+            for (uint32_t p = 0; p < NVTX_SERVICE_MAX_CHANNELS; ++p) {
+                if (s->pending_channels[p].used &&
+                    strcmp(s->pending_channels[p].name, c->name) == 0) {
+                    const struct service_channel_policy *policy =
+                        &s->pending_channels[p];
+                    (void)copy_string(ch->archive_directory,
+                                      sizeof(ch->archive_directory),
+                                      policy->archive_directory);
+                    ch->max_archives = policy->max_archives;
+                    ch->rotation.max_file_size = policy->max_file_size;
+                    ch->rotation.max_records = policy->max_records;
+                    ch->rotation.max_age_seconds = policy->max_age_seconds;
+                    ch->severity_mask = policy->severity_mask;
+                    ch->flags = policy->flags;
+                    memset(&s->pending_channels[p], 0,
+                           sizeof(s->pending_channels[p]));
+                    restored_policy = 1;
+                    break;
+                }
+            }
+            if (!restored_policy) {
+                ch->max_archives = c->max_archives;
+                ch->rotation.max_file_size = c->max_file_size;
+                ch->rotation.max_records = c->max_records;
+                ch->rotation.max_age_seconds = c->max_age_seconds;
+                ch->severity_mask = c->severity_mask ? c->severity_mask : 0x7u;
+                ch->flags = c->flags;
+            }
+            if (!restored_policy && strcmp(ch->name, "Boot") == 0)
                 ch->flags |= NVTX_CHANNEL_SYNC_ALL;
             if (strcmp(ch->name, "Security") == 0) {
                 ch->severity_mask = 0x7u;
@@ -741,6 +838,11 @@ enum nvtx_service_status nvtx_service_register_channel(
                             NVTX_CHANNEL_SYNC_ALL | NVTX_CHANNEL_ENABLED;
             }
             ch->used = 1;
+            if (service_catalog_save_locked(s) != 0) {
+                memset(ch, 0, sizeof(*ch));
+                service_unlock(s);
+                return NVTX_SERVICE_STORAGE_ERROR;
+            }
             refresh_stats_locked(s);
             service_unlock(s);
             return NVTX_SERVICE_SUCCESS;
