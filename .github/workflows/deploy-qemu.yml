@@ -275,6 +275,45 @@ jobs:
               lines.append("QEMU monitor unavailable: " + str(exc))
           finally:
               s.close()
+          # QMP is used as a second, machine-readable diagnostic channel.
+          qmp_path = os.path.join(root, "vm/runtime/qemu-qmp.sock")
+          qmp_log = os.path.join(root, "qemu-qmp.log")
+          qmp_lines = []
+          q = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          q.settimeout(2)
+          def receive_qmp():
+              data = b""
+              while b"\r\n" not in data:
+                  chunk = q.recv(65536)
+                  if not chunk:
+                      raise RuntimeError("QMP closed before a complete response")
+                  data += chunk
+              line, _, rest = data.partition(b"\r\n")
+              return json.loads(line.decode("utf-8", "replace")), rest
+          try:
+              q.connect(qmp_path)
+              greeting, pending = receive_qmp()
+              qmp_lines.append(json.dumps({"greeting": greeting}))
+              def qmp_command(command, arguments=None):
+                  request = {"execute": command}
+                  if arguments is not None:
+                      request["arguments"] = arguments
+                  q.sendall((json.dumps(request) + "\r\n").encode())
+                  response, _ = receive_qmp()
+                  qmp_lines.append(json.dumps({"command": request, "response": response}))
+              qmp_command("qmp_capabilities")
+              qmp_command("query-status")
+              qmp_command("query-block")
+              qmp_command("query-pci")
+              qmp_command("query-chardev")
+              qmp_command("human-monitor-command",
+                          {"command-line": "screendump " + output})
+          except Exception as exc:
+              qmp_lines.append("QMP diagnostic unavailable: " + repr(exc))
+          finally:
+              q.close()
+          with open(qmp_log, "w", encoding="utf-8") as f:
+              f.write("\n".join(qmp_lines))
           with open(log_path, "w", encoding="utf-8") as f:
               f.write("\n".join(lines))
           if os.path.isfile(output) and os.path.getsize(output) > 0:
@@ -335,6 +374,7 @@ jobs:
             qemu-debugcon.log
             qemu-screen.ppm
             qemu-monitor.log
+            qemu-qmp.log
             vm/firmware/OVMF_VARS.fd
             ${{ runner.temp }}/device-pcr7.policy
             ${{ runner.temp }}/device-public.pem
