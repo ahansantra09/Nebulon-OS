@@ -375,7 +375,7 @@ void nvtx_service_destroy(NVTX_SERVICE *service)
 enum nvtx_service_status nvtx_service_register_provider(
     NVTX_SERVICE *s, uint64_t principal, const nvtx_provider_manifest *m)
 {
-    if (!s || !m || !valid_guid(m->guid) || !m->name ||
+    if (!s || !m || !valid_guid(m->guid) || !m->name || m->flags != 0 ||
         strlen(m->name) == 0 || strlen(m->name) > NVTX_SERVICE_NAME_MAX)
         return NVTX_SERVICE_INVALID;
     if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, NULL)) {
