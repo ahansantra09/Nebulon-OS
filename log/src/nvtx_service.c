@@ -1097,7 +1097,6 @@ enum nvtx_service_status nvtx_service_update_channel(
         return NVTX_SERVICE_DENIED;
     }
     if (strcmp(ch->name, "Security") == 0) {
-        update->flags; /* Security policy is enforced below, not caller-controlled. */
         ch->flags = update->flags | NVTX_CHANNEL_AUDIT |
                     NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_ENABLED;
         ch->severity_mask = 0x7u;
