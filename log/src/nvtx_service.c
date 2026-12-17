@@ -731,6 +731,16 @@ enum nvtx_service_status nvtx_service_emit(
         service_unlock(s);
         return NVTX_SERVICE_DISABLED;
     }
+    uint32_t severity_bit = 1u << (definition.level == 1 ||
+        definition.level == 2 ? NVTX_SEVERITY_CRITICAL :
+        definition.level == 3 ? NVTX_SEVERITY_WARN : NVTX_SEVERITY_INFO);
+    if (!(ch->severity_mask & severity_bit)) {
+        service_unlock(s);
+        return NVTX_SERVICE_DISABLED;
+    }
+    item.priority = (uint8_t)((definition.level == 1 || definition.level == 2 ||
+        (definition.flags & (NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL)) ||
+        (ch->flags & NVTX_CHANNEL_SYNC_ALL)) ? 1u : 0u);
     uint32_t reserve = s->queue_capacity > 3u ? s->queue_capacity / 4u :
         (s->queue_capacity > 1u ? 1u : 0u);
     uint32_t ordinary_limit = s->queue_capacity - reserve;
