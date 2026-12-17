@@ -13,11 +13,11 @@ NVTX is the full OS event logger for Nebulon OS, providing an NVTX-native chunke
 **Design Principles:**
 1. `.nvtx` files contain self-describing event records in chunked layout.
 2. v5 authenticated logs use HMAC-SHA-256 for the file header and each chunk; every chunk MAC includes the previous committed chunk MAC.
-2. Each chunk has its own CRC32 and dirty flag for granular recovery.
-3. Records are variable-length (72–576 bytes), using a 64-byte fixed header, up to 500 message bytes, an 8-byte trailer, and 8-byte alignment.
-4. Each successful event write persists record bytes, chunk metadata/checksum, and file metadata before returning; the platform sync callback must provide durable storage semantics.
-5. One corrupted record or chunk MUST NOT destroy the entire log.
-6. File-level string pool (v4) interns component, source, and task strings, replacing the inline char arrays from v3.
+3. Each chunk has its own CRC32 and dirty flag for granular recovery.
+4. Records are variable-length (72–576 bytes), using a 64-byte fixed header, up to 500 message bytes, an 8-byte trailer, and 8-byte alignment.
+5. Each successful event write persists record bytes, chunk metadata/checksum, and file metadata before returning; the platform sync callback must provide durable storage semantics.
+6. One corrupted record or chunk MUST NOT destroy the entire log.
+7. File-level string pool (v4) interns component, source, and task strings, replacing the inline char arrays from v3.
 
 **Log directory:** `Nebulon-OS/log/`
 
@@ -416,8 +416,7 @@ Chunk offset 0x0200+sum: Free space / free-space records
 | 3.0 | Initial chunked format with fixed-size inline strings |
 | 4.0 | Variable-length records, string pool for component/source/task, 64-byte packed fixed record header, updated field layout |
 | 4.1 | Added os_code[16] field to file header (offset 0x0080). XML as preferred output format. --legacy flag for text output |
-| 5.0 | Added authenticated file-header HMAC, per-chunk HMAC, previous-chunk MAC chaining, key identifiers and fail-closed authenticated open. |
-| 5.1 | Authenticated cursor/query reads revalidate each chunk MAC and chain in sequence before exposing records. |
+| 5.0 | Added authenticated file-header HMAC, per-chunk HMAC, previous-chunk MAC chaining, key identifiers, fail-closed authenticated open, and per-cursor/query chunk-chain revalidation. |
 
 ## 17. Endianness
 
