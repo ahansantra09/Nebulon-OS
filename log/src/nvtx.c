@@ -2060,7 +2060,10 @@ enum nvtx_status nvtx_query_events(
             }
 
             if (filter->filter_event) {
-                if (strncmp(rec.event_code, filter->filter_event, 8) != 0)
+                size_t event_prefix_length = strlen(filter->filter_event);
+                if (event_prefix_length == 0 || event_prefix_length > 8 ||
+                    strncmp(rec.event_code, filter->filter_event,
+                            event_prefix_length) != 0)
                     continue;
             }
 
