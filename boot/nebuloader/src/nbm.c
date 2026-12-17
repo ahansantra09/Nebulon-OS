@@ -13,7 +13,6 @@
 #include "sha256.h"
 
 
-#define NBM_PATH_PREFIX L"\\EFI\\NEBULON\\"
 #define NBM_MAX_FILE_SIZE (64U * 1024U * 1024U)
 #define NBM_PAGE_SIZE 4096ULL
 #define NBM_MEMORY_XP 0x0000000000004000ULL
@@ -506,7 +505,7 @@ NbmLoaderResolveSymbol(
 EFI_STATUS
 NbmLoadModule(
     EFI_FILE_PROTOCOL *Root,
-    CHAR8 *RelativePath,
+    CHAR8 *AbsolutePath,
     NBM_HANDLE *Handle
 )
 {
@@ -531,7 +530,7 @@ NbmLoadModule(
 
 
     if(Root == NULL ||
-       RelativePath == NULL ||
+       AbsolutePath == NULL ||
        Handle == NULL)
     {
         return EFI_INVALID_PARAMETER;
@@ -539,41 +538,29 @@ NbmLoadModule(
 
     DBG_PUTS("[NBLD] NBM loader entered\n");
 
-    StrCpy(
-        FullPath,
-        NBM_PATH_PREFIX
-    );
-    DBG_PUTS("[NBLD] NBM prefix copied\n");
+    /* NBT owns the complete absolute path on the EFI System Partition.
+       Do not prepend directories or reinterpret the path here. */
+    if(AbsolutePath[0] != '\\')
+        return EFI_INVALID_PARAMETER;
 
-    Length =
-        StrLen(
-            FullPath
-        );
-    DBG_PUTS("[NBLD] NBM prefix length read\n");
-
-    while(*RelativePath)
+    while(AbsolutePath[Length] != '\0')
     {
         if(Length >= (sizeof(FullPath) / sizeof(FullPath[0])) - 1)
         {
-            DBG_PUTS("[NBLD] NBM path too long\n");
+            DBG_PUTS("[NBLD] NBM absolute path too long\n");
             return EFI_BAD_BUFFER_SIZE;
         }
 
-        CHAR8 c = *RelativePath++;
+        if(AbsolutePath[Length] == '/' ||
+           (unsigned char)AbsolutePath[Length] > 0x7f)
+            return EFI_INVALID_PARAMETER;
 
-        if(c == '/')
-        {
-            c = '\\';
-        }
-
-        FullPath[Length++] =
-            (CHAR16)c;
-
-        FullPath[Length] = L'\0';
+        FullPath[Length] = (CHAR16)(unsigned char)AbsolutePath[Length];
+        Length++;
     }
+    FullPath[Length] = L'\0';
 
-    DBG_PUTS("[NBLD] NBM relative path appended\n");
-    DBG_PUTS("[NBLD] NBM path prepared\n");
+    DBG_PUTS("[NBLD] NBM absolute path copied from NBT\n");
 
     Status =
         nbm_open_file(

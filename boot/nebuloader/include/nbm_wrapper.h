@@ -33,7 +33,7 @@ implemented inside libnbm.a.
 ==============================================================
 Load an NBM module
 
-Opens the file, allocates executable pages,
+Opens the exact absolute EFI path supplied by the NBT entry, allocates executable pages,
 copies the image into memory and invokes:
 
     nbm_open()
@@ -45,7 +45,7 @@ copies the image into memory and invokes:
 EFI_STATUS
 NbmLoadModule(
     EFI_FILE_PROTOCOL *Root,
-    CHAR8 *RelativePath,
+    CHAR8 *AbsolutePath,
     NBM_HANDLE *Handle
 );
 

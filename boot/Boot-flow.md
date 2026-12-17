@@ -94,6 +94,7 @@ The UEFI `LoadImage()` call remains subject to firmware Secure Boot policy. CI A
 Nebuloader performs boot orchestration:
 
 - Reads NBT, verifies its detached signature, then parses entries.
+- Each NBT entry carries the complete absolute EFI System Partition path to its NBM (for example, `\\EFI\\NEBULON\\manifest\\{SYSTEM-GUID}.nbm`). The NBM loader opens that exact path without adding a prefix; recovery loading also obtains its path from the recovery NBT entry.
 - Resolves the selected entry's NCFG path and verifies the NCFG signature before parsing policy.
 - Enforces the signed security version and measures verified configuration data.
 - Verifies the NBA signature before decoding or displaying animation data.

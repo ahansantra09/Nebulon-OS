@@ -434,7 +434,26 @@ boot_recovery(
             return EFI_OUT_OF_RESOURCES;
         }
 
-        Status = NbmLoadModule(Root, (CHAR8 *)"manifest/Recovery.nbm", RecoveryModule);
+        CHAR8 RecoveryPathBuffer[512];
+        const char *RecoveryPath = NULL;
+
+        if(RecoveryEntry->path_offset >= Table->table->header.string_table_size ||
+           RecoveryEntry->path_length == 0 ||
+           RecoveryEntry->path_length >= sizeof(RecoveryPathBuffer) ||
+           RecoveryEntry->path_length >
+               Table->table->header.string_table_size - RecoveryEntry->path_offset ||
+           string_table_get(&Table->strings, RecoveryEntry->path_offset,
+                            RecoveryEntry->path_length, &RecoveryPath) != NBT_SUCCESS ||
+           RecoveryPath == NULL) {
+            FreePool(RecoveryCtx);
+            return EFI_SECURITY_VIOLATION;
+        }
+
+        for(UINT32 i = 0; i < RecoveryEntry->path_length; i++)
+            RecoveryPathBuffer[i] = (CHAR8)RecoveryPath[i];
+        RecoveryPathBuffer[RecoveryEntry->path_length] = 0;
+
+        Status = NbmLoadModule(Root, RecoveryPathBuffer, RecoveryModule);
         if(EFI_ERROR(Status)) {
             NvtxLogFail("BOOT0014", NVTX_SEVERITY_CRITICAL, "NBLD", "boot",
                         "recovery_load", "Failed to load recovery module",
