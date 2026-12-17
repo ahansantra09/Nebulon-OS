@@ -43,7 +43,8 @@ enum nvtx_service_action {
     NVTX_ACTION_CONFIGURE,
     NVTX_ACTION_EXPORT,
     NVTX_ACTION_FORWARD,
-    NVTX_ACTION_SUBSCRIBE
+    NVTX_ACTION_SUBSCRIBE,
+    NVTX_ACTION_FLUSH
 };
 
 enum nvtx_service_status {
@@ -210,7 +211,8 @@ enum nvtx_service_status nvtx_service_query_ex(
     struct nvtx_record_resolved *results, uint32_t capacity,
     uint32_t *out_count);
 enum nvtx_service_status nvtx_service_flush(
-    NVTX_SERVICE *service, uint32_t max_events, uint32_t *out_persisted);
+    NVTX_SERVICE *service, uint64_t principal,
+    uint32_t max_events, uint32_t *out_persisted);
 enum nvtx_service_status nvtx_service_get_channel_stats(
     NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
     uint32_t *total_events, uint32_t *valid_events,
@@ -244,6 +246,7 @@ enum nvtx_service_status nvtx_service_export_records(
     uint32_t *out_last_sequence, uint32_t *out_exported);
 
 enum nvtx_service_status nvtx_service_get_stats(
-    NVTX_SERVICE *service, nvtx_service_stats *out_stats);
+    NVTX_SERVICE *service, uint64_t principal,
+    nvtx_service_stats *out_stats);
 
 #endif
