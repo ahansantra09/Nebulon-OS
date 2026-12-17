@@ -1469,7 +1469,7 @@ enum nvtx_service_status nvtx_service_export_records(
         ++s->stats.export_failures;
     service_unlock(s);
     if (callback_failed) {
-        service_audit(s, "EVLG0004",
+        service_audit(s, "EVLG0010",
             "Event export sink failed; resume from last acknowledged sequence", 0);
         return NVTX_SERVICE_EXPORT_ERROR;
     }
