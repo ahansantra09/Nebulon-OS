@@ -782,7 +782,11 @@ enum nvtx_service_status nvtx_service_query_ex(
 {
     struct service_channel channel;
     uint32_t raw_count = 0;
-    if (!s || !channel_name || !results || capacity == 0 || !out_count)
+    if (!s || !channel_name || !results || capacity == 0 || !out_count ||
+        (filter && ((filter->provider_guid && !valid_guid(filter->provider_guid)) ||
+         filter->minimum_level > 5 || filter->maximum_level > 5 ||
+         (filter->minimum_level && filter->maximum_level &&
+          filter->minimum_level > filter->maximum_level))))
         return NVTX_SERVICE_INVALID;
     *out_count = 0;
     if (!authorized(s, principal, NVTX_ACTION_READ, channel_name)) {
@@ -922,6 +926,7 @@ enum nvtx_service_status nvtx_service_clear(
         return NVTX_SERVICE_NOT_FOUND;
     }
     if (ch->flags & NVTX_CHANNEL_PROTECTED) {
+        ++s->stats.denied;
         service_unlock(s);
         service_audit(s, "EVLG0001", "Protected event channel clear denied", 0);
         return NVTX_SERVICE_DENIED;
@@ -953,6 +958,7 @@ enum nvtx_service_status nvtx_service_set_channel_enabled(
         return NVTX_SERVICE_NOT_FOUND;
     }
     if (!enabled && (ch->flags & NVTX_CHANNEL_AUDIT)) {
+        ++s->stats.denied;
         service_unlock(s);
         return NVTX_SERVICE_DENIED;
     }
