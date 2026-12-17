@@ -196,7 +196,7 @@ jobs:
           NEB_TPM_STARTUP=state make -C vm tpm-start
           # Load the saved volatile state, then resume it without clearing PCRs.
           swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -i
-          TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET" tpm2_startup -s
+          TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET" tpm2_startup
           bash vm/tools/tpm/provision-swtpm.sh
           test -s "$RUNNER_TEMP/device-public.pem"
           echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/device-public.pem" >> "$GITHUB_ENV"
