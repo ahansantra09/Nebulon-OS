@@ -74,8 +74,8 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
   serial_arg="tcp:127.0.0.1:${NEB_SERIAL_PORT:-4444},server=on,wait=off"
  fi
  rm -f "$MONITOR"
+ # Use bootindex on the disk; do not combine it with legacy -boot order.
  qemu-system-x86_64 -name Nebulon-OS -machine q35,accel="${NEB_QEMU_ACCEL:-tcg}" -cpu max -smp "${NEB_QEMU_CPUS:-4}" -m "${NEB_QEMU_MEMORY:-4G}" \
-  # Use the device bootindex below; QEMU documents -boot order and bootindex as mutually exclusive. \
   -drive "if=pflash,unit=0,format=raw,readonly=on,file=$(code)" -drive "if=pflash,unit=1,format=raw,file=$VARS" \
   -drive "if=none,id=nebdisk,format=raw,file=$DISK" -device qemu-xhci,id=xhci -device usb-storage,drive=nebdisk,bus=xhci.0,bootindex=1 \
   -chardev "socket,id=chrtpm,path=$SOCK" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-crb,tpmdev=tpm0 \
