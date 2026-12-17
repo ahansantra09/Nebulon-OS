@@ -119,7 +119,7 @@ typedef struct nvtx_event_manifest {
     const char *source;            /* source subsystem, max 15 bytes */
     uint16_t event_id;             /* provider-local stable event ID */
     uint8_t level;                 /* Windows-compatible 0..5 mapping */
-    uint8_t task;
+    uint16_t task;
     uint8_t opcode;
     uint8_t reserved;
     uint64_t keywords;
