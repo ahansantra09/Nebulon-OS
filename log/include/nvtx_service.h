@@ -168,6 +168,41 @@ typedef struct nvtx_service_query_filter {
     uint64_t excluded_keywords;    /* any matching bit excludes the event */
 } nvtx_service_query_filter;
 
+typedef struct nvtx_provider_info {
+    char guid[NVTX_SERVICE_GUID_LENGTH + 1u];
+    char name[NVTX_SERVICE_NAME_MAX + 1u];
+    uint32_t flags;
+} nvtx_provider_info;
+
+typedef struct nvtx_channel_info {
+    char name[NVTX_SERVICE_NAME_MAX + 1u];
+    uint32_t flags;
+    uint32_t severity_mask;
+    uint32_t max_archives;
+    uint32_t max_file_size;
+    uint32_t max_records;
+    uint32_t max_age_seconds;
+} nvtx_channel_info;
+
+typedef struct nvtx_event_info {
+    char provider_guid[NVTX_SERVICE_GUID_LENGTH + 1u];
+    char channel_name[NVTX_SERVICE_NAME_MAX + 1u];
+    char event_code[9];
+    char component[8];
+    char source[16];
+    char task_name[16];
+    char message_template[NVTX_SERVICE_TEMPLATE_MAX + 1u];
+    uint16_t event_id;
+    uint16_t task;
+    uint8_t version;
+    uint8_t level;
+    uint8_t opcode;
+    uint64_t keywords;
+    uint32_t error_code;
+    uint32_t flags;
+    uint32_t rate_per_minute;
+} nvtx_event_info;
+
 typedef struct nvtx_service_stats {
     uint64_t accepted;
     uint64_t persisted;
@@ -248,6 +283,16 @@ enum nvtx_service_status nvtx_service_export_records(
     uint32_t after_sequence, uint32_t max_records,
     nvtx_service_forward_fn callback, void *context,
     uint32_t *out_last_sequence, uint32_t *out_exported);
+
+enum nvtx_service_status nvtx_service_list_providers(
+    NVTX_SERVICE *service, uint64_t principal,
+    nvtx_provider_info *results, uint32_t capacity, uint32_t *out_count);
+enum nvtx_service_status nvtx_service_list_channels(
+    NVTX_SERVICE *service, uint64_t principal,
+    nvtx_channel_info *results, uint32_t capacity, uint32_t *out_count);
+enum nvtx_service_status nvtx_service_list_events(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    nvtx_event_info *results, uint32_t capacity, uint32_t *out_count);
 
 enum nvtx_service_status nvtx_service_get_stats(
     NVTX_SERVICE *service, uint64_t principal,
