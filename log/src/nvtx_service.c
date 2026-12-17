@@ -379,6 +379,9 @@ enum nvtx_service_status nvtx_service_register_channel(
         strlen(c->name) == 0 || strlen(c->name) > NVTX_SERVICE_NAME_MAX ||
         (c->archive_directory &&
          strlen(c->archive_directory) >= SERVICE_PATH_BYTES) ||
+        (c->max_file_size > NVTX_MAX_FILE_SIZE) ||
+        ((c->max_file_size || c->max_records || c->max_age_seconds) &&
+         (!c->archive_directory || !c->archive_directory[0])) ||
         (c->severity_mask & ~0x7u) != 0 ||
         (c->flags & ~(NVTX_CHANNEL_ENABLED | NVTX_CHANNEL_AUDIT |
           NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_NO_REMOTE)) != 0)
@@ -1069,7 +1072,11 @@ enum nvtx_service_status nvtx_service_update_channel(
         (update->flags & ~(NVTX_CHANNEL_ENABLED | NVTX_CHANNEL_AUDIT |
           NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_NO_REMOTE)) != 0 ||
         (update->archive_directory &&
-         strlen(update->archive_directory) >= sizeof(archive_directory)))
+         strlen(update->archive_directory) >= sizeof(archive_directory)) ||
+        update->max_file_size > NVTX_MAX_FILE_SIZE ||
+        ((update->max_file_size || update->max_records ||
+          update->max_age_seconds) &&
+         (!update->archive_directory || !update->archive_directory[0])))
         return NVTX_SERVICE_INVALID;
     archive_directory[0] = '\0';
     if (update->archive_directory &&
