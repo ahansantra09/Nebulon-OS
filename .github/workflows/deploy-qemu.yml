@@ -116,6 +116,15 @@ jobs:
       - name: Start first firmware pass and capture PCR 7
         run: |
           set -euo pipefail
+          # Put the fresh Stage-1 EFI application on the ESP before the
+          # firmware's first disk scan. Stage-2 remains absent until its
+          # DEK is wrapped to this run's TPM identity.
+          EFI_STAGE="$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI"
+          install -D -m 0644 boot/nebuloader/build/BOOTX64.EFI \
+            "$EFI_STAGE/BOOT/BOOTX64.EFI"
+          rm -f "$EFI_STAGE/NEBULON/nebuloader.efi"
+          export NEB_SERIAL_FILE="$GITHUB_WORKSPACE/qemu-provision-serial.log"
+          make -C vm deploy
           make -C vm start > qemu-provision.log 2>&1 &
           VM_JOB=$!
           echo "$VM_JOB" > "$RUNNER_TEMP/qemu-provision.pid"
@@ -146,6 +155,7 @@ jobs:
             echo "Persistent swtpm socket disappeared after firmware pass"; exit 1;
           }
           cat qemu-provision.log
+          cat "$NEB_SERIAL_FILE" 2>/dev/null || true
 
       - name: Provision TPM-resident device key and PCR 7 policy
         run: |
@@ -309,6 +319,7 @@ jobs:
           path: |
             install.log
             qemu-provision.log
+            qemu-provision-serial.log
             qemu.log
             qemu-serial.log
             qemu-screen.ppm
