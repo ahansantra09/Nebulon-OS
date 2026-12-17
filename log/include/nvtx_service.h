@@ -93,6 +93,14 @@ typedef void (*nvtx_service_subscriber_fn)(
     uint8_t level, uint16_t task, uint8_t opcode, uint64_t keywords,
     const struct nvtx_record_resolved *record);
 
+/* Durable queue backend. load/save exchange an opaque versioned snapshot.
+ * save must be atomic and durable before returning success; load must reject
+ * tampered/truncated data. The service provides at-least-once replay semantics. */
+typedef int (*nvtx_service_queue_load_fn)(
+    void *context, void *buffer, size_t capacity, size_t *out_size);
+typedef int (*nvtx_service_queue_save_fn)(
+    void *context, const void *buffer, size_t size);
+
 typedef struct nvtx_service_config {
     void *context;
     nvtx_service_authorize_fn authorize;
@@ -103,6 +111,9 @@ typedef struct nvtx_service_config {
     nvtx_service_identity_fn resolve_identity; /* mandatory; trusted PID/CPU */
     uint32_t queue_capacity;       /* 1..NVTX_SERVICE_MAX_QUEUE */
     uint32_t default_rate_per_minute;
+    nvtx_service_queue_load_fn queue_load; /* both callbacks or neither */
+    nvtx_service_queue_save_fn queue_save; /* atomic durable snapshot */
+    uint8_t require_durable_queue;
 } nvtx_service_config;
 
 typedef struct nvtx_provider_manifest {
