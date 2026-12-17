@@ -313,6 +313,7 @@ static void print_record_xml(const struct nvtx_file_header *header,
     const char *channel_name = event ? event->channel_name : "Nebulon/Boot";
     unsigned int event_id = event ? event->event_id :
         xml_event_id(event_code);
+    unsigned int version = event ? event->version : 0u;
     unsigned int level = event ? event->level : xml_event_level(rec->severity);
     unsigned int task = event ? event->task : 0u;
     unsigned int opcode = event ? event->opcode : 0u;
@@ -332,9 +333,9 @@ static void print_record_xml(const struct nvtx_file_header *header,
     xml_print_escaped(provider_name);
     printf("\"");
     if (provider_guid[0]) {
-        printf(" Guid=\"");
+        printf(" Guid=\"{");
         xml_print_escaped(provider_guid);
-        printf("\"");
+        printf("}\"");
     }
     printf(" />\n");
     printf("      <EventID>%u</EventID>\n", event_id);
