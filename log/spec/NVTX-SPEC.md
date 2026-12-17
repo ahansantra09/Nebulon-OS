@@ -8,7 +8,9 @@ Date: 2026-09-01
 
 NVTX is the full OS event logger for Nebulon OS, providing an NVTX-native chunked binary format inspired by event-log design patterns with variable-length records. It implements committed-chunk recovery and is fully implementable in C17 with POSIX/bare-metal APIs. Performance claims require separate benchmarks.
 
-**Format boundary:** NVTX is not a Microsoft EVTX file and is not binary-compatible with it. Similar chunk sizing or conceptual fields do not imply compatibility. Windows Event XML is a separate export representation.\n\n**Design Principles:**
+**Format boundary:** NVTX is not a Microsoft EVTX file and is not binary-compatible with it. Similar chunk sizing or conceptual fields do not imply compatibility. Windows Event XML is a separate export representation.
+
+**Design Principles:**
 1. `.nvtx` files contain self-describing event records in chunked layout.
 2. v5 authenticated logs use HMAC-SHA-256 for the file header and each chunk; every chunk MAC includes the previous committed chunk MAC.
 2. Each chunk has its own CRC32 and dirty flag for granular recovery.
@@ -68,7 +70,11 @@ The first 256 bytes are fixed fields. Bytes 0x0100–0x0FFF contain the v4 strin
 | 0x0070 | 4 | uint32_t | header_checksum | CRC32 of bytes 0x0000–0x00FF (this field zeroed) |
 | 0x0074 | 12 | uint8_t[12] | reserved_before | Must be zero |
 | 0x0080 | 16 | char[16] | os_code | OS identifier (e.g. "NEBBOOT", "NEB1PRO"). NULL = "NEBBOOT" |
-| 0x0090 | 2 | uint16_t | auth_algorithm | 1 = HMAC-SHA-256 |\n| 0x0092 | 2 | uint16_t | auth_flags | bit 0 = header/chunk MACs present |\n| 0x0094 | 16 | uint8_t[16] | auth_key_id | SHA-256(key)[0..15] |\n| 0x00A4 | 32 | uint8_t[32] | auth_header_mac | HMAC-SHA-256 over complete header with CRC/MAC fields zeroed |\n| 0x00C4 | 56 | uint8_t[56] | reserved_after | Must be zero |
+| 0x0090 | 2 | uint16_t | auth_algorithm | 1 = HMAC-SHA-256 |
+| 0x0092 | 2 | uint16_t | auth_flags | bit 0 = header/chunk MACs present |
+| 0x0094 | 16 | uint8_t[16] | auth_key_id | SHA-256(key)[0..15] |
+| 0x00A4 | 32 | uint8_t[32] | auth_header_mac | HMAC-SHA-256 over complete header with CRC/MAC fields zeroed |
+| 0x00C4 | 56 | uint8_t[56] | reserved_after | Must be zero |
 | 0x0100 | 3840 | uint8_t[3840] | extended | String pool (v4) + future use |
 
 **Total: 4096 bytes (0x1000)**
@@ -122,7 +128,9 @@ Each chunk begins with a 512-byte header. Chunk size is 65536 bytes total, so 65
 | 0x002C | 4 | uint32_t | header_crc32 | CRC32 over this 512-byte header (this field zeroed) |
 | 0x0030 | 8 | uint64_t | chunk_creation_utc_us | Chunk creation timestamp |
 | 0x0038 | 16 | uint8_t[16] | chunk_uuid | Unique per chunk |
-| 0x0048 | 32 | uint8_t[32] | previous_mac | Previous committed chunk MAC; zero for first chunk |\n| 0x0068 | 32 | uint8_t[32] | chunk_mac | HMAC-SHA-256 over chunk header and record bytes |\n| 0x0088 | 120 | uint8_t[120] | reserved1 | Must be zero through offset 0x00FF |
+| 0x0048 | 32 | uint8_t[32] | previous_mac | Previous committed chunk MAC; zero for first chunk |
+| 0x0068 | 32 | uint8_t[32] | chunk_mac | HMAC-SHA-256 over chunk header and record bytes |
+| 0x0088 | 120 | uint8_t[120] | reserved1 | Must be zero through offset 0x00FF |
 | 0x0100 | 256 | uint8_t[256] | reserved2 | Must be zero through offset 0x01FF |
 
 **Total: 512 bytes (0x200)**
@@ -344,7 +352,7 @@ nvtxdump Boot.nvtx -L -v        # Legacy text with verbose details
 ```
 
 **Output formats:**
-- **XML (default):** EVTX-style XML with `<NVTXLog><Boot><Events><Event>` structure. Each `<Boot>` element includes `os_code` attribute. Each `<Event>` includes `<OSCode>` element.
+- **XML (default):** Windows Event schema XML with an `<Events>` root and `<Event><System>...<EventData>...</EventData></System></Event>` entries. Provider/channel/event metadata is resolved from the built-in event catalog where available. This is XML interchange, not a native EVTX file.
 - **Legacy text (`--legacy`/`-L`):** Traditional text format with header, records, and footer.
 - **JSON (`-j`):** One JSON object per line with `os_code` field.
 
@@ -407,7 +415,8 @@ Chunk offset 0x0200+sum: Free space / free-space records
 |---------|---------|
 | 3.0 | Initial chunked format with fixed-size inline strings |
 | 4.0 | Variable-length records, string pool for component/source/task, 64-byte packed fixed record header, updated field layout |
-| 4.1 | Added os_code[16] field to file header (offset 0x0080). XML as preferred output format. --legacy flag for text output |\n| 5.0 | Added authenticated file-header HMAC, per-chunk HMAC, previous-chunk MAC chaining, key identifiers and fail-closed authenticated open. |
+| 4.1 | Added os_code[16] field to file header (offset 0x0080). XML as preferred output format. --legacy flag for text output |
+| 5.0 | Added authenticated file-header HMAC, per-chunk HMAC, previous-chunk MAC chaining, key identifiers and fail-closed authenticated open. |
 
 ## 17. Endianness
 
@@ -449,7 +458,11 @@ struct nvtx_file_header {
     uint32_t  header_checksum;            /* 0x0070 CRC32 */
     uint8_t   reserved_before[12];        /* 0x0074 zeros */
     char      os_code[16];                /* 0x0080 "NEBBOOT" / "NEB1PRO" */
-    uint16_t  auth_algorithm;             /* 0x0090 = 1 (HMAC-SHA256) */\n    uint16_t  auth_flags;                 /* 0x0092 bit 0 = MACs present */\n    uint8_t   auth_key_id[16];           /* 0x0094 key identifier */\n    uint8_t   auth_header_mac[32];       /* 0x00A4 header HMAC */\n    uint8_t   reserved_after[56];        /* 0x00C4 zeros */
+    uint16_t  auth_algorithm;             /* 0x0090 = 1 (HMAC-SHA256) */
+    uint16_t  auth_flags;                 /* 0x0092 bit 0 = MACs present */
+    uint8_t   auth_key_id[16];           /* 0x0094 key identifier */
+    uint8_t   auth_header_mac[32];       /* 0x00A4 header HMAC */
+    uint8_t   reserved_after[56];        /* 0x00C4 zeros */
     /* Extended region (0x0100..0x0FFF) */
     uint8_t   extended[3840];             /* 0x0100 string pool + zeros */
 };
