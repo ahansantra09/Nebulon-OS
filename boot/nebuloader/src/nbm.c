@@ -622,6 +622,7 @@ NbmLoadModule(
 
         if (ImageSize < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
             ImageSize > UINT32_MAX) {
+            DBG_PUTS("[NBLD] NBM envelope size invalid\\n");
             FreePool(ImageBuffer);
             return EFI_SECURITY_VIOLATION;
         }
@@ -638,6 +639,7 @@ NbmLoadModule(
                 version != 1 || algorithm != 1 || artifact_type != 1 ||
                 header_size != 64 || wrapped_size != 384 ||
                 encrypted_data[30] != 0 || encrypted_data[31] != 0) {
+                DBG_PUTS("[NBLD] NBM NBDE header fields invalid\\n");
                 FreePool(ImageBuffer);
                 return EFI_SECURITY_VIOLATION;
             }
@@ -651,14 +653,20 @@ NbmLoadModule(
             for (i = 0; i < 8; ++i)
                 payload_size |= ((uint64_t)encrypted_data[32 + i]) << (i * 8);
             if (payload_size != (uint64_t)(ImageSize - 448U)) {
+                DBG_PUTS("[NBLD] NBM NBDE payload size mismatch\\n");
                 FreePool(ImageBuffer);
                 return EFI_SECURITY_VIOLATION;
             }
 
+            DBG_PUTS("[NBLD] NBM TPM DEK unwrap begin\\n");
             Status = NebTpmUnwrapDeviceKey(
                 encrypted_data + 64, wrapped_size,
                 encrypted_data + 12, nbkm);
+            DBG_PUTS("[NBLD] NBM TPM DEK unwrap status ");
+            DBG_PHEX64((uint64_t)Status);
+            DBG_PUTS("\\n");
             if (EFI_ERROR(Status)) {
+                DBG_PUTS("[NBLD] NBM TPM DEK unwrap failed\\n");
                 FreePool(ImageBuffer);
                 return EFI_SECURITY_VIOLATION;
             }
@@ -668,12 +676,14 @@ NbmLoadModule(
                 nbkm[4] != 1 || nbkm[5] != 0 ||
                 nbkm[6] != 1 || nbkm[7] != 0 ||
                 nbkm[8] != 32 || nbkm[9] != 0) {
+                DBG_PUTS("[NBLD] NBM NBKM keyfile header invalid\\n");
                 memset(nbkm, 0, sizeof(nbkm));
                 FreePool(ImageBuffer);
                 return EFI_SECURITY_VIOLATION;
             }
             for (i = 18; i < 50; ++i) {
                 if (nbkm[i] != 0) {
+                    DBG_PUTS("[NBLD] NBM NBKM reserved salt bytes nonzero\\n");
                     nbm_secure_zero(nbkm, sizeof(nbkm));
                     FreePool(ImageBuffer);
                     return EFI_SECURITY_VIOLATION;
@@ -681,6 +691,7 @@ NbmLoadModule(
             }
             for (i = 82; i < sizeof(nbkm); ++i) {
                 if (nbkm[i] != 0) {
+                    DBG_PUTS("[NBLD] NBM NBKM trailing reserved bytes nonzero\\n");
                     nbm_secure_zero(nbkm, sizeof(nbkm));
                     FreePool(ImageBuffer);
                     return EFI_SECURITY_VIOLATION;
@@ -688,6 +699,7 @@ NbmLoadModule(
             }
             neb_sha256(nbkm + 50, 32, key_hash);
             if (memcmp(key_hash, nbkm + 10, 8) != 0) {
+                DBG_PUTS("[NBLD] NBM NBKM key hash mismatch\\n");
                 memset(nbkm, 0, sizeof(nbkm));
                 memset(key_hash, 0, sizeof(key_hash));
                 FreePool(ImageBuffer);
@@ -695,6 +707,7 @@ NbmLoadModule(
             }
             memcpy(master_salt, nbkm + 18, 32);
             memcpy(master_key, nbkm + 50, 32);
+            DBG_PUTS("[NBLD] NBM NBDE keyfile accepted\\n");
             is_nbde = 1;
             encrypted_data += 448;
             encrypted_size -= 448;
