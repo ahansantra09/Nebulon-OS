@@ -2,7 +2,7 @@
 
 Version: 5.0
 Status: Normative
-Date: 2026-09-01
+Date: 2026-12-17
 
 ## 1. Overview
 
@@ -42,7 +42,7 @@ NVTX is the full OS event logger for Nebulon OS, providing an NVTX-native chunke
 
 **Location:** Bytes 0x0000–0x0FFF
 
-The first 256 bytes are fixed fields. Bytes 0x0100–0x0FFF contain the v4 string pool and zero-filled unused capacity.
+The first 256 bytes are fixed fields. Bytes 0x0100–0x0FFF contain the v4 string pool and zero-filled unused capacity. Format v5 uses the authentication fields in the fixed region; legacy v4 files used those bytes as reserved space.
 
 | Offset | Size | Type | Field | Description |
 |--------|------|------|-------|-------------|
@@ -67,7 +67,7 @@ The first 256 bytes are fixed fields. Bytes 0x0100–0x0FFF contain the v4 strin
 | 0x0064 | 4 | uint32_t | last_chunk_offset | Byte offset of the last active chunk |
 | 0x0068 | 4 | uint32_t | file_size | Total file size in bytes |
 | 0x006C | 4 | uint32_t | registry_version | event-codes.csv version |
-| 0x0070 | 4 | uint32_t | header_checksum | CRC32 of bytes 0x0000–0x00FF (this field zeroed) |
+| 0x0070 | 4 | uint32_t | header_checksum | CRC32 over the complete 4096-byte header (this field zeroed) |
 | 0x0074 | 12 | uint8_t[12] | reserved_before | Must be zero |
 | 0x0080 | 16 | char[16] | os_code | OS identifier (e.g. "NEBBOOT", "NEB1PRO"). NULL = "NEBBOOT" |
 | 0x0090 | 2 | uint16_t | auth_algorithm | 1 = HMAC-SHA-256 |
