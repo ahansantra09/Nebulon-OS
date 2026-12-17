@@ -869,7 +869,8 @@ enum nvtx_service_status nvtx_service_drain(
 
         for (uint32_t i = 0; i < sink_count; ++i)
             sinks[i].callback(sinks[i].context, item.channel_name,
-                item.provider_guid, definition.event_id, definition.level,
+                item.provider_guid, definition.event_id, definition.version,
+                definition.level, definition.task, definition.opcode,
                 definition.keywords, &resolved);
         ++persisted;
     }
