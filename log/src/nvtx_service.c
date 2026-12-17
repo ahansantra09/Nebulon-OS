@@ -1088,6 +1088,8 @@ enum nvtx_service_status nvtx_service_query_ex(
                 definition.provider_guid, definition.event_code, message);
             memset(message, 0, sizeof(message));
             if (policy < 0) {
+                memset(results, 0, (size_t)raw_count * sizeof(results[0]));
+                *out_count = 0;
                 service_count_denied(s);
                 service_audit(s, "EVLG0008",
                     "Query redaction policy failed closed", 0);
@@ -1134,6 +1136,9 @@ enum nvtx_service_status nvtx_service_query_ex(
             results[kept] = results[i];
         ++kept;
     }
+    if (kept < raw_count)
+        memset(&results[kept], 0,
+               (size_t)(raw_count - kept) * sizeof(results[0]));
     *out_count = kept;
     return NVTX_SERVICE_SUCCESS;
 }
