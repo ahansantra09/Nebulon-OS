@@ -158,21 +158,25 @@ static void neb_serial_init(void)
 static void neb_serial_puts(const char *message)
 {
     while (*message) {
+        uint8_t ch = (uint8_t)*message++;
+        /* QEMU debugcon is an independent diagnostic path from COM1. */
+        neb_serial_outb(ch, 0xE9);
         int timeout = 100000;
         while (!(neb_serial_inb(NEB_SERIAL_PORT + 5) & 0x20) && --timeout) { }
         if (timeout > 0)
-            neb_serial_outb((uint8_t)*message, NEB_SERIAL_PORT);
-        message++;
+            neb_serial_outb(ch, NEB_SERIAL_PORT);
     }
 }
 static void neb_serial_puthex64(uint64_t value)
 {
     static const char digits[] = "0123456789ABCDEF";
     for (int shift = 60; shift >= 0; shift -= 4) {
+        uint8_t ch = (uint8_t)digits[(value >> shift) & 0x0F];
+        neb_serial_outb(ch, 0xE9);
         int timeout = 100000;
         while (!(neb_serial_inb(NEB_SERIAL_PORT + 5) & 0x20) && --timeout) { }
         if (timeout > 0)
-            neb_serial_outb((uint8_t)digits[(value >> shift) & 0x0F], NEB_SERIAL_PORT);
+            neb_serial_outb(ch, NEB_SERIAL_PORT);
     }
 }
 
