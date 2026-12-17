@@ -412,6 +412,7 @@ enum nvtx_service_status nvtx_service_register_provider(
         return NVTX_SERVICE_DENIED;
     }
     service_lock(s);
+    if (s->stopping) { service_unlock(s); return NVTX_SERVICE_SHUTTING_DOWN; }
     if (find_provider(s, m->guid)) {
         service_unlock(s);
         return NVTX_SERVICE_INVALID;
@@ -457,6 +458,7 @@ enum nvtx_service_status nvtx_service_register_channel(
         return NVTX_SERVICE_DENIED;
     }
     service_lock(s);
+    if (s->stopping) { service_unlock(s); return NVTX_SERVICE_SHUTTING_DOWN; }
     if (find_channel(s, c->name)) {
         service_unlock(s);
         return NVTX_SERVICE_INVALID;
@@ -518,6 +520,7 @@ enum nvtx_service_status nvtx_service_register_event(
         return NVTX_SERVICE_DENIED;
     }
     service_lock(s);
+    if (s->stopping) { service_unlock(s); return NVTX_SERVICE_SHUTTING_DOWN; }
     if (!find_provider(s, m->provider_guid) ||
         !find_channel(s, m->channel_name)) {
         service_unlock(s);
@@ -1229,6 +1232,7 @@ enum nvtx_service_status nvtx_service_update_channel(
         return NVTX_SERVICE_DENIED;
     }
     service_lock(s);
+    if (s->stopping) { service_unlock(s); return NVTX_SERVICE_SHUTTING_DOWN; }
     struct service_channel *ch = find_channel(s, channel_name);
     if (!ch) {
         service_unlock(s);
@@ -1275,6 +1279,7 @@ enum nvtx_service_status nvtx_service_set_channel_enabled(
         return NVTX_SERVICE_DENIED;
     }
     service_lock(s);
+    if (s->stopping) { service_unlock(s); return NVTX_SERVICE_SHUTTING_DOWN; }
     struct service_channel *ch = find_channel(s, channel_name);
     if (!ch) {
         service_unlock(s);
@@ -1311,11 +1316,12 @@ enum nvtx_service_status nvtx_service_subscribe(
         return NVTX_SERVICE_DENIED;
     }
     service_lock(s);
+    if (s->stopping) { service_unlock(s); return NVTX_SERVICE_SHUTTING_DOWN; }
     if (!find_channel(s, channel_name)) {
         service_unlock(s);
         return NVTX_SERVICE_NOT_FOUND;
     }
-    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_SINKS; ++i) {
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_SINKS; ++i {
         if (!s->sinks[i].used) {
             struct service_sink *sink = &s->sinks[i];
             sink->id = s->next_sink_id++;
