@@ -1,0 +1,53 @@
+name: Create Nebulon Disk Image
+
+# Temporary, manual-only workflow. Remove after the image artifact is downloaded.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nebulon-create-disk-image
+  cancel-in-progress: false
+
+jobs:
+  create-image:
+    name: Create and package the sparse 25 GiB VM image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gcc make pkg-config libssl-dev \
+            libfuse3-dev
+
+      - name: Create the VM disk image
+        run: |
+          set -euo pipefail
+          make -C vm image
+          test -s vm/Nebulon.img
+          make -C vm verify
+          ls -lh vm/Nebulon.img
+          du -h vm/Nebulon.img
+
+      - name: Package image while preserving sparse regions
+        run: |
+          set -euo pipefail
+          tar --sparse --format=pax -cf Nebulon.img.tar vm/Nebulon.img
+          ls -lh Nebulon.img.tar
+
+      - name: Upload disk image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nebulon-Disk-Image
+          path: Nebulon.img.tar
+          if-no-files-found: error
+          retention-days: 3
