@@ -42,7 +42,7 @@ for package in "${packages[@]}"; do
   tpm2_policypcr -S "$session" -l sha256:7
   # NBDE uses RSA-OAEP with SHA-256 and an empty label.
   tpm2_rsadecrypt -c 0x81010002 -p "session:$session" \
-    -s oaep -g sha256 -o "$plaintext" "$wrapped"
+    -s oaep-sha256 -o "$plaintext" "$wrapped"
   [[ "$(wc -c < "$plaintext")" -eq 114 ]] || {
     echo "TPM returned an invalid NBKM keyfile length for $package" >&2; exit 1;
   }
