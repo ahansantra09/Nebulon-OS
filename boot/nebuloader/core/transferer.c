@@ -126,49 +126,84 @@ static EFI_STATUS neb_free_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages
         return EFI_SUCCESS;
     length = (UINT64)pages * NEB_PAGE_SIZE;
 
+    neb_serial_puts("[NBLD] cleanup: locate memory attribute protocol\\n");
     status = uefi_call_wrapper(
         BS->LocateProtocol, 3,
         &gNebMemoryAttributeProtocolGuid, NULL, (VOID **)&protocol);
+    neb_serial_puts("[NBLD] cleanup: memory attribute locate status ");
+    neb_serial_puthex64((uint64_t)status);
+    neb_serial_puts(" protocol ");
+    neb_serial_puthex64((uint64_t)(UINTN)protocol);
+    neb_serial_puts("\\n");
     if (!EFI_ERROR(status) && protocol != NULL &&
         protocol->SetMemoryAttributes != NULL &&
         protocol->ClearMemoryAttributes != NULL) {
-        /* Enforce NX before removing RO, then erase the complete allocation. */
+        neb_serial_puts("[NBLD] cleanup: protocol SetMemoryAttributes XP\\n");
         status = uefi_call_wrapper(
             protocol->SetMemoryAttributes, 4,
             protocol, base, length, NEB_MEMORY_XP);
+        neb_serial_puts("[NBLD] cleanup: SetMemoryAttributes status ");
+        neb_serial_puthex64((uint64_t)status);
+        neb_serial_puts("\\n");
         if (EFI_ERROR(status))
             return status;
+        neb_serial_puts("[NBLD] cleanup: protocol ClearMemoryAttributes RO\\n");
         status = uefi_call_wrapper(
             protocol->ClearMemoryAttributes, 4,
             protocol, base, length, NEB_MEMORY_RO);
+        neb_serial_puts("[NBLD] cleanup: ClearMemoryAttributes RO status ");
+        neb_serial_puthex64((uint64_t)status);
+        neb_serial_puts("\\n");
         if (EFI_ERROR(status))
             return status;
 
+        neb_serial_puts("[NBLD] cleanup: protocol zero pages\\n");
         neb_secure_zero((void *)(UINTN)base, (UINTN)length);
+        neb_serial_puts("[NBLD] cleanup: protocol zero complete\\n");
         status = uefi_call_wrapper(
             protocol->ClearMemoryAttributes, 4,
             protocol, base, length, NEB_MEMORY_XP | NEB_MEMORY_RO);
+        neb_serial_puts("[NBLD] cleanup: clear XP/RO status ");
+        neb_serial_puthex64((uint64_t)status);
+        neb_serial_puts("\\n");
         if (EFI_ERROR(status))
             return status;
     } else {
         /* CPU Arch SetMemoryAttributes replaces the page attribute mask.
          * Clear it after zeroing so freed pages return to the default state. */
+        neb_serial_puts("[NBLD] cleanup: CPU Arch set XP\\n");
         status = neb_cpu_set_memory_attributes(base, length, NEB_MEMORY_XP);
+        neb_serial_puts("[NBLD] cleanup: CPU Arch XP status ");
+        neb_serial_puthex64((uint64_t)status);
+        neb_serial_puts("\\n");
         if (EFI_ERROR(status))
             return status;
+        neb_serial_puts("[NBLD] cleanup: CPU Arch zero pages\\n");
         neb_secure_zero((void *)(UINTN)base, (UINTN)length);
+        neb_serial_puts("[NBLD] cleanup: CPU Arch zero complete\\n");
         status = neb_cpu_set_memory_attributes(base, length, 0);
+        neb_serial_puts("[NBLD] cleanup: CPU Arch reset status ");
+        neb_serial_puthex64((uint64_t)status);
+        neb_serial_puts("\\n");
         if (EFI_ERROR(status))
             return status;
     }
 
-    return uefi_call_wrapper(BS->FreePages, 2, base, pages);
+    neb_serial_puts("[NBLD] cleanup: FreePages\\n");
+    status = uefi_call_wrapper(BS->FreePages, 2, base, pages);
+    neb_serial_puts("[NBLD] cleanup: FreePages status ");
+    neb_serial_puthex64((uint64_t)status);
+    neb_serial_puts("\\n");
+    return status;
 }
 
 static EFI_STATUS neb_erase_loader_plaintext(EFI_PHYSICAL_ADDRESS base, UINTN pages)
 {
-    if (base != 0 && pages != 0)
+    if (base != 0 && pages != 0) {
+        neb_serial_puts("[NBLD] cleanup: initial plaintext zero begin\\n");
         neb_secure_zero((void *)(UINTN)base, (UINTN)pages * NEB_PAGE_SIZE);
+        neb_serial_puts("[NBLD] cleanup: initial plaintext zero complete\\n");
+    }
     /* The pages are still writable/NX from neb_mark_loader_staging().
        Erase before any firmware attribute transition can fail. */
     return neb_free_loader_staging(base, pages);
