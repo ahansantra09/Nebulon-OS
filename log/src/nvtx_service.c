@@ -1243,6 +1243,12 @@ enum nvtx_service_status nvtx_service_clear(
 
     service_lock(s);
     ch = find_channel(s, channel_name);
+    if (s->stopping) {
+        if (ch && ch->logger == channel.logger)
+            ch->clearing = 0;
+        service_unlock(s);
+        return NVTX_SERVICE_SHUTTING_DOWN;
+    }
     if (!ch || ch->logger != channel.logger || !ch->clearing) {
         if (ch && ch->logger == channel.logger)
             ch->clearing = 0;
