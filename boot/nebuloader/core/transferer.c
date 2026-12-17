@@ -24,6 +24,10 @@
 #include "neb_tpm.h"
 #include "sha256.h"
 
+/* Forward declarations for the early staging cleanup diagnostics. */
+static void neb_serial_puts(const char *message);
+static void neb_serial_puthex64(uint64_t value);
+
 #define NEB_MAX_LOADER_SIZE (32U * 1024U * 1024U)
 #define NEB_PAGE_SIZE 4096ULL
 #define NEB_MEMORY_XP 0x0000000000004000ULL
