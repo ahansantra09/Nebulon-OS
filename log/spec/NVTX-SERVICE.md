@@ -1,6 +1,6 @@
 # NVTX Event Service — Runtime and Policy Specification
 
-Version: 2.4
+Version: 2.5
 Status: Implementation contract for the C17 service layer
 
 ## 1. Purpose and format boundary
@@ -27,6 +27,10 @@ A provider is identified by a stable RFC-4122 textual GUID and a human-readable 
 The provider-local pair (provider GUID, Event ID) and the NVTX event code are unique in a service instance. Legacy `BOOTxxxx` NBM events retain their low numeric IDs; the detailed `NBM_xxxx` subsystem family uses the reserved `0x8000 | suffix` range where suffix collisions exist. The built-in catalog is generated from `event-codes.csv`; callers register channels first, then call `nvtx_service_register_builtin_catalog` with the authorized configuration principal.
 
 Provider GUIDs in the current built-in catalog are Nebulon-assigned identifiers. They are not Windows publisher registrations and do not install Windows message resources.
+
+## Persistent provider and event catalog
+
+The service also supports an optional durable provider/event catalog snapshot through `catalog_load` and `catalog_save`. The versioned catalog contains only pointer-free provider and event metadata; runtime rate-window counters are reset on recovery. The backend must authenticate/validate loads and atomically persist saves before returning success. Catalog callbacks execute under the service lock and must not re-enter the service. Configure both callbacks together; `require_durable_catalog=1` makes their presence mandatory. If no durable catalog is configured, the kernel must re-register signed provider and event manifests on every service start. Channel logger handles are deliberately runtime-only: channels must still be attached to the newly opened authenticated NVTX loggers during boot.
 
 ## 3. Channels
 
