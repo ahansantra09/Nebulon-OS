@@ -168,9 +168,14 @@ jobs:
             cat qemu-provision.log
             echo "QEMU did not release its PID file"; exit 1;
           }
-          test -S "$NEB_TPM_SOCKET.ctrl" || {
+          # QEMU's TPM backend sends CMD_SHUTDOWN on orderly exit; swtpm
+          # therefore closes its control socket. The persistent TPM state
+          # remains on disk and is reopened in host-tools mode for provisioning.
+          echo "TPM state files after measured firmware shutdown:"
+          find vm/tpm/state -maxdepth 1 -type f -printf '%f (%s bytes)\\n' | sort
+          test -s vm/tpm/state/tpm2-00.permall || {
             cat qemu-provision.log
-            echo "Persistent swtpm control socket disappeared after firmware pass"; exit 1;
+            echo "Persistent TPM permanent state is missing"; exit 1;
           }
           cat qemu-provision.log
           cp qemu-provision.log qemu-provision-serial.log
