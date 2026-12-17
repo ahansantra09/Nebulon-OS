@@ -40,6 +40,13 @@ jobs:
             qemu-system-x86 ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd
 
+      - name: Run shared cryptography assurance tests
+        run: |
+          set -euo pipefail
+          make -C crypto clean
+          make -C crypto test
+          make -C crypto all
+
       - name: Create and verify sparse 10 GiB VM disk
         run: |
           set -euo pipefail
