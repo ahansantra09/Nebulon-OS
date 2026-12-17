@@ -14,3 +14,10 @@
 /boot/.nba/build/
 /kernel/nkrn/build/
 /drivers/nbdrv/build/
+
+# Persistent Nebulon VM data; never commit machine identity or disk contents
+/vm/Nebulon.img
+/vm/tpm/state/
+/vm/firmware/OVMF_VARS.fd
+/vm/runtime/
+/vm/build/

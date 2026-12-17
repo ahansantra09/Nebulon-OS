@@ -626,45 +626,23 @@ vmimg_verify(const char *path, char *err, size_t errsz)
         goto out;
     }
 
-    /* SYSTEM must be unformatted: first and last MiB all zeros. */
+    /* SYSTEM may be blank or NXFS formatted; reserve the backup GPT area. */
     buf = malloc(1024 * 1024);
-    if (buf == NULL)
-    {
-        set_err(err, errsz, "out of memory");
-        goto out;
+    if (buf == NULL) { set_err(err, errsz, "out of memory"); goto out; }
+    if (pread_full(fd, buf, 1024 * 1024, sys->first_lba * VMIMG_SECTOR) != 0) {
+        set_err(err, errsz, "cannot read SYSTEM start"); goto out;
     }
-    if (pread_full(fd, buf, 1024 * 1024,
-                   sys->first_lba * VMIMG_SECTOR) != 0)
-    {
-        set_err(err, errsz, "cannot read SYSTEM start");
-        goto out;
-    }
-    for (i = 0; i < 1024 * 1024; i++)
-    {
-        if (buf[i] != 0)
-        {
-            set_err(err, errsz,
-                    "SYSTEM partition is not unformatted "
-                    "(non-zero bytes at its start)");
-            goto out;
+    if (memcmp(buf, "NVL ", 4) != 0) {
+        for (i = 0; i < 1024 * 1024; i++) if (buf[i] != 0) {
+            set_err(err, errsz, "SYSTEM is neither blank nor an NXFS volume"); goto out;
         }
     }
     if (pread_full(fd, buf, 1024 * 1024,
-                   (sys->last_lba + 1) * VMIMG_SECTOR - 1024 * 1024)
-        != 0)
-    {
-        set_err(err, errsz, "cannot read SYSTEM end");
-        goto out;
+        (sys->last_lba + 1) * VMIMG_SECTOR - 1024 * 1024) != 0) {
+        set_err(err, errsz, "cannot read SYSTEM end"); goto out;
     }
-    for (i = 0; i < 1024 * 1024; i++)
-    {
-        if (buf[i] != 0)
-        {
-            set_err(err, errsz,
-                    "SYSTEM partition is not unformatted "
-                    "(non-zero bytes at its end)");
-            goto out;
-        }
+    for (i = 0; i < 1024 * 1024; i++) if (buf[i] != 0) {
+        set_err(err, errsz, "SYSTEM filesystem overlaps backup GPT reserve"); goto out;
     }
 
     rc = 0;

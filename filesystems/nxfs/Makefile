@@ -13,7 +13,7 @@
 # ============================================================
 
 
-ROOT := /home/ahansantra09/Nebulon-OS
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 
 
 CC = gcc
@@ -38,7 +38,7 @@ TESTDIR   := $(ROOT)/filesystems/nxfs/tests
 INSTALL_TOOLS := $(ROOT)/tools
 INSTALL_TESTS := $(ROOT)/tests
 
-IMG ?= $(ROOT)/vm/nebulon.img
+IMG ?= $(ROOT)/vm/Nebulon.img
 
 
 # ============================================================

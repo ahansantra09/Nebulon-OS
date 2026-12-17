@@ -10,7 +10,7 @@
  * disk image with exactly two partitions:
  *
  *   EFI     1 GiB   ESP type GUID, FAT32 formatted at creation
- *   SYSTEM  24 GiB  Nebulon SYSTEM type GUID, NEVER formatted
+ *   SYSTEM  24 GiB  Nebulon SYSTEM type GUID, NXFS after VM initialization
  *
  * Geometry (fixed, documented in vm/spec.md):
  *
@@ -93,7 +93,7 @@ int vmimg_create(const char *path, char *err, size_t errsz);
 /* Read and validate the whole layout: capacity, protective MBR,
  * both GPT headers + CRCs, entry CRCs, exactly two partitions with
  * the expected type GUIDs / sizes / alignment, EFI region really
- * FAT32, SYSTEM region really unformatted.  0 = valid. */
+ * FAT32, SYSTEM blank or NXFS formatted.  0 = valid. */
 int vmimg_verify(const char *path, char *err, size_t errsz);
 
 /* Read the layout without judging it (for tooling). 0 = parsed. */
