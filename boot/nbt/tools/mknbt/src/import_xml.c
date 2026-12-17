@@ -28,27 +28,27 @@ static int xml_attr(const char *tag, const char *end, const char *wanted,
             key[n++] = *p++;
         }
         key[n] = 0;
-        if (!n) { fprintf(stderr, "NBT XML DEBUG: empty key for %s at offset %ld\\n", wanted, (long)(p - tag)); return -1; }
-        fprintf(stderr, "NBT XML DEBUG: wanted=%s key=%s\\n", wanted, key);
+        if (!n) return -1;
         while (p < end && isspace((unsigned char)*p)) p++;
-        if (p >= end || *p++ != '=') { fprintf(stderr, "NBT XML DEBUG: expected '=' after %s\\n", key); return -1; }
+        if (p >= end || *p++ != '=') return -1;
         while (p < end && isspace((unsigned char)*p)) p++;
-        if (p >= end || (*p != '"' && *p != '\'')) { fprintf(stderr, "NBT XML DEBUG: expected quote after %s\\n", key); return -1; }
+        if (p >= end || (*p != '"' && *p != '\'')) return -1;
         quote = *p++;
         {
             const char *value = p;
             while (p < end && *p != quote) p++;
-            if (p >= end || (size_t)(p - value) >= cap) { fprintf(stderr, "NBT XML DEBUG: unterminated/oversize value for %s\\n", key); return -1; }
+            if (p >= end) return -1;
             if (strlen(key) == wanted_len && !memcmp(key, wanted, wanted_len)) {
-                if (found) { fprintf(stderr, "NBT XML DEBUG: duplicate %s\\n", wanted); return -1; }
-                memcpy(out, value, (size_t)(p - value));
-                out[p - value] = 0;
+                size_t value_len = (size_t)(p - value);
+                if (found || value_len >= cap) return -1;
+                memcpy(out, value, value_len);
+                out[value_len] = 0;
                 found = 1;
             } else if (strcmp(key, "name") && strcmp(key, "nbm") &&
                        strcmp(key, "path") && strcmp(key, "priority") &&
                        strcmp(key, "active") && strcmp(key, "default") &&
                        strcmp(key, "recovery") && strcmp(key, "guid") &&
-                       strcmp(key, "disk") && strcmp(key, "partition")) { fprintf(stderr, "NBT XML DEBUG: unknown key %s\\n", key); return -1; }
+                       strcmp(key, "disk") && strcmp(key, "partition")) return -1;
             p++;
         }
     }
@@ -148,22 +148,19 @@ static int import_entry(const char *tag, const char *end, const char *out,
     long priority;
     int active, def, recovery;
     if (xml_attr(tag, end, "name", name, sizeof(name)) != 1) {
-        fprintf(stderr, "NBT XML: entry has missing/invalid name attribute\\n"); return -1;
+        fprintf(stderr, "NBT XML: entry has missing/invalid name attribute\n"); return -1;
     }
     {
         int rc = xml_attr(tag, end, "nbm", nbm, sizeof(nbm));
-        if (rc < 0) { fprintf(stderr, "NBT XML: entry has malformed attributes\\n"); return -1; }
+        if (rc < 0) { fprintf(stderr, "NBT XML: entry has malformed attributes\n"); return -1; }
         if (rc == 0 && xml_attr(tag, end, "path", nbm, sizeof(nbm)) != 1) {
-            fprintf(stderr, "NBT XML: entry needs nbm= or path=\\n"); return -1;
+            fprintf(stderr, "NBT XML: entry needs nbm= or path=\n"); return -1;
         }
     }
-    {
-        int priority_rc = xml_attr(tag, end, "priority", priority_s, sizeof(priority_s));
-        if (priority_rc != 1 || !name[0] || !nbm[0]) {
-            fprintf(stderr, "NBT XML: entry fields invalid (name='%s', nbm='%s', priority='%s', priority_rc=%d)\\n",
-                    name, nbm, priority_s, priority_rc);
-            return -1;
-        }
+    if (xml_attr(tag, end, "priority", priority_s, sizeof(priority_s)) != 1 ||
+        !name[0] || !nbm[0]) {
+        fprintf(stderr, "NBT XML: entry has missing or invalid priority/NBM path\n");
+        return -1;
     }
     if (xml_attr(tag, end, "active", active_s, sizeof(active_s)) < 0 ||
         xml_attr(tag, end, "default", default_s, sizeof(default_s)) < 0 ||
@@ -171,7 +168,7 @@ static int import_entry(const char *tag, const char *end, const char *out,
         xml_attr(tag, end, "guid", guid, sizeof(guid)) < 0 ||
         xml_attr(tag, end, "disk", disk, sizeof(disk)) < 0 ||
         xml_attr(tag, end, "partition", partition_s, sizeof(partition_s)) < 0)
-        { fprintf(stderr, "NBT XML: malformed optional entry attribute\\n"); return -1; }
+        { fprintf(stderr, "NBT XML: malformed optional entry attribute\n"); return -1; }
     if (partition_s[0]) {
         const char *image_override = getenv("NEBULON_IMAGE");
         unsigned long part;
@@ -179,28 +176,28 @@ static int import_entry(const char *tag, const char *end, const char *out,
         if (errno || !tail || *tail || !part || part > UINT32_MAX || !disk[0]) return -1;
         if (image_override && image_override[0]) {
             if (strlen(image_override) >= sizeof(resolved_disk)) {
-                fprintf(stderr, "NBT XML: image override path too long\\n"); return -1;
+                fprintf(stderr, "NBT XML: image override path too long\n"); return -1;
             }
             strcpy(resolved_disk, image_override);
         } else if (resolve_disk_path(source_path, disk, resolved_disk, sizeof(resolved_disk)) != 0) {
-            fprintf(stderr, "NBT XML: unable to resolve disk image path\\n"); return -1;
+            fprintf(stderr, "NBT XML: unable to resolve disk image path\n"); return -1;
         }
         if (expand_guid_path(nbm, sizeof(nbm), resolved_disk, (unsigned)part) != 0) {
-            fprintf(stderr, "NBT XML: unable to read partition %lu GUID from %s\\n", part, resolved_disk); return -1;
+            fprintf(stderr, "NBT XML: unable to read partition %lu GUID from %s\n", part, resolved_disk); return -1;
         }
     } else if (strstr(nbm, "{GUID}") || disk[0]) return -1;
     if (xml_bool(active_s, &active) || xml_bool(default_s, &def) ||
         xml_bool(recovery_s, &recovery)) {
-        fprintf(stderr, "NBT XML: invalid boolean attribute\\n"); return -1;
+        fprintf(stderr, "NBT XML: invalid boolean attribute\n"); return -1;
     }
     errno = 0;
     priority = strtol(priority_s, &tail, 10);
     if (errno || !tail || *tail || priority == 0 || priority < -1 || priority > 2147483647L) {
-        fprintf(stderr, "NBT XML: invalid priority value '%s'\\n", priority_s); return -1;
+        fprintf(stderr, "NBT XML: invalid priority value '%s'\n", priority_s); return -1;
     }
     if ((priority == -1 && active) || (priority != -1 && recovery) ||
         (def && priority == -1)) {
-        fprintf(stderr, "NBT XML: inconsistent priority/active/default/recovery flags\\n"); return -1;
+        fprintf(stderr, "NBT XML: inconsistent priority/active/default/recovery flags\n"); return -1;
     }
     memset(&c, 0, sizeof(c));
     c.file = out; c.name = name; c.nbm = nbm;
@@ -217,7 +214,7 @@ static int import_entry(const char *tag, const char *end, const char *out,
         c.disk = resolved_disk;
     }
     if (command_add(&c) != 0) {
-        fprintf(stderr, "NBT XML: could not add entry '%s'\\n", name); return -1;
+        fprintf(stderr, "NBT XML: could not add entry '%s'\n", name); return -1;
     }
     (*count)++;
     return 0;
