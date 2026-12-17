@@ -139,6 +139,16 @@ typedef struct nvtx_service_event {
     uint8_t reserved;
 } nvtx_service_event;
 
+typedef struct nvtx_service_query_filter {
+    nvtx_query_filter_t storage;
+    const char *provider_guid;
+    uint16_t event_id;             /* 0 = any */
+    uint8_t minimum_level;         /* 0 = any */
+    uint8_t maximum_level;         /* 0 = any */
+    uint64_t required_keywords;    /* all requested bits must be present */
+    uint64_t excluded_keywords;    /* any matching bit excludes the event */
+} nvtx_service_query_filter;
+
 typedef struct nvtx_service_stats {
     uint64_t accepted;
     uint64_t persisted;
@@ -174,6 +184,17 @@ enum nvtx_service_status nvtx_service_query(
     NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
     const nvtx_query_filter_t *filter, struct nvtx_record_resolved *results,
     uint32_t capacity, uint32_t *out_count);
+enum nvtx_service_status nvtx_service_query_ex(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    const nvtx_service_query_filter *filter,
+    struct nvtx_record_resolved *results, uint32_t capacity,
+    uint32_t *out_count);
+enum nvtx_service_status nvtx_service_flush(
+    NVTX_SERVICE *service, uint32_t max_events, uint32_t *out_persisted);
+enum nvtx_service_status nvtx_service_get_channel_stats(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    uint32_t *total_events, uint32_t *valid_events,
+    uint32_t *corrupted_events);
 enum nvtx_service_status nvtx_service_clear(
     NVTX_SERVICE *service, uint64_t principal, const char *channel_name);
 enum nvtx_service_status nvtx_service_set_channel_enabled(
