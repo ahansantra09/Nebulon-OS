@@ -1019,8 +1019,16 @@ enum nvtx_service_status nvtx_service_query(
 }
 
 enum nvtx_service_status nvtx_service_flush(
-    NVTX_SERVICE *s, uint32_t max_events, uint32_t *out_persisted)
+    NVTX_SERVICE *s, uint64_t principal,
+    uint32_t max_events, uint32_t *out_persisted)
 {
+    if (!s)
+        return NVTX_SERVICE_INVALID;
+    if (!authorized(s, principal, NVTX_ACTION_FLUSH, NULL)) {
+        service_count_denied(s);
+        service_audit(s, "EVLG0001", "Event service flush denied by access policy", 0);
+        return NVTX_SERVICE_DENIED;
+    }
     return nvtx_service_drain(s, max_events, out_persisted);
 }
 
@@ -1477,10 +1485,14 @@ enum nvtx_service_status nvtx_service_export_records(
 }
 
 enum nvtx_service_status nvtx_service_get_stats(
-    NVTX_SERVICE *s, nvtx_service_stats *out_stats)
+    NVTX_SERVICE *s, uint64_t principal, nvtx_service_stats *out_stats)
 {
     if (!s || !out_stats)
         return NVTX_SERVICE_INVALID;
+    if (!authorized(s, principal, NVTX_ACTION_READ, NULL)) {
+        service_count_denied(s);
+        return NVTX_SERVICE_DENIED;
+    }
     service_lock(s);
     refresh_stats_locked(s);
     *out_stats = s->stats;
