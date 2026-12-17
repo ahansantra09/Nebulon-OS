@@ -1035,8 +1035,10 @@ enum nvtx_service_status nvtx_service_forward_pending(
     filter.after_sequence = after_sequence;
     filter.max_results = max_records;
     service_lock(s);
+    service_lock(s);
     enum nvtx_status st = nvtx_query_events(channel.logger, &filter, records,
                                              max_records, &count);
+    service_unlock(s);
     service_unlock(s);
     if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND) {
         free(records);
@@ -1077,7 +1079,7 @@ enum nvtx_service_status nvtx_service_forward_pending(
     service_unlock(s);
     if (callback_failed)
         service_audit(s, "EVLG0004", "Remote event sink failed; resume from last acknowledged sequence", 0);
-    return NVTX_SERVICE_SUCCESS;
+    return callback_failed ? NVTX_SERVICE_FORWARD_ERROR : NVTX_SERVICE_SUCCESS;
 }
 
 enum nvtx_service_status nvtx_service_get_stats(
