@@ -62,16 +62,18 @@ mkdir -p "$EFI_STAGE/NEBULON/manifest"
 for item in Nebulon_OS Recovery; do
   source="$ROOT/boot/nbm/files/$item.nbm"
   [[ -s "$source" ]] || { echo "ERROR: missing NBM source: $source" >&2; exit 2; }
-  "$NBM_TOOL" sign -in "$source" -key "$NBM_KEY"
-  "$NBM_TOOL" verify "$source"
 
   key="$TMP/$item.nbkm"
   payload="$TMP/$item.nbm"
   if [[ -s "$PREPARED_DIR/$item.nbkm" && -s "$PREPARED_DIR/$item.nben" ]]; then
+    # Already signed and encrypted during development packaging. Do not sign
+    # the source a second time or alter the payload bound to this DEK.
     cp "$PREPARED_DIR/$item.nbkm" "$key"
     cp "$PREPARED_DIR/$item.nben" "$payload"
   else
     # Standalone deployment fallback when no separate development phase ran.
+    "$NBM_TOOL" sign -in "$source" -key "$NBM_KEY"
+    "$NBM_TOOL" verify "$source"
     "$KEYMGMT" encryption nbkm-generate "$key"
     cp "$source" "$payload"
     "$NBM_TOOL" encrypt -key "$key" "$payload"
