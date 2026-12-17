@@ -694,6 +694,8 @@ enum nvtx_service_status nvtx_service_emit(
             if (!pending)
                 break;
             enum nvtx_service_status durable = nvtx_service_drain(s, 1, NULL);
+            if (durable == NVTX_SERVICE_BUSY)
+                return NVTX_SERVICE_PENDING;
             if (durable != NVTX_SERVICE_SUCCESS)
                 return durable;
         }
