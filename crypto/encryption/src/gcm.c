@@ -16,13 +16,15 @@ static void ghash_mul(uint8_t out[16], const uint8_t x[16], const uint8_t h[16])
     int i,j,k;
     memcpy(v,h,16); memset(z,0,16);
     for(i=0;i<16;i++) for(j=0;j<8;j++) {
-        if(x[i] & (uint8_t)(0x80U >> j))
-            for(k=0;k<16;k++) z[k]^=v[k];
+        {
+            uint8_t bit_mask = (uint8_t)(0U - (unsigned int)((x[i] >> (7U - (unsigned int)j)) & 1U));
+            for(k=0;k<16;k++) z[k] ^= (uint8_t)(v[k] & bit_mask);
+        }
         {
             uint8_t carry=(uint8_t)(v[15]&1U);
             for(k=15;k>0;k--) v[k]=(uint8_t)((v[k]>>1)|(v[k-1]<<7));
             v[0]>>=1;
-            if(carry) v[0]^=0xe1U;
+            v[0] ^= (uint8_t)(0xe1U & (uint8_t)(0U - (unsigned int)carry));
         }
     }
     memcpy(out,z,16); wipe(v,16); wipe(z,16);
