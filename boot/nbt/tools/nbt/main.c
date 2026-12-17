@@ -23,7 +23,7 @@ int main(int argc, char **argv)
     name = name ? name + 1 : argv[0];
     if (strcmp(name, "nbt") == 0) {
         if (argc < 2) {
-            fprintf(stderr, "Usage: nbt <create|add|update|remove|list|sign|verify> [arguments]\n");
+            fprintf(stderr, "Usage: nbt <create|add|update|remove|list|import|sign|verify> [arguments]\n");
             return 2;
         }
         /* mknbt owns its own create/add/update/remove/list verb grammar. */

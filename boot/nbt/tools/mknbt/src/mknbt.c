@@ -638,7 +638,7 @@ command_add(
 
     if(context->has_partition_id)
     {
-        const char *disk_path = context->disk ? context->disk : "../../vm/nebulon.img";
+        const char *disk_path = context->disk ? context->disk : "../../vm/Nebulon.img";
 
         if(get_partition_guid(disk_path, context->partition_id, &entry.id) != 0)
         {
@@ -979,7 +979,7 @@ command_update(
 
     if(context->has_partition_id)
     {
-        const char *disk_path = context->disk ? context->disk : "../../vm/nebulon.img";
+        const char *disk_path = context->disk ? context->disk : "../../vm/Nebulon.img";
 
         if(get_partition_guid(disk_path, context->partition_id, &entry.id) != 0)
         {
