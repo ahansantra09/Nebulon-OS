@@ -394,12 +394,12 @@ static void
 section_geometry(void)
 {
     printf("[geometry constants]\n");
-    CHECK(VMIMG_TOTAL_BYTES == 26844611072ULL,
-          "capacity constant = 26,844,611,072 bytes");
+    CHECK(VMIMG_TOTAL_BYTES == 10738823680ULL,
+          "capacity constant = 10,738,823,680 bytes");
     CHECK(VMIMG_EFI_SIZE == 2097152ULL,
           "EFI = exactly 1 GiB (2,097,152 sectors)");
-    CHECK(VMIMG_SYS_SIZE == 50331648ULL,
-          "SYSTEM = exactly 24 GiB (50,331,648 sectors)");
+    CHECK(VMIMG_SYS_SIZE == 18874368ULL,
+          "SYSTEM = exactly 9 GiB (18,874,368 sectors)");
     CHECK(VMIMG_EFI_START % 2048 == 0 && VMIMG_SYS_START % 2048 == 0,
           "both partitions 1 MiB aligned");
     CHECK(VMIMG_SYS_START == VMIMG_EFI_START + VMIMG_EFI_SIZE,
@@ -440,7 +440,7 @@ section_image(void)
     CHECK(rc == 0, "mkvmimg create succeeds");
     CHECK(stat(g_image, &st) == 0 &&
           (uint64_t)st.st_size == VMIMG_TOTAL_BYTES,
-          "image capacity is exactly 26,844,611,072 bytes");
+          "image capacity is exactly 10,738,823,680 bytes");
     CHECK(stat(g_image, &st) == 0 &&
           (uint64_t)st.st_blocks * 512 < 64ULL * 1024 * 1024,
           "image is sparse (< 64 MiB physically allocated)");
@@ -468,7 +468,7 @@ section_image(void)
           vmimg_guid_eq(info.parts[1].type, VMIMG_GUID_SYSTEM) &&
           info.parts[1].first_lba == VMIMG_SYS_START &&
           info.parts[1].size_sectors == VMIMG_SYS_SIZE,
-          "SYSTEM: Nebulon type GUID, 24 GiB at 1 MiB alignment");
+          "SYSTEM: Nebulon type GUID, 9 GiB at 1 MiB alignment");
 
     fd = open(g_image, O_RDWR);
     CHECK(fd >= 0, "image opens for the empty/populated checks");
