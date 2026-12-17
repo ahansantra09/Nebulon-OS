@@ -1919,7 +1919,7 @@ enum nvtx_service_status nvtx_service_subscribe(
         service_unlock(s);
         return NVTX_SERVICE_NOT_FOUND;
     }
-    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_SINKS; ++i {
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_SINKS; ++i) {
         if (!s->sinks[i].used) {
             struct service_sink *sink = &s->sinks[i];
             sink->id = s->next_sink_id++;
