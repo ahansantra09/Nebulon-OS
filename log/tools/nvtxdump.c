@@ -8,6 +8,7 @@
 #include "nvtx.h"
 #include "nvtx_format.h"
 #include "nvtx_builtin.h"
+#include "nvtx_builtin.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -236,43 +237,38 @@ static unsigned int xml_event_level(uint8_t severity)
 static void print_record_xml(const struct nvtx_file_header *header,
                              const struct nvtx_record *rec, int index)
 {
-    const nvtx_provider_manifest *provider_manifest = NULL;
-    const nvtx_event_manifest *event_manifest =
-        nvtx_builtin_find_event(rec->event_code, &provider_manifest);
+    (void)index;
     char timestamp[64];
     char boot_uuid[37];
     char machine_uuid[37];
     char fallback_provider[32];
-    char fallback_channel[] = "Nebulon/Boot";
-    const char *provider_name = fallback_provider;
-    const char *provider_guid = NULL;
-    const char *channel_name = fallback_channel;
-    unsigned int event_id = xml_event_id(rec->event_code);
-    unsigned int level = xml_event_level(rec->severity);
-    unsigned int task = 0;
-    unsigned int opcode = 0;
-    uint64_t keywords = 0;
+    char number[64];
+    char keyword_text[32];
 
-    (void)index;
     struct nvtx_record_resolved resolved;
     nvtx_record_resolve(header, rec, &resolved);
     format_timestamp(rec->timestamp_utc_us, timestamp, sizeof(timestamp));
     nvtx_uuid_to_string(rec->boot_session_id, boot_uuid, sizeof(boot_uuid));
     nvtx_uuid_to_string(header->machine_uuid, machine_uuid, sizeof(machine_uuid));
 
+    const nvtx_event_manifest *event =
+        nvtx_builtin_find_event(rec->event_code);
+    const nvtx_provider_manifest *provider =
+        event ? nvtx_builtin_find_provider(event->provider_guid) : NULL;
+
     (void)snprintf(fallback_provider, sizeof(fallback_provider),
                    "Nebulon-%.*s", (int)sizeof(resolved.component),
                    resolved.component);
-    if (event_manifest && provider_manifest) {
-        provider_name = provider_manifest->name;
-        provider_guid = provider_manifest->guid;
-        channel_name = event_manifest->channel_name;
-        event_id = event_manifest->event_id;
-        level = event_manifest->level;
-        task = event_manifest->task;
-        opcode = event_manifest->opcode;
-        keywords = event_manifest->keywords;
-    }
+    const char *provider_name = provider ? provider->name : fallback_provider;
+    const char *provider_guid = provider ? provider->guid : "";
+    const char *channel_name = event ? event->channel_name : "Nebulon/Boot";
+    unsigned int event_id = event ? event->event_id :
+        xml_event_id(rec->event_code);
+    unsigned int level = event ? event->level : xml_event_level(rec->severity);
+    unsigned int task = event ? event->task : 0u;
+    unsigned int opcode = event ? event->opcode : 0u;
+    unsigned long long keywords = event ?
+        (unsigned long long)event->keywords : 0ULL;
 
     char message[NVTX_MAX_MESSAGE_LENGTH + 1];
     size_t message_length = rec->message_length;
@@ -285,20 +281,20 @@ static void print_record_xml(const struct nvtx_file_header *header,
     printf("    <System>\n");
     printf("      <Provider Name=\"");
     xml_print_escaped(provider_name);
-    if (provider_guid) {
-        printf("\" Guid=\"{");
+    printf("\"");
+    if (provider_guid[0]) {
+        printf(" Guid=\"");
         xml_print_escaped(provider_guid);
-        printf("}\" />\n");
-    } else {
-        printf("\" />\n");
+        printf("\"");
     }
+    printf(" />\n");
     printf("      <EventID>%u</EventID>\n", event_id);
     printf("      <Version>0</Version>\n");
     printf("      <Level>%u</Level>\n", level);
     printf("      <Task>%u</Task>\n", task);
     printf("      <Opcode>%u</Opcode>\n", opcode);
-    printf("      <Keywords>0x%016llx</Keywords>\n",
-           (unsigned long long)keywords);
+    (void)snprintf(keyword_text, sizeof(keyword_text), "0x%llX", keywords);
+    printf("      <Keywords>%s</Keywords>\n", keyword_text);
     printf("      <TimeCreated SystemTime=\"%sZ\" />\n", timestamp);
     printf("      <EventRecordID>%u</EventRecordID>\n", rec->sequence);
     printf("      <Correlation ActivityID=\"{%s}\" />\n", boot_uuid);
@@ -315,17 +311,16 @@ static void print_record_xml(const struct nvtx_file_header *header,
         xml_print_escaped(value); \
         printf("</Data>\n"); \
     } while (0)
-    char number[48];
     NVTX_XML_DATA("EventCode", rec->event_code);
-    if (provider_guid)
-        NVTX_XML_DATA("ProviderGuid", provider_guid);
+    NVTX_XML_DATA("ProviderGuid", provider_guid);
+    NVTX_XML_DATA("ProviderName", provider_name);
+    (void)snprintf(number, sizeof(number), "%u", event_id);
+    NVTX_XML_DATA("EventId", number);
     NVTX_XML_DATA("OSCode", header->os_code);
     NVTX_XML_DATA("Severity", nvtx_severity_string((enum nvtx_severity)rec->severity));
     NVTX_XML_DATA("Component", resolved.component);
     NVTX_XML_DATA("Source", resolved.source);
     NVTX_XML_DATA("TaskName", resolved.task);
-    if (event_manifest && event_manifest->message_template)
-        NVTX_XML_DATA("MessageTemplate", event_manifest->message_template);
     (void)snprintf(number, sizeof(number), "%u", rec->failure ? 1u : 0u);
     NVTX_XML_DATA("Failure", number);
     (void)snprintf(number, sizeof(number), "%u", rec->error_code);
