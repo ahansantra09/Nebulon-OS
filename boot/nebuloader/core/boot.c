@@ -125,6 +125,13 @@ static void nvtx_log_shim(
 )
 {
     NvtxLog(ev, (enum nvtx_severity)sev, comp, src, task, msg);
+    DBG_PUTS("[NBM] ");
+    DBG_PUTS(ev);
+    DBG_PUTS(" ");
+    DBG_PUTS(task);
+    DBG_PUTS(": ");
+    DBG_PUTS(msg);
+    DBG_PUTS("\\n");
 }
 
 static void nvtx_logfail_shim(
@@ -133,6 +140,15 @@ static void nvtx_logfail_shim(
 )
 {
     NvtxLogFail(ev, (enum nvtx_severity)sev, comp, src, task, msg, err);
+    DBG_PUTS("[NBM-FAIL] ");
+    DBG_PUTS(ev);
+    DBG_PUTS(" ");
+    DBG_PUTS(task);
+    DBG_PUTS(": ");
+    DBG_PUTS(msg);
+    DBG_PUTS(" error ");
+    DBG_PHEX64(err);
+    DBG_PUTS("\\n");
 }
 
 
@@ -750,6 +766,9 @@ boot_nbm:
     DBG_PUTS("[NBLD] Executing NBM...\n");
 
     Status = NbmExecuteModule(Module, Context);
+    DBG_PUTS("[NBLD] NBM execute status ");
+    DBG_PHEX64((uint64_t)Status);
+    DBG_PUTS("\\n");
     DBG_PUTS("[NBLD] NBM returned\n");
 
     /* NBM failed before ExitBootServices; flush remaining events */
