@@ -27,16 +27,8 @@ jobs:
             directory: boot/nbt
           - label: NCFG (.ncfg)
             directory: boot/ncfg
-          - label: NBA (.nba)
-            directory: boot/nba
-          - label: NKRN (.nkrn)
-            directory: kernel/nkrn
           - label: NRM (.nrm)
             directory: kernel/nrm
-          - label: NBDRV (.nbdrv)
-            directory: drivers/nbdrv
-          - label: NXFS
-            directory: filesystems/nxfs
           - label: Shared crypto
             directory: crypto
           - label: Utility library
