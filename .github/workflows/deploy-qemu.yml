@@ -259,7 +259,7 @@ jobs:
                   pass
               for command in ("info status", "info block", "info pci", "info qtree",
                               "screendump " + output):
-                  s.sendall((command + "\n").encode())
+                  s.sendall((command + "\r\n").encode())
                   time.sleep(0.5)
                   chunks = []
                   while True:
