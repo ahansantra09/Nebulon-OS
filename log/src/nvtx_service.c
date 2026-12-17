@@ -290,6 +290,39 @@ static void service_audit(NVTX_SERVICE *s, const char *event_code,
     service_unlock(s);
 }
 
+static int service_record_needs_redaction(
+    NVTX_SERVICE *s, uint64_t principal,
+    const struct service_event_definition *definition,
+    const struct nvtx_record_resolved *record)
+{
+    char message[NVTX_MAX_MESSAGE_LENGTH + 1u];
+    if (definition->flags & NVTX_EVENT_SENSITIVE)
+        return 1;
+    if (!s->config.redact)
+        return 0;
+    size_t length = record->base.message_length;
+    if (length > NVTX_MAX_MESSAGE_LENGTH)
+        return -1;
+    memcpy(message, record->base.message, length);
+    message[length] = '\0';
+    int policy = s->config.redact(s->config.context, principal,
+        definition->provider_guid, definition->event_code, message);
+    volatile char *wipe = message;
+    for (size_t i = 0; i < sizeof(message); ++i)
+        wipe[i] = 0;
+    if (policy < 0)
+        return -1;
+    return policy > 0 ? 1 : 0;
+}
+
+static void service_redact_record(struct nvtx_record_resolved *record)
+{
+    static const char redacted[] = "[REDACTED]";
+    memset(record->base.message, 0, sizeof(record->base.message));
+    memcpy(record->base.message, redacted, sizeof(redacted) - 1u);
+    record->base.message_length = (uint16_t)(sizeof(redacted) - 1u);
+}
+
 static void queue_remove_front(NVTX_SERVICE *s)
 {
     if (s->queue_count > 1)
@@ -1303,9 +1336,22 @@ enum nvtx_service_status nvtx_service_forward_pending(
             last = r->base.sequence;
             continue;
         }
+        int redact_record = service_record_needs_redaction(s, principal,
+                                                            &definition, r);
+        if (redact_record < 0) {
+            free(records);
+            return NVTX_SERVICE_POLICY_ERROR;
+        }
+        struct nvtx_record_resolved safe_record;
+        const struct nvtx_record_resolved *send_record = r;
+        if (redact_record > 0) {
+            safe_record = *r;
+            service_redact_record(&safe_record);
+            send_record = &safe_record;
+        }
         if (callback(context, channel_name, definition.provider_guid,
                      definition.event_id, definition.level,
-                     definition.keywords, r) != 0) {
+                     definition.keywords, send_record) != 0) {
             callback_failed = 1;
             break;
         }
@@ -1389,9 +1435,22 @@ enum nvtx_service_status nvtx_service_export_records(
             last = records[i].base.sequence;
             continue;
         }
+        int redact_record = service_record_needs_redaction(s, principal,
+            &definition, &records[i]);
+        if (redact_record < 0) {
+            free(records);
+            return NVTX_SERVICE_POLICY_ERROR;
+        }
+        struct nvtx_record_resolved safe_record;
+        const struct nvtx_record_resolved *export_record = &records[i];
+        if (redact_record > 0) {
+            safe_record = records[i];
+            service_redact_record(&safe_record);
+            export_record = &safe_record;
+        }
         if (callback(context, channel_name, definition.provider_guid,
                      definition.event_id, definition.level,
-                     definition.keywords, &records[i]) != 0) {
+                     definition.keywords, export_record) != 0) {
             callback_failed = 1;
             break;
         }
