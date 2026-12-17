@@ -10,7 +10,7 @@
  * disk image with exactly two partitions:
  *
  *   EFI     1 GiB   ESP type GUID, FAT32 formatted at creation
- *   SYSTEM  24 GiB  Nebulon SYSTEM type GUID, NXFS after VM initialization
+ *   SYSTEM  9 GiB  Nebulon SYSTEM type GUID, NXFS after VM initialization
  *
  * Geometry (fixed, documented in vm/spec.md):
  *
@@ -20,12 +20,12 @@
  *   LBA 2048               EFI first LBA   (1 MiB aligned)
  *   LBA 2099199            EFI last LBA    (exactly 1 GiB)
  *   LBA 2099200            SYSTEM first LBA (1 MiB aligned)
- *   LBA 52430847           SYSTEM last LBA  (exactly 24 GiB)
- *   LBA 52430848..52430879 backup entry array
- *   LBA 52430880           backup GPT header
+ *   LBA 20973567           SYSTEM last LBA  (exactly 9 GiB)
+ *   LBA 20973568..20973599 backup entry array
+ *   LBA 20973600           backup GPT header
  *
- *   total = 52,430,881 sectors = 26,844,611,072 bytes
- *          (25 GiB + 1 MiB alignment gap + 65 sectors GPT overhead;
+ *   total = 20,973,601 sectors = 10,738,823,680 bytes
+ *          (10 GiB + 1 MiB alignment gap + 65 sectors GPT overhead;
  *           the user chose exact partition sizes over exact 25 GiB
  *           capacity after the geometry conflict was reported)
  *
@@ -49,8 +49,8 @@
 #define VMIMG_EFI_START         2048ull
 #define VMIMG_EFI_SIZE          2097152ull      /* 1 GiB  = 2048 MiB  */
 #define VMIMG_SYS_START         2099200ull      /* 1 MiB + 1 GiB      */
-#define VMIMG_SYS_SIZE          50331648ull     /* 24 GiB             */
-#define VMIMG_TOTAL_SECTORS     52430881ull
+#define VMIMG_SYS_SIZE          18874368ull     /* 9 GiB              */
+#define VMIMG_TOTAL_SECTORS     20973601ull
 #define VMIMG_TOTAL_BYTES       (VMIMG_TOTAL_SECTORS * VMIMG_SECTOR)
 
 #define VMIMG_NAME_MAX          70              /* UTF-16 name -> ASCII */
