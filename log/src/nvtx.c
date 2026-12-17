@@ -1294,6 +1294,10 @@ enum nvtx_status nvtx_cursor_next(nvtx_cursor_t *cursor, struct nvtx_record *rec
             uint8_t fixed_buf[NVTX_RECORD_MIN_SIZE];
             if (l->ops->read(l->file_handle, cursor->record_offset,
                              fixed_buf, NVTX_RECORD_MIN_SIZE) != 0) {
+                if (l->header.flags & NVTX_FLAG_AUTHENTICATED) {
+                    cursor->is_valid = 0;
+                    return NVTX_STATUS_IO_ERROR;
+                }
                 cursor->record_offset += NVTX_RECORD_MIN_SIZE;
                 cursor->record_index++;
                 continue;
@@ -1334,6 +1338,10 @@ enum nvtx_status nvtx_cursor_next(nvtx_cursor_t *cursor, struct nvtx_record *rec
             memset(record, 0, sizeof(*record));
             if (l->ops->read(l->file_handle, cursor->record_offset,
                              record, on_disk_size) != 0) {
+                if (l->header.flags & NVTX_FLAG_AUTHENTICATED) {
+                    cursor->is_valid = 0;
+                    return NVTX_STATUS_IO_ERROR;
+                }
                 cursor->record_offset += on_disk_size;
                 cursor->record_index++;
                 continue;
