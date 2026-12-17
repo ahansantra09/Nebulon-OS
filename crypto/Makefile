@@ -49,6 +49,6 @@ list:
 
 clean:
 	rm -rf $(BUILD_DIR)
-	rm -f $(CRYPTO_TEST)
+	rm -f $(CRYPTO_TEST) $(CRYPTO_OPENSSL_TEST)
 
 rebuild: clean all
