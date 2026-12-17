@@ -30,17 +30,13 @@ tpm2_getpolicydigest -S "$WORK/pcr7.session" -o "$POLICY"
 tpm2_flushcontext "$WORK/pcr7.session"
 [[ -s "$POLICY" ]] || { echo "failed to calculate PCR 7 policy" >&2; exit 1; }
 
-# Create a TPM-generated RSA-3072 decryption key with the exact policy
-# enforced by NebTpmUnwrapDeviceKey (PolicyPCR SHA256 PCR 7).
-tpm2_createprimary -C o -G ecc -g sha256 -c "$WORK/primary.ctx"
-tpm2_create -C "$WORK/primary.ctx" -G rsa3072 -g sha256 \
+# Create the RSA-3072 device key directly as a policy-bound primary.
+# This avoids allocating a second transient object for TPM2_Load.
+tpm2_createprimary -C o -G rsa3072 -g sha256 \
   -a "fixedtpm|fixedparent|sensitivedataorigin|adminwithpolicy|decrypt|noda" \
-  -L "$POLICY" -u "$WORK/device.pub" -r "$WORK/device.priv"
-tpm2_load -C "$WORK/primary.ctx" -u "$WORK/device.pub" \
-  -r "$WORK/device.priv" -c "$WORK/device.ctx"
+  -L "$POLICY" -c "$WORK/device.ctx"
 tpm2_evictcontrol -C o -c "$WORK/device.ctx" 0x81010002
 tpm2_flushcontext "$WORK/device.ctx"
-tpm2_flushcontext "$WORK/primary.ctx"
 
 # Export only the public portion. NBDE's device ID is SHA-256(SPKI DER)[0:16].
 tpm2_readpublic -c 0x81010002 -f pem -o "$PUBLIC_KEY"

@@ -108,6 +108,10 @@ jobs:
           sleep 20
           make -C vm stop
           wait "$VM_JOB" || true
+          test ! -s vm/runtime/qemu.pid || {
+            cat qemu-provision.log
+            echo "QEMU did not release its PID file"; exit 1;
+          }
           test -S "$NEB_TPM_SOCKET" || {
             cat qemu-provision.log
             echo "Persistent swtpm socket disappeared after firmware pass"; exit 1;
@@ -195,7 +199,7 @@ jobs:
         run: |
           set +e
           make -C vm stop
-          make -C vm stop-tpm
+          make -C vm tpm-stop
           cat qemu-provision.log 2>/dev/null || true
           cat qemu.log 2>/dev/null || true
 

@@ -5,6 +5,8 @@ DISK="$ROOT/vm/Nebulon.img"; RUN="$ROOT/vm/runtime"
 STATE="$ROOT/vm/tpm/state"; FW="$ROOT/vm/firmware"
 VARS="$FW/OVMF_VARS.fd"; QPID="$RUN/qemu.pid"; TPID="$RUN/swtpm.pid"
 SOCK="$RUN/swtpm.sock"
+TPM_OWNED_BY_VM=0
+TPM_PID_LOCAL=""
 mkdir -p "$RUN" "$STATE" "$FW"
 die(){ echo "vmctl: $*" >&2; exit 1; }
 code(){ if [[ -n "${NEB_OVMF_CODE:-}" && -s "$NEB_OVMF_CODE" ]]; then echo "$NEB_OVMF_CODE"; return; fi
@@ -55,10 +57,11 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
  command -v qemu-system-x86_64 >/dev/null || die "install QEMU"; command -v swtpm >/dev/null || die "install swtpm"
  [[ -s "$VARS" ]] || install -m 0600 "$(template)" "$VARS"
  exec 9>"$RUN/vm.lock"; flock -n 9 || die "VM already controlled by another process"
- local tp="" owns_tpm=0
+ TPM_OWNED_BY_VM=0
+ TPM_PID_LOCAL=""
  if [[ ! -S "$SOCK" ]] || [[ ! -s "$TPID" ]] || ! kill -0 "$(cat "$TPID" 2>/dev/null || echo 0)" 2>/dev/null; then
   rm -f "$SOCK" "$SOCK.ctrl" "$TPID"
-  start_tpm; tp="$(cat "$TPID")"; owns_tpm=1
+  start_tpm; TPM_PID_LOCAL="$(cat "$TPID")"; TPM_OWNED_BY_VM=1
  fi
  qemu-system-x86_64 -name Nebulon-OS -machine q35,accel="${NEB_QEMU_ACCEL:-tcg}" -cpu max -smp "${NEB_QEMU_CPUS:-4}" -m "${NEB_QEMU_MEMORY:-4G}" \
   -drive "if=pflash,unit=0,format=raw,readonly=on,file=$(code)" -drive "if=pflash,unit=1,format=raw,file=$VARS" \
@@ -68,10 +71,10 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
  local qp=$!; echo "$qp" > "$QPID"; echo "QEMU PID $qp; serial tcp://127.0.0.1:${NEB_SERIAL_PORT:-4444}"
  cleanup(){
   rm -f "$QPID"
-  if [[ "$owns_tpm" -eq 1 ]]; then
+  if [[ "$TPM_OWNED_BY_VM" -eq 1 ]]; then
    rm -f "$TPID" "$SOCK" "$SOCK.ctrl"
-   kill "$tp" 2>/dev/null || true
-   wait "$tp" 2>/dev/null || true
+   kill "$TPM_PID_LOCAL" 2>/dev/null || true
+   wait "$TPM_PID_LOCAL" 2>/dev/null || true
   fi
  }
  trap cleanup EXIT INT TERM; wait "$qp"; }
