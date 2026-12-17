@@ -190,6 +190,15 @@ static struct service_event_definition *find_event(NVTX_SERVICE *s,
     return NULL;
 }
 
+static struct service_event_definition *find_event_record_code(
+    NVTX_SERVICE *s, const char code[8])
+{
+    char terminated[9];
+    memcpy(terminated, code, 8);
+    terminated[8] = '\\0';
+    return find_event(s, terminated);
+}
+
 static int authorized(NVTX_SERVICE *s, uint64_t principal,
                       enum nvtx_service_action action, const char *channel)
 {
@@ -810,7 +819,7 @@ enum nvtx_service_status nvtx_service_query_ex(
         int have_definition = 0;
         service_lock(s);
         struct service_event_definition *e =
-            find_event(s, raw[i].base.event_code);
+            find_event_record_code(s, raw[i].base.event_code);
         if (e) {
             definition = *e;
             have_definition = 1;
@@ -872,8 +881,11 @@ enum nvtx_service_status nvtx_service_get_channel_stats(
     if (!s || !channel_name || !total_events || !valid_events ||
         !corrupted_events)
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, principal, NVTX_ACTION_READ, channel_name))
+    if (!authorized(s, principal, NVTX_ACTION_READ, channel_name)) {
+        service_count_denied(s);
+        service_audit(s, "EVLG0001", "Event channel statistics read denied", 0);
         return NVTX_SERVICE_DENIED;
+    }
     service_lock(s);
     struct service_channel *ch = find_channel(s, channel_name);
     if (!ch) {
@@ -1080,7 +1092,7 @@ enum nvtx_service_status nvtx_service_forward_pending(
         struct service_event_definition definition;
         int have_definition = 0;
         service_lock(s);
-        struct service_event_definition *e = find_event(s, r->base.event_code);
+        struct service_event_definition *e = find_event_record_code(s, r->base.event_code);
         if (e) {
             definition = *e;
             have_definition = 1;
@@ -1166,7 +1178,7 @@ enum nvtx_service_status nvtx_service_export_records(
         int have_definition = 0;
         service_lock(s);
         struct service_event_definition *e =
-            find_event(s, records[i].base.event_code);
+            find_event_record_code(s, records[i].base.event_code);
         if (e) {
             definition = *e;
             have_definition = 1;
