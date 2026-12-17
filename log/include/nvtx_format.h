@@ -201,9 +201,10 @@ struct nvtx_file_header {
 NVTX_STATIC_ASSERT_SIZE(struct nvtx_file_header, 4096);
 
 /* ================================================================
- *  Chunk Header - 512 bytes (matches Windows EVTX sub-header)
+ *  Chunk Header - 512 bytes (NVTX-native; not the Windows EVTX sub-header)
  *
- *  Each chunk is a self-contained unit with:
+ *  This layout is independently specified by NVTX and is not binary-compatible
+ *  with Microsoft's EVTX container. Each chunk is a self-contained unit with:
  *    - Its own magic, sequence range, dirty flag
  *    - CRC32 over the header itself (bytes 508..511)
  *    - CRC32 over the records data area
