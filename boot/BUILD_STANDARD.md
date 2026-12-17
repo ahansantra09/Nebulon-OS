@@ -26,6 +26,21 @@ No module Makefile exposes install, deploy, or rebuild. Deployment is
 orchestrated by boot/deploy.sh, which invokes Makefiles and the published
 format tools, then delegates disk deployment to vm/Makefile.
 
+## Source and artifact locations
+
+The module `files/` directories are the persistent source-of-truth locations:
+
+- `boot/nbm/files/`: NBM module C/assembly sources and the generated `.nbm`
+  payloads. Intermediate objects and ELF files stay under `build/`.
+- `boot/ncfg/files/`: editable `boot.ini` and generated `boot.ncfg`.
+- `boot/nbt/files/`: the active `nebulon.nbt` boot-table artifact.
+
+`make clean` removes only build outputs and must preserve everything in
+these `files/` directories. NBT currently has no declarative source compiler;
+`.nbtdef` is the recommended future source format for a readable boot-entry
+definition, compiled by the single `nbt` tool into `nebulon.nbt`. Until that
+compiler exists, edit the table through `tools/nbt` subcommands.
+
 ## One executable per format
 
 The executable names are nbm, nbt, ncfg, nba, and nebuloader. Subcommands

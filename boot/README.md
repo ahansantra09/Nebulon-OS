@@ -161,8 +161,9 @@ Active module targets are `all`, `dirs`, `libs`, `tools`, `files`,
 The build publishes one executable per format in the repository root
 `tools/`: `nbm`, `nbt`, `ncfg`, `nba`, and `nebuloader`.
 Subcommands share that one executable; internal implementation sources
-may remain separated. Generated format artifacts are copied into each
-module's `files/` directory. Test runners are built under root `tests/`;
+may remain separated. Persistent starting files and their corresponding
+format artifacts live directly in each module's `files/` directory; only
+intermediate build outputs live under `build/`. Test runners are built under root `tests/`;
 transient test data is directed to `/tmp`.
 
 Signing, encryption and verification require exactly one explicit
