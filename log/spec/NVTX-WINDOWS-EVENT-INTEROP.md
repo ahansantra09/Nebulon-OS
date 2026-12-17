@@ -39,14 +39,14 @@ An XML export is not itself cryptographically signed. Preserve the original .nvt
 
 1. Native EVTX compatibility: a separately specified, independently tested .evtx reader/writer or supported conversion tool. NVTX must retain its own extension and format identity.
 2. Provider metadata is now registered for the built-in catalog (stable GUIDs, numeric IDs, levels, tasks, opcodes, keywords and channels). Remaining: third-party provider manifest loading, schema versioning, event templates with typed insertion strings, and localized message resources.
-3. Channel service: named channels, retention policy, per-channel configuration and isolation.
-4. Access control: authorization for event producers, readers, clear/reset, archive and export operations.
-5. Service model: a protected runtime logging service with bounded queues, backpressure, crash isolation and producer identity.
-6. Auditing: explicit audit policy, privileged-operation records, log-clear records, export records and protected retention.
-7. Forwarding: authenticated remote forwarding, replay protection, acknowledgements and retry/backpressure policy.
+3. Channel service: named channels, per-channel severity policy, authenticated logger registration, retention/rotation, protected Security channel, enable/disable and query/clear/export authorization are implemented in the service layer. Durable NCONFIG-backed channel policy and stronger isolation remain outstanding.
+4. Access control: callback-based principal authorization is implemented for producer, reader, clear, configure, subscribe, export and forward operations; production kernel ACL policy and privilege separation remain outstanding.
+5. Service model: bounded queueing, critical/audit reserve, trusted process identity resolution, rate limiting, redaction, persistence callbacks and subscriptions are implemented. Durable queue/WAL, worker isolation and restart recovery remain outstanding.
+6. Auditing: built-in audit event definitions, protected Security channel policy and administrative/denial/queue/rate-limit/archive/redaction audit hooks are implemented. Full tamper-evident administrative audit coverage and protected retention policy remain outstanding.
+7. Forwarding: authorized resumable callback interface and sensitive/no-forward exclusions are implemented. Authenticated remote transport, replay protection, durable acknowledgements and retry/backpressure remain the transport owner's responsibility.
 8. Key lifecycle: TPM-backed key provisioning, rotation, revocation, recovery and anti-rollback anchoring. Physical TPM validation remains separate from vTPM CI.
 9. Privacy: field classification, redaction rules and a policy preventing credentials or secret material from entering event messages.
-10. Assurance: fuzzing, fault injection, power-loss testing, disk-full testing, archive-retention testing and independent security review.
+10. Assurance: fuzzing, fault injection, power-loss testing, disk-full testing, concurrency testing, archive-retention testing and independent security review remain outstanding.
 
 ## Compatibility statement
 
