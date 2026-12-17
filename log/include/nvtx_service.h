@@ -141,6 +141,7 @@ typedef struct nvtx_event_manifest {
     uint32_t rate_per_minute;      /* 0 uses service default; critical can opt out */
     const char *task_name;
     const char *message_template;
+    uint8_t version;              /* provider event schema version */
 } nvtx_event_manifest;
 
 typedef struct nvtx_service_event {
