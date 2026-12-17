@@ -1,7 +1,6 @@
 name: Nebulon Deploy and QEMU Boot
 
-# Run the complete deploy/QEMU smoke pipeline on every push to main.
-# Manual dispatch remains available for on-demand validation.
+# Build/package, provision a real swtpm-backed device identity, install, then boot.
 on:
   push:
     branches: [main]
@@ -16,7 +15,7 @@ concurrency:
 
 jobs:
   deploy-and-boot:
-    name: Deploy Nebulon and boot with QEMU
+    name: Install Nebulon and boot with provisioned vTPM
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -24,6 +23,7 @@ jobs:
       NEB_QEMU_MEMORY: 2G
       NEB_QEMU_CPUS: 2
       NEB_SERIAL_PORT: 4444
+      NEB_TPM_SOCKET: ${{ github.workspace }}/vm/runtime/swtpm.sock
 
     steps:
       - name: Checkout main
@@ -31,26 +31,14 @@ jobs:
         with:
           ref: main
 
-      - name: Install build, filesystem and virtualization dependencies
+      - name: Install build, filesystem, virtualization and TPM dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential gcc g++ binutils make nasm pkg-config \
             libssl-dev libfuse3-dev dosfstools gdisk mtools \
-            qemu-system-x86 ovmf swtpm swtpm-tools netcat-openbsd
-
-      - name: Generate temporary CI wrapping key
-        run: |
-          set -euo pipefail
-          # CI needs a public key to exercise NBM packaging. This key pair is
-          # ephemeral and is not a production/device identity.
-          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
-            -out "$RUNNER_TEMP/ci-device-private.pem"
-          openssl pkey -in "$RUNNER_TEMP/ci-device-private.pem" -pubout \
-            -out "$RUNNER_TEMP/ci-device-public.pem"
-          chmod 0600 "$RUNNER_TEMP/ci-device-private.pem"
-          chmod 0644 "$RUNNER_TEMP/ci-device-public.pem"
-          echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/ci-device-public.pem" >> "$GITHUB_ENV"
+            qemu-system-x86 ovmf swtpm swtpm-tools tpm2-tools \
+            netcat-openbsd xxd
 
       - name: Create and verify sparse 25 GiB VM disk
         run: |
@@ -60,17 +48,6 @@ jobs:
           make -C vm verify
           ls -lh vm/Nebulon.img
           du -h vm/Nebulon.img
-
-      - name: Run format-owned boot deployment scripts
-        run: |
-          set -euo pipefail
-          bash boot/deploy.sh
-
-      - name: Install staged EFI and OS payloads into the VM disk
-        run: |
-          set -euo pipefail
-          make -C vm deploy
-          make -C vm verify
 
       - name: Prepare OVMF and vTPM
         run: |
@@ -90,18 +67,68 @@ jobs:
           echo "NEB_OVMF_VARS_TEMPLATE=$OVMF_VARS" >> "$GITHUB_ENV"
           make -C vm prepare
 
-      - name: Boot the deployed image in headless QEMU
+      - name: Start first firmware pass to establish PCR 7
         run: |
           set -euo pipefail
+          timeout --signal=INT --kill-after=10s 180s \
+            make -C vm start > qemu-provision.log 2>&1 &
+          echo $! > "$RUNNER_TEMP/qemu-provision.pid"
+          for _ in $(seq 1 100); do
+            if [[ -S "$NEB_TPM_SOCKET" ]] && nc -z 127.0.0.1 4444 2>/dev/null; then
+              break
+            fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/qemu-provision.pid")" 2>/dev/null; then
+              cat qemu-provision.log
+              exit 1
+            fi
+            sleep 1
+          done
+          [[ -S "$NEB_TPM_SOCKET" ]] || {
+            cat qemu-provision.log
+            echo "swtpm socket did not become ready"; exit 1;
+          }
+          nc -z 127.0.0.1 4444 || {
+            cat qemu-provision.log
+            echo "QEMU serial endpoint did not become ready"; exit 1;
+          }
+
+      - name: Provision TPM-resident device key and PCR 7 policy
+        run: |
+          set -euo pipefail
+          bash vm/tools/tpm/provision-swtpm.sh
+          test -s "$RUNNER_TEMP/device-public.pem"
+          echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/device-public.pem" >> "$GITHUB_ENV"
+          echo "NEB_TPM_POLICY_DIGEST=$RUNNER_TEMP/device-pcr7.policy" >> "$GITHUB_ENV"
+
+      - name: Stop provisioning firmware pass without resetting TPM state
+        if: always()
+        run: |
           set +e
-          timeout --signal=INT --kill-after=10s 90s \
-            env NEB_QEMU_DISPLAY=none NEB_QEMU_MEMORY=2G NEB_QEMU_CPUS=2 \
+          if [[ -s "$RUNNER_TEMP/qemu-provision.pid" ]]; then
+            kill -INT "$(cat "$RUNNER_TEMP/qemu-provision.pid")" 2>/dev/null
+            wait "$(cat "$RUNNER_TEMP/qemu-provision.pid")" 2>/dev/null
+          fi
+          cat qemu-provision.log 2>/dev/null || true
+
+      - name: Package boot formats to the vTPM public key
+        run: |
+          set -euo pipefail
+          test -s "$DEVICE_PUBLIC_KEY"
+          bash boot/deploy.sh
+
+      - name: Install staged EFI and OS payloads into the VM disk
+        run: |
+          set -euo pipefail
+          make -C vm deploy
+          make -C vm verify
+
+      - name: Boot the installed image with the same vTPM identity
+        run: |
+          set -euo pipefail
+          timeout --signal=INT --kill-after=10s 120s \
             make -C vm start > qemu.log 2>&1 &
           VM_JOB=$!
-          set -e
-
-          # Attach to QEMU's serial TCP server after vmctl has launched it.
-          for _ in $(seq 1 80); do
+          for _ in $(seq 1 100); do
             if nc -z 127.0.0.1 4444 2>/dev/null; then break; fi
             if ! kill -0 "$VM_JOB" 2>/dev/null; then
               wait "$VM_JOB" || true
@@ -110,20 +137,23 @@ jobs:
             fi
             sleep 1
           done
-          if nc -z 127.0.0.1 4444 2>/dev/null; then
-            timeout 75s nc 127.0.0.1 4444 > qemu-serial.log || true
-          else
-            echo "QEMU serial endpoint did not become available" > qemu-serial.log
+          nc -z 127.0.0.1 4444 || {
             cat qemu.log
-            exit 1
-          fi
+            echo "QEMU serial endpoint did not become available"; exit 1;
+          }
 
+          # Confirm PCR 7 is repeatable and the actual packaged NBKM keys
+          # can be recovered by the same persistent TPM key under PCR policy.
+          bash vm/tools/tpm/verify-nbde-package.sh \
+            "$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI/NEBULON/manifest" \
+            "$NEB_TPM_POLICY_DIGEST"
+
+          timeout 90s nc 127.0.0.1 4444 > qemu-serial.log || true
           set +e
           wait "$VM_JOB"
           VM_STATUS=$?
           set -e
           cat qemu.log
-          # timeout status 124/130 is expected: this is a bounded boot smoke test.
           if [[ "$VM_STATUS" -ne 0 && "$VM_STATUS" -ne 124 && "$VM_STATUS" -ne 130 ]]; then
             exit "$VM_STATUS"
           fi
@@ -131,13 +161,16 @@ jobs:
             echo "QEMU did not report a successful launch"; exit 1;
           }
 
-      - name: Upload QEMU boot diagnostics
+      - name: Upload installation, TPM and QEMU diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Nebulon-QEMU-Boot-Logs
+          name: Nebulon-Install-vTPM-QEMU-Logs
           path: |
+            qemu-provision.log
             qemu.log
             qemu-serial.log
+            ${{ runner.temp }}/device-pcr7.policy
+            ${{ runner.temp }}/device-public.pem
           if-no-files-found: warn
           retention-days: 7
