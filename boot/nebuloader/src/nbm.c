@@ -844,9 +844,13 @@ NbmLoadModule(
         }
 
         PlainPages = EFI_SIZE_TO_PAGES(plain_size);
+        DBG_PUTS("[NBLD] NBM staging AllocatePages begin\\n");
         Status = uefi_call_wrapper(
             BS->AllocatePages, 4,
             AllocateAnyPages, EfiLoaderData, PlainPages, &PlainAddress);
+        DBG_PUTS("[NBLD] NBM staging AllocatePages status ");
+        DBG_PHEX64((uint64_t)Status);
+        DBG_PUTS("\\n");
         if (EFI_ERROR(Status)) {
             PlainPages = 0;
             memset(master_key, 0, sizeof(master_key));
@@ -856,7 +860,11 @@ NbmLoadModule(
             return Status;
         }
         plain_buf = (VOID *)(UINTN)PlainAddress;
+        DBG_PUTS("[NBLD] NBM mark staging pages begin\\n");
         Status = nbm_mark_staging_pages(PlainAddress, PlainPages);
+        DBG_PUTS("[NBLD] NBM mark staging pages status ");
+        DBG_PHEX64((uint64_t)Status);
+        DBG_PUTS("\\n");
         if (EFI_ERROR(Status)) {
             EFI_STATUS cleanup = nbm_free_staging_pages(PlainAddress, PlainPages);
             if (EFI_ERROR(cleanup))
