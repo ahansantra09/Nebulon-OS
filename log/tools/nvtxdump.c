@@ -45,13 +45,19 @@ static void print_hex(const uint8_t *data, size_t len)
 
 static void format_timestamp(uint64_t us, char *buf, size_t buf_size)
 {
-    time_t sec = (time_t)(us / 1000000);
-    struct tm tm;
-    gmtime_r(&sec, &tm);
-    snprintf(buf, buf_size, "%04d-%02d-%02dT%02d:%02d:%02d.%06lu",
-             tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
-             tm.tm_hour, tm.tm_min, tm.tm_sec,
-             (unsigned long)(us % 1000000));
+    uint64_t seconds = us / UINT64_C(1000000);
+    time_t sec = (time_t)seconds;
+    struct tm tm_value;
+    memset(&tm_value, 0, sizeof(tm_value));
+    if ((uint64_t)sec != seconds || !gmtime_r(&sec, &tm_value)) {
+        /* Invalid/out-of-range timestamps must not produce uninitialized XML. */
+        (void)snprintf(buf, buf_size, "1970-01-01T00:00:00.000000");
+        return;
+    }
+    (void)snprintf(buf, buf_size, "%04d-%02d-%02dT%02d:%02d:%02d.%06lu",
+                   tm_value.tm_year + 1900, tm_value.tm_mon + 1,
+                   tm_value.tm_mday, tm_value.tm_hour, tm_value.tm_min,
+                   tm_value.tm_sec, (unsigned long)(us % UINT64_C(1000000)));
 }
 
 static void print_header(const struct nvtx_file_header *hdr, int verbose)
