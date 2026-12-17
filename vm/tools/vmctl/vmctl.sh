@@ -28,11 +28,13 @@ start_tpm(){
  local qemu_mode="${NEB_TPM_QEMU_MODE:-0}"
  local ready_socket="$SOCK"
  if [[ "$qemu_mode" == "1" ]]; then ready_socket="$SOCK.ctrl"; fi
- if [[ -s "$TPID" ]] && kill -0 "$(cat "$TPID")" 2>/dev/null && [[ -S "$ready_socket" ]]; then
-  if [[ "$qemu_mode" == "1" && ! -S "$SOCK" ]] || [[ "$qemu_mode" != "1" && -S "$SOCK" && -S "$SOCK.ctrl" ]]; then
+ if [[ -s "$TPID" ]] && kill -0 "$(cat "$TPID")" 2>/dev/null; then
+  if [[ -S "$ready_socket" ]] &&
+     { [[ "$qemu_mode" == "1" && ! -S "$SOCK" ]] || [[ "$qemu_mode" != "1" && -S "$SOCK" && -S "$SOCK.ctrl" ]]; }; then
    echo "Persistent swtpm already running in $([[ "$qemu_mode" == "1" ]] && echo QEMU || echo tools) mode: $(cat "$TPID")"
    return
   fi
+  die "swtpm is already running in the other mode; stop it with make -C vm tpm-stop before switching"
  fi
  rm -f "$SOCK" "$SOCK.ctrl" "$TPID"
  if [[ ! -s "$STATE/tpm2-00.permall" ]]; then
