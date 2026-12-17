@@ -36,13 +36,13 @@ The service does not own or persist channel configuration. Nebulon's NCONFIG/NCF
 
 The authorization callback is mandatory in practice: if it is absent or does not explicitly return allow, the operation is denied. It receives the caller-supplied principal, action and channel. Principals are opaque OS-defined identities; the service does not invent a root identity or trust a PID as an identity.
 
-Lock and unlock callbacks are mandatory and must provide mutual exclusion with correct acquire/release semantics. All access to a shared NVTX logger through this service is serialized. The clock callback supplies monotonic seconds for token-window rate limiting; configurations that enable a default rate limit must provide it. Per-event rate limits are rejected if no clock exists.
+Lock and unlock callbacks, an authorization callback, and an identity-resolution callback are mandatory. Identity resolution must derive PID and CPU from the trusted OS principal; producer-supplied PID/CPU values are not accepted. Lock and unlock callbacks must provide mutual exclusion with correct acquire/release semantics. All access to a shared NVTX logger through this service is serialized. The clock callback supplies monotonic seconds for token-window rate limiting; configurations that enable a default rate limit must provide it. Per-event rate limits are rejected if no clock exists.
 
 ## 5. Ingestion and durability
 
 Producers submit registered event codes and bounded messages. The service applies channel enablement, severity filtering, authorization, redaction, rate limiting and bounded-queue policy before accepting an event.
 
-The queue reserves capacity for critical and audit events. When full, a critical/audit event may evict an ordinary queued event; ordinary events cannot consume the reserved portion. Queue drops and policy failures are counted and audited where the System channel is available.
+The queue reserves capacity for critical and audit events. Critical/audit items are placed ahead of ordinary items; when full, they may evict an ordinary queued event. Ordinary events cannot consume the reserved portion. Critical/audit submissions synchronously drive the drain worker until that specific item is persisted or storage/drain contention is reported. Queue drops and policy failures are counted and audited where the Security/System channels are available.
 
 The queue is an in-memory staging queue, not a persistent write-ahead log. A successful ordinary `nvtx_service_emit` means accepted into the in-memory queue, not yet durably committed. The OS must schedule `nvtx_service_drain`; durable completion is reported by the drain result and persisted count. Critical and audit-priority events request a synchronous one-event drain before `emit` reports success. The drain worker keeps the queue head until NVTX write/commit succeeds, so storage failure does not silently discard it. A power loss before an ordinary event is drained can still lose that event. A persistent spool/WAL is still required before claiming full Windows-class crash durability.
 
@@ -56,7 +56,7 @@ Retention delegates to NVTX's backup rotation implementation. Archive directorie
 
 ## 7. Forwarding contract
 
-Forwarding is a callback boundary, not a built-in network stack. The service enforces channel authorization, no-remote policy, no-forward and sensitive-event exclusions, and a resumable sequence cursor. The transport callback must implement mutually authenticated transport, peer identity validation, encryption in transit, replay protection, durable receiver acknowledgement and retry policy. The returned last-acknowledged sequence is the resume point.
+Forwarding and export are callback boundaries, not a built-in network stack. Export has a separate authorization action and counter; sensitive records are excluded from both remote forwarding and export. The service enforces channel authorization, no-remote policy, no-forward and sensitive-event exclusions, and a resumable sequence cursor. The transport callback must implement mutually authenticated transport, peer identity validation, encryption in transit, replay protection, durable receiver acknowledgement and retry policy. The returned last-acknowledged sequence is the resume point.
 
 The service does not claim remote delivery merely because a callback was invoked. A nonzero callback result is reported as `NVTX_SERVICE_FORWARD_ERROR`.
 
@@ -72,7 +72,7 @@ The service exposes accepted, persisted, denied, rate-limited, queue-dropped, st
 
 The current implementation is a service foundation, not a complete Windows Event Log replacement. The following are still required before production parity can be claimed:
 
-1. Persistent event-service queue/WAL with crash replay and exactly-once or explicitly at-least-once recovery semantics.
+1. Persistent event-service queue/WAL for ordinary events, crash replay and exactly-once or explicitly at-least-once recovery semantics. Critical/audit writes already attempt synchronous persistence, but the whole service is not yet crash-restart durable.
 2. Durable channel configuration and ACL persistence in NCONFIG, including identity lifecycle and audited policy changes.
 3. Persistent emergency/WAL path and a documented full-disk policy; the current critical/audit path synchronously drains to NVTX but has no independent reserved emergency disk.
 4. Provider message-resource compiler, localized templates, insertion-string typing, parameter validation and event schema versioning.
