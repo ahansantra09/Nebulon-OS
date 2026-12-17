@@ -1,6 +1,6 @@
 # NVTX Event Service — Runtime and Policy Specification
 
-Version: 1.3
+Version: 1.4
 Status: Implementation contract for the C17 service layer
 
 ## 1. Purpose and format boundary
@@ -13,7 +13,7 @@ This is not an EVTX clone. It does not use Microsoft's on-disk structures, magic
 
 A provider is identified by a stable RFC-4122 textual GUID and a human-readable name. Each event definition binds:
 
-- Provider GUID and provider-local numeric Event ID.
+- Provider GUID and provider-local numeric Event ID, with a provider event schema version.
 - Stable eight-character Nebulon event code.
 - Channel, component, source and task.
 - Windows-compatible level (0 LogAlways, 1 Critical, 2 Error, 3 Warning, 4 Information, 5 Verbose).
@@ -50,7 +50,7 @@ The queue is an in-memory staging queue, not a persistent write-ahead log. A suc
 
 Queries use the native NVTX cursor and support time range, severity, event-code prefix, component, failure-only and exclusive sequence-window filters. The service query extension additionally filters by provider GUID, provider-local EventID, Windows level range and required/excluded keyword masks. Channel authorization is checked before data is returned. Sensitive messages are redacted again on query using the event classification and caller redaction policy. Local export has a separate authorization action and resumable sequence cursor; sensitive events are excluded.
 
-Subscribers receive events only after successful persistence. Callbacks run outside the service lock and must not retain the record pointer after the callback returns. Subscription IDs are service-instance scoped. The subscriber context must remain alive until callbacks are externally quiesced; unsubscribe prevents later dispatch but is not a callback-join primitive.
+Subscribers receive events only after successful persistence. Subscriber, export and forward callbacks receive provider GUID, EventID, event version, level, task, opcode and keywords. Callbacks run outside the service lock and must not retain the record pointer after the callback returns. Subscription IDs are service-instance scoped. The subscriber context must remain alive until callbacks are externally quiesced; unsubscribe prevents later dispatch but is not a callback-join primitive.
 
 Retention delegates to NVTX's backup rotation implementation. Archive directories and limits are configured by the caller. A rotation failure is surfaced and audited; the just-written event remains persisted.
 
