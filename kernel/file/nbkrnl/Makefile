@@ -7,7 +7,7 @@ OUTPUT    := $(SCRIPT_DIR)nbkrnl.nkrn
 LINKER    := $(SCRIPT_DIR)linker.ld
 
 CC       := gcc
-MKNKRN   := $(NKRN_DIR)/build/bin/mknkrn
+MKNKRN   := $(NKRN_DIR)/build/bin/nkrn
 CFLAGS   := -ffreestanding -nostdlib -fno-stack-protector -fpie -mno-red-zone \
             -mno-sse -mno-sse2 -fno-asynchronous-unwind-tables -fno-exceptions \
             -c -Wall -Wextra -Werror -O2 \
@@ -50,7 +50,7 @@ $(OUTPUT): $(BUILD_DIR)/kernel.elf
 		echo "[KERNEL] Building mknkrn..."; \
 		$(MAKE) -C $(NKRN_DIR); \
 	fi
-	$(MKNKRN) $< $@
+	$(MKNKRN) build $< $@
 	@echo "[KERNEL] Built: $@"
 
 clean:
