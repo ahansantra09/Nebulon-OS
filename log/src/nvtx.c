@@ -2129,6 +2129,13 @@ uint32_t nvtx_get_sequence(NVTX_LOGGER *logger)
     return logger->next_sequence > 0 ? logger->next_sequence - 1 : 0;
 }
 
+const uint8_t *nvtx_get_log_uuid(NVTX_LOGGER *logger)
+{
+    if (!logger)
+        return NULL;
+    return logger->header.log_uuid;
+}
+
 const uint8_t *nvtx_get_boot_session_id(NVTX_LOGGER *logger)
 {
     if (!logger)
