@@ -507,11 +507,16 @@ jobs:
             exit 1
           fi
 
-          make -C vm stop
+          # Force-close QEMU without sending TPM2_Shutdown. Save the
+          # still-live TPM's volatile PCR state through swtpm's control socket,
+          # exactly as in the first measured firmware pass.
+          NEB_QEMU_FORCE_STOP=1 make -C vm stop
           set +e
           wait "$VM_JOB"
           VM_STATUS=$?
           set -e
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -v
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -s
           cat qemu.log
           cp qemu.log qemu-serial.log
           cat qemu.log
