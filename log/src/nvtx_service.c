@@ -243,17 +243,6 @@ static void queue_remove_front(NVTX_SERVICE *s)
     }
 }
 
-static void queue_insert_front(NVTX_SERVICE *s,
-                               const struct service_queue_item *item)
-{
-    if (s->queue_count >= s->queue_capacity)
-        return;
-    if (s->queue_count > 0)
-        memmove(&s->queue[1], &s->queue[0],
-                (size_t)s->queue_count * sizeof(s->queue[0]));
-    s->queue[0] = *item;
-    ++s->queue_count;
-}
 
 enum nvtx_service_status nvtx_service_create(
     NVTX_SERVICE **out_service, const nvtx_service_config *config)
