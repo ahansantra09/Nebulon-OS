@@ -37,7 +37,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential gcc g++ binutils make nasm pkg-config \
             libssl-dev libfuse3-dev dosfstools gdisk mtools \
-            qemu-system-x86 ovmf swtpm strace swtpm-tools python3-virt-firmware tpm2-tools \
+            qemu-system-x86 ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd
 
       - name: Create and verify sparse 10 GiB VM disk
@@ -276,9 +276,6 @@ jobs:
             echo "=== kernel stack ==="
             sudo cat "/proc/$QEMU_PID/stack" 2>&1 || true
           } > qemu-process.log
-          # Best-effort short syscall sample; retain attach errors as evidence.
-          sudo timeout 5s strace -f -tt -T -p "$QEMU_PID" -o qemu-strace.log \
-            || echo "strace attach ended with status $?" >> qemu-process.log
           # Query QEMU's monitor and attempt a screen dump for diagnosis.
           # These diagnostics are best-effort and must never gate the boot run.
           python3 - <<'PY'
@@ -501,7 +498,6 @@ jobs:
             qemu-debugcon.log
             qemu-debug.log
             qemu-process.log
-            qemu-strace.log
             qemu-screen.ppm
             qemu-vnc.ppm
             qemu-vnc.log
