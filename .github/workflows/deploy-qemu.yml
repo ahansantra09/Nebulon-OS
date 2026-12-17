@@ -74,6 +74,24 @@ jobs:
             --key crypto/key-management/security/nkrn/keys/signing.priv.pem
           cp kernel/file/nbkrnl/nbkrnl.nkrn.signed "$RUNNER_TEMP/nbkrnl-verify.nkrn"
           kernel/nkrn/build/bin/nkrn verify "$RUNNER_TEMP/nbkrnl-verify.nkrn"
+          # Drivers are separate signed boot payloads. Rebuild from source,
+          # append the NBDRV signature trailer, and verify every output against
+          # the exact public trust anchor embedded in Nebuloader.
+          make -C drivers clean
+          make -C drivers all
+          NBDRV_TOOL="$GITHUB_WORKSPACE/drivers/nbdrv/build/bin/nbdrv"
+          NBDRV_SIGNING_KEY="$GITHUB_WORKSPACE/crypto/key-management/security/nbdrv/keys/signing.priv.pem"
+          test -x "$NBDRV_TOOL"
+          test -s "$NBDRV_SIGNING_KEY"
+          driver_count=0
+          for driver in "$GITHUB_WORKSPACE"/drivers/output/*.nbdrv; do
+            [[ -f "$driver" ]] || continue
+            "$NBDRV_TOOL" sign --input "$driver" --output "$driver" --key "$NBDRV_SIGNING_KEY"
+            "$NBDRV_TOOL" verify "$driver"
+            driver_count=$((driver_count + 1))
+          done
+          [[ "$driver_count" -gt 0 ]] || { echo "No NBDRV payloads were built"; exit 1; }
+          echo "Built and verified $driver_count signed NBDRV payloads"
           # Rebuild both UEFI stages from source; checked-in EFI staging
           # binaries may be stale and must never be used for this boot run.
           make -C boot/nba clean libs
