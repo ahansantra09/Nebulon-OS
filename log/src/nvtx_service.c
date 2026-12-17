@@ -745,11 +745,13 @@ enum nvtx_service_status nvtx_service_emit(
             service_unlock(s);
             if (!pending)
                 break;
-            enum nvtx_service_status durable = nvtx_service_drain(s, 1, NULL);
+            uint32_t persisted = 0;
+            enum nvtx_service_status durable =
+                nvtx_service_drain(s, 1, &persisted);
             if (durable == NVTX_SERVICE_BUSY)
                 return NVTX_SERVICE_PENDING;
             if (durable != NVTX_SERVICE_SUCCESS)
-                return durable;
+                return persisted ? NVTX_SERVICE_PERSISTED_WARNING : durable;
         }
     }
     return NVTX_SERVICE_SUCCESS;
