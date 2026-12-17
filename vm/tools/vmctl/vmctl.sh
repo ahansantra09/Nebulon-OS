@@ -75,7 +75,7 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
  qemu-system-x86_64 -name Nebulon-OS -machine q35,accel="${NEB_QEMU_ACCEL:-tcg}" -cpu max -smp "${NEB_QEMU_CPUS:-4}" -m "${NEB_QEMU_MEMORY:-4G}" \
   -boot order=c,menu=off \
   -drive "if=pflash,unit=0,format=raw,readonly=on,file=$(code)" -drive "if=pflash,unit=1,format=raw,file=$VARS" \
-  -drive "if=none,id=nebdisk,format=raw,file=$DISK" -device ide-hd,drive=nebdisk,bus=ide.0,bootindex=1 \
+  -drive "if=none,id=nebdisk,format=raw,file=$DISK" -device qemu-xhci,id=xhci -device usb-storage,drive=nebdisk,bus=xhci.0,bootindex=1 \
   -chardev "socket,id=chrtpm,path=$SOCK" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-crb,tpmdev=tpm0 \
   -serial "$serial_arg" -debugcon "file:${NEB_DEBUG_FILE:-/dev/null}" -global isa-debugcon.iobase=0xe9 -monitor "unix:$MONITOR,server=on,wait=off" \
   -vga std -display "${NEB_QEMU_DISPLAY:-gtk}" -no-reboot &
