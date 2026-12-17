@@ -783,6 +783,8 @@ efi_main(
     EFI_STATUS Status;
 
     EFI_LOADED_IMAGE *LoadedImage = NULL;
+    EFI_LOADED_IMAGE *ParentLoadedImage = NULL;
+    EFI_HANDLE BootDeviceHandle = NULL;
     EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *FileSystem = NULL;
     EFI_FILE_PROTOCOL *Root = NULL;
     EFI_FILE_PROTOCOL *File = NULL;
@@ -798,16 +800,50 @@ efi_main(
             (VOID **)&LoadedImage
         );
 
-    if(EFI_ERROR(Status))
+    if(EFI_ERROR(Status) || LoadedImage == NULL)
     {
-        return Status;
+        DBG_PUTS("[NBLD] LoadedImage protocol lookup failed\\n");
+        return EFI_ERROR(Status) ? Status : EFI_NOT_FOUND;
     }
+    DBG_PUTS("[NBLD] LoadedImage protocol OK\\n");
+
+    /* Stage-2 was loaded from an authenticated memory buffer by Stage-1.
+     * Firmware may therefore leave this image's DeviceHandle unset. The
+     * parent image is the transferer loaded from the ESP, so inherit its
+     * filesystem device handle rather than trying HandleProtocol(NULL). */
+    BootDeviceHandle = LoadedImage->DeviceHandle;
+    if (BootDeviceHandle == NULL) {
+        DBG_PUTS("[NBLD] Stage-2 DeviceHandle absent; resolving parent\\n");
+        if (LoadedImage->ParentHandle == NULL) {
+            DBG_PUTS("[NBLD] Stage-2 ParentHandle absent\\n");
+            return EFI_NOT_FOUND;
+        }
+
+        Status = uefi_call_wrapper(
+            BS->HandleProtocol, 3,
+            LoadedImage->ParentHandle,
+            &gEfiLoadedImageProtocolGuid,
+            (VOID **)&ParentLoadedImage
+        );
+        if (EFI_ERROR(Status) || ParentLoadedImage == NULL) {
+            DBG_PUTS("[NBLD] Parent LoadedImage lookup failed\\n");
+            return EFI_ERROR(Status) ? Status : EFI_NOT_FOUND;
+        }
+
+        BootDeviceHandle = ParentLoadedImage->DeviceHandle;
+    }
+
+    if (BootDeviceHandle == NULL) {
+        DBG_PUTS("[NBLD] No boot filesystem device handle\\n");
+        return EFI_NOT_FOUND;
+    }
+    DBG_PUTS("[NBLD] Boot filesystem device handle resolved\\n");
 
     Status =
         uefi_call_wrapper(
             BS->HandleProtocol,
             3,
-            LoadedImage->DeviceHandle,
+            BootDeviceHandle,
             &gEfiSimpleFileSystemProtocolGuid,
             (VOID **)&FileSystem
         );
