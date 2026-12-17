@@ -84,9 +84,7 @@ jobs:
             make -C vm start > qemu-provision.log 2>&1 &
           echo $! > "$RUNNER_TEMP/qemu-provision.pid"
           for _ in $(seq 1 100); do
-            if [[ -S "$NEB_TPM_SOCKET" ]] && nc -z 127.0.0.1 4444 2>/dev/null; then
-              break
-            fi
+            if [[ -S "$NEB_TPM_SOCKET" ]]; then break; fi
             if ! kill -0 "$(cat "$RUNNER_TEMP/qemu-provision.pid")" 2>/dev/null; then
               cat qemu-provision.log
               exit 1
@@ -97,9 +95,12 @@ jobs:
             cat qemu-provision.log
             echo "swtpm socket did not become ready"; exit 1;
           }
-          nc -z 127.0.0.1 4444 || {
+          # Do not probe the serial TCP listener: QEMU's serial server accepts
+          # a single client, and a probe would consume the real capture session.
+          sleep 10
+          kill -0 "$(cat "$RUNNER_TEMP/qemu-provision.pid")" 2>/dev/null || {
             cat qemu-provision.log
-            echo "QEMU serial endpoint did not become ready"; exit 1;
+            echo "QEMU exited before TPM provisioning"; exit 1;
           }
 
       - name: Provision TPM-resident device key and PCR 7 policy
@@ -140,7 +141,7 @@ jobs:
             make -C vm start > qemu.log 2>&1 &
           VM_JOB=$!
           for _ in $(seq 1 100); do
-            if nc -z 127.0.0.1 4444 2>/dev/null; then break; fi
+            if [[ -S "$NEB_TPM_SOCKET" ]]; then break; fi
             if ! kill -0 "$VM_JOB" 2>/dev/null; then
               wait "$VM_JOB" || true
               cat qemu.log
@@ -148,10 +149,11 @@ jobs:
             fi
             sleep 1
           done
-          nc -z 127.0.0.1 4444 || {
+          [[ -S "$NEB_TPM_SOCKET" ]] || {
             cat qemu.log
-            echo "QEMU serial endpoint did not become available"; exit 1;
+            echo "swtpm socket did not become available"; exit 1;
           }
+          sleep 5
 
           # Verify PCR 7 repeats and the actual packaged NBKM keys are
           # recovered by the persistent TPM private key under PCR policy.
@@ -159,7 +161,15 @@ jobs:
             "$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI/NEBULON/manifest" \
             "$NEB_TPM_POLICY_DIGEST"
 
-          timeout 90s nc 127.0.0.1 4444 > qemu-serial.log || true
+          # Connect exactly once; a TCP probe would consume QEMU's serial client.
+          set +e
+          timeout 90s nc 127.0.0.1 4444 > qemu-serial.log
+          SERIAL_STATUS=$?
+          set -e
+          if [[ "$SERIAL_STATUS" -ne 0 && "$SERIAL_STATUS" -ne 124 ]]; then
+            echo "Could not capture QEMU serial output (nc status $SERIAL_STATUS)"
+            exit "$SERIAL_STATUS"
+          fi
           set +e
           wait "$VM_JOB"
           VM_STATUS=$?
