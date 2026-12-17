@@ -1,6 +1,6 @@
 # NVTX Event Service — Runtime and Policy Specification
 
-Version: 2.2
+Version: 2.3
 Status: Implementation contract for the C17 service layer
 
 ## 1. Purpose and format boundary
@@ -8,6 +8,10 @@ Status: Implementation contract for the C17 service layer
 NVTX remains Nebulon's native `.nvtx` binary log format. This service adds the operating-system event-log model around the existing NVTX storage engine: registered providers, stable event IDs, named channels, authorization, bounded ingestion, event subscriptions, retention hooks, query, and resumable forwarding.
 
 This is not an EVTX clone. It does not use Microsoft's on-disk structures, magic values, chunk rules, or binary compatibility claims. Windows Event schema XML is an export representation only.
+
+## Typed message insertion values
+
+Event manifests may provide a bounded message template. Producers can call `nvtx_service_emit_values` with up to 16 typed insertion values. Supported types are UTF-8 string, unsigned decimal, signed decimal, hexadecimal and boolean. Templates use `%1` through `%16`; `%%` emits an escaped percent. The renderer does not interpret printf conversion strings, widths, precision, or pointer conversions. Missing/invalid insertion values, unknown token syntax, and output exceeding the native 500-byte message limit are rejected before the event is submitted. The normal authorization, identity resolution, rate limiting, redaction and queue policy still apply because the formatted event is passed through the ordinary emit path.
 
 ## 2. Provider and event catalog
 
