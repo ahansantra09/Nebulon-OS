@@ -241,6 +241,15 @@ static int authorized(NVTX_SERVICE *s, uint64_t principal,
     return s->config.authorize(s->config.context, principal, action, channel) == 1;
 }
 
+static int service_is_integrity_error(enum nvtx_status status)
+{
+    return status == NVTX_STATUS_AUTH_REQUIRED ||
+           status == NVTX_STATUS_AUTH_FAILED ||
+           status == NVTX_STATUS_AUTH_CHAIN_FAILED ||
+           status == NVTX_STATUS_AUTH_MAC_FAILED ||
+           status == NVTX_STATUS_AUTH_INTEGRITY_FAILED;
+}
+
 static void service_count_denied(NVTX_SERVICE *s)
 {
     service_lock(s);
@@ -972,11 +981,7 @@ enum nvtx_service_status nvtx_service_query_ex(
     enum nvtx_status st = nvtx_query_events(channel.logger,
         filter ? &storage_filter : NULL, raw, capacity, &raw_count);
     service_unlock(s);
-    if (st == NVTX_STATUS_AUTH_REQUIRED ||
-        st == NVTX_STATUS_AUTH_FAILED ||
-        st == NVTX_STATUS_AUTH_CHAIN_FAILED ||
-        st == NVTX_STATUS_AUTH_MAC_FAILED ||
-        st == NVTX_STATUS_AUTH_INTEGRITY_FAILED)
+    if (service_is_integrity_error(st))
         return NVTX_SERVICE_INTEGRITY_ERROR;
     if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND)
         return NVTX_SERVICE_STORAGE_ERROR;
@@ -1414,8 +1419,18 @@ enum nvtx_service_status nvtx_service_forward_pending(
                                              max_records, &count);
     service_unlock(s);
     if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND) {
+        service_lock(s);
+        ++s->stats.forwarding_failures;
+        if (service_is_integrity_error(st))
+            ++s->stats.storage_failures;
+        service_unlock(s);
+        service_audit(s, "EVLG0007",
+            service_is_integrity_error(st) ?
+            "Authenticated log integrity failure blocked remote forwarding" :
+            "Storage read failure blocked remote forwarding", 0);
         free(records);
-        return NVTX_SERVICE_STORAGE_ERROR;
+        return service_is_integrity_error(st) ?
+            NVTX_SERVICE_INTEGRITY_ERROR : NVTX_SERVICE_STORAGE_ERROR;
     }
     for (uint32_t i = 0; i < count; ++i) {
         struct nvtx_record_resolved *r = &records[i];
@@ -1518,8 +1533,18 @@ enum nvtx_service_status nvtx_service_export_records(
         records, max_records, &count);
     service_unlock(s);
     if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND) {
+        service_lock(s);
+        ++s->stats.export_failures;
+        if (service_is_integrity_error(st))
+            ++s->stats.storage_failures;
+        service_unlock(s);
+        service_audit(s, "EVLG0007",
+            service_is_integrity_error(st) ?
+            "Authenticated log integrity failure blocked event export" :
+            "Storage read failure blocked event export", 0);
         free(records);
-        return NVTX_SERVICE_STORAGE_ERROR;
+        return service_is_integrity_error(st) ?
+            NVTX_SERVICE_INTEGRITY_ERROR : NVTX_SERVICE_STORAGE_ERROR;
     }
 
     for (uint32_t i = 0; i < count; ++i) {
