@@ -481,8 +481,11 @@ enum nvtx_service_status nvtx_service_emit(
 
     if (!s->config.resolve_identity ||
         s->config.resolve_identity(s->config.context, event->principal,
-                                   &trusted_pid, &trusted_cpu) != 1)
+                                   &trusted_pid, &trusted_cpu) != 1) {
+        service_count_denied(s);
+        service_audit(s, "EVLG0001", "Event producer identity could not be resolved", 0);
         return NVTX_SERVICE_DENIED;
+    }
 
     service_lock(s);
     struct service_event_definition *e = find_event(s, event->event_code);
@@ -590,7 +593,8 @@ enum nvtx_service_status nvtx_service_emit(
         service_unlock(s);
         return NVTX_SERVICE_DISABLED;
     }
-    uint32_t reserve = s->queue_capacity > 3u ? s->queue_capacity / 4u : 1u;
+    uint32_t reserve = s->queue_capacity > 3u ? s->queue_capacity / 4u :
+        (s->queue_capacity > 1u ? 1u : 0u);
     uint32_t ordinary_limit = s->queue_capacity - reserve;
     if (!item.priority && s->queue_count >= ordinary_limit) {
         ++s->stats.queue_dropped;
@@ -1082,8 +1086,10 @@ enum nvtx_service_status nvtx_service_unsubscribe(
     if (index == NVTX_SERVICE_MAX_SINKS)
         return NVTX_SERVICE_NOT_FOUND;
     if (owner != principal &&
-        !authorized(s, principal, NVTX_ACTION_CONFIGURE, channel_name))
+        !authorized(s, principal, NVTX_ACTION_CONFIGURE, channel_name)) {
+        service_count_denied(s);
         return NVTX_SERVICE_DENIED;
+    }
     service_lock(s);
     if (!s->sinks[index].used || s->sinks[index].id != subscription) {
         service_unlock(s);
@@ -1120,7 +1126,9 @@ enum nvtx_service_status nvtx_service_forward_pending(
         return NVTX_SERVICE_NOT_FOUND;
     }
     if (ch->flags & NVTX_CHANNEL_NO_REMOTE) {
+        ++s->stats.denied;
         service_unlock(s);
+        service_audit(s, "EVLG0001", "Remote forwarding denied by channel policy", 0);
         return NVTX_SERVICE_DENIED;
     }
     channel = *ch;
