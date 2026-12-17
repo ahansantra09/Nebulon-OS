@@ -20,6 +20,8 @@
 #define SERVICE_QUEUE_IMAGE_MAGIC UINT32_C(0x4E565157)
 #define SERVICE_QUEUE_IMAGE_VERSION 1u
 
+static int copy_string(char *dst, size_t capacity, const char *src);
+static int copy_guid(char *dst, const char *src);
 static int valid_event_code(const char *code);
 static int valid_guid(const char *guid);
 static int valid_component(const char *component);
@@ -53,7 +55,7 @@ struct service_event_definition {
     char component[8];
     char source[SERVICE_SOURCE_BYTES];
     char task_name[SERVICE_TASK_BYTES];
-    char message_template[SERVICE_TEMPLATE_MAX + 1u];
+    char message_template[NVTX_SERVICE_TEMPLATE_MAX + 1u];
     uint16_t event_id;
     uint8_t level;
     uint16_t task;
@@ -438,6 +440,13 @@ static int copy_string(char *dst, size_t capacity, const char *src)
         return -1;
     memcpy(dst, src, n + 1u);
     return 0;
+}
+
+static int copy_guid(char *dst, const char *src)
+{
+    if (!valid_guid(src))
+        return -1;
+    return copy_string(dst, 37u, src);
 }
 
 static int valid_guid(const char *guid)
@@ -1255,7 +1264,7 @@ enum nvtx_service_status nvtx_service_emit_values(
     NVTX_SERVICE *s, uint64_t principal, const char *event_code,
     uint8_t failure, const nvtx_event_value *values, uint32_t value_count)
 {
-    struct service_event_definition definition;
+    char template_text[NVTX_SERVICE_TEMPLATE_MAX + 1u];
     char message[NVTX_MAX_MESSAGE_LENGTH + 1u];
     size_t used = 0;
     if (!s || !valid_event_code(event_code) || failure > 1 ||
@@ -1268,10 +1277,14 @@ enum nvtx_service_status nvtx_service_emit_values(
         service_unlock(s);
         return registered ? NVTX_SERVICE_INVALID : NVTX_SERVICE_NOT_FOUND;
     }
-    definition = *registered;
+    if (copy_string(template_text, sizeof(template_text),
+                    registered->message_template) != 0) {
+        service_unlock(s);
+        return NVTX_SERVICE_INVALID;
+    }
     service_unlock(s);
 
-    const char *p = definition.message_template;
+    const char *p = template_text;
     size_t template_length = strlen(p);
     for (size_t i = 0; i < template_length;) {
         if (p[i] != '%') {
