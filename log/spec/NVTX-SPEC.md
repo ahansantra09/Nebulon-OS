@@ -417,6 +417,7 @@ Chunk offset 0x0200+sum: Free space / free-space records
 | 4.0 | Variable-length records, string pool for component/source/task, 64-byte packed fixed record header, updated field layout |
 | 4.1 | Added os_code[16] field to file header (offset 0x0080). XML as preferred output format. --legacy flag for text output |
 | 5.0 | Added authenticated file-header HMAC, per-chunk HMAC, previous-chunk MAC chaining, key identifiers and fail-closed authenticated open. |
+| 5.1 | Authenticated cursor/query reads revalidate each chunk MAC and chain in sequence before exposing records. |
 
 ## 17. Endianness
 
