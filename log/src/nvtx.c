@@ -1770,13 +1770,6 @@ enum nvtx_status nvtx_rotate(
         return NVTX_STATUS_INVALID_PARAM;
     if (!logger->is_open)
         return NVTX_STATUS_ERROR;
-    /* Retention must never silently degrade into unlimited archive growth.
-     * The directory API is bounded to 256 entries, so the retained count
-     * must be strictly smaller than that bound. */
-    if (max_backups &&
-        (!logger->ops->list_dir || !logger->ops->delete_file ||
-         max_backups >= 256u))
-        return NVTX_STATUS_INVALID_PARAM;
     int rotate = (policy->max_file_size && logger->file_size >= policy->max_file_size) ||
                  (policy->max_records && logger->record_count >= policy->max_records);
     if (!rotate && policy->max_age_seconds && logger->timestamp.get_utc_us) {
