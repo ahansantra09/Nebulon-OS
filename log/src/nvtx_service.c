@@ -356,7 +356,7 @@ enum nvtx_service_status nvtx_service_register_provider(
     for (uint32_t i = 0; i < NVTX_SERVICE_MAX_PROVIDERS; ++i) {
         if (!s->providers[i].used) {
             struct service_provider *p = &s->providers[i];
-            if (copy_string(p->guid, sizeof(p->guid), m->guid) != 0 ||
+            if (copy_guid(p->guid, m->guid) != 0 ||
                 copy_string(p->name, sizeof(p->name), m->name) != 0) {
                 service_unlock(s);
                 return NVTX_SERVICE_INVALID;
@@ -458,8 +458,7 @@ enum nvtx_service_status nvtx_service_register_event(
     for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i) {
         if (!s->events[i].used) {
             struct service_event_definition *e = &s->events[i];
-            if (copy_string(e->provider_guid, sizeof(e->provider_guid),
-                            m->provider_guid) != 0 ||
+            if (copy_guid(e->provider_guid, m->provider_guid) != 0 ||
                 copy_string(e->channel_name, sizeof(e->channel_name),
                             m->channel_name) != 0 ||
                 copy_string(e->event_code, sizeof(e->event_code),
@@ -475,13 +474,13 @@ enum nvtx_service_status nvtx_service_register_event(
                 return NVTX_SERVICE_INVALID;
             }
             e->event_id = m->event_id;
-            e->level = m->level;
+            e->level = (m->flags & NVTX_EVENT_CRITICAL) ? 1u : m->level;
             e->task = m->task;
             e->opcode = m->opcode;
             e->keywords = m->keywords;
             e->error_code = m->error_code;
             e->flags = m->flags;
-            if (e->flags & NVTX_EVENT_AUDIT)
+            if (e->flags & (NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL))
                 e->flags |= NVTX_EVENT_NO_RATE_LIMIT;
             e->rate_per_minute = m->rate_per_minute;
             e->used = 1;
@@ -898,8 +897,16 @@ enum nvtx_service_status nvtx_service_query_ex(
             have_definition = 1;
         }
         service_unlock(s);
-        if (!have_definition)
+        if (!have_definition) {
+            if (filter && (filter->provider_guid || filter->event_id ||
+                filter->minimum_level || filter->maximum_level ||
+                filter->required_keywords || filter->excluded_keywords))
+                continue;
+            if (kept != i)
+                results[kept] = results[i];
+            ++kept;
             continue;
+        }
         int redact_message = (definition.flags & NVTX_EVENT_SENSITIVE) != 0;
         if (s->config.redact) {
             char message[NVTX_MAX_MESSAGE_LENGTH + 1u];
