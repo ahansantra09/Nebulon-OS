@@ -4,6 +4,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 IMAGE="${IMAGE:-$ROOT/vm/Nebulon.img}"
+export NEBULON_IMAGE="$IMAGE"
 EFI_STAGE="${EFI_STAGE:-$ROOT/boot/build/mnt_efi/EFI}"
 SOURCE="$ROOT/boot/nbt/files/nebulon.xml"
 OUTPUT="$ROOT/boot/nbt/files/nebulon.nbt"
@@ -14,11 +15,11 @@ TOOL="$ROOT/tools/nbt"
 [[ -s "$SOURCE" ]] || { echo "ERROR: NBT XML source missing: $SOURCE" >&2; exit 2; }
 [[ -s "$KEY" ]] || { echo "ERROR: NBT signing key missing: $KEY" >&2; exit 2; }
 
-NEBULON_IMAGE="$IMAGE" make -C "$ROOT/boot/nbt" files tools
+make -C "$ROOT/boot/nbt" files tools
 [[ -x "$TOOL" ]] || { echo "ERROR: unified nbt tool missing: $TOOL" >&2; exit 1; }
 
 # Import must be against the selected image, never a stale/default NBT file.
-NEBULON_IMAGE="$IMAGE" "$TOOL" import "$SOURCE" "$OUTPUT"
+"$TOOL" import "$SOURCE" "$OUTPUT"
 "$TOOL" sign -in "$OUTPUT" -key "$KEY"
 "$TOOL" verify "$OUTPUT"
 

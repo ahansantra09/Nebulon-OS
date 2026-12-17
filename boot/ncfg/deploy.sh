@@ -12,6 +12,7 @@ NCFG_TOOL="$ROOT/tools/ncfg"
 TMP="$(mktemp -d /tmp/nebulon-ncfg-deploy.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
+make -C "$ROOT/boot/ncfg" tools
 [[ -s "$NBT_FILE" ]] || { echo "ERROR: NBT must be generated before NCFG deployment." >&2; exit 2; }
 [[ -s "$INI" ]] || { echo "ERROR: existing NCFG INI source is required: $INI" >&2; exit 2; }
 [[ -s "$KEY" ]] || { echo "ERROR: NCFG signing key missing: $KEY" >&2; exit 2; }

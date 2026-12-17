@@ -13,6 +13,7 @@ NBM_TOOL="$ROOT/tools/nbm"
 TMP="$(mktemp -d /tmp/nebulon-nbm-deploy.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
+make -C "$ROOT/boot/nbm" all tools
 [[ -s "$NBT_FILE" ]] || { echo "ERROR: NBT must be generated before NBM deployment: $NBT_FILE" >&2; exit 2; }
 [[ -s "$NBM_KEY" ]] || { echo "ERROR: NBM signing key missing: $NBM_KEY" >&2; exit 2; }
 [[ -n "$DEVICE_PUBLIC_KEY" && -s "$DEVICE_PUBLIC_KEY" ]] || {
