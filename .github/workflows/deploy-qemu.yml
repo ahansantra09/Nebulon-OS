@@ -462,6 +462,7 @@ jobs:
             qemu-provision-serial.log
             qemu-provision-debugcon.log
             qemu-firmware-vars.log
+            qemu-firmware-vars.json
             qemu.log
             qemu-serial.log
             qemu-debugcon.log
