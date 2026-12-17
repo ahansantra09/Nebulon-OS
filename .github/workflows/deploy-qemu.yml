@@ -49,9 +49,14 @@ jobs:
           ls -lh vm/Nebulon.img
           du -h vm/Nebulon.img
 
-      - name: Development packaging - sign and encrypt NBM payloads
+      - name: Development packaging - clean-build, sign and encrypt NBM payloads
         run: |
           set -euo pipefail
+          # Checked-in build outputs may share checkout timestamps with sources.
+          # Clean the host tools so CI never deploys stale binaries.
+          make -C boot/nbt clean
+          make -C boot/nbm clean
+          make -C crypto/key-management clean
           bash boot/nbt/deploy.sh
           NBM_PREPARE_ONLY=1 bash boot/nbm/deploy.sh
           test -s boot/build/nbm-prepared/Nebulon_OS.nben
