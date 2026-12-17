@@ -399,7 +399,14 @@ enum nvtx_service_status nvtx_service_shutdown(
     service_lock(s);
     s->stopping = 1;
     service_unlock(s);
-    return nvtx_service_drain(s, max_events, out_persisted);
+    enum nvtx_service_status status =
+        nvtx_service_drain(s, max_events, out_persisted);
+    if (status != NVTX_SERVICE_SUCCESS)
+        return status;
+    service_lock(s);
+    int pending = s->queue_count != 0;
+    service_unlock(s);
+    return pending ? NVTX_SERVICE_PENDING : NVTX_SERVICE_SUCCESS;
 }
 
 enum nvtx_service_status nvtx_service_register_provider(
