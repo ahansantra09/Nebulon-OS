@@ -521,8 +521,14 @@ jobs:
           # output and QEMU liveness were captured above and remain artifacts.
           echo "QEMU launcher exit status after requested stop: $VM_STATUS (diagnostic only)"
 
-          # QEMU is stopped, so swtpm's command socket is available to inspect
-          # PCR 7 and unwrap the installed NBKM DEKs using the TPM-resident key.
+          # QEMU mode exposes only swtpm's control socket. Switch the same
+          # persistent TPM state to host-tools mode so tpm2-tools can inspect
+          # PCR 7 and unwrap the installed NBKM DEKs. Restore volatile state
+          # before TPM2_Startup(STATE); do not clear PCRs or reset the TPM.
+          make -C vm tpm-stop
+          NEB_TPM_STARTUP=state make -C vm tpm-start
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -i
+          TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET" tpm2_startup
           bash vm/tools/tpm/verify-nbde-package.sh \
             "$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI/NEBULON/manifest" \
             "$NEB_TPM_POLICY_DIGEST"
