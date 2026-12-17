@@ -1192,6 +1192,8 @@ enum nvtx_service_status nvtx_service_set_channel_enabled(
     if (!enabled && (ch->flags & NVTX_CHANNEL_AUDIT)) {
         ++s->stats.denied;
         service_unlock(s);
+        service_audit(s, "EVLG0001",
+            "Attempt to disable an audit channel denied", 0);
         return NVTX_SERVICE_DENIED;
     }
     if (enabled)
