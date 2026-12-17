@@ -16,7 +16,7 @@ The active file keeps the `.nvtx` extension. Build outputs are generated under `
 - `src/`: logger, writer, reader, recovery, rotation and statistics
 - `tools/`: host-side dump, build, extraction and registry utilities
 - `tests/`: C17 regression and fault-injection tests
-- `spec/`: normative format, security and Windows Event interoperability specifications
+- `spec/`: normative format, security, event-service and Windows Event interoperability specifications
 - `event-codes.csv`: stable event-code registry
 
 ## Build and test
@@ -32,4 +32,4 @@ The test suite covers record sizing, reopen, abrupt shutdown recovery, a torn fi
 
 ## Guarantees and limits
 
-CRC32 detects accidental corruption; authenticated NVTX v5 logs additionally use HMAC-SHA-256 for keyed authenticity. See [NVTX Security](spec/NVTX-SECURITY.md) for the current threat model and [Windows Event interoperability](spec/NVTX-WINDOWS-EVENT-INTEROP.md) for the XML mapping and remaining work. XML interoperability is not native .evtx binary compatibility or Windows Event Log service parity.
+CRC32 detects accidental corruption; authenticated NVTX v5 logs additionally use HMAC-SHA-256 for keyed authenticity. See [NVTX Security](spec/NVTX-SECURITY.md), [NVTX Event Service](spec/NVTX-SERVICE.md) for runtime policy/durability boundaries, and [Windows Event interoperability](spec/NVTX-WINDOWS-EVENT-INTEROP.md) for the XML mapping and remaining work. XML interoperability is not native .evtx binary compatibility or Windows Event Log service parity.
