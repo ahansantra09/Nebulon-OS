@@ -61,6 +61,8 @@ NCFG_FILE="$TMP/{$GUID}.ncfg"
 "$ROOT/tools/ncfg" verify "$NCFG_FILE"
 
 echo "[5/7] Sign NBM sources and package encrypted deployment copies"
+[[ -x "$KEYMGMT" ]] || make -C "$ROOT/crypto/key-management" all
+[[ -x "$KEYMGMT" ]] || { echo "ERROR: nebkey was not built." >&2; exit 1; }
 for item in Nebulon_OS Recovery; do
   source="$ROOT/boot/nbm/files/$item.nbm"
   [[ -s "$source" ]] || { echo "ERROR: missing NBM source: $source" >&2; exit 1; }
