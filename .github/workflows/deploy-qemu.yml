@@ -38,7 +38,7 @@ jobs:
             build-essential gcc g++ binutils make nasm pkg-config \
             libssl-dev libfuse3-dev dosfstools gdisk mtools \
             qemu-system-x86 ovmf swtpm swtpm-tools tpm2-tools \
-            netcat-openbsd xxd
+            libtss2-tcti-swtpm0t64 netcat-openbsd xxd
 
       - name: Create and verify sparse 25 GiB VM disk
         run: |
