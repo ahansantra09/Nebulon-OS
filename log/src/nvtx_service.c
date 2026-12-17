@@ -170,6 +170,16 @@ static struct service_channel *find_channel(NVTX_SERVICE *s, const char *name)
     return NULL;
 }
 
+static struct service_event_definition *find_provider_event_id(
+    NVTX_SERVICE *s, const char *guid, uint16_t event_id)
+{
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i)
+        if (s->events[i].used && s->events[i].event_id == event_id &&
+            strcmp(s->events[i].provider_guid, guid) == 0)
+            return &s->events[i];
+    return NULL;
+}
+
 static struct service_event_definition *find_event(NVTX_SERVICE *s,
                                                     const char *code)
 {
@@ -345,6 +355,8 @@ enum nvtx_service_status nvtx_service_register_channel(
             ch->rotation.max_age_seconds = c->max_age_seconds;
             ch->severity_mask = c->severity_mask ? c->severity_mask : 0x7u;
             ch->flags = c->flags | NVTX_CHANNEL_ENABLED;
+            if (strcmp(ch->name, "Security") == 0)
+                ch->flags |= NVTX_CHANNEL_AUDIT | NVTX_CHANNEL_PROTECTED;
             ch->used = 1;
             refresh_stats_locked(s);
             service_unlock(s);
@@ -373,9 +385,14 @@ enum nvtx_service_status nvtx_service_register_event(
         return NVTX_SERVICE_DENIED;
     service_lock(s);
     if (!find_provider(s, m->provider_guid) ||
-        !find_channel(s, m->channel_name) || find_event(s, m->event_code)) {
+        !find_channel(s, m->channel_name)) {
         service_unlock(s);
         return NVTX_SERVICE_NOT_FOUND;
+    }
+    if (find_event(s, m->event_code) ||
+        find_provider_event_id(s, m->provider_guid, m->event_id)) {
+        service_unlock(s);
+        return NVTX_SERVICE_INVALID;
     }
     for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i) {
         if (s->events[i].used &&
@@ -892,6 +909,10 @@ enum nvtx_service_status nvtx_service_set_channel_enabled(
     if (!ch) {
         service_unlock(s);
         return NVTX_SERVICE_NOT_FOUND;
+    }
+    if (!enabled && (ch->flags & NVTX_CHANNEL_AUDIT)) {
+        service_unlock(s);
+        return NVTX_SERVICE_DENIED;
     }
     if (enabled)
         ch->flags |= NVTX_CHANNEL_ENABLED;
