@@ -934,7 +934,7 @@ enum nvtx_service_status nvtx_service_query_ex(
         }
         if (filter) {
             if (filter->provider_guid &&
-                strcmp(filter->provider_guid, definition.provider_guid) != 0)
+                !guid_equal(filter->provider_guid, definition.provider_guid))
                 continue;
             if (filter->event_id && filter->event_id != definition.event_id)
                 continue;
