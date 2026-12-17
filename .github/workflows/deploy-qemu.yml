@@ -243,7 +243,7 @@ jobs:
           # Query QEMU's monitor and attempt a screen dump for diagnosis.
           # These diagnostics are best-effort and must never gate the boot run.
           python3 - <<'PY'
-          import os, socket, time
+          import os, socket, time, json
           root = os.environ["GITHUB_WORKSPACE"]
           sock_path = os.path.join(root, "vm/runtime/qemu-monitor.sock")
           output = os.path.join(root, "qemu-screen.ppm")
@@ -282,17 +282,21 @@ jobs:
           q = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
           q.settimeout(2)
           def receive_qmp():
-              data = b""
-              while b"\r\n" not in data:
-                  chunk = q.recv(65536)
-                  if not chunk:
-                      raise RuntimeError("QMP closed before a complete response")
-                  data += chunk
-              line, _, rest = data.partition(b"\r\n")
-              return json.loads(line.decode("utf-8", "replace")), rest
+              while True:
+                  data = b""
+                  while b"\r\n" not in data:
+                      chunk = q.recv(65536)
+                      if not chunk:
+                          raise RuntimeError("QMP closed before a complete response")
+                      data += chunk
+                  line = data.partition(b"\r\n")[0]
+                  message = json.loads(line.decode("utf-8", "replace"))
+                  if "return" in message or "error" in message or "QMP" in message:
+                      return message
+                  qmp_lines.append(json.dumps({"event": message}))
           try:
               q.connect(qmp_path)
-              greeting, pending = receive_qmp()
+              greeting = receive_qmp()
               qmp_lines.append(json.dumps({"greeting": greeting}))
               def qmp_command(command, arguments=None):
                   request = {"execute": command}
