@@ -142,7 +142,7 @@ struct nvtx_service {
 };
 
 #define SERVICE_CATALOG_IMAGE_MAGIC UINT32_C(0x4E564341)
-#define SERVICE_CATALOG_IMAGE_VERSION 1u
+#define SERVICE_CATALOG_IMAGE_VERSION 2u
 
 static int service_catalog_save_locked(NVTX_SERVICE *s)
 {
@@ -283,7 +283,7 @@ static int service_catalog_load(NVTX_SERVICE *s)
             strlen(policy->name) > NVTX_SERVICE_NAME_MAX ||
             !memchr(policy->archive_directory, '\0',
                     sizeof(policy->archive_directory)) ||
-            policy->max_archives >= 256u && policy->max_archives != 0 ||
+            (policy->max_archives >= 256u && policy->max_archives != 0) ||
             policy->max_file_size > NVTX_MAX_FILE_SIZE ||
             policy->severity_mask == 0 ||
             (policy->severity_mask & ~0x7u) != 0 ||
@@ -802,11 +802,16 @@ enum nvtx_service_status nvtx_service_register_channel(
             }
             ch->logger = c->logger;
             int restored_policy = 0;
+            int restored_policy_index = -1;
+            struct service_channel_policy restored_policy_copy;
+            memset(&restored_policy_copy, 0, sizeof(restored_policy_copy));
             for (uint32_t p = 0; p < NVTX_SERVICE_MAX_CHANNELS; ++p) {
                 if (s->pending_channels[p].used &&
                     strcmp(s->pending_channels[p].name, c->name) == 0) {
                     const struct service_channel_policy *policy =
                         &s->pending_channels[p];
+                    restored_policy_copy = *policy;
+                    restored_policy_index = (int)p;
                     (void)copy_string(ch->archive_directory,
                                       sizeof(ch->archive_directory),
                                       policy->archive_directory);
@@ -840,6 +845,8 @@ enum nvtx_service_status nvtx_service_register_channel(
             ch->used = 1;
             if (service_catalog_save_locked(s) != 0) {
                 memset(ch, 0, sizeof(*ch));
+                if (restored_policy_index >= 0)
+                    s->pending_channels[restored_policy_index] = restored_policy_copy;
                 service_unlock(s);
                 return NVTX_SERVICE_STORAGE_ERROR;
             }
