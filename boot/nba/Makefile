@@ -253,7 +253,7 @@ $(OBJ_DIR)/src/%.o: $(SRC_DIR)/%.c
 # Build libnba.a
 # ============================================================
 
-$(LIB): $(OBJ)
+$(LIB): $(OBJ) | dirs
 	$(AR) rcs \
 	$@ \
 	$(OBJ)
