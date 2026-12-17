@@ -635,8 +635,12 @@ enum nvtx_service_status nvtx_service_emit(
         int policy = s->config.redact(s->config.context, event->principal,
                                       definition.provider_guid,
                                       definition.event_code, event->message);
-        if (policy < 0)
+        if (policy < 0) {
+            service_count_denied(s);
+            service_audit(s, "EVLG0008",
+                "Event redaction policy failed closed; event rejected", trusted_pid);
             return NVTX_SERVICE_POLICY_ERROR;
+        }
         if (policy > 0)
             redact = 1;
     }
@@ -982,8 +986,12 @@ enum nvtx_service_status nvtx_service_query_ex(
             int policy = s->config.redact(s->config.context, principal,
                 definition.provider_guid, definition.event_code, message);
             memset(message, 0, sizeof(message));
-            if (policy < 0)
+            if (policy < 0) {
+                service_count_denied(s);
+                service_audit(s, "EVLG0008",
+                    "Query redaction policy failed closed", 0);
                 return NVTX_SERVICE_POLICY_ERROR;
+            }
             if (policy > 0)
                 redact_message = 1;
         }
@@ -1374,6 +1382,11 @@ enum nvtx_service_status nvtx_service_forward_pending(
         int redact_record = service_record_needs_redaction(s, principal,
                                                             &definition, r);
         if (redact_record < 0) {
+            service_lock(s);
+            ++s->stats.forwarding_failures;
+            service_unlock(s);
+            service_audit(s, "EVLG0008",
+                "Forwarding redaction policy failed closed", 0);
             free(records);
             return NVTX_SERVICE_POLICY_ERROR;
         }
@@ -1474,6 +1487,11 @@ enum nvtx_service_status nvtx_service_export_records(
         int redact_record = service_record_needs_redaction(s, principal,
             &definition, &records[i]);
         if (redact_record < 0) {
+            service_lock(s);
+            ++s->stats.export_failures;
+            service_unlock(s);
+            service_audit(s, "EVLG0008",
+                "Export redaction policy failed closed", 0);
             free(records);
             return NVTX_SERVICE_POLICY_ERROR;
         }
