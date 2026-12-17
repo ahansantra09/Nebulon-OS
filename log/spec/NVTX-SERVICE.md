@@ -20,7 +20,7 @@ A provider is identified by a stable RFC-4122 textual GUID and a human-readable 
 - Task, opcode, 64-bit keyword mask, error code and message template.
 - Audit, sensitive, no-forward, critical and rate-limit policy flags.
 
-The provider-local pair (provider GUID, Event ID) and the NVTX event code are unique in a service instance. The built-in catalog is generated from `event-codes.csv`; callers register channels first, then call `nvtx_service_register_builtin_catalog` with the authorized configuration principal.
+The provider-local pair (provider GUID, Event ID) and the NVTX event code are unique in a service instance. Legacy `BOOTxxxx` NBM events retain their low numeric IDs; the detailed `NBM_xxxx` subsystem family uses the reserved `0x8000 | suffix` range where suffix collisions exist. The built-in catalog is generated from `event-codes.csv`; callers register channels first, then call `nvtx_service_register_builtin_catalog` with the authorized configuration principal.
 
 Provider GUIDs in the current built-in catalog are Nebulon-assigned identifiers. They are not Windows publisher registrations and do not install Windows message resources.
 
