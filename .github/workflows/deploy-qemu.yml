@@ -252,7 +252,7 @@ jobs:
                   s.recv(4096)
               except socket.timeout:
                   pass
-              s.sendall(("screendump " + output + "\\n").encode())
+              s.sendall(("screendump " + output + "\n").encode())
               time.sleep(1)
               try:
                   s.recv(4096)
