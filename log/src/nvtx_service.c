@@ -292,7 +292,7 @@ void nvtx_service_destroy(NVTX_SERVICE *service)
 }
 
 enum nvtx_service_status nvtx_service_register_provider(
-    NVTX_SERVICE *s, const nvtx_provider_manifest *m)
+    NVTX_SERVICE *s, uint64_t principal, const nvtx_provider_manifest *m)
 {
     if (!s || !m || !valid_guid(m->guid) || !m->name ||
         strlen(m->name) == 0 || strlen(m->name) > NVTX_SERVICE_NAME_MAX)
@@ -324,7 +324,7 @@ enum nvtx_service_status nvtx_service_register_provider(
 }
 
 enum nvtx_service_status nvtx_service_register_channel(
-    NVTX_SERVICE *s, const nvtx_channel_config *c)
+    NVTX_SERVICE *s, uint64_t principal, const nvtx_channel_config *c)
 {
     if (!s || !c || !c->name || !c->logger || !nvtx_is_authenticated(c->logger) ||
         strlen(c->name) == 0 || strlen(c->name) > NVTX_SERVICE_NAME_MAX ||
@@ -372,7 +372,7 @@ enum nvtx_service_status nvtx_service_register_channel(
 }
 
 enum nvtx_service_status nvtx_service_register_event(
-    NVTX_SERVICE *s, const nvtx_event_manifest *m)
+    NVTX_SERVICE *s, uint64_t principal, const nvtx_event_manifest *m)
 {
     if (!s || !m || !valid_guid(m->provider_guid) ||
         !m->channel_name || !valid_event_code(m->event_code) ||
