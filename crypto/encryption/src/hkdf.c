@@ -20,6 +20,13 @@
 /* HMAC inner/outer padding */
 #define IPAD 0x36
 #define OPAD 0x5C
+#define HKDF_MAX_OUTPUT (255U * HKDF_SHA256_HASH_SIZE)
+
+static void secure_zero(void *ptr, size_t length)
+{
+    volatile uint8_t *p = (volatile uint8_t *)ptr;
+    while (length-- != 0) *p++ = 0;
+}
 
 /* ============================================================
  * HMAC-SHA256 (RFC 2104)
@@ -36,6 +43,9 @@ void hmac_sha256_init(HMAC_SHA256_CTX *ctx,
 
     if (!ctx)
         return;
+    memset(ctx, 0, sizeof(*ctx));
+    if (key == NULL && key_len != 0)
+        return;
     memset(key_block, 0, sizeof(key_block));
     if (key && key_len > SHA256_BLOCK_SIZE) {
         neb_sha256(key, key_len, digest);
@@ -51,10 +61,10 @@ void hmac_sha256_init(HMAC_SHA256_CTX *ctx,
     sha256_update(&ctx->inner, ipad, sizeof(ipad));
     sha256_init(&ctx->outer);
     sha256_update(&ctx->outer, opad, sizeof(opad));
-    memset(key_block, 0, sizeof(key_block));
-    memset(digest, 0, sizeof(digest));
-    memset(ipad, 0, sizeof(ipad));
-    memset(opad, 0, sizeof(opad));
+    secure_zero(key_block, sizeof(key_block));
+    secure_zero(digest, sizeof(digest));
+    secure_zero(ipad, sizeof(ipad));
+    secure_zero(opad, sizeof(opad));
 }
 
 void hmac_sha256_update(HMAC_SHA256_CTX *ctx,
@@ -75,8 +85,8 @@ void hmac_sha256_final(HMAC_SHA256_CTX *ctx,
     sha256_final(&ctx->inner, inner_hash);
     sha256_update(&ctx->outer, inner_hash, sizeof(inner_hash));
     sha256_final(&ctx->outer, out);
-    memset(inner_hash, 0, sizeof(inner_hash));
-    memset(ctx, 0, sizeof(*ctx));
+    secure_zero(inner_hash, sizeof(inner_hash));
+    secure_zero(ctx, sizeof(*ctx));
 }
 
 void hmac_sha256(const uint8_t *key, size_t key_len,
@@ -84,6 +94,11 @@ void hmac_sha256(const uint8_t *key, size_t key_len,
                  uint8_t out[HKDF_SHA256_HASH_SIZE])
 {
     HMAC_SHA256_CTX ctx;
+    if (out == NULL) return;
+    if ((key == NULL && key_len != 0) || (msg == NULL && msg_len != 0)) {
+        memset(out, 0, HKDF_SHA256_HASH_SIZE);
+        return;
+    }
     hmac_sha256_init(&ctx, key, key_len);
     hmac_sha256_update(&ctx, msg, msg_len);
     hmac_sha256_final(&ctx, out);
@@ -101,6 +116,11 @@ void hkdf_extract(const uint8_t *salt, size_t salt_len,
     const uint8_t *used_salt;
     size_t used_salt_len;
 
+    if (prk == NULL) return;
+    if ((ikm == NULL && ikm_len != 0) || (salt == NULL && salt_len != 0)) {
+        secure_zero(prk, sizeof(prk));
+        return;
+    }
     if(salt == NULL || salt_len == 0)
     {
         memset(default_salt, 0, HKDF_SHA256_HASH_SIZE);
@@ -114,6 +134,7 @@ void hkdf_extract(const uint8_t *salt, size_t salt_len,
     }
 
     hmac_sha256(used_salt, used_salt_len, ikm, ikm_len, prk);
+    secure_zero(default_salt, sizeof(default_salt));
 }
 
 /* ============================================================
@@ -129,6 +150,11 @@ void hkdf_expand(const uint8_t prk[HKDF_SHA256_HASH_SIZE],
     uint8_t T[HKDF_SHA256_HASH_SIZE];
     uint8_t counter = 1;
 
+    if (okm == NULL && okm_len != 0) return;
+    if (prk == NULL || (info == NULL && info_len != 0) || okm_len > HKDF_MAX_OUTPUT) {
+        if (okm != NULL) secure_zero(okm, okm_len <= HKDF_MAX_OUTPUT ? okm_len : 0);
+        return;
+    }
     while(okm_len > 0)
     {
         /* RFC 5869: T(i) = HMAC(PRK, T(i-1) || info || counter). */
@@ -152,7 +178,7 @@ void hkdf_expand(const uint8_t prk[HKDF_SHA256_HASH_SIZE],
     }
 
     /* Zero intermediate state */
-    memset(T, 0, HKDF_SHA256_HASH_SIZE);
+    secure_zero(T, sizeof(T));
 }
 
 /* ============================================================
@@ -166,6 +192,12 @@ void hkdf_sha256(const uint8_t *salt, size_t salt_len,
 {
     uint8_t prk[HKDF_SHA256_HASH_SIZE];
 
+    if (okm == NULL && okm_len != 0) return;
+    if (okm_len > HKDF_MAX_OUTPUT || (ikm == NULL && ikm_len != 0) ||
+        (salt == NULL && salt_len != 0) || (info == NULL && info_len != 0)) {
+        if (okm != NULL && okm_len <= HKDF_MAX_OUTPUT) secure_zero(okm, okm_len);
+        return;
+    }
     hkdf_extract(salt, salt_len, ikm, ikm_len, prk);
     hkdf_expand(prk, info, info_len, okm, okm_len);
 
