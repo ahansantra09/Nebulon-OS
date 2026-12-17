@@ -1,7 +1,7 @@
 /**
  * nvtxdump.c - NVTX binary log full dumper tool
  *
- * Reads NVTX binary log files (EVTX-grade chunked format) and displays
+ * Reads Nebulon's native NVTX chunked binary log files and displays
  * them in human-readable text format. Supports variable-length records.
  */
 
