@@ -81,7 +81,7 @@ test: $(TEST) $(BIN_DIR)/nvtxcodes $(BIN_DIR)/nvtx_builder $(BIN_DIR)/nvtx_extra
 	  echo "NVTX tool and Windows Event XML export tests passed"
 
 list:
-	@printf '%s\n' 'NVTX source:' src/nvtx.c 'Headers:' include/nvtx.h include/nvtx_format.h include/nvtx_service.h include/nvtx_builtin.h 'Tools:' $(TOOLS) 'Tests:' tests/test_nvtx.c
+	@printf '%s\n' 'NVTX sources:' src/nvtx.c src/nvtx_service.c src/nvtx_builtin.c 'Headers:' include/nvtx.h include/nvtx_format.h include/nvtx_service.h include/nvtx_builtin.h 'Tools:' $(TOOLS) 'Tests:' tests/test_nvtx.c
 
 clean:
 	rm -rf $(BUILD_DIR)
