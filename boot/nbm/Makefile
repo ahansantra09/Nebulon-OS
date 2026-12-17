@@ -654,7 +654,7 @@ libs: $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 tools: $(UNIFIED_TOOL)
 	@set -eu; mkdir -p "$(ROOT)/tools"; tmp="$(ROOT)/tools/.nbm.tmp.$$$$"; \
 	  trap 'rm -f "$$tmp"' EXIT; install -m 0755 "$(UNIFIED_TOOL)" "$$tmp"; \
-	  mv -f "$tmp" "$(ROOT)/tools/nbm"; \
+	  mv -f "$$tmp" "$(ROOT)/tools/nbm"; \
 	  rm -f "$(ROOT)/tools/mknbm" "$(ROOT)/tools/nbm-sign" "$(ROOT)/tools/nbm-verify" "$(ROOT)/tools/nbm-encrypt" "$(ROOT)/tools/nbm-decrypt"
 
 files: $(NBM_BIN)
