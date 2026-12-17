@@ -256,7 +256,7 @@ jobs:
           log_path = os.path.join(root, "qemu-monitor.log")
           lines = []
           s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-          s.settimeout(0.25)
+          s.settimeout(1)
           try:
               s.connect(sock_path)
               try:
@@ -285,7 +285,7 @@ jobs:
           qmp_log = os.path.join(root, "qemu-qmp.log")
           qmp_lines = []
           q = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-          q.settimeout(2)
+          q.settimeout(5)
           pending = bytearray()
           def receive_qmp():
               while True:
