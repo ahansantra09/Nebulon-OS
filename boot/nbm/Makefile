@@ -338,6 +338,7 @@ all: dirs libs tools files
 -include $(TOOL_COMMON_OBJ:.o=.d)
 -include $(KEYSEC_NBM_OBJ:.o=.d)
 -include $(KEYENC_NBM_OBJ:.o=.d)
+-include $(NBM_MAIN_OBJ:.o=.d) $(NBM_PACKAGE_OBJ:.o=.d)
 
 
 
@@ -503,6 +504,33 @@ $(OBJ_DIR)/keymgmt/encryption/nbm/%.o: $(KEYENC_NBM_DIR)/tools/%.c
 	-o $@
 
 
+
+# ============================================================
+# Unified NBM command-line executable
+# ============================================================
+# All public NBM operations are subcommands of one file-type tool:
+#   nbm build | sign | verify | encrypt | decrypt | package
+# The per-operation source files expose nbm_cmd_* entry points; they
+# do not define separate executables.
+
+NBM_MAIN_OBJ := $(OBJ_DIR)/tools/nbm/main.o
+NBM_PACKAGE_OBJ := $(OBJ_DIR)/tools/nbm-package.o
+
+$(NBM_MAIN_OBJ): $(TOOLS_DIR)/nbm/main.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(NBM_PACKAGE_OBJ): $(TOOLS_DIR)/nbm-package.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(UNIFIED_TOOL): $(NBM_MAIN_OBJ) $(NBM_PACKAGE_OBJ) $(MKNBM_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -o $@ \
+		$(NBM_MAIN_OBJ) $(NBM_PACKAGE_OBJ) \
+		$(MKNBM_OBJ) $(NBM_TOOL_OBJ) \
+		$(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) \
+		$(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto
 
 # ============================================================
 # Master test suite (single compiled C binary)
