@@ -172,11 +172,14 @@ enum nvtx_service_status nvtx_service_create(
 void nvtx_service_destroy(NVTX_SERVICE *service);
 
 enum nvtx_service_status nvtx_service_register_provider(
-    NVTX_SERVICE *service, const nvtx_provider_manifest *manifest);
+    NVTX_SERVICE *service, uint64_t principal,
+    const nvtx_provider_manifest *manifest);
 enum nvtx_service_status nvtx_service_register_channel(
-    NVTX_SERVICE *service, const nvtx_channel_config *config);
+    NVTX_SERVICE *service, uint64_t principal,
+    const nvtx_channel_config *config);
 enum nvtx_service_status nvtx_service_register_event(
-    NVTX_SERVICE *service, const nvtx_event_manifest *manifest);
+    NVTX_SERVICE *service, uint64_t principal,
+    const nvtx_event_manifest *manifest);
 
 enum nvtx_service_status nvtx_service_emit(
     NVTX_SERVICE *service, const nvtx_service_event *event);
