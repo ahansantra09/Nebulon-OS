@@ -39,6 +39,8 @@ void kprint_init(void)
 
 void kprint_char(char c)
 {
+    /* QEMU debugcon gives CI a second capture path independent of COM1. */
+    __asm__ volatile("outb %0, %1" : : "a"((uint8_t)c), "Nd"(0xE9));
     /* Never let a missing/unready UART freeze kernel initialization. */
     for (uint32_t wait = 0; wait < 1000000; ++wait) {
         if (kinb(UART_LSR) & 0x20) {
