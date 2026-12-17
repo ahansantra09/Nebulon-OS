@@ -195,7 +195,7 @@ static struct service_event_definition *find_event_record_code(
 {
     char terminated[9];
     memcpy(terminated, code, 8);
-    terminated[8] = '\\0';
+    terminated[8] = '\0';
     return find_event(s, terminated);
 }
 
