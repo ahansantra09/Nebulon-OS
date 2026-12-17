@@ -66,7 +66,12 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
   start_tpm; TPM_PID_LOCAL="$(cat "$TPID")"; TPM_OWNED_BY_VM=1
  fi
  local serial_arg
- if [[ -n "${NEB_SERIAL_FILE:-}" ]]; then
+ if [[ "${NEB_SERIAL_STDIO:-0}" == "1" ]]; then
+  # Match the developer's known-good local invocation (-serial stdio).
+  # The caller captures QEMU stdout/stderr, so firmware and guest COM1 output
+  # are preserved in the surrounding boot log.
+  serial_arg="stdio"
+ elif [[ -n "${NEB_SERIAL_FILE:-}" ]]; then
   mkdir -p "$(dirname -- "$NEB_SERIAL_FILE")"
   : > "$NEB_SERIAL_FILE"
   serial_arg="file:$NEB_SERIAL_FILE"
