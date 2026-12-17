@@ -137,7 +137,8 @@ jobs:
           install -D -m 0644 boot/nebuloader/build/BOOTX64.EFI \
             "$EFI_STAGE/BOOT/BOOTX64.EFI"
           rm -f "$EFI_STAGE/NEBULON/nebuloader.efi"
-          export NEB_SERIAL_FILE="$GITHUB_WORKSPACE/qemu-provision-serial.log"
+          export NEB_SERIAL_STDIO=1
+          unset NEB_SERIAL_FILE
           export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-provision-debugcon.log"
           rm -f "$NEB_SERIAL_FILE" "$NEB_DEBUG_FILE"
           make -C vm deploy-efi-bootstrap
@@ -171,7 +172,8 @@ jobs:
             echo "Persistent swtpm socket disappeared after firmware pass"; exit 1;
           }
           cat qemu-provision.log
-          cat "$NEB_SERIAL_FILE" 2>/dev/null || true
+          cp qemu-provision.log qemu-provision-serial.log
+          cat qemu-provision.log
           cat "$NEB_DEBUG_FILE" 2>/dev/null || true
 
       - name: Provision TPM-resident device key and PCR 7 policy
@@ -226,7 +228,8 @@ jobs:
           set -euo pipefail
           # Capture serial output directly to a file. This avoids a TCP serial
           # client race and ensures the boot log is available even on failure.
-          export NEB_SERIAL_FILE="$GITHUB_WORKSPACE/qemu-serial.log"
+          export NEB_SERIAL_STDIO=1
+          unset NEB_SERIAL_FILE
           export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-debugcon.log"
           rm -f "$NEB_SERIAL_FILE" "$NEB_DEBUG_FILE"
           # Run vmctl directly: GNU make converts QEMU's intentional SIGTERM
@@ -430,7 +433,8 @@ jobs:
           VM_STATUS=$?
           set -e
           cat qemu.log
-          cat "$NEB_SERIAL_FILE" 2>/dev/null || true
+          cp qemu.log qemu-serial.log
+          cat qemu.log
           cat "$NEB_DEBUG_FILE" 2>/dev/null || true
           if [[ "$VM_STATUS" -ne 0 && "$VM_STATUS" -ne 143 && "$VM_STATUS" -ne 130 ]]; then
             exit "$VM_STATUS"
