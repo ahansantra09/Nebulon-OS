@@ -73,7 +73,7 @@ deploy: tools
 	@test -d "$(ROOT)/boot/build/mnt_efi/EFI" || { echo "Missing boot/build/mnt_efi/EFI"; exit 1; }
 	mkdir -p "$(EFI_MOUNT)" "$(BUILD)"
 	"$(VMFS)" mount "$(IMAGE)" "$(EFI_MOUNT)"
-	@set -e; trap '"$(VMFS)" umount "$(EFI_MOUNT)" >/dev/null 2>&1 || true' EXIT; cp -a "$(ROOT)/boot/build/mnt_efi/EFI/." "$(EFI_MOUNT)/"; sync
+	@set -e; trap '"$(VMFS)" umount "$(EFI_MOUNT)" >/dev/null 2>&1 || true' EXIT; cp -R "$(ROOT)/boot/build/mnt_efi/EFI/." "$(EFI_MOUNT)/"; sync
 	dd if="$(IMAGE)" of="$(STAGE)" bs=512 skip=$(SYS_LBA) count=$(SYS_SECTORS) status=none
 	"$(NXFS)" rm -f "$(STAGE)" "/Nebulon/System32/nbkrnl.nkrn" >/dev/null 2>&1 || true
 	"$(NXFS)" copy-in "$(STAGE)" "$(ROOT)/kernel/file/nbkrnl/nbkrnl.nkrn.signed" "/Nebulon/System32/nbkrnl.nkrn"
