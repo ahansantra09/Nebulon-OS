@@ -20,7 +20,7 @@ A provider is identified by a stable RFC-4122 textual GUID and a human-readable 
 - Task, opcode, 64-bit keyword mask, error code and message template.
 - Audit, sensitive, no-forward, critical and rate-limit policy flags.
 
-The provider-local pair (provider GUID, Event ID) and the NVTX event code are unique in a service instance. The built-in catalog is generated from `event-codes.csv`; callers register channels first, then call `nvtx_service_register_builtin_catalog`.
+The provider-local pair (provider GUID, Event ID) and the NVTX event code are unique in a service instance. The built-in catalog is generated from `event-codes.csv`; callers register channels first, then call `nvtx_service_register_builtin_catalog` with the authorized configuration principal.
 
 Provider GUIDs in the current built-in catalog are Nebulon-assigned identifiers. They are not Windows publisher registrations and do not install Windows message resources.
 
@@ -28,9 +28,9 @@ Provider GUIDs in the current built-in catalog are Nebulon-assigned identifiers.
 
 A channel owns a caller-opened NVTX logger and optional archive policy. The service borrows the logger pointer; the caller must keep it alive until the service is destroyed and must not mutate it outside the service's synchronization domain.
 
-The `Security` channel is automatically marked audit and protected, cannot be disabled through the service, and cannot be cleared through the service. Other channel policy is selected by the channel configuration. Channels must use authenticated NVTX v5 loggers; registration fails closed for an unauthenticated logger.
+The `Security` channel is automatically marked audit and protected, cannot be disabled through the service, and cannot be cleared through the service. Clearing any other channel requires an archive destination and archives the previous authenticated log before opening a fresh one; the service never clears by truncating the active history. Other channel policy is selected by the channel configuration. Channels must use authenticated NVTX v5 loggers; registration fails closed for an unauthenticated logger.
 
-The service does not own or persist channel configuration. Nebulon's NCONFIG/NCFG layer must persist and restore channel settings before service startup.
+The service does not own or persist channel configuration. Nebulon's NCONFIG/NCFG layer must persist and restore channel settings before service startup. Channel configuration, including archive destination and retention count, must be validated before registration.
 
 ## 4. Authorization and synchronization
 
@@ -42,7 +42,7 @@ Lock and unlock callbacks, an authorization callback, and an identity-resolution
 
 Producers submit registered event codes and bounded messages. The service applies channel enablement, severity filtering, authorization, redaction, rate limiting and bounded-queue policy before accepting an event.
 
-The queue reserves capacity for critical and audit events. Critical/audit items are placed ahead of ordinary items; when full, they may evict an ordinary queued event. Ordinary events cannot consume the reserved portion. Critical/audit submissions synchronously drive the drain worker until that specific item is persisted or storage/drain contention is reported. Queue drops and policy failures are counted and audited where the Security/System channels are available.
+The queue reserves capacity for critical and audit events. Critical/audit events are inserted ahead of ordinary queued events while preserving FIFO order within each priority class. Critical/audit items are placed ahead of ordinary items; when full, they may evict an ordinary queued event. Ordinary events cannot consume the reserved portion. Critical/audit submissions synchronously drive the drain worker until that specific item is persisted or storage/drain contention is reported. Queue drops and policy failures are counted and audited where the Security/System channels are available.
 
 The queue is an in-memory staging queue, not a persistent write-ahead log. A successful ordinary `nvtx_service_emit` means accepted into the in-memory queue, not yet durably committed. The OS must schedule `nvtx_service_drain`; durable completion is reported by the drain result and persisted count. Critical and audit-priority events request a synchronous one-event drain before `emit` reports success. The drain worker keeps the queue head until NVTX write/commit succeeds, so storage failure does not silently discard it. A power loss before an ordinary event is drained can still lose that event. A persistent spool/WAL is still required before claiming full Windows-class crash durability.
 
