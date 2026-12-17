@@ -141,7 +141,14 @@ jobs:
 
       - name: Install staged EFI and OS payloads into the VM disk
         run: |
-          set -euo pipefail
+          set -euxo pipefail
+          exec > >(tee -a install.log) 2>&1
+          echo "EFI staging contents:"
+          find boot/build/mnt_efi/EFI -maxdepth 5 -type f -printf '%p (%s bytes)\\n' | sort
+          echo "Signed kernel payload:"
+          ls -l kernel/file/nbkrnl/nbkrnl.nkrn.signed
+          echo "Signed driver payloads:"
+          find drivers/output -maxdepth 1 -type f -name '*.nbdrv' -printf '%p (%s bytes)\\n' | sort
           make -C vm deploy
           make -C vm verify
 
@@ -209,6 +216,7 @@ jobs:
         with:
           name: Nebulon-Install-vTPM-QEMU-Logs
           path: |
+            install.log
             qemu-provision.log
             qemu.log
             qemu-serial.log
