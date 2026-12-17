@@ -168,9 +168,9 @@ jobs:
             cat qemu-provision.log
             echo "QEMU did not release its PID file"; exit 1;
           }
-          test -S "$NEB_TPM_SOCKET" || {
+          test -S "$NEB_TPM_SOCKET.ctrl" || {
             cat qemu-provision.log
-            echo "Persistent swtpm socket disappeared after firmware pass"; exit 1;
+            echo "Persistent swtpm control socket disappeared after firmware pass"; exit 1;
           }
           cat qemu-provision.log
           cp qemu-provision.log qemu-provision-serial.log
