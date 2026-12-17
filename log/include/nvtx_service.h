@@ -82,8 +82,9 @@ typedef int (*nvtx_service_forward_fn)(
 /* Subscriber contexts must remain alive until callbacks are externally quiesced. */
 typedef void (*nvtx_service_subscriber_fn)(
     void *context, const char *channel_name,
-    const char *provider_guid, uint16_t event_id, uint8_t level,
-    uint64_t keywords, const struct nvtx_record_resolved *record);
+    const char *provider_guid, uint16_t event_id, uint8_t version,
+    uint8_t level, uint16_t task, uint8_t opcode, uint64_t keywords,
+    const struct nvtx_record_resolved *record);
 
 typedef struct nvtx_service_config {
     void *context;
