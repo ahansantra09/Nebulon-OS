@@ -18,7 +18,7 @@ export TPM2TOOLS_TCTI="swtpm:path=$SOCKET"
 for tool in tpm2_pcrread tpm2_startauthsession tpm2_policypcr \
             tpm2_getpolicydigest tpm2_flushcontext tpm2_createprimary \
             tpm2_create tpm2_load tpm2_evictcontrol tpm2_readpublic \
-            tpm2_nvdefine tpm2_nvwrite openssl sha256sum xxd; do
+            tpm2_nvdefine tpm2_nvwrite tpm2_nvincrement tpm2_nvread openssl sha256sum xxd; do
   command -v "$tool" >/dev/null || { echo "missing TPM tool: $tool" >&2; exit 2; }
 done
 
@@ -58,6 +58,30 @@ tpm2_nvwrite -C o -i "$WORK/device-id.bin" 0x01800007
 for index in 0x01800002 0x01800003 0x01800004 0x01800005 0x01800006 0x01800008 0x01800009; do
   tpm2_nvdefine -C o -g sha256 -s 8 \
     -a "nt=counter|policyread|policywrite" -L "$POLICY" "$index"
+
+  # A newly-defined TPM NV counter is not readable until its first
+  # NV_Increment. Seed it to 1 under the same PCR-7 policy used at boot.
+  # tpm2_nvincrement's -P option carries the authorization session;
+  # -S is only an auxiliary session and is not sufficient here.
+  session="$WORK/counter-$index.session"
+  tpm2_startauthsession --policy-session -S "$session"
+  tpm2_policypcr -S "$session" -l sha256:7
+  tpm2_nvincrement -C "$index" -P "session:$session" "$index"
+  tpm2_flushcontext "$session"
+
+  # Verify that the counter is initialized and readable with the same policy.
+  session="$WORK/read-$index.session"
+  tpm2_startauthsession --policy-session -S "$session"
+  tpm2_policypcr -S "$session" -l sha256:7
+  tpm2_nvread -C "$index" -P "session:$session" "$index" \
+    -s 8 -o "$WORK/counter-$index.bin"
+  tpm2_flushcontext "$session"
+  [[ "$(wc -c < "$WORK/counter-$index.bin")" -eq 8 ]] || {
+    echo "counter $index did not return an 8-byte value" >&2
+    exit 1
+  }
+  printf 'Initialized PCR7-protected NV counter %s to ' "$index"
+  od -An -tu8 -N8 --endian=big "$WORK/counter-$index.bin"
 done
 
 chmod 0644 "$PUBLIC_KEY" "$POLICY"
