@@ -40,7 +40,7 @@ jobs:
             qemu-system-x86 ovmf swtpm swtpm-tools tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd
 
-      - name: Create and verify sparse 25 GiB VM disk
+      - name: Create and verify sparse 10 GiB VM disk
         run: |
           set -euo pipefail
           make -C vm image
