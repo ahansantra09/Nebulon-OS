@@ -243,9 +243,7 @@ void aes256_ctr_crypt(const uint8_t key[AES256_KEY_SIZE],
         aes256_ctr_increment(counter_block);
     }
 
-    /* Zero expanded key and counter */
-    for(i = 0; i < AES256_EXP_KEY_SIZE; i++)
-        expanded_key[i] = 0;
+    /* Zero expanded key and counter with compiler-resistant stores. */
     secure_zero(expanded_key, sizeof(expanded_key));
     secure_zero(counter_block, sizeof(counter_block));
 }
