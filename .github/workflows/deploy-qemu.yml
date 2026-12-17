@@ -16,7 +16,7 @@ concurrency:
 jobs:
   deploy-and-boot:
     name: Install Nebulon and boot with provisioned vTPM
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       NEB_QEMU_DISPLAY: vnc=127.0.0.1:1
