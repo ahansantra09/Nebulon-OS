@@ -1097,6 +1097,81 @@ enum nvtx_service_status nvtx_service_drain(
     return NVTX_SERVICE_SUCCESS;
 }
 
+enum nvtx_service_status nvtx_service_bookmark_create(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
+    uint32_t sequence, nvtx_service_bookmark *out_bookmark)
+{
+    if (!s || !channel_name || !out_bookmark ||
+        strlen(channel_name) == 0 ||
+        strlen(channel_name) > NVTX_SERVICE_NAME_MAX)
+        return NVTX_SERVICE_INVALID;
+    memset(out_bookmark, 0, sizeof(*out_bookmark));
+    if (!authorized(s, principal, NVTX_ACTION_READ, channel_name)) {
+        service_count_denied(s);
+        return NVTX_SERVICE_DENIED;
+    }
+    service_lock(s);
+    struct service_channel *channel = find_channel(s, channel_name);
+    if (!channel) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    if (sequence > nvtx_get_sequence(channel->logger)) {
+        service_unlock(s);
+        return NVTX_SERVICE_INVALID;
+    }
+    const uint8_t *uuid = nvtx_get_log_uuid(channel->logger);
+    if (!uuid) {
+        service_unlock(s);
+        return NVTX_SERVICE_STORAGE_ERROR;
+    }
+    out_bookmark->version = NVTX_SERVICE_BOOKMARK_VERSION;
+    out_bookmark->sequence = sequence;
+    memcpy(out_bookmark->log_uuid, uuid, sizeof(out_bookmark->log_uuid));
+    (void)copy_string(out_bookmark->channel_name,
+                      sizeof(out_bookmark->channel_name), channel_name);
+    service_unlock(s);
+    return NVTX_SERVICE_SUCCESS;
+}
+
+enum nvtx_service_status nvtx_service_query_bookmark(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
+    const nvtx_service_bookmark *bookmark,
+    const nvtx_service_query_filter *filter,
+    struct nvtx_record_resolved *results, uint32_t capacity,
+    uint32_t *out_count)
+{
+    if (!s || !channel_name || !bookmark || !results || !out_count ||
+        bookmark->version != NVTX_SERVICE_BOOKMARK_VERSION ||
+        !memchr(bookmark->channel_name, '\0',
+                sizeof(bookmark->channel_name)) ||
+        strcmp(bookmark->channel_name, channel_name) != 0 ||
+        (filter && filter->storage.after_sequence != 0))
+        return NVTX_SERVICE_INVALID;
+
+    service_lock(s);
+    struct service_channel *channel = find_channel(s, channel_name);
+    if (!channel) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    const uint8_t *uuid = nvtx_get_log_uuid(channel->logger);
+    int matches = uuid &&
+        memcmp(uuid, bookmark->log_uuid, sizeof(bookmark->log_uuid)) == 0 &&
+        bookmark->sequence <= nvtx_get_sequence(channel->logger);
+    service_unlock(s);
+    if (!matches)
+        return NVTX_SERVICE_INVALID;
+
+    nvtx_service_query_filter resumed;
+    memset(&resumed, 0, sizeof(resumed));
+    if (filter)
+        resumed = *filter;
+    resumed.storage.after_sequence = bookmark->sequence;
+    return nvtx_service_query_ex(s, principal, channel_name, &resumed,
+                                 results, capacity, out_count);
+}
+
 enum nvtx_service_status nvtx_service_query_ex(
     NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
     const nvtx_service_query_filter *filter,
