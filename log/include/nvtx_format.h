@@ -1,7 +1,7 @@
 /**
  * nvtx_format.h - NVTX on-disk binary format definitions (v5)
  *
- * Windows EVTX-grade chunked architecture:
+ * NVTX-native chunked architecture (not binary-compatible with Windows EVTX):
  *   File layout:
  *     [FileHeader 4096B] [Chunk 64KB] [Chunk 64KB] ... [FileFooter 64B]
  *
@@ -159,8 +159,8 @@ enum nvtx_endianness {
  *  Describes the entire log file: chunk count, chunk index pointer,
  *  dirty flag, and file-level checksum.
  *
- *  The first 256 bytes are "fixed" fields. Bytes 256..4095 are a
- *  reserved region for future use (string pool, chunk index, etc).
+ *  The first 256 bytes contain fixed metadata and authentication fields.
+ *  Bytes 256..4095 contain the v4 string pool and zero-filled unused capacity.
  * ================================================================ */
 
 struct nvtx_file_header {
@@ -169,7 +169,7 @@ struct nvtx_file_header {
     uint16_t  format_version_major;       /* 0x0004 */
     uint16_t  format_version_minor;       /* 0x0006 */
     uint16_t  header_size;                /* 0x0008 = 4096 */
-    uint16_t  flags;                      /* 0x000A bit 0: dirty */
+    uint16_t  flags;                      /* 0x000A bit 0: dirty; bit 1: authenticated */
     uint8_t   architecture;               /* 0x000C */
     uint8_t   endianness;                 /* 0x000D */
     uint8_t   record_version;             /* 0x000E */
