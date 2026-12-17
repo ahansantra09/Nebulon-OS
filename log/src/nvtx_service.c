@@ -582,7 +582,6 @@ enum nvtx_service_status nvtx_service_emit(
     NVTX_SERVICE *s, const nvtx_service_event *event)
 {
     struct service_event_definition definition;
-    struct service_channel channel;
     struct service_queue_item item;
     uint64_t now = 0;
     uint32_t trusted_pid = 0;
@@ -624,7 +623,6 @@ enum nvtx_service_status nvtx_service_emit(
         return NVTX_SERVICE_BUSY;
     }
     definition = *e;
-    channel = *ch;
     service_unlock(s);
 
     if (!authorized(s, event->principal, NVTX_ACTION_WRITE,
@@ -707,9 +705,6 @@ enum nvtx_service_status nvtx_service_emit(
     item.cpu_id = trusted_cpu;
     item.failure = event->failure;
     item.level = definition.level;
-    item.priority = (uint8_t)((definition.level == 1 || definition.level == 2 ||
-        (definition.flags & (NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL)) ||
-        (channel.flags & NVTX_CHANNEL_SYNC_ALL)) ? 1u : 0u);
     if (redact) {
         (void)copy_string(item.message, sizeof(item.message), "[REDACTED]");
         service_audit(s, "EVLG0008", "Sensitive event message redacted by privacy policy", trusted_pid);
@@ -796,7 +791,6 @@ enum nvtx_service_status nvtx_service_emit(
     service_unlock(s);
     if (queue_evicted)
         service_audit(s, "EVLG0002", "Low-priority event evicted to preserve a critical event", trusted_pid);
-    (void)channel;
     if (item.priority) {
         for (;;) {
             int pending = 0;
