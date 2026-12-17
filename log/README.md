@@ -12,8 +12,8 @@ The active file keeps the `.nvtx` extension. Build outputs are generated under `
 
 ## Layout
 
-- `include/`: public logger API and packed on-disk format definitions
-- `src/`: logger, writer, reader, recovery, rotation and statistics
+- `include/`: public logger API, packed on-disk format, event-service and built-in provider catalog interfaces
+- `src/`: native logger, writer, reader, recovery, rotation, provider/channel event service and built-in event catalog
 - `tools/`: host-side dump, build, extraction and registry utilities
 - `tests/`: C17 regression and fault-injection tests
 - `spec/`: normative format, security, event-service and Windows Event interoperability specifications
@@ -29,6 +29,12 @@ make -C log all
 ```
 
 The test suite covers record sizing, reopen, abrupt shutdown recovery, a torn file-header commit, multi-chunk traversal, chunk tampering, header tampering, reset, rotation, backup rotation and fail-closed compaction. nvtxdump emits Windows Event schema XML by default (-x); use -L for the legacy text view and -j for JSON.
+
+## Event service
+
+`nvtx_service.h` defines the OS event-service layer. It provides provider GUIDs and event manifests, named authenticated channels, principal-based authorization, trusted process identity resolution, bounded priority-aware ingestion, synchronous persistence for critical/audit events, query filters, channel statistics, retention/rotation, subscribers, local export and resumable forwarding hooks. `nvtx_builtin.h` exposes the built-in catalog generated from `event-codes.csv`. See [NVTX Event Service](spec/NVTX-SERVICE.md) for initialization order, callback contracts, security boundaries and remaining production work.
+
+The service borrows logger handles; the OS must keep them alive and route all access through the service synchronization callbacks. The in-memory queue is not a durable write-ahead log, and forwarding callbacks are not a network transport.
 
 ## Guarantees and limits
 
