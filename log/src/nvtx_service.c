@@ -711,6 +711,10 @@ enum nvtx_service_status nvtx_service_emit(
     }
 
     service_lock(s);
+    if (s->stopping) {
+        service_unlock(s);
+        return NVTX_SERVICE_SHUTTING_DOWN;
+    }
     ch = find_channel(s, definition.channel_name);
     if (ch && ch->clearing) {
         service_unlock(s);
