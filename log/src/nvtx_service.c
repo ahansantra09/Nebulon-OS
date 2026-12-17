@@ -1509,6 +1509,131 @@ enum nvtx_service_status nvtx_service_export_records(
     return NVTX_SERVICE_SUCCESS;
 }
 
+enum nvtx_service_status nvtx_service_list_providers(
+    NVTX_SERVICE *s, uint64_t principal,
+    nvtx_provider_info *results, uint32_t capacity, uint32_t *out_count)
+{
+    if (!s || !results || capacity == 0 || !out_count)
+        return NVTX_SERVICE_INVALID;
+    *out_count = 0;
+    if (!authorized(s, principal, NVTX_ACTION_READ, NULL)) {
+        service_count_denied(s);
+        return NVTX_SERVICE_DENIED;
+    }
+    service_lock(s);
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_PROVIDERS; ++i) {
+        if (!s->providers[i].used)
+            continue;
+        if (count == capacity) {
+            service_unlock(s);
+            *out_count = count;
+            return NVTX_SERVICE_FULL;
+        }
+        (void)copy_string(results[count].guid, sizeof(results[count].guid),
+                          s->providers[i].guid);
+        (void)copy_string(results[count].name, sizeof(results[count].name),
+                          s->providers[i].name);
+        results[count].flags = s->providers[i].flags;
+        ++count;
+    }
+    service_unlock(s);
+    *out_count = count;
+    return NVTX_SERVICE_SUCCESS;
+}
+
+enum nvtx_service_status nvtx_service_list_channels(
+    NVTX_SERVICE *s, uint64_t principal,
+    nvtx_channel_info *results, uint32_t capacity, uint32_t *out_count)
+{
+    if (!s || !results || capacity == 0 || !out_count)
+        return NVTX_SERVICE_INVALID;
+    *out_count = 0;
+    if (!authorized(s, principal, NVTX_ACTION_READ, NULL)) {
+        service_count_denied(s);
+        return NVTX_SERVICE_DENIED;
+    }
+    service_lock(s);
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_CHANNELS; ++i) {
+        const struct service_channel *ch = &s->channels[i];
+        if (!ch->used)
+            continue;
+        if (count == capacity) {
+            service_unlock(s);
+            *out_count = count;
+            return NVTX_SERVICE_FULL;
+        }
+        nvtx_channel_info *out = &results[count++];
+        memset(out, 0, sizeof(*out));
+        (void)copy_string(out->name, sizeof(out->name), ch->name);
+        out->flags = ch->flags;
+        out->severity_mask = ch->severity_mask;
+        out->max_archives = ch->max_archives;
+        out->max_file_size = ch->rotation.max_file_size;
+        out->max_records = ch->rotation.max_records;
+        out->max_age_seconds = ch->rotation.max_age_seconds;
+    }
+    service_unlock(s);
+    *out_count = count;
+    return NVTX_SERVICE_SUCCESS;
+}
+
+enum nvtx_service_status nvtx_service_list_events(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
+    nvtx_event_info *results, uint32_t capacity, uint32_t *out_count)
+{
+    if (!s || !results || capacity == 0 || !out_count)
+        return NVTX_SERVICE_INVALID;
+    *out_count = 0;
+    if (!authorized(s, principal, NVTX_ACTION_READ, channel_name)) {
+        service_count_denied(s);
+        return NVTX_SERVICE_DENIED;
+    }
+    service_lock(s);
+    if (channel_name && !find_channel(s, channel_name)) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i) {
+        const struct service_event_definition *e = &s->events[i];
+        if (!e->used || (channel_name &&
+            strcmp(e->channel_name, channel_name) != 0))
+            continue;
+        if (count == capacity) {
+            service_unlock(s);
+            *out_count = count;
+            return NVTX_SERVICE_FULL;
+        }
+        nvtx_event_info *out = &results[count++];
+        memset(out, 0, sizeof(*out));
+        (void)copy_string(out->provider_guid, sizeof(out->provider_guid),
+                          e->provider_guid);
+        (void)copy_string(out->channel_name, sizeof(out->channel_name),
+                          e->channel_name);
+        (void)copy_string(out->event_code, sizeof(out->event_code),
+                          e->event_code);
+        (void)copy_string(out->component, sizeof(out->component), e->component);
+        (void)copy_string(out->source, sizeof(out->source), e->source);
+        (void)copy_string(out->task_name, sizeof(out->task_name), e->task_name);
+        (void)copy_string(out->message_template,
+                          sizeof(out->message_template), e->message_template);
+        out->event_id = e->event_id;
+        out->task = e->task;
+        out->version = e->version;
+        out->level = e->level;
+        out->opcode = e->opcode;
+        out->keywords = e->keywords;
+        out->error_code = e->error_code;
+        out->flags = e->flags;
+        out->rate_per_minute = e->rate_per_minute;
+    }
+    service_unlock(s);
+    *out_count = count;
+    return NVTX_SERVICE_SUCCESS;
+}
+
 enum nvtx_service_status nvtx_service_get_stats(
     NVTX_SERVICE *s, uint64_t principal, nvtx_service_stats *out_stats)
 {
