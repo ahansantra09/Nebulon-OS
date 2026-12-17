@@ -305,11 +305,10 @@ efi_main(
     EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *FileSystem = NULL;
     EFI_FILE_PROTOCOL *Root = NULL;
 
-    /* SystemTable is required by the UEFI entry-point ABI but the
-     * protocols below are all reached through the global BootServices
-     * handle, so it is never referenced directly. */
-    (void)SystemTable;
-    (void)ImageHandle;
+    /* GNU-EFI requires InitializeLib before using BS, RT, or its
+     * protocol helpers. The transferer uses those globals immediately
+     * after its first diagnostic marker. */
+    InitializeLib(ImageHandle, SystemTable);
 
     neb_serial_init();
     neb_serial_puts("[NBLD] Transferer started\n");
