@@ -986,7 +986,8 @@ enum nvtx_service_status nvtx_service_query_ex(
 {
     struct service_channel channel;
     uint32_t raw_count = 0;
-    if (!s || !channel_name || !results || capacity == 0 || !out_count ||
+    if (!s || !channel_name || !results || capacity == 0 ||
+        capacity > 4096u || !out_count ||
         (filter && ((filter->provider_guid && !valid_guid(filter->provider_guid)) ||
          filter->minimum_level > 5 || filter->maximum_level > 5 ||
          (filter->minimum_level && filter->maximum_level &&
