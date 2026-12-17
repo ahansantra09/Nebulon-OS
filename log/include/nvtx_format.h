@@ -154,7 +154,7 @@ enum nvtx_endianness {
                    #type " must be exactly " #expected " bytes")
 
 /* ================================================================
- *  File Header - 4096 bytes (matches Windows EVTX)
+ *  File Header - 4096 bytes (NVTX-native; not EVTX-compatible)
  *
  *  Describes the entire log file: chunk count, chunk index pointer,
  *  dirty flag, and file-level checksum.
