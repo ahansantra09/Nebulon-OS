@@ -63,6 +63,17 @@ jobs:
           test -s boot/build/nbm-prepared/Nebulon_OS.nbkm
           test -s boot/build/nbm-prepared/Recovery.nben
           test -s boot/build/nbm-prepared/Recovery.nbkm
+          # Rebuild the kernel from the current source tree. The checked-in
+          # signed payload is not authoritative for CI boot testing.
+          make -C kernel/nkrn clean
+          make -C kernel/file/nbkrnl clean
+          make -C kernel/file/nbkrnl all
+          kernel/nkrn/build/bin/nkrn sign \
+            --input kernel/file/nbkrnl/nbkrnl.nkrn \
+            --output kernel/file/nbkrnl/nbkrnl.nkrn.signed \
+            --key crypto/key-management/security/nkrn/keys/signing.priv.pem
+          cp kernel/file/nbkrnl/nbkrnl.nkrn.signed "$RUNNER_TEMP/nbkrnl-verify.nkrn"
+          kernel/nkrn/build/bin/nkrn verify "$RUNNER_TEMP/nbkrnl-verify.nkrn"
 
       - name: Prepare OVMF and vTPM
         run: |
