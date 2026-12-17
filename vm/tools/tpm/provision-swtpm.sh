@@ -35,8 +35,9 @@ tpm2_flushcontext "$WORK/pcr7.session"
 tpm2_createprimary -C o -G rsa3072 -g sha256 \
   -a "fixedtpm|fixedparent|sensitivedataorigin|adminwithpolicy|decrypt|noda" \
   -L "$POLICY" -c "$WORK/device.ctx"
+# EvictControl consumes the transient context while making the object
+# persistent. Do not pass the now-stale context file to FlushContext.
 tpm2_evictcontrol -C o -c "$WORK/device.ctx" 0x81010002
-tpm2_flushcontext "$WORK/device.ctx"
 
 # Export only the public portion. NBDE's device ID is SHA-256(SPKI DER)[0:16].
 tpm2_readpublic -c 0x81010002 -f pem -o "$PUBLIC_KEY"
