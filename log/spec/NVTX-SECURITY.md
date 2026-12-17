@@ -29,21 +29,21 @@ NVTX is not currently Windows-equivalent. The items below distinguish implemente
 
 ## Not implemented — security blockers
 
-1. **Cryptographic authenticity:** NVTX v5 now authenticates headers and chunk contents with HMAC-SHA-256 and chains chunks. TPM key provisioning, anti-rollback anchoring, and end-to-end UEFI key loading still need to be integrated and tested.
-2. **Protected key lifecycle:** NVTX has no dedicated TPM-backed integrity-key provisioning, rotation, revocation or recovery flow.
-3. **Offline tamper resistance:** the EFI System Partition is not protected from offline modification merely because it contains an NVTX file.
-4. **Access control:** the logger does not implement channel ACLs, per-process authorization or a protected runtime log service.
-5. **Remote forwarding:** no authenticated remote event forwarding or centralized audit collector is implemented.
-6. **Privacy policy:** no systematic redaction/classification policy prevents secrets or personal data from entering messages.
+1. **TPM key lifecycle:** protected key injection exists, but TPM-backed provisioning, rotation, revocation, recovery and anti-rollback anchoring are not complete.
+2. **Offline tamper resistance:** an authenticated NVTX file detects unauthorized edits only while the verification key remains protected. The EFI System Partition is not protected from offline modification merely because it contains an NVTX file.
+3. **Crash-durable ordinary-event queue:** critical/audit submissions request synchronous persistence, but ordinary queued events can be lost on power failure before drain. A persistent service WAL/spool and restart replay are not implemented.
+4. **Authenticated transport:** forwarding and export callbacks exist, with authorization, sensitive-event exclusions and resume cursors. There is no built-in mutually authenticated network protocol, receiver acknowledgement store, encryption, replay defense or centralized collector.
+5. **Complete privacy classification:** sensitive-event flags and a redaction callback are enforced, but there is no mandatory typed-field classification system or universal guarantee that callers never submit secrets.
+6. **Signed export bundles:** XML is an unsigned derivative report. Signed export manifests, provenance and verifiable archive bundles are not implemented.
 7. **Transactional compaction:** compaction is fail-closed and returns `NVTX_STATUS_FULL` when shrinking would be required. It does not destructively rewrite records.
-8. **Independent assurance:** no external security review, fuzzing campaign or physical-TPM validation has been completed for NVTX.
+8. **Independent assurance:** no external security review, parser fuzzing campaign, or physical-TPM/UEFI/FAT validation has been completed for NVTX.
 
 ## Required path to Windows-class audit protection
 
 - Complete the TPM-backed integrity-key provider, anti-rollback anchoring, and end-to-end UEFI key loading.
 - Reject missing keys, wrong device identity, invalid MACs and chain discontinuities in protected mode.
 - Define recovery behavior for key rotation and TPM replacement without silently accepting unauthenticated history.
-- Add channel permissions, event-source authorization, log redaction, signed export and authenticated remote forwarding.
+- Complete channel ACL policy persistence in NCONFIG, add typed message classification, signed export bundles and a mutually authenticated forwarding transport.
 - Fuzz the binary parser and test torn writes, disk-full, power loss, malicious metadata and archive-retention edge cases.
 - Validate on physical TPM hardware and real UEFI/FAT implementations.
 
