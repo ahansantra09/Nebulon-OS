@@ -91,7 +91,26 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
   fi
  }
  trap cleanup EXIT INT TERM; wait "$qp"; }
-stop(){ if running; then kill "$(cat "$QPID")" || true; else echo "QEMU already stopped"; fi; }
+stop(){
+ if running; then
+  local pid
+  pid="$(cat "$QPID")"
+  kill -TERM "$pid" 2>/dev/null || true
+  for _ in {1..5}; do
+   kill -0 "$pid" 2>/dev/null || return 0
+   sleep 1
+  done
+  # A guest may ignore an ACPI shutdown request; CI must still reap QEMU.
+  kill -KILL "$pid" 2>/dev/null || true
+  for _ in {1..5}; do
+   kill -0 "$pid" 2>/dev/null || return 0
+   sleep 1
+  done
+  die "QEMU PID $pid could not be stopped"
+ else
+  echo "QEMU already stopped"
+ fi
+}
 status(){ running && echo "QEMU running: $(cat "$QPID")" || echo "QEMU stopped"; [[ -s "$STATE/tpm2-00.permall" ]] && echo "TPM 2.0 state persistent" || echo "TPM not initialized"; [[ -s "$VARS" ]] && echo "OVMF VARS persistent" || echo "OVMF VARS absent"; }
 reset_tpm(){ stopped; echo "This destroys the TPM identity and TPM-resident objects."; read -r -p "Type RESET-TPM: " x; [[ "$x" == RESET-TPM ]] || die "cancelled"; rm -rf "$STATE"; mkdir -m 0700 -p "$STATE"; swtpm_setup --tpm2 --tpmstate "$STATE"; chmod 0700 "$STATE"; }
 case "${1:-help}" in prepare) prepare;; tpm-start) start_tpm;; tpm-stop) stop_tpm;; start) start;; stop) stop;; status) status;; reset-tpm) reset_tpm;; require-stopped) stopped;; *) echo "Usage: vmctl.sh {prepare|tpm-start|tpm-stop|start|stop|status|reset-tpm|require-stopped}";; esac
