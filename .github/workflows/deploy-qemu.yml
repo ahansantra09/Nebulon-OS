@@ -78,7 +78,7 @@ jobs:
           # binaries may be stale and must never be used for this boot run.
           make -C boot/nba clean libs
           make -C boot/nebuloader clean
-          make -C boot/nebuloader all
+          make -C boot/nebuloader BUILD_MODE=debug all
           STAGE2_DIR="$RUNNER_TEMP/nebuloader-prepared"
           install -d -m 0700 "$STAGE2_DIR"
           tools/nebuloader sign \
