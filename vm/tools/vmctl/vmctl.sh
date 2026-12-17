@@ -6,7 +6,7 @@ STATE="$ROOT/vm/tpm/state"; FW="$ROOT/vm/firmware"
 VARS="$FW/OVMF_VARS.fd"; QPID="$RUN/qemu.pid"; TPID="$RUN/swtpm.pid"
 SOCK="$RUN/swtpm.sock"
 MONITOR="$RUN/qemu-monitor.sock"
-QMP="tcp:127.0.0.1:4445,server=on,wait=off"
+QMP="$RUN/qemu-qmp.sock"
 TPM_OWNED_BY_VM=0
 TPM_PID_LOCAL=""
 mkdir -p "$RUN" "$STATE" "$FW"
@@ -73,17 +73,17 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
  else
   serial_arg="tcp:127.0.0.1:${NEB_SERIAL_PORT:-4444},server=on,wait=off"
  fi
- rm -f "$MONITOR"
+ rm -f "$MONITOR" "$QMP"
  # Use bootindex on the disk; do not combine it with legacy -boot order.
  qemu-system-x86_64 -name Nebulon-OS -machine q35,accel="${NEB_QEMU_ACCEL:-tcg}" -cpu max -smp "${NEB_QEMU_CPUS:-4}" -m "${NEB_QEMU_MEMORY:-4G}" \
   -drive "if=pflash,unit=0,format=raw,readonly=on,file=$(code)" -drive "if=pflash,unit=1,format=raw,file=$VARS" \
   -drive "if=none,id=nebdisk,format=raw,file=$DISK" -device qemu-xhci,id=xhci -device usb-storage,drive=nebdisk,bus=xhci.0,bootindex=1 \
   -chardev "socket,id=chrtpm,path=$SOCK" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-crb,tpmdev=tpm0 \
-  -serial "$serial_arg" -debugcon "file:${NEB_DEBUG_FILE:-/dev/null}" -global isa-debugcon.iobase=0xe9 -monitor "unix:$MONITOR,server=on,wait=off" -qmp "$QMP" \
+  -serial "$serial_arg" -debugcon "file:${NEB_DEBUG_FILE:-/dev/null}" -global isa-debugcon.iobase=0xe9 -monitor "unix:$MONITOR,server=on,wait=off" -qmp "unix:$QMP,server=on,wait=off" \
   -vga std -display "${NEB_QEMU_DISPLAY:-gtk}" -no-reboot &
  local qp=$!; echo "$qp" > "$QPID"; echo "QEMU PID $qp; serial $serial_arg"
  cleanup(){
-  rm -f "$QPID" "$MONITOR"
+  rm -f "$QPID" "$MONITOR" "$QMP"
   if [[ "$TPM_OWNED_BY_VM" -eq 1 ]]; then
    rm -f "$TPID" "$SOCK" "$SOCK.ctrl"
    kill "$TPM_PID_LOCAL" 2>/dev/null || true
