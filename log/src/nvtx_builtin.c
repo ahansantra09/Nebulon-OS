@@ -78,15 +78,15 @@ static const nvtx_event_manifest builtin_events[] = {
     { "1f6d7e10-4a12-4b20-8f01-000000000006", "System", "EVLG0009", "NLOG", "eventlog", 9, 4, 0, 0, 0, UINT64_C(1), 108, NVTX_EVENT_AUDIT | 0, 0, "provider_regist", "Event provider registered" },
 };
 
-enum nvtx_service_status nvtx_service_register_builtin_catalog(NVTX_SERVICE *service)
+enum nvtx_service_status nvtx_service_register_builtin_catalog(NVTX_SERVICE *service, uint64_t principal)
 {
     if (!service) return NVTX_SERVICE_INVALID;
     for (size_t i = 0; i < sizeof(builtin_providers)/sizeof(builtin_providers[0]); ++i) {
-        enum nvtx_service_status st = nvtx_service_register_provider(service, &builtin_providers[i]);
+        enum nvtx_service_status st = nvtx_service_register_provider(service, principal, &builtin_providers[i]);
         if (st != NVTX_SERVICE_SUCCESS) return st;
     }
     for (size_t i = 0; i < sizeof(builtin_events)/sizeof(builtin_events[0]); ++i) {
-        enum nvtx_service_status st = nvtx_service_register_event(service, &builtin_events[i]);
+        enum nvtx_service_status st = nvtx_service_register_event(service, principal, &builtin_events[i]);
         if (st != NVTX_SERVICE_SUCCESS) return st;
     }
     return NVTX_SERVICE_SUCCESS;
