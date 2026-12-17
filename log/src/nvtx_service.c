@@ -910,6 +910,13 @@ enum nvtx_service_status nvtx_service_query_ex(
                 continue;
             if (kept != i)
                 results[kept] = results[i];
+            static const char unclassified[] = "[UNCLASSIFIED/REDACTED]";
+            memset(results[kept].base.message, 0,
+                   sizeof(results[kept].base.message));
+            memcpy(results[kept].base.message, unclassified,
+                   sizeof(unclassified) - 1u);
+            results[kept].base.message_length =
+                (uint16_t)(sizeof(unclassified) - 1u);
             ++kept;
             continue;
         }
