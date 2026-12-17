@@ -2111,8 +2111,18 @@ enum nvtx_status nvtx_query_events(
     struct nvtx_record rec;
     while (count < max_results) {
         st = nvtx_cursor_next(&cursor, &rec);
-        if (st != NVTX_STATUS_SUCCESS)
+        if (st == NVTX_STATUS_NOT_FOUND)
             break;
+        if (st != NVTX_STATUS_SUCCESS) {
+            /* Never turn an integrity/I/O failure into a successful partial
+             * query. Discard partial results so callers cannot mistake them
+             * for a complete authenticated view. */
+            if (count != 0)
+                memset(results, 0, (size_t)count * sizeof(results[0]));
+            if (out_count)
+                *out_count = 0;
+            return st;
+        }
 
         if (filter) {
             if (filter->after_sequence > 0 &&
