@@ -145,24 +145,21 @@ stop(){
    # Diagnostic TPM measurement pass: close QEMU's control-channel client
    # without issuing CMD_SHUTDOWN so the host can save swtpm volatile state.
    kill -KILL "$pid" 2>/dev/null || true
-   for _ in {1..50}; do
-    pid_alive "$pid" || { echo "QEMU force-stopped"; return 0; }
-    sleep .1
-   done
-   die "QEMU PID $pid could not be force-stopped"
+   # vmctl is a sibling of the process that owns QEMU; that parent must reap
+   # the child. Do not wait for kill -0 to clear a zombie here.
+   echo "QEMU force-stop requested; start process will reap PID $pid"
+   return 0
   fi
   kill -TERM "$pid" 2>/dev/null || true
-  for _ in {1..5}; do
+  for _ in {1..10}; do
    pid_alive "$pid" || return 0
    sleep 1
   done
-  # A guest may ignore an ACPI shutdown request; CI must still reap QEMU.
+  # A guest may ignore termination while halted in its kernel loop. The
+  # caller owns the QEMU parent and will reap the child after this request.
   kill -KILL "$pid" 2>/dev/null || true
-  for _ in {1..5}; do
-   pid_alive "$pid" || return 0
-   sleep 1
-  done
-  die "QEMU PID $pid could not be stopped"
+  echo "QEMU force-stop requested after graceful timeout; parent will reap PID $pid"
+  return 0
  else
   echo "QEMU already stopped"
  fi
