@@ -229,6 +229,19 @@ static int test_hkdf_long_info(void) {
     return memcmp(output, expected, sizeof(output)) == 0;
 }
 
+
+static int test_hkdf_output_limit(void) {
+    uint8_t ikm[22], output[8161];
+    size_t i;
+    memset(ikm, 0x0b, sizeof(ikm));
+    memset(output, 0xa5, sizeof(output));
+    hkdf_sha256(NULL, 0, ikm, sizeof(ikm), NULL, 0,
+                output, sizeof(output));
+    for (i = 0; i < sizeof(output); ++i)
+        if (output[i] != 0xa5) return 0;
+    return 1;
+}
+
 static int run_test(const char *name, int (*test)(void)) {
     if (!test()) {
         fprintf(stderr, "FAIL %s\n", name);
@@ -248,11 +261,12 @@ int main(void) {
     failures += run_test("HMAC-SHA256 RFC 4231 short/long-key vectors", test_hmac_sha256);
     failures += run_test("HKDF-SHA256 RFC 5869 test case 1", test_hkdf_sha256);
     failures += run_test("HKDF-SHA256 long info input", test_hkdf_long_info);
+    failures += run_test("HKDF-SHA256 rejects output beyond RFC 5869 limit", test_hkdf_output_limit);
     failures += run_test("AES-256-GCM vector and tamper rejection", test_aes256_gcm);
     if (failures != 0) {
         fprintf(stderr, "Crypto test suite: %d failure(s).\n", failures);
         return 1;
     }
-    puts("Crypto test suite: all 9 test groups passed.");
+    puts("Crypto test suite: all 10 test groups passed.");
     return 0;
 }
