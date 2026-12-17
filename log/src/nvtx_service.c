@@ -904,7 +904,8 @@ enum nvtx_service_status nvtx_service_query_ex(
         (filter && ((filter->provider_guid && !valid_guid(filter->provider_guid)) ||
          filter->minimum_level > 5 || filter->maximum_level > 5 ||
          (filter->minimum_level && filter->maximum_level &&
-          filter->minimum_level > filter->maximum_level))))
+          filter->minimum_level > filter->maximum_level) ||
+         (filter->required_keywords & filter->excluded_keywords) != 0)))
         return NVTX_SERVICE_INVALID;
     *out_count = 0;
     if (!authorized(s, principal, NVTX_ACTION_READ, channel_name)) {
