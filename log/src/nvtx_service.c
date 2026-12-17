@@ -1351,7 +1351,8 @@ enum nvtx_service_status nvtx_service_forward_pending(
             send_record = &safe_record;
         }
         if (callback(context, channel_name, definition.provider_guid,
-                     definition.event_id, definition.level,
+                     definition.event_id, definition.version, definition.level,
+                     definition.task, definition.opcode,
                      definition.keywords, send_record) != 0) {
             callback_failed = 1;
             break;
@@ -1450,7 +1451,8 @@ enum nvtx_service_status nvtx_service_export_records(
             export_record = &safe_record;
         }
         if (callback(context, channel_name, definition.provider_guid,
-                     definition.event_id, definition.level,
+                     definition.event_id, definition.version, definition.level,
+                     definition.task, definition.opcode,
                      definition.keywords, export_record) != 0) {
             callback_failed = 1;
             break;
