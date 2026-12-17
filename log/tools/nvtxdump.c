@@ -339,7 +339,7 @@ static void print_record_xml(const struct nvtx_file_header *header,
     }
     printf(" />\n");
     printf("      <EventID>%u</EventID>\n", event_id);
-    printf("      <Version>0</Version>\n");
+    printf("      <Version>%u</Version>\n", version);
     printf("      <Level>%u</Level>\n", level);
     printf("      <Task>%u</Task>\n", task);
     printf("      <Opcode>%u</Opcode>\n", opcode);
