@@ -55,7 +55,8 @@ void hkdf_extract(const uint8_t *salt, size_t salt_len,
  * info: context info (can be NULL)
  * info_len: info length
  * okm: output keying material
- * okm_len: desired output length (max 255 * 32 = 8160 bytes)
+ * okm_len: desired output length (max 255 * 32 = 8160 bytes).
+ * Invalid pointer/length combinations are rejected; output is not derived.
  */
 void hkdf_expand(const uint8_t prk[HKDF_SHA256_HASH_SIZE],
                   const uint8_t *info, size_t info_len,
