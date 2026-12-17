@@ -286,6 +286,7 @@ jobs:
           finally:
               s.close()
           # QMP is used as a second, machine-readable diagnostic channel.
+          qmp_path = os.path.join(root, "vm/runtime/qemu-qmp.sock")
           qmp_log = os.path.join(root, "qemu-qmp.log")
           qmp_lines = []
           q = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
