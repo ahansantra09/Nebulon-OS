@@ -295,6 +295,7 @@ enum nvtx_status nvtx_get_stats(
 
 uint32_t       nvtx_get_sequence(NVTX_LOGGER *logger);
 const uint8_t *nvtx_get_boot_session_id(NVTX_LOGGER *logger);
+const uint8_t *nvtx_get_log_uuid(NVTX_LOGGER *logger);
 const char    *nvtx_get_os_code(NVTX_LOGGER *logger);
 
 /* ================================================================
