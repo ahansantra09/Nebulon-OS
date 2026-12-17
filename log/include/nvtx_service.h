@@ -134,8 +134,6 @@ typedef struct nvtx_service_event {
     uint64_t principal;
     const char *event_code;
     const char *message;
-    uint32_t pid;
-    uint16_t cpu_id;
     uint8_t failure;
     uint8_t reserved;
 } nvtx_service_event;
@@ -144,7 +142,7 @@ typedef struct nvtx_service_query_filter {
     nvtx_query_filter_t storage;
     const char *provider_guid;
     uint16_t event_id;             /* 0 = any */
-    uint8_t minimum_level;         /* 0 = any */
+    uint8_t minimum_level;         /* 0 = any; otherwise Windows level 1..5 */
     uint8_t maximum_level;         /* 0 = any */
     uint64_t required_keywords;    /* all requested bits must be present */
     uint64_t excluded_keywords;    /* any matching bit excludes the event */
