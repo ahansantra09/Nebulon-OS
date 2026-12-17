@@ -37,7 +37,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential gcc g++ binutils make nasm pkg-config \
             libssl-dev libfuse3-dev dosfstools gdisk mtools \
-            qemu-system-x86 ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
+            qemu-system-x86 ovmf swtpm strace swtpm-tools python3-virt-firmware tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd
 
       - name: Create and verify sparse 10 GiB VM disk
@@ -140,6 +140,7 @@ jobs:
           export NEB_SERIAL_STDIO=1
           unset NEB_SERIAL_FILE
           export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-provision-debugcon.log"
+          export NEB_QEMU_DEBUG_LOG="$GITHUB_WORKSPACE/qemu-provision-debug.log"
           rm -f "$NEB_DEBUG_FILE"
           make -C vm deploy-efi-bootstrap
           make -C vm start > qemu-provision.log 2>&1 &
@@ -231,6 +232,7 @@ jobs:
           export NEB_SERIAL_STDIO=1
           unset NEB_SERIAL_FILE
           export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-debugcon.log"
+          export NEB_QEMU_DEBUG_LOG="$GITHUB_WORKSPACE/qemu-debug.log"
           rm -f "$NEB_DEBUG_FILE"
           # Run vmctl directly: GNU make converts QEMU's intentional SIGTERM
           # (143) into make status 2, hiding the actual signal.
@@ -257,6 +259,26 @@ jobs:
 
           # Give OVMF and the boot chain time to execute before stopping QEMU.
           sleep 30
+          # Snapshot QEMU while it is live. Empty serial output alone cannot
+          # distinguish a guest that never started from a stalled QEMU main loop.
+          {
+            echo "=== QEMU process ==="
+            date -u
+            ps -ww -p "$QEMU_PID" -o pid,ppid,stat,etime,pcpu,pmem,wchan:32,comm,args
+            echo "=== status ==="
+            cat "/proc/$QEMU_PID/status" 2>&1 || true
+            echo "=== wait channel ==="
+            cat "/proc/$QEMU_PID/wchan" 2>&1 || true
+            echo "=== file descriptors ==="
+            ls -l "/proc/$QEMU_PID/fd" 2>&1 || true
+            echo "=== threads ==="
+            ps -L -ww -p "$QEMU_PID" -o pid,tid,stat,pcpu,wchan:32,comm 2>&1 || true
+            echo "=== kernel stack ==="
+            sudo cat "/proc/$QEMU_PID/stack" 2>&1 || true
+          } > qemu-process.log
+          # Best-effort short syscall sample; retain attach errors as evidence.
+          sudo timeout 5s strace -f -tt -T -p "$QEMU_PID" -o qemu-strace.log \
+            || echo "strace attach ended with status $?" >> qemu-process.log
           # Query QEMU's monitor and attempt a screen dump for diagnosis.
           # These diagnostics are best-effort and must never gate the boot run.
           python3 - <<'PY'
@@ -471,11 +493,15 @@ jobs:
             qemu-provision.log
             qemu-provision-serial.log
             qemu-provision-debugcon.log
+            qemu-provision-debug.log
             qemu-firmware-vars.log
             qemu-firmware-vars.json
             qemu.log
             qemu-serial.log
             qemu-debugcon.log
+            qemu-debug.log
+            qemu-process.log
+            qemu-strace.log
             qemu-screen.ppm
             qemu-vnc.ppm
             qemu-vnc.log
