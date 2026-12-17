@@ -377,6 +377,8 @@ static void print_record_xml(const struct nvtx_file_header *header,
     NVTX_XML_DATA("Component", resolved.component);
     NVTX_XML_DATA("Source", resolved.source);
     NVTX_XML_DATA("TaskName", resolved.task);
+    if (event && event->message_template && event->message_template[0])
+        NVTX_XML_DATA("MessageTemplate", event->message_template);
     (void)snprintf(number, sizeof(number), "%u", rec->failure ? 1u : 0u);
     NVTX_XML_DATA("Failure", number);
     (void)snprintf(number, sizeof(number), "%u", rec->error_code);
