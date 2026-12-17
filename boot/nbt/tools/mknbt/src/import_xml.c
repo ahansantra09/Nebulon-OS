@@ -120,25 +120,27 @@ static int import_entry(const char *tag, const char *end, const char *out,
     char *tail;
     long priority;
     int active, def, recovery;
-    if (xml_attr(tag, end, "name", name, sizeof(name)) != 1 ||
-        xml_attr(tag, end, "nbm", nbm, sizeof(nbm)) != 1) {
-        /* path is accepted as an alias for nbm */
-        if (!name[0] || xml_attr(tag, end, "path", nbm, sizeof(nbm)) != 1) return -1;
+    if (xml_attr(tag, end, "name", name, sizeof(name)) != 1) return -1;
+    {
+        int rc = xml_attr(tag, end, "nbm", nbm, sizeof(nbm));
+        if (rc < 0) return -1;
+        if (rc == 0 && xml_attr(tag, end, "path", nbm, sizeof(nbm)) != 1) return -1;
     }
     if (xml_attr(tag, end, "priority", priority_s, sizeof(priority_s)) != 1 ||
         !name[0] || !nbm[0]) return -1;
+    if (xml_attr(tag, end, "active", active_s, sizeof(active_s)) < 0 ||
+        xml_attr(tag, end, "default", default_s, sizeof(default_s)) < 0 ||
+        xml_attr(tag, end, "recovery", recovery_s, sizeof(recovery_s)) < 0 ||
+        xml_attr(tag, end, "guid", guid, sizeof(guid)) < 0 ||
+        xml_attr(tag, end, "disk", disk, sizeof(disk)) < 0 ||
+        xml_attr(tag, end, "partition", partition_s, sizeof(partition_s)) < 0)
+        return -1;
     if (partition_s[0]) {
         unsigned long part;
         errno = 0; part = strtoul(partition_s, &tail, 10);
         if (errno || !tail || *tail || !part || part > UINT32_MAX || !disk[0]) return -1;
         if (expand_guid_path(nbm, sizeof(nbm), disk, (unsigned)part) != 0) return -1;
     } else if (strstr(nbm, "{GUID}") || disk[0]) return -1;
-    (void)xml_attr(tag, end, "active", active_s, sizeof(active_s));
-    (void)xml_attr(tag, end, "default", default_s, sizeof(default_s));
-    (void)xml_attr(tag, end, "recovery", recovery_s, sizeof(recovery_s));
-    (void)xml_attr(tag, end, "guid", guid, sizeof(guid));
-    (void)xml_attr(tag, end, "disk", disk, sizeof(disk));
-    (void)xml_attr(tag, end, "partition", partition_s, sizeof(partition_s));
     if (xml_bool(active_s, &active) || xml_bool(default_s, &def) ||
         xml_bool(recovery_s, &recovery)) return -1;
     errno = 0;
