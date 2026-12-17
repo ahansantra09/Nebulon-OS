@@ -1192,6 +1192,10 @@ enum nvtx_service_status nvtx_service_clear(
     }
 
     service_lock(s);
+    if (s->stopping) {
+        service_unlock(s);
+        return NVTX_SERVICE_SHUTTING_DOWN;
+    }
     struct service_channel *ch = find_channel(s, channel_name);
     if (!ch) {
         service_unlock(s);
