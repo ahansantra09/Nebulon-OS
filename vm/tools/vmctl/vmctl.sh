@@ -129,6 +129,16 @@ stop(){
  if running; then
   local pid
   pid="$(cat "$QPID")"
+  if [[ "${NEB_QEMU_FORCE_STOP:-0}" == "1" ]]; then
+   # Diagnostic TPM measurement pass: close QEMU's control-channel client
+   # without issuing CMD_SHUTDOWN so the host can save swtpm volatile state.
+   kill -KILL "$pid" 2>/dev/null || true
+   for _ in {1..50}; do
+    kill -0 "$pid" 2>/dev/null || { echo "QEMU force-stopped"; return 0; }
+    sleep .1
+   done
+   die "QEMU PID $pid could not be force-stopped"
+  fi
   kill -TERM "$pid" 2>/dev/null || true
   for _ in {1..5}; do
    kill -0 "$pid" 2>/dev/null || return 0
