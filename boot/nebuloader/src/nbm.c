@@ -41,6 +41,45 @@ static EFI_GUID gNbmMemoryAttributeProtocolGuid = {
     { 0xa1, 0x92, 0xbf, 0x1d, 0x57, 0xd0, 0xb1, 0x89 }
 };
 
+/* OVMF versions without EFI_MEMORY_ATTRIBUTE_PROTOCOL expose the same
+ * page-protection operation through EFI_CPU_ARCH_PROTOCOL. */
+typedef struct _NBM_EFI_CPU_ARCH_PROTOCOL NBM_EFI_CPU_ARCH_PROTOCOL;
+typedef EFI_STATUS (EFIAPI *NBM_CPU_SET_MEMORY_ATTRIBUTES)(
+    NBM_EFI_CPU_ARCH_PROTOCOL *, EFI_PHYSICAL_ADDRESS, UINT64, UINT64);
+struct _NBM_EFI_CPU_ARCH_PROTOCOL {
+    VOID *FlushDataCache;
+    VOID *EnableInterrupt;
+    VOID *DisableInterrupt;
+    VOID *GetInterruptState;
+    VOID *Init;
+    VOID *RegisterInterruptHandler;
+    VOID *GetTimerValue;
+    NBM_CPU_SET_MEMORY_ATTRIBUTES SetMemoryAttributes;
+    UINT32 NumberOfTimers;
+    UINT32 DmaBufferAlignment;
+};
+static EFI_GUID gNbmCpuArchProtocolGuid = {
+    0x26baccb1, 0x6f42, 0x11d4,
+    { 0xbc, 0xe7, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 }
+};
+
+static EFI_STATUS
+nbm_cpu_set_memory_attributes(EFI_PHYSICAL_ADDRESS Base, UINT64 Length,
+                              UINT64 Attributes)
+{
+    NBM_EFI_CPU_ARCH_PROTOCOL *Cpu = NULL;
+    EFI_STATUS Status = uefi_call_wrapper(
+        BS->LocateProtocol, 3,
+        &gNbmCpuArchProtocolGuid, NULL, (VOID **)&Cpu);
+    if (EFI_ERROR(Status))
+        return Status;
+    if (Cpu == NULL || Cpu->SetMemoryAttributes == NULL)
+        return EFI_UNSUPPORTED;
+    return uefi_call_wrapper(
+        Cpu->SetMemoryAttributes, 4,
+        Cpu, Base, Length, Attributes);
+}
+
 static EFI_STATUS
 nbm_memory_attribute_protocol(NBM_EFI_MEMORY_ATTRIBUTE_PROTOCOL **Protocol)
 {
@@ -70,20 +109,23 @@ nbm_mark_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
     if (Pages == 0 || Length == 0)
         return EFI_INVALID_PARAMETER;
     Status = nbm_memory_attribute_protocol(&Protocol);
-    if (EFI_ERROR(Status) || Protocol == NULL ||
-        Protocol->SetMemoryAttributes == NULL ||
-        Protocol->ClearMemoryAttributes == NULL)
-        return EFI_UNSUPPORTED;
+    if (!EFI_ERROR(Status) && Protocol != NULL &&
+        Protocol->SetMemoryAttributes != NULL &&
+        Protocol->ClearMemoryAttributes != NULL) {
+        /* Decrypted staging pages must be writable for AES-GCM output, but NX. */
+        Status = uefi_call_wrapper(
+            Protocol->SetMemoryAttributes, 4,
+            Protocol, Base, Length, NBM_MEMORY_XP);
+        if (EFI_ERROR(Status))
+            return Status;
+        return uefi_call_wrapper(
+            Protocol->ClearMemoryAttributes, 4,
+            Protocol, Base, Length, NBM_MEMORY_RO);
+    }
 
-    /* Decrypted staging pages must be writable for AES-GCM output, but NX. */
-    Status = uefi_call_wrapper(
-        Protocol->SetMemoryAttributes, 4,
-        Protocol, Base, Length, NBM_MEMORY_XP);
-    if (EFI_ERROR(Status))
-        return Status;
-    return uefi_call_wrapper(
-        Protocol->ClearMemoryAttributes, 4,
-        Protocol, Base, Length, NBM_MEMORY_RO);
+    /* CPU Arch SetMemoryAttributes replaces the page mask: XP alone leaves
+       the staging pages writable but non-executable. */
+    return nbm_cpu_set_memory_attributes(Base, Length, NBM_MEMORY_XP);
 }
 
 static EFI_STATUS
@@ -98,32 +140,36 @@ nbm_free_staging_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
     Length = (UINT64)Pages * NBM_PAGE_SIZE;
 
     Status = nbm_memory_attribute_protocol(&Protocol);
-    if (EFI_ERROR(Status) || Protocol == NULL ||
-        Protocol->SetMemoryAttributes == NULL ||
-        Protocol->ClearMemoryAttributes == NULL)
-        return EFI_UNSUPPORTED;
-
-    /* First make every page writable-but-NX, including partially locked RX
-       pages after a failed protection pass. Never wipe through a read-only
-       mapping and never leave a writable+executable page while cleaning. */
-    Status = uefi_call_wrapper(
-        Protocol->SetMemoryAttributes, 4,
-        Protocol, Base, Length, NBM_MEMORY_XP);
-    if (EFI_ERROR(Status))
-        return Status;
-    Status = uefi_call_wrapper(
-        Protocol->ClearMemoryAttributes, 4,
-        Protocol, Base, Length, NBM_MEMORY_RO);
-    if (EFI_ERROR(Status))
-        return Status;
-
-    nbm_secure_zero((VOID *)(UINTN)Base, (UINTN)Length);
-
-    Status = uefi_call_wrapper(
-        Protocol->ClearMemoryAttributes, 4,
-        Protocol, Base, Length, NBM_MEMORY_XP | NBM_MEMORY_RO);
-    if (EFI_ERROR(Status))
-        return Status;
+    if (!EFI_ERROR(Status) && Protocol != NULL &&
+        Protocol->SetMemoryAttributes != NULL &&
+        Protocol->ClearMemoryAttributes != NULL) {
+        /* First make every page writable-but-NX before wiping it. */
+        Status = uefi_call_wrapper(
+            Protocol->SetMemoryAttributes, 4,
+            Protocol, Base, Length, NBM_MEMORY_XP);
+        if (EFI_ERROR(Status))
+            return Status;
+        Status = uefi_call_wrapper(
+            Protocol->ClearMemoryAttributes, 4,
+            Protocol, Base, Length, NBM_MEMORY_RO);
+        if (EFI_ERROR(Status))
+            return Status;
+        nbm_secure_zero((VOID *)(UINTN)Base, (UINTN)Length);
+        Status = uefi_call_wrapper(
+            Protocol->ClearMemoryAttributes, 4,
+            Protocol, Base, Length, NBM_MEMORY_XP | NBM_MEMORY_RO);
+        if (EFI_ERROR(Status))
+            return Status;
+    } else {
+        /* Older OVMF exposes CPU Arch only; preserve W^X while erasing. */
+        Status = nbm_cpu_set_memory_attributes(Base, Length, NBM_MEMORY_XP);
+        if (EFI_ERROR(Status))
+            return Status;
+        nbm_secure_zero((VOID *)(UINTN)Base, (UINTN)Length);
+        Status = nbm_cpu_set_memory_attributes(Base, Length, 0);
+        if (EFI_ERROR(Status))
+            return Status;
+    }
     return uefi_call_wrapper(BS->FreePages, 2, Base, Pages);
 }
 
@@ -169,15 +215,20 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
         return EFI_BAD_BUFFER_SIZE;
 
     Status = nbm_memory_attribute_protocol(&Protocol);
-    if (EFI_ERROR(Status) || Protocol == NULL ||
-        Protocol->SetMemoryAttributes == NULL ||
-        Protocol->ClearMemoryAttributes == NULL)
-        return EFI_UNSUPPORTED;
+    int UseMemoryAttributeProtocol =
+        !EFI_ERROR(Status) && Protocol != NULL &&
+        Protocol->SetMemoryAttributes != NULL &&
+        Protocol->ClearMemoryAttributes != NULL;
 
     /* Start with the entire allocation read-only and non-executable. */
-    Status = uefi_call_wrapper(
-        Protocol->SetMemoryAttributes, 4,
-        Protocol, Base, AllocationLength, NBM_MEMORY_XP | NBM_MEMORY_RO);
+    if (UseMemoryAttributeProtocol) {
+        Status = uefi_call_wrapper(
+            Protocol->SetMemoryAttributes, 4,
+            Protocol, Base, AllocationLength, NBM_MEMORY_XP | NBM_MEMORY_RO);
+    } else {
+        Status = nbm_cpu_set_memory_attributes(
+            Base, AllocationLength, NBM_MEMORY_XP | NBM_MEMORY_RO);
+    }
     if (EFI_ERROR(Status))
         return Status;
 
@@ -248,24 +299,39 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
 
         if (permission == 1U) {
             /* Executable pages are immutable: RX, never RWX. */
-            Status = uefi_call_wrapper(
-                Protocol->SetMemoryAttributes, 4,
-                Protocol, Address, Length, NBM_MEMORY_RO);
-            if (!EFI_ERROR(Status)) {
+            if (UseMemoryAttributeProtocol) {
                 Status = uefi_call_wrapper(
-                    Protocol->ClearMemoryAttributes, 4,
-                    Protocol, Address, Length, NBM_MEMORY_XP);
+                    Protocol->SetMemoryAttributes, 4,
+                    Protocol, Address, Length, NBM_MEMORY_RO);
+                if (!EFI_ERROR(Status)) {
+                    Status = uefi_call_wrapper(
+                        Protocol->ClearMemoryAttributes, 4,
+                        Protocol, Address, Length, NBM_MEMORY_XP);
+                }
+            } else {
+                Status = nbm_cpu_set_memory_attributes(
+                    Address, Length, NBM_MEMORY_RO);
             }
         } else if (permission == 2U) {
             /* Writable data is NX and remains writable. */
-            Status = uefi_call_wrapper(
-                Protocol->ClearMemoryAttributes, 4,
-                Protocol, Address, Length, NBM_MEMORY_RO);
+            if (UseMemoryAttributeProtocol) {
+                Status = uefi_call_wrapper(
+                    Protocol->ClearMemoryAttributes, 4,
+                    Protocol, Address, Length, NBM_MEMORY_RO);
+            } else {
+                Status = nbm_cpu_set_memory_attributes(
+                    Address, Length, NBM_MEMORY_XP);
+            }
         } else {
             /* Read-only data, metadata and constants are NX + RO. */
-            Status = uefi_call_wrapper(
-                Protocol->SetMemoryAttributes, 4,
-                Protocol, Address, Length, NBM_MEMORY_XP | NBM_MEMORY_RO);
+            if (UseMemoryAttributeProtocol) {
+                Status = uefi_call_wrapper(
+                    Protocol->SetMemoryAttributes, 4,
+                    Protocol, Address, Length, NBM_MEMORY_XP | NBM_MEMORY_RO);
+            } else {
+                Status = nbm_cpu_set_memory_attributes(
+                    Address, Length, NBM_MEMORY_XP | NBM_MEMORY_RO);
+            }
         }
 
         if (EFI_ERROR(Status))
