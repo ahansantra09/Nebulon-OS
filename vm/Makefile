@@ -75,9 +75,12 @@ deploy: tools
 	@test -d "$(ROOT)/boot/build/mnt_efi/EFI" || { echo "Missing boot/build/mnt_efi/EFI"; exit 1; }
 	@command -v mcopy >/dev/null || { echo "mtools (mcopy) is required"; exit 1; }
 	@command -v mdir >/dev/null || { echo "mtools (mdir) is required"; exit 1; }
-	mcopy -s -o -i "$(IMAGE)@@$$(($(EFI_LBA) * 512))" "$(ROOT)/boot/build/mnt_efi/EFI" ::/
-	mdir -i "$(IMAGE)@@$$(($(EFI_LBA) * 512))" ::/EFI/NEBULON/manifest
-	mdir -i "$(IMAGE)@@$$(($(EFI_LBA) * 512))" ::/EFI/NEBULON/Configuration
+	@set -e; img="$(IMAGE)@@$(($(EFI_LBA) * 512))"; src="$(ROOT)/boot/build/mnt_efi/EFI"; \
+	  echo "Copying EFI staging tree into FAT32 partition at byte offset $(( $(EFI_LBA) * 512 ))"; \
+	  mcopy -s -o -i "$img" "$src" ::/; \
+	  echo "EFI partition after copy:"; mdir -i "$img" ::/; \
+	  mdir -i "$img" ::/EFI/NEBULON/manifest; \
+	  mdir -i "$img" ::/EFI/NEBULON/Configuration
 	dd if="$(IMAGE)" of="$(STAGE)" bs=512 skip=$(SYS_LBA) count=$(SYS_SECTORS) status=none
 	"$(NXFS)" rm -f "$(STAGE)" "/Nebulon/System32/nbkrnl.nkrn" >/dev/null 2>&1 || true
 	"$(NXFS)" copy-in "$(STAGE)" "$(ROOT)/kernel/file/nbkrnl/nbkrnl.nkrn.signed" "/Nebulon/System32/nbkrnl.nkrn"
