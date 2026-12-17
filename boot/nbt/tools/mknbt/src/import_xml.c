@@ -156,9 +156,13 @@ static int import_entry(const char *tag, const char *end, const char *out,
             fprintf(stderr, "NBT XML: entry needs nbm= or path=\\n"); return -1;
         }
     }
-    if (xml_attr(tag, end, "priority", priority_s, sizeof(priority_s)) != 1 ||
-        !name[0] || !nbm[0]) {
-        fprintf(stderr, "NBT XML: entry has missing/invalid priority or NBM path\\n"); return -1;
+    {
+        int priority_rc = xml_attr(tag, end, "priority", priority_s, sizeof(priority_s));
+        if (priority_rc != 1 || !name[0] || !nbm[0]) {
+            fprintf(stderr, "NBT XML: entry fields invalid (name='%s', nbm='%s', priority='%s', priority_rc=%d)\\n",
+                    name, nbm, priority_s, priority_rc);
+            return -1;
+        }
     }
     if (xml_attr(tag, end, "active", active_s, sizeof(active_s)) < 0 ||
         xml_attr(tag, end, "default", default_s, sizeof(default_s)) < 0 ||
