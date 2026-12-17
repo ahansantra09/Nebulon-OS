@@ -166,6 +166,12 @@ typedef struct nvtx_service_query_filter {
     uint8_t maximum_level;         /* 0 = any */
     uint64_t required_keywords;    /* all requested bits must be present */
     uint64_t excluded_keywords;    /* any matching bit excludes the event */
+    uint32_t process_id;
+    uint32_t error_code;
+    uint16_t cpu_id;
+    uint8_t use_process_id;
+    uint8_t use_error_code;
+    uint8_t use_cpu_id;
 } nvtx_service_query_filter;
 
 typedef struct nvtx_provider_info {
