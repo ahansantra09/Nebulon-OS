@@ -44,11 +44,11 @@ Producers submit registered event codes and bounded messages. The service applie
 
 The queue reserves capacity for critical and audit events. When full, a critical/audit event may evict an ordinary queued event; ordinary events cannot consume the reserved portion. Queue drops and policy failures are counted and audited where the System channel is available.
 
-The queue is an in-memory staging queue, not a persistent write-ahead log. A successful `nvtx_service_emit` means accepted into that queue, not yet durably committed. The OS must schedule `nvtx_service_drain`; durable completion is reported by the drain result and persisted count. The drain worker keeps the queue head until NVTX write/commit succeeds, so storage failure does not silently discard the head event. A power loss before drain can still lose queued events. A persistent spool/WAL and synchronous critical-write path are separate required milestones before claiming Windows-class crash durability.
+The queue is an in-memory staging queue, not a persistent write-ahead log. A successful ordinary `nvtx_service_emit` means accepted into the in-memory queue, not yet durably committed. The OS must schedule `nvtx_service_drain`; durable completion is reported by the drain result and persisted count. Critical and audit-priority events request a synchronous one-event drain before `emit` reports success. The drain worker keeps the queue head until NVTX write/commit succeeds, so storage failure does not silently discard it. A power loss before an ordinary event is drained can still lose that event. A persistent spool/WAL is still required before claiming full Windows-class crash durability.
 
 ## 6. Query, subscription and retention
 
-Queries use the native NVTX cursor and support time range, severity, event-code prefix, component, failure-only and exclusive sequence-window filters. Channel authorization is checked before data is returned.
+Queries use the native NVTX cursor and support time range, severity, event-code prefix, component, failure-only and exclusive sequence-window filters. The service query extension additionally filters by provider GUID, provider-local EventID, Windows level range and required/excluded keyword masks. Channel authorization is checked before data is returned. Local export has a separate authorization action and resumable sequence cursor; sensitive events are excluded.
 
 Subscribers receive events only after successful persistence. Callbacks run outside the service lock and must not retain the record pointer after the callback returns. Subscription IDs are service-instance scoped.
 
@@ -66,7 +66,7 @@ Events marked sensitive are redacted before entering the in-memory queue. The op
 
 ## 9. Operational counters
 
-The service exposes accepted, persisted, denied, rate-limited, queue-dropped, storage-failure, forwarded and forwarding-failure counters, plus current queue/provider/channel/event counts. These are runtime counters and reset with the service instance; they are not a durable performance history.
+The service exposes accepted, persisted, denied, rate-limited, queue-dropped, storage-failure, forwarded, forwarding-failure, exported and export-failure counters, plus current queue/provider/channel/event counts. These are runtime counters and reset with the service instance; they are not a durable performance history.
 
 ## 10. Explicit non-claims and remaining engineering
 
@@ -74,13 +74,13 @@ The current implementation is a service foundation, not a complete Windows Event
 
 1. Persistent event-service queue/WAL with crash replay and exactly-once or explicitly at-least-once recovery semantics.
 2. Durable channel configuration and ACL persistence in NCONFIG, including identity lifecycle and audited policy changes.
-3. Dedicated synchronous emergency path for critical/audit events and a documented full-disk policy.
+3. Persistent emergency/WAL path and a documented full-disk policy; the current critical/audit path synchronously drains to NVTX but has no independent reserved emergency disk.
 4. Provider message-resource compiler, localized templates, insertion-string typing, parameter validation and event schema versioning.
 5. A stable, documented remote wire protocol with authenticated encryption, receiver acknowledgements, replay protection, certificate/key rotation and offline buffering.
 6. Signed export bundles and authenticated archive manifests; XML output alone is not signed evidence.
 7. A real-time service scheduler, process isolation, service restart/recovery and a kernel/boot API integration.
 8. TPM-backed integrity-key provisioning, rotation, revocation, recovery and anti-rollback anchoring. The logger accepts a protected key from the platform but does not itself implement the complete TPM lifecycle.
 9. Parser fuzzing, fault injection, disk-full, power-loss, concurrent-producer and retention stress campaigns, plus physical UEFI/FAT/TPM validation and independent review.
-10. Full provider metadata use in XML export (GUID, event ID, task, opcode, keywords, channel and computer identity) and a Windows Event Viewer interoperability test.
+10. Persist custom provider metadata with the native log so custom GUID/EventID/task/opcode/keyword definitions survive catalog changes; built-in metadata is currently used by the XML exporter. Validate the XML import workflow with actual Windows Event Viewer tooling and publisher resources.
 
 Do not describe the current queue as durable, the callback as secure transport, XML as EVTX, or this service layer as complete Windows parity.
