@@ -37,7 +37,14 @@ main(
 
     CLI_CONTEXT context;
 
-
+    if(argc == 4 && strcmp(argv[1], "import") == 0)
+    {
+        memset(&context, 0, sizeof(context));
+        context.command = COMMAND_IMPORT;
+        context.source = argv[2];
+        context.file = argv[3];
+        return command_import(&context);
+    }
 
     memset(
         &context,
@@ -128,6 +135,7 @@ print_usage(
     printf("  mknbt update <file> --index <n> [--name <name>] [--nbm <path>] [--priority <n>] [--flags]\n");
     printf("  mknbt remove <file> --index <n>\n");
     printf("  mknbt list <file>\n");
+    printf("  nbt import <source.xml> <output.nbt>\n");
 
     printf("\n");
 

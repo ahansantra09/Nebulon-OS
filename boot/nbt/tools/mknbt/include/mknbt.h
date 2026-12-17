@@ -29,7 +29,8 @@ typedef enum
 
     COMMAND_UPDATE,
 
-    COMMAND_LIST
+    COMMAND_LIST,
+    COMMAND_IMPORT
 
 } COMMAND;
 
@@ -45,7 +46,7 @@ typedef struct
     COMMAND command;
 
     const char *file;
-
+    const char *source;
     const char *name;
 
     const char *nbm;
@@ -79,5 +80,6 @@ int command_add(CLI_CONTEXT *context);
 int command_remove(CLI_CONTEXT *context);
 int command_update(CLI_CONTEXT *context);
 int command_list(CLI_CONTEXT *context);
+int command_import(CLI_CONTEXT *context);
 
 #endif /* MKNBT_H */

@@ -33,13 +33,14 @@ The module `files/` directories are the persistent source-of-truth locations:
 - `boot/nbm/files/`: NBM module C/assembly sources and the generated `.nbm`
   payloads. Intermediate objects and ELF files stay under `build/`.
 - `boot/ncfg/files/`: editable `boot.ini` and generated `boot.ncfg`.
-- `boot/nbt/files/`: the active `nebulon.nbt` boot-table artifact.
+- `boot/nbt/files/`: editable `nebulon.xml` source and generated `nebulon.nbt`.
+  `make -C boot/nbt files` imports XML through the existing `nbt` executable.
 
 `make clean` removes only build outputs and must preserve everything in
-these `files/` directories. NBT currently has no declarative source compiler;
-`.nbtdef` is the recommended future source format for a readable boot-entry
-definition, compiled by the single `nbt` tool into `nebulon.nbt`. Until that
-compiler exists, edit the table through `tools/nbt` subcommands.
+these `files/` directories. NBT uses XML as its editable source. The existing single `nbt` executable
+imports `nebulon.xml` into `nebulon.nbt`; no extra file format or executable
+is introduced. NCFG's existing `boot.ini` is input-only: the build converts
+it into `boot.ncfg` and never creates or overwrites the INI source.
 
 ## One executable per format
 

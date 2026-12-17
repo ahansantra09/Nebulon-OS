@@ -29,7 +29,8 @@ int main(int argc, char **argv)
         /* mknbt owns its own create/add/update/remove/list verb grammar. */
         if (strcmp(argv[1], "create") == 0 || strcmp(argv[1], "add") == 0 ||
             strcmp(argv[1], "update") == 0 || strcmp(argv[1], "remove") == 0 ||
-            strcmp(argv[1], "list") == 0)
+            strcmp(argv[1], "list") == 0 ||
+            strcmp(argv[1], "import") == 0)
             return nbt_cmd_create(argc, argv);
         name = argv[1];
         argv += 1;

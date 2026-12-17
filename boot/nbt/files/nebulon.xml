@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nbt>
+    <entry name="Nebulon OS"
+           nbm="N://Nebulon/Boot/Modules/Nebulon_OS.nbm"
+           priority="1" active="true" default="true" />
+    <entry name="Nebulon Recovery"
+           nbm="N://Nebulon/Boot/Modules/Recovery.nbm"
+           priority="-1" active="false" recovery="true" />
+</nbt>

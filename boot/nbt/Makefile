@@ -463,7 +463,11 @@ tools: $(UNIFIED_TOOL)
 	  rm -f "$(ROOT)/tools/mknbt" "$(ROOT)/tools/nbt-sign" "$(ROOT)/tools/nbt-verify"
 
 FILES_DIR := $(ROOT)/boot/nbt/files
+NBT_XML := $(FILES_DIR)/nebulon.xml
+
 files: all
+	@test -s "$(NBT_XML)" || { echo "ERROR: missing NBT XML source: $(NBT_XML)" >&2; exit 2; }
+	"$(UNIFIED_TOOL)" import "$(NBT_XML)" "$(NBT_FILE)"
 	@test -s "$(NBT_FILE)"
 artifacts: files
 

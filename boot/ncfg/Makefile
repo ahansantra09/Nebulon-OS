@@ -410,8 +410,8 @@ NCFG_KEY ?= $(KEYSEC_NCFG_DIR)/keys/signing.priv.pem
 # Configuration generation (boot.ini -> boot.ncfg)
 # ============================================================
 #
-# boot.ini is only written when it does not exist, so hand edits
-# survive `make config`.  Boot.fail is marked MUTABLE: the loader
+# boot.ini is an input-only source. The build never creates or overwrites it.
+# Boot.fail is marked MUTABLE: the loader
 # increments it in place on every failed boot, and that key's strings
 # live in the mutable region that ncfg-sign leaves CRC32-only.
 
@@ -419,14 +419,10 @@ FILES_DIR := $(ROOT)/boot/ncfg/files
 NCFG_INI  := $(FILES_DIR)/boot.ini
 NCFG_FILE := $(FILES_DIR)/boot.ncfg
 
-$(NCFG_INI):
-	@mkdir -p $(FILES_DIR)
-	printf '[Boot]\nfail = 0\nboot = normal\nspecial = \n' > $@
-
-$(NCFG_FILE): $(NCFG_INI) $(MKNCFG)
-	$(UNIFIED_TOOL) build $(NCFG_INI) $(NCFG_FILE) --mutable Boot.fail
-
-config: $(NCFG_FILE)
+config: tools
+	@test -s "$(NCFG_INI)" || { echo "ERROR: missing NCFG INI source: $(NCFG_INI)" >&2; exit 2; }
+	"$(UNIFIED_TOOL)" build "$(NCFG_INI)" "$(NCFG_FILE)" --mutable Boot.fail
+	@test -s "$(NCFG_FILE)"
 
 
 
