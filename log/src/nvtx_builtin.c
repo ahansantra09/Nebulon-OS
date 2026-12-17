@@ -1,6 +1,7 @@
 /* Generated from log/event-codes.csv; do not hand-edit the event table. */
 #include "nvtx_builtin.h"
 #include <string.h>
+#include <string.h>
 
 static const nvtx_provider_manifest builtin_providers[] = {
     { "1f6d7e10-4a12-4b20-8f01-000000000001", "Nebulon Boot Loader", 0 },
@@ -114,5 +115,26 @@ const nvtx_event_manifest *nvtx_builtin_find_event(
         }
         return NULL;
     }
+    return NULL;
+}
+
+
+const nvtx_event_manifest *nvtx_builtin_find_event(const char *event_code)
+{
+    if (!event_code)
+        return NULL;
+    for (size_t i = 0; i < sizeof(builtin_events) / sizeof(builtin_events[0]); ++i)
+        if (strcmp(builtin_events[i].event_code, event_code) == 0)
+            return &builtin_events[i];
+    return NULL;
+}
+
+const nvtx_provider_manifest *nvtx_builtin_find_provider(const char *provider_guid)
+{
+    if (!provider_guid)
+        return NULL;
+    for (size_t i = 0; i < sizeof(builtin_providers) / sizeof(builtin_providers[0]); ++i)
+        if (strcmp(builtin_providers[i].guid, provider_guid) == 0)
+            return &builtin_providers[i];
     return NULL;
 }
