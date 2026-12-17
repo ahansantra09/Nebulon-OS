@@ -1,6 +1,6 @@
 # NVTX Event Service — Runtime and Policy Specification
 
-Version: 2.0
+Version: 2.1
 Status: Implementation contract for the C17 service layer
 
 ## 1. Purpose and format boundary
@@ -26,7 +26,7 @@ Provider GUIDs in the current built-in catalog are Nebulon-assigned identifiers.
 
 ## 3. Channels
 
-A channel owns a caller-opened NVTX logger and optional archive policy. The service borrows the logger pointer; the caller must keep it alive until the service is destroyed and must not mutate it outside the service's synchronization domain. Before destroy, the OS must quiesce producers, drain workers and detach or quiesce all callback sinks.
+A channel owns a caller-opened NVTX logger and optional archive policy. The service borrows the logger pointer; the caller must keep it alive until the service is destroyed and must not mutate it outside the service's synchronization domain. Before destroy, the OS must call the authorized shutdown operation to reject new producers and drain queued events, then quiesce workers and detach or quiesce all callback sinks.
 
 The `Boot` channel is synchronous-durability by default. The `Security` channel is automatically marked audit, protected and synchronous-durability, cannot be disabled through the service, and cannot be cleared through the service. Other channels may opt into synchronous durability with `NVTX_CHANNEL_SYNC_ALL`. Clearing any other channel requires an archive destination and archives the previous authenticated log before opening a fresh one; the service never clears by truncating the active history. Other channel policy is selected by the channel configuration. Channels must use authenticated NVTX v5 loggers; registration fails closed for an unauthenticated logger. The `NVTX_CHANNEL_ENABLED` flag is honored exactly at registration; a channel without it starts disabled. The built-in `Security` channel is always enabled, audit and protected.
 
