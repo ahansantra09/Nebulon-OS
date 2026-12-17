@@ -26,7 +26,7 @@
  *
  *   total = 20,973,601 sectors = 10,738,823,680 bytes
  *          (10 GiB + 1 MiB alignment gap + 65 sectors GPT overhead;
- *           the user chose exact partition sizes over exact 25 GiB
+ *           the user chose exact partition sizes over exact 10 GiB
  *           capacity after the geometry conflict was reported)
  *
  * Host-side only. Never mounts anything; operates on the image
