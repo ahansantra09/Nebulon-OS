@@ -417,6 +417,7 @@ enum nvtx_service_status nvtx_service_register_channel(
         (c->archive_directory &&
          strlen(c->archive_directory) >= SERVICE_PATH_BYTES) ||
         (c->max_file_size > NVTX_MAX_FILE_SIZE) ||
+        (c->max_archives >= 256u && c->max_archives != 0) ||
         ((c->max_file_size || c->max_records || c->max_age_seconds) &&
          (!c->archive_directory || !c->archive_directory[0])) ||
         (c->severity_mask & ~0x7u) != 0 ||
@@ -1176,6 +1177,7 @@ enum nvtx_service_status nvtx_service_update_channel(
         (update->archive_directory &&
          strlen(update->archive_directory) >= sizeof(archive_directory)) ||
         update->max_file_size > NVTX_MAX_FILE_SIZE ||
+        (update->max_archives >= 256u && update->max_archives != 0) ||
         ((update->max_file_size || update->max_records ||
           update->max_age_seconds) &&
          (!update->archive_directory || !update->archive_directory[0])))
