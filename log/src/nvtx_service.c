@@ -142,6 +142,17 @@ static int valid_guid(const char *guid)
     return 1;
 }
 
+static int valid_component(const char *component)
+{
+    if (!component || strlen(component) != 4)
+        return 0;
+    for (unsigned i = 0; i < 3; ++i)
+        if (component[i] < 'A' || component[i] > 'Z')
+            return 0;
+    return (component[3] >= 'A' && component[3] <= 'Z') ||
+           component[3] == '_';
+}
+
 static int valid_event_code(const char *code)
 {
     if (!code || strlen(code) != 8)
@@ -351,7 +362,9 @@ enum nvtx_service_status nvtx_service_register_channel(
         strlen(c->name) == 0 || strlen(c->name) > NVTX_SERVICE_NAME_MAX ||
         (c->archive_directory &&
          strlen(c->archive_directory) >= SERVICE_PATH_BYTES) ||
-        (c->severity_mask & ~0x7u) != 0)
+        (c->severity_mask & ~0x7u) != 0 ||
+        (c->flags & ~(NVTX_CHANNEL_ENABLED | NVTX_CHANNEL_AUDIT |
+          NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_NO_REMOTE)) != 0)
         return NVTX_SERVICE_INVALID;
     if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, c->name)) {
         service_count_denied(s);
@@ -399,12 +412,15 @@ enum nvtx_service_status nvtx_service_register_event(
 {
     if (!s || !m || !valid_guid(m->provider_guid) ||
         !m->channel_name || !valid_event_code(m->event_code) ||
-        !m->component || strlen(m->component) != 4 || !m->source ||
+        !valid_component(m->component) || !m->source ||
         strlen(m->source) > 15 || (m->task_name &&
         strlen(m->task_name) >= SERVICE_TASK_BYTES) ||
         (m->message_template &&
         strlen(m->message_template) > NVTX_SERVICE_TEMPLATE_MAX) ||
         m->level > 5 || m->reserved != 0 ||
+        (m->flags & ~(NVTX_EVENT_AUDIT | NVTX_EVENT_SENSITIVE |
+          NVTX_EVENT_NO_FORWARD | NVTX_EVENT_CRITICAL |
+          NVTX_EVENT_NO_RATE_LIMIT)) != 0 ||
         (m->rate_per_minute != 0 && !s->config.now_seconds))
         return NVTX_SERVICE_INVALID;
     if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, m->channel_name)) {
@@ -579,7 +595,7 @@ enum nvtx_service_status nvtx_service_emit(
     item.failure = event->failure;
     item.level = definition.level;
     item.priority = (uint8_t)((definition.level == 1 || definition.level == 2 ||
-        (definition.flags & NVTX_EVENT_AUDIT)) ? 1u : 0u);
+        (definition.flags & (NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL))) ? 1u : 0u);
     if (redact) {
         (void)copy_string(item.message, sizeof(item.message), "[REDACTED]");
         service_audit(s, "EVLG0008", "Sensitive event message redacted by privacy policy", trusted_pid);
