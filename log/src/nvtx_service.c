@@ -6,6 +6,7 @@
  */
 #include "nvtx_service.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -826,6 +827,124 @@ enum nvtx_service_status nvtx_service_emit(
         }
     }
     return NVTX_SERVICE_SUCCESS;
+}
+
+static int append_text(char *out, size_t capacity, size_t *used,
+                       const char *text, size_t length)
+{
+    if (!out || !used || !text || *used >= capacity ||
+        length > capacity - *used - 1u)
+        return -1;
+    memcpy(out + *used, text, length);
+    *used += length;
+    out[*used] = '\0';
+    return 0;
+}
+
+enum nvtx_service_status nvtx_service_emit_values(
+    NVTX_SERVICE *s, uint64_t principal, const char *event_code,
+    uint8_t failure, const nvtx_event_value *values, uint32_t value_count)
+{
+    struct service_event_definition definition;
+    char message[NVTX_MAX_MESSAGE_LENGTH + 1u];
+    size_t used = 0;
+    if (!s || !valid_event_code(event_code) || failure > 1 ||
+        value_count > 16u || (value_count && !values))
+        return NVTX_SERVICE_INVALID;
+
+    service_lock(s);
+    struct service_event_definition *registered = find_event(s, event_code);
+    if (!registered || !registered->message_template[0]) {
+        service_unlock(s);
+        return registered ? NVTX_SERVICE_INVALID : NVTX_SERVICE_NOT_FOUND;
+    }
+    definition = *registered;
+    service_unlock(s);
+
+    const char *p = definition.message_template;
+    size_t template_length = strlen(p);
+    for (size_t i = 0; i < template_length;) {
+        if (p[i] != '%') {
+            if (append_text(message, sizeof(message), &used, p + i, 1u) != 0)
+                return NVTX_SERVICE_INVALID;
+            ++i;
+            continue;
+        }
+        if (i + 1u < template_length && p[i + 1u] == '%') {
+            if (append_text(message, sizeof(message), &used, "%", 1u) != 0)
+                return NVTX_SERVICE_INVALID;
+            i += 2u;
+            continue;
+        }
+        size_t token = i + 1u;
+        if (token >= template_length || p[token] < '1' || p[token] > '9')
+            return NVTX_SERVICE_INVALID;
+        uint32_t index = (uint32_t)(p[token] - '0');
+        ++token;
+        if (token < template_length && p[token] >= '0' && p[token] <= '9') {
+            index = index * 10u + (uint32_t)(p[token] - '0');
+            ++token;
+        }
+        if (index == 0 || index > value_count)
+            return NVTX_SERVICE_INVALID;
+
+        char rendered[64];
+        const char *value_text = rendered;
+        size_t value_length = 0;
+        int n = -1;
+        const nvtx_event_value *value = &values[index - 1u];
+        switch (value->type) {
+        case NVTX_VALUE_STRING:
+            if (!value->value.string_value)
+                return NVTX_SERVICE_INVALID;
+            value_text = value->value.string_value;
+            value_length = strlen(value_text);
+            if (value_length > NVTX_MAX_MESSAGE_LENGTH)
+                return NVTX_SERVICE_INVALID;
+            break;
+        case NVTX_VALUE_UNSIGNED:
+            n = snprintf(rendered, sizeof(rendered), "%llu",
+                         (unsigned long long)value->value.unsigned_value);
+            break;
+        case NVTX_VALUE_SIGNED:
+            n = snprintf(rendered, sizeof(rendered), "%lld",
+                         (long long)value->value.signed_value);
+            break;
+        case NVTX_VALUE_HEX:
+            n = snprintf(rendered, sizeof(rendered), "0x%llX",
+                         (unsigned long long)value->value.unsigned_value);
+            break;
+        case NVTX_VALUE_BOOLEAN:
+            if (value->value.boolean_value != 0 &&
+                value->value.boolean_value != 1)
+                return NVTX_SERVICE_INVALID;
+            value_text = value->value.boolean_value ? "true" : "false";
+            value_length = value->value.boolean_value ? 4u : 5u;
+            break;
+        default:
+            return NVTX_SERVICE_INVALID;
+        }
+        if (value->type == NVTX_VALUE_UNSIGNED ||
+            value->type == NVTX_VALUE_SIGNED ||
+            value->type == NVTX_VALUE_HEX) {
+            if (n < 0 || (size_t)n >= sizeof(rendered))
+                return NVTX_SERVICE_INVALID;
+            value_length = (size_t)n;
+        }
+        if (append_text(message, sizeof(message), &used,
+                        value_text, value_length) != 0)
+            return NVTX_SERVICE_INVALID;
+        i = token;
+    }
+    nvtx_service_event event;
+    memset(&event, 0, sizeof(event));
+    event.principal = principal;
+    event.event_code = event_code;
+    event.message = message;
+    event.failure = failure;
+    enum nvtx_service_status status = nvtx_service_emit(s, &event);
+    memset(message, 0, sizeof(message));
+    return status;
 }
 
 static uint8_t service_to_nvtx_severity(uint8_t level)
