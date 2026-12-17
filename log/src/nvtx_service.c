@@ -1141,6 +1141,8 @@ enum nvtx_service_status nvtx_service_query_bookmark(
     struct nvtx_record_resolved *results, uint32_t capacity,
     uint32_t *out_count)
 {
+    if (out_count)
+        *out_count = 0;
     if (!s || !channel_name || !bookmark || !results || !out_count ||
         bookmark->version != NVTX_SERVICE_BOOKMARK_VERSION ||
         !memchr(bookmark->channel_name, '\0',
