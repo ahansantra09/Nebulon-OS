@@ -632,7 +632,7 @@ vmimg_verify(const char *path, char *err, size_t errsz)
     if (pread_full(fd, buf, 1024 * 1024, sys->first_lba * VMIMG_SECTOR) != 0) {
         set_err(err, errsz, "cannot read SYSTEM start"); goto out;
     }
-    if (memcmp(buf, "NVL ", 4) != 0) {
+    if (memcmp(buf, "VLVN", 4) != 0) {
         for (i = 0; i < 1024 * 1024; i++) if (buf[i] != 0) {
             set_err(err, errsz, "SYSTEM is neither blank nor an NXFS volume"); goto out;
         }
