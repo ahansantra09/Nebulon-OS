@@ -50,3 +50,11 @@ NVTX is not currently Windows-equivalent. The items below distinguish implemente
 ## Important distinction
 
 The current CI tests prove structural integrity, authenticated-log checks and the tested accidental-corruption handling scenarios. The XML exporter is covered by a strict-build smoke test for its event envelope and escaping; it does not prove Windows Event Viewer compatibility or native EVTX interoperability. They do **not** prove that logs are tamper-proof against an attacker who can modify the EFI partition, nor that the overall operating system has Windows-level security.
+
+## Event-service security boundary
+
+The C17 event-service layer adds mandatory principal authorization, kernel-resolved process/CPU identity, mandatory lock callbacks, authenticated-logger-only channel registration, a protected Security channel, sensitive-message redaction, per-event rate limits, reserved queue capacity for critical/audit events, and authorization for query, clear, configure, subscribe, export and forwarding. Critical/audit events request synchronous drain before successful emit completion.
+
+These are enforcement hooks, not a complete security policy by themselves. The kernel must implement the authorization and identity callbacks correctly, keep logger handles private to the service, persist channel policy securely, and treat audit-channel/storage failures as security-health failures. The queue remains volatile for ordinary events until drained; it is not a durable write-ahead log. Export and forwarding callbacks must implement their own output/transport security. Sensitive records are excluded from export and forwarding.
+
+The built-in XML exporter resolves provider GUID, provider name, channel, EventID, level, task, opcode and keyword metadata from the built-in catalog. XML remains unsigned derivative output and is not the integrity boundary; preserve and authenticate the original NVTX file.
