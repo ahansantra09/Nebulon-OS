@@ -544,7 +544,7 @@ vmimg_verify(const char *path, char *err, size_t errsz)
     if ((uint64_t)st.st_size != VMIMG_TOTAL_BYTES)
     {
         set_err(err, errsz,
-                "capacity is not 10,738,823,680 bytes "
+                "capacity is not 10,738,483,712 bytes "
                 "(10 GiB + GPT/alignment overhead)");
         goto out;
     }
