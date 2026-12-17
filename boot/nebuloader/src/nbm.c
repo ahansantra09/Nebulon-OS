@@ -243,33 +243,58 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
     if (EFI_ERROR(Status))
         return Status;
 
+    DBG_PUTS("[NBLD] NBM W^X entry point ");
+    DBG_PHEX64(Handle->header->entry_point);
+    DBG_PUTS(" section count ");
+    DBG_PHEX64(Handle->header->section_count);
+    DBG_PUTS("\n");
     if (Handle->header->section_count == 0 ||
-        Handle->header->section_count > NBM_MAX_SECTIONS)
+        Handle->header->section_count > NBM_MAX_SECTIONS) {
+        DBG_PUTS("[NBLD] NBM W^X invalid section count\n");
         return EFI_SECURITY_VIOLATION;
+    }
 
     for (UINT32 i = 0; i < Handle->header->section_count; ++i) {
         NBM_SECTION *Section = &Handle->sections[i];
         UINT64 start, raw_end, end;
         UINT32 flags = Section->flags;
 
+        DBG_PUTS("[NBLD] NBM W^X section ");
+        DBG_PHEX64(i);
+        DBG_PUTS(" flags ");
+        DBG_PHEX64(flags);
+        DBG_PUTS(" file ");
+        DBG_PHEX64(Section->file_offset);
+        DBG_PUTS(" va ");
+        DBG_PHEX64(Section->virtual_address);
+        DBG_PUTS(" mem ");
+        DBG_PHEX64(Section->memory_size);
+        DBG_PUTS("\n");
+
         if (!(flags & NBM_SECTION_ALLOCATE) || Section->memory_size == 0)
             continue;
 
         if ((flags & NBM_SECTION_WRITE) &&
-            (flags & NBM_SECTION_EXECUTE))
+            (flags & NBM_SECTION_EXECUTE)) {
+            DBG_PUTS("[NBLD] NBM W^X rejected writable+executable section\n");
             return EFI_SECURITY_VIOLATION;
+        }
 
         if (Section->file_offset > AllocationLength ||
-            Section->memory_size > AllocationLength - Section->file_offset)
+            Section->memory_size > AllocationLength - Section->file_offset) {
+            DBG_PUTS("[NBLD] NBM W^X section outside allocation\n");
             return EFI_SECURITY_VIOLATION;
+        }
 
         raw_end = Section->file_offset + Section->memory_size;
         if (raw_end > UINT64_MAX - (NBM_PAGE_SIZE - 1))
             return EFI_BAD_BUFFER_SIZE;
         start = Section->file_offset & ~(NBM_PAGE_SIZE - 1);
         end = (raw_end + NBM_PAGE_SIZE - 1) & ~(NBM_PAGE_SIZE - 1);
-        if (end > AllocationLength || end <= start)
+        if (end > AllocationLength || end <= start) {
+            DBG_PUTS("[NBLD] NBM W^X invalid aligned section range\n");
             return EFI_SECURITY_VIOLATION;
+        }
 
         /* Permission classes: 1=RX, 2=RW/NX, 0=RO/NX. */
         UINT32 permission = (flags & NBM_SECTION_EXECUTE) ? 1U :
@@ -278,11 +303,15 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
             /* Real byte ranges may never overlap. Shared pages are allowed
                only when both sections require identical page permissions. */
             if (Section->file_offset < raw_end_saved[j] &&
-                raw_start[j] < raw_end)
+                raw_start[j] < raw_end) {
+                DBG_PUTS("[NBLD] NBM W^X overlapping section bytes\n");
                 return EFI_SECURITY_VIOLATION;
+            }
             if (start < page_end[j] && page_start[j] < end &&
-                page_perm[j] != permission)
+                page_perm[j] != permission) {
+                DBG_PUTS("[NBLD] NBM W^X conflicting permissions share page\n");
                 return EFI_SECURITY_VIOLATION;
+            }
         }
         if (protected_count >= NBM_MAX_SECTIONS)
             return EFI_OUT_OF_RESOURCES;
@@ -300,8 +329,13 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
             entry_is_executable = 1;
     }
 
-    if (!entry_is_executable)
+    DBG_PUTS("[NBLD] NBM W^X executable entry match ");
+    DBG_PHEX64((uint64_t)entry_is_executable);
+    DBG_PUTS("\n");
+    if (!entry_is_executable) {
+        DBG_PUTS("[NBLD] NBM W^X entry is not in executable section\n");
         return EFI_SECURITY_VIOLATION;
+    }
 
     for (UINT32 i = 0; i < protected_count; ++i) {
         EFI_PHYSICAL_ADDRESS Address = Base + page_start[i];
