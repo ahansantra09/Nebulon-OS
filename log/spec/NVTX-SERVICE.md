@@ -58,6 +58,10 @@ Subscribers receive events only after successful persistence. Subscriber, export
 
 Retention delegates to NVTX's backup rotation implementation. Archive directories and limits are configured by the caller. A nonzero archive-retention limit requires directory enumeration and delete callbacks; limits of 256 or more are rejected because the implementation uses a bounded 256-entry directory snapshot. A zero limit means unlimited archive retention. Retention is never silently skipped when the platform cannot enforce it. A rotation failure is surfaced and audited; the just-written event remains persisted.
 
+## Bookmarks and resumable queries
+
+A bookmark contains a format version, channel name, immutable NVTX log UUID and exclusive sequence position. `nvtx_service_bookmark_create` rejects a sequence newer than the channel's current committed sequence. `nvtx_service_query_bookmark` verifies the channel and log UUID still match, rejects malformed or stale bookmarks, then resumes with the bookmark sequence as the exclusive lower bound. The operation calls the normal authorized query path; a bookmark is a cursor, never an access token. A bookmark is invalidated when the active log is replaced/rotated to a new log UUID. The OS may persist the fixed-size bookmark structure in NCONFIG or another caller-owned durable store.
+
 ## 7. Forwarding contract
 
 Forwarding and export are callback boundaries, not a built-in network stack. Both re-evaluate the redaction policy for each record and pass a redacted copy when policy requires it. Export has a separate authorization action and counter; sensitive records are excluded from both remote forwarding and export. The service enforces channel authorization, no-remote policy, no-forward and sensitive-event exclusions, and a resumable sequence cursor. The transport callback must implement mutually authenticated transport, peer identity validation, encryption in transit, replay protection, durable receiver acknowledgement and retry policy. The returned last-acknowledged sequence is the resume point.
