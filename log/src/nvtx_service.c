@@ -372,8 +372,7 @@ enum nvtx_service_status nvtx_service_register_event(
 {
     if (!s || !m || !valid_guid(m->provider_guid) ||
         !m->channel_name || !valid_event_code(m->event_code) ||
-        !m->component || strlen(m->component) == 0 ||
-        strlen(m->component) > 7 || !m->source ||
+        !m->component || strlen(m->component) != 4 || !m->source ||
         strlen(m->source) > 15 || (m->task_name &&
         strlen(m->task_name) >= SERVICE_TASK_BYTES) ||
         (m->message_template &&
@@ -755,6 +754,7 @@ enum nvtx_service_status nvtx_service_query_ex(
         service_lock(s);
         ++s->stats.denied;
         service_unlock(s);
+        service_audit(s, "EVLG0001", "Channel clear denied by access policy", 0);
         return NVTX_SERVICE_DENIED;
     }
     service_lock(s);
@@ -884,6 +884,7 @@ enum nvtx_service_status nvtx_service_clear(
     }
     if (ch->flags & NVTX_CHANNEL_PROTECTED) {
         service_unlock(s);
+        service_audit(s, "EVLG0001", "Protected event channel clear denied", 0);
         return NVTX_SERVICE_DENIED;
     }
     logger = ch->logger;
