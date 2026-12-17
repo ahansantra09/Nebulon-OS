@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      NEB_QEMU_DISPLAY: none
+      NEB_QEMU_DISPLAY: vnc=127.0.0.1:1
       NEB_QEMU_MEMORY: 2G
       NEB_QEMU_CPUS: 2
       NEB_SERIAL_PORT: 4444
@@ -302,7 +302,7 @@ jobs:
                       return message
                   qmp_lines.append(json.dumps({"event": message}))
           try:
-              q.connect(("127.0.0.1", 4445))
+              q.connect(os.path.join(root, "vm/runtime/qemu-qmp.sock"))
               greeting = receive_qmp()
               qmp_lines.append(json.dumps({"greeting": greeting}))
               def qmp_command(command, arguments=None):
