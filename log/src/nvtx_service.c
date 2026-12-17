@@ -91,6 +91,14 @@ struct service_queue_image {
     struct service_queue_item items[NVTX_SERVICE_MAX_QUEUE];
 };
 
+struct service_catalog_image {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t size;
+    struct service_provider providers[NVTX_SERVICE_MAX_PROVIDERS];
+    struct service_event_definition events[NVTX_SERVICE_MAX_EVENTS];
+};
+
 struct service_sink {
     uint32_t id;
     uint64_t principal;
@@ -115,6 +123,126 @@ struct nvtx_service {
     uint8_t stopping;
     nvtx_service_stats stats;
 };
+
+#define SERVICE_CATALOG_IMAGE_MAGIC UINT32_C(0x4E564341)
+#define SERVICE_CATALOG_IMAGE_VERSION 1u
+
+static int service_catalog_save_locked(NVTX_SERVICE *s)
+{
+    if (!s->config.catalog_save)
+        return s->config.require_durable_catalog ? -1 : 0;
+    struct service_catalog_image *image =
+        (struct service_catalog_image *)calloc(1, sizeof(*image));
+    if (!image)
+        return -1;
+    image->magic = SERVICE_CATALOG_IMAGE_MAGIC;
+    image->version = SERVICE_CATALOG_IMAGE_VERSION;
+    image->size = (uint32_t)sizeof(*image);
+    memcpy(image->providers, s->providers, sizeof(image->providers));
+    memcpy(image->events, s->events, sizeof(image->events));
+    int result = s->config.catalog_save(s->config.context, image, sizeof(*image));
+    memset(image, 0, sizeof(*image));
+    free(image);
+    return result == 1 ? 0 : -1;
+}
+
+static int service_catalog_load(NVTX_SERVICE *s)
+{
+    if (!s->config.catalog_load)
+        return s->config.require_durable_catalog ? -1 : 0;
+    struct service_catalog_image *image =
+        (struct service_catalog_image *)calloc(1, sizeof(*image));
+    size_t size = 0;
+    if (!image)
+        return -1;
+    int result = s->config.catalog_load(s->config.context, image,
+                                        sizeof(*image), &size);
+    if (result == 0) {
+        free(image);
+        return 0;
+    }
+    if (result != 1 || size != sizeof(*image) ||
+        image->magic != SERVICE_CATALOG_IMAGE_MAGIC ||
+        image->version != SERVICE_CATALOG_IMAGE_VERSION ||
+        image->size != sizeof(*image)) {
+        memset(image, 0, sizeof(*image));
+        free(image);
+        return -1;
+    }
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_PROVIDERS; ++i) {
+        struct service_provider *p = &image->providers[i];
+        if (!p->used)
+            continue;
+        if (p->used != 1 || !memchr(p->guid, '\0', sizeof(p->guid)) ||
+            !valid_guid(p->guid) || !memchr(p->name, '\0', sizeof(p->name)) ||
+            p->name[0] == '\0' || strlen(p->name) > NVTX_SERVICE_NAME_MAX ||
+            p->flags != 0) {
+            memset(image, 0, sizeof(*image));
+            free(image);
+            return -1;
+        }
+        for (uint32_t j = i + 1u; j < NVTX_SERVICE_MAX_PROVIDERS; ++j)
+            if (image->providers[j].used &&
+                guid_equal(p->guid, image->providers[j].guid)) {
+                memset(image, 0, sizeof(*image));
+                free(image);
+                return -1;
+            }
+    }
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i) {
+        struct service_event_definition *e = &image->events[i];
+        if (!e->used)
+            continue;
+        if (e->used != 1 || !memchr(e->provider_guid, '\0', sizeof(e->provider_guid)) ||
+            !valid_guid(e->provider_guid) ||
+            !memchr(e->channel_name, '\0', sizeof(e->channel_name)) ||
+            e->channel_name[0] == '\0' ||
+            !memchr(e->event_code, '\0', sizeof(e->event_code)) ||
+            !valid_event_code(e->event_code) ||
+            !memchr(e->component, '\0', sizeof(e->component)) ||
+            !valid_component(e->component) ||
+            !memchr(e->source, '\0', sizeof(e->source)) ||
+            !memchr(e->task_name, '\0', sizeof(e->task_name)) ||
+            !memchr(e->message_template, '\0', sizeof(e->message_template)) ||
+            e->level > 5 ||
+            (e->flags & ~(NVTX_EVENT_AUDIT | NVTX_EVENT_SENSITIVE |
+              NVTX_EVENT_NO_FORWARD | NVTX_EVENT_CRITICAL |
+              NVTX_EVENT_NO_RATE_LIMIT)) != 0) {
+            memset(image, 0, sizeof(*image));
+            free(image);
+            return -1;
+        }
+        e->rate_window = 0;
+        e->rate_count = 0;
+        for (uint32_t j = i + 1u; j < NVTX_SERVICE_MAX_EVENTS; ++j)
+            if (image->events[j].used &&
+                (strcmp(e->event_code, image->events[j].event_code) == 0 ||
+                 (e->event_id == image->events[j].event_id &&
+                  guid_equal(e->provider_guid,
+                             image->events[j].provider_guid)))) {
+                memset(image, 0, sizeof(*image));
+                free(image);
+                return -1;
+            }
+        if (!find_provider(s, e->provider_guid)) {
+            int found = 0;
+            for (uint32_t j = 0; j < NVTX_SERVICE_MAX_PROVIDERS; ++j)
+                if (image->providers[j].used &&
+                    guid_equal(image->providers[j].guid, e->provider_guid))
+                    found = 1;
+            if (!found) {
+                memset(image, 0, sizeof(*image));
+                free(image);
+                return -1;
+            }
+        }
+    }
+    memcpy(s->providers, image->providers, sizeof(s->providers));
+    memcpy(s->events, image->events, sizeof(s->events));
+    memset(image, 0, sizeof(*image));
+    free(image);
+    return 0;
+}
 
 static int service_queue_save_locked(NVTX_SERVICE *s)
 {
@@ -452,7 +580,11 @@ enum nvtx_service_status nvtx_service_create(
         ((config->queue_load == NULL) != (config->queue_save == NULL)) ||
         config->require_durable_queue > 1 ||
         (config->require_durable_queue &&
-         (!config->queue_load || !config->queue_save)))
+         (!config->queue_load || !config->queue_save)) ||
+        ((config->catalog_load == NULL) != (config->catalog_save == NULL)) ||
+        config->require_durable_catalog > 1 ||
+        (config->require_durable_catalog &&
+         (!config->catalog_load || !config->catalog_save)))
         return NVTX_SERVICE_INVALID;
     *out_service = NULL;
     s = (NVTX_SERVICE *)calloc(1, sizeof(*s));
@@ -467,10 +599,12 @@ enum nvtx_service_status nvtx_service_create(
     }
     s->next_sink_id = 1;
     s->next_ticket = 1;
-    if (service_queue_load(s) != 0) {
+    if (service_catalog_load(s) != 0 || service_queue_load(s) != 0) {
+        memset(s, 0, sizeof(*s));
         free(s);
         return NVTX_SERVICE_INTEGRITY_ERROR;
     }
+    refresh_stats_locked(s);
     *out_service = s;
     return NVTX_SERVICE_SUCCESS;
 }
@@ -537,6 +671,11 @@ enum nvtx_service_status nvtx_service_register_provider(
             }
             p->flags = m->flags;
             p->used = 1;
+            if (service_catalog_save_locked(s) != 0) {
+                memset(p, 0, sizeof(*p));
+                service_unlock(s);
+                return NVTX_SERVICE_STORAGE_ERROR;
+            }
             refresh_stats_locked(s);
             service_unlock(s);
             service_audit(s, "EVLG0009", "Event provider registered", 0);
@@ -671,6 +810,11 @@ enum nvtx_service_status nvtx_service_register_event(
                 e->flags |= NVTX_EVENT_NO_RATE_LIMIT;
             e->rate_per_minute = m->rate_per_minute;
             e->used = 1;
+            if (service_catalog_save_locked(s) != 0) {
+                memset(e, 0, sizeof(*e));
+                service_unlock(s);
+                return NVTX_SERVICE_STORAGE_ERROR;
+            }
             refresh_stats_locked(s);
             service_unlock(s);
             return NVTX_SERVICE_SUCCESS;
