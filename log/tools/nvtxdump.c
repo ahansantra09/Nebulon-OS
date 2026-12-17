@@ -2,12 +2,11 @@
  * nvtxdump.c - NVTX binary log full dumper tool
  *
  * Reads Nebulon's native NVTX chunked binary log files and displays
- * them in human-readable text format. Supports variable-length records.
+ * them in human-readable text and Windows Event XML formats. Supports variable-length records.
  */
 
 #include "nvtx.h"
 #include "nvtx_format.h"
-#include "nvtx_builtin.h"
 #include "nvtx_builtin.h"
 
 #include <stdio.h>
