@@ -22,7 +22,7 @@ This is an interchange/export representation. It is suitable for XML-aware proce
 | TimeCreated SystemTime | UTC event timestamp |
 | EventRecordID | NVTX per-log record sequence |
 | Correlation ActivityID | Boot-session UUID |
-| Execution ProcessID | NVTX process ID |
+| Execution ProcessID | Trusted process ID resolved by the OS event service; CPU remains a named EventData field |
 | Execution ProcessID | NVTX process ID; CPU remains a named EventData field |
 | Channel | Registered event channel (Boot, Security, or System); unknown codes fall back to Nebulon/Boot |
 | Computer | Stable Nebulon device identifier derived from the machine UUID |
