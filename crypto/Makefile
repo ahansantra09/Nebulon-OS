@@ -7,6 +7,7 @@ LIB_DIR := $(BUILD_DIR)/lib
 TARGET := $(LIB_DIR)/libnebcrypto.a
 TEST_DIR := $(ROOT)/tests
 CRYPTO_TEST := $(TEST_DIR)/test_crypto
+CRYPTO_OPENSSL_TEST := $(TEST_DIR)/test_crypto_openssl
 SEC_DIR := $(ROOT)/crypto/verification
 ENC_DIR := $(ROOT)/crypto/encryption
 SOURCES := $(SEC_DIR)/src/ed25519.c $(SEC_DIR)/src/sha256.c $(SEC_DIR)/src/sha512.c $(ENC_DIR)/src/aes256.c $(ENC_DIR)/src/gcm.c $(ENC_DIR)/src/hkdf.c $(ENC_DIR)/src/nbde.c
@@ -34,11 +35,17 @@ $(CRYPTO_TEST): $(ROOT)/crypto/tests/test_crypto.c $(SOURCES) $(wildcard $(SEC_D
 	$(CC) -std=c17 -Wall -Wextra -Werror -I$(SEC_DIR)/include -I$(ENC_DIR)/include \
 		$(ROOT)/crypto/tests/test_crypto.c $(SOURCES) -o $@
 
-test: $(CRYPTO_TEST)
+$(CRYPTO_OPENSSL_TEST): $(ROOT)/crypto/tests/test_crypto_openssl.c $(ENC_DIR)/src/aes256.c $(ENC_DIR)/src/gcm.c $(ENC_DIR)/include/aes256.h $(ENC_DIR)/include/gcm.h
+	@mkdir -p $(TEST_DIR)
+	$(CC) -std=c17 -Wall -Wextra -Werror -I$(ENC_DIR)/include \
+		$(ROOT)/crypto/tests/test_crypto_openssl.c $(ENC_DIR)/src/aes256.c $(ENC_DIR)/src/gcm.c -lcrypto -o $@
+
+test: $(CRYPTO_TEST) $(CRYPTO_OPENSSL_TEST)
 	$(CRYPTO_TEST)
+	$(CRYPTO_OPENSSL_TEST)
 
 list:
-	@printf '%s\n' '$(SOURCES)' '$(TARGET)' '$(CRYPTO_TEST)'
+	@printf '%s\n' '$(SOURCES)' '$(TARGET)' '$(CRYPTO_TEST)' '$(CRYPTO_OPENSSL_TEST)'
 
 clean:
 	rm -rf $(BUILD_DIR)
