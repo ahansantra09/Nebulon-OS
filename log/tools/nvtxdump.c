@@ -244,6 +244,9 @@ static void print_record_xml(const struct nvtx_file_header *header,
     char fallback_provider[32];
     char number[64];
     char keyword_text[32];
+    char event_code[9];
+    memcpy(event_code, rec->event_code, 8);
+    event_code[8] = '\0';
 
     struct nvtx_record_resolved resolved;
     nvtx_record_resolve(header, rec, &resolved);
@@ -252,7 +255,7 @@ static void print_record_xml(const struct nvtx_file_header *header,
     nvtx_uuid_to_string(header->machine_uuid, machine_uuid, sizeof(machine_uuid));
 
     const nvtx_event_manifest *event =
-        nvtx_builtin_find_event(rec->event_code);
+        nvtx_builtin_find_event(event_code);
     const nvtx_provider_manifest *provider =
         event ? nvtx_builtin_find_provider(event->provider_guid) : NULL;
 
@@ -263,7 +266,7 @@ static void print_record_xml(const struct nvtx_file_header *header,
     const char *provider_guid = provider ? provider->guid : "";
     const char *channel_name = event ? event->channel_name : "Nebulon/Boot";
     unsigned int event_id = event ? event->event_id :
-        xml_event_id(rec->event_code);
+        xml_event_id(event_code);
     unsigned int level = event ? event->level : xml_event_level(rec->severity);
     unsigned int task = event ? event->task : 0u;
     unsigned int opcode = event ? event->opcode : 0u;
@@ -311,7 +314,7 @@ static void print_record_xml(const struct nvtx_file_header *header,
         xml_print_escaped(value); \
         printf("</Data>\n"); \
     } while (0)
-    NVTX_XML_DATA("EventCode", rec->event_code);
+    NVTX_XML_DATA("EventCode", event_code);
     NVTX_XML_DATA("ProviderGuid", provider_guid);
     NVTX_XML_DATA("ProviderName", provider_name);
     (void)snprintf(number, sizeof(number), "%u", event_id);
