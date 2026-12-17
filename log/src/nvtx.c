@@ -1,8 +1,8 @@
 /**
- * nvtx.c - NVTX static library implementation (v4)
+ * nvtx.c - NVTX static library implementation (format v5, record v4)
  *
- * Chunk-based architecture matching Windows EVTX:
- *   - File: [FileHeader 4096B] [Chunk 64KB] ... [FileFooter 64B]
+ * NVTX-native chunked architecture; not binary-compatible with Windows EVTX:
+ *   - File: [NVTX FileHeader 4096B] [NVTX Chunk 64KB] ... [NVTX FileFooter 64B]
  *   - Each chunk: [ChunkHeader 512B] [Records packed] [FreeSpace]
  *   - Every record is written + fsynced immediately
  *   - Each chunk has its own CRC32 for header and data
