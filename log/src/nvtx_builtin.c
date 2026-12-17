@@ -94,31 +94,6 @@ enum nvtx_service_status nvtx_service_register_builtin_catalog(NVTX_SERVICE *ser
     return NVTX_SERVICE_SUCCESS;
 }
 
-const nvtx_event_manifest *nvtx_builtin_find_event(
-    const char *event_code, const nvtx_provider_manifest **out_provider)
-{
-    if (out_provider)
-        *out_provider = NULL;
-    if (!event_code)
-        return NULL;
-    for (size_t i = 0; i < sizeof(builtin_events) / sizeof(builtin_events[0]); ++i) {
-        const nvtx_event_manifest *event = &builtin_events[i];
-        if (strcmp(event->event_code, event_code) != 0)
-            continue;
-        for (size_t j = 0; j < sizeof(builtin_providers) /
-                                sizeof(builtin_providers[0]); ++j) {
-            if (strcmp(builtin_providers[j].guid, event->provider_guid) == 0) {
-                if (out_provider)
-                    *out_provider = &builtin_providers[j];
-                return event;
-            }
-        }
-        return NULL;
-    }
-    return NULL;
-}
-
-
 const nvtx_event_manifest *nvtx_builtin_find_event(const char *event_code)
 {
     if (!event_code)
