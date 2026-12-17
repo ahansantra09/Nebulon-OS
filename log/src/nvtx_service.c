@@ -259,7 +259,8 @@ enum nvtx_service_status nvtx_service_create(
     NVTX_SERVICE **out_service, const nvtx_service_config *config)
 {
     NVTX_SERVICE *s;
-    if (!out_service || !config || (!!config->lock != !!config->unlock))
+    if (!out_service || !config || !config->lock || !config->unlock ||
+        (config->default_rate_per_minute && !config->now_seconds))
         return NVTX_SERVICE_INVALID;
     *out_service = NULL;
     s = (NVTX_SERVICE *)calloc(1, sizeof(*s));
@@ -324,7 +325,7 @@ enum nvtx_service_status nvtx_service_register_provider(
 enum nvtx_service_status nvtx_service_register_channel(
     NVTX_SERVICE *s, const nvtx_channel_config *c)
 {
-    if (!s || !c || !c->name || !c->logger ||
+    if (!s || !c || !c->name || !c->logger || !nvtx_is_authenticated(c->logger) ||
         strlen(c->name) == 0 || strlen(c->name) > NVTX_SERVICE_NAME_MAX ||
         (c->archive_directory &&
          strlen(c->archive_directory) >= SERVICE_PATH_BYTES) ||
@@ -376,7 +377,8 @@ enum nvtx_service_status nvtx_service_register_event(
         strlen(m->task_name) >= SERVICE_TASK_BYTES) ||
         (m->message_template &&
         strlen(m->message_template) > NVTX_SERVICE_TEMPLATE_MAX) ||
-        m->level > 5 || m->reserved != 0)
+        m->level > 5 || m->reserved != 0 ||
+        (m->rate_per_minute != 0 && !s->config.now_seconds))
         return NVTX_SERVICE_INVALID;
     if (!authorized(s, 0, NVTX_ACTION_CONFIGURE, m->channel_name))
         return NVTX_SERVICE_DENIED;
@@ -434,7 +436,7 @@ enum nvtx_service_status nvtx_service_emit(
     int queue_evicted = 0;
 
     if (!s || !event || !valid_event_code(event->event_code) ||
-        event->failure > 1 || !event->message ||
+        event->failure > 1 || event->reserved != 0 || !event->message ||
         strlen(event->message) > NVTX_MAX_MESSAGE_LENGTH)
         return NVTX_SERVICE_INVALID;
 
