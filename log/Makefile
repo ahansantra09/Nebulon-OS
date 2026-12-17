@@ -37,7 +37,7 @@ $(CRYPTO_LIB): ../crypto/Makefile ../crypto/encryption/src/hkdf.c ../crypto/encr
 $(LIB): $(OBJ) | $(CRYPTO_LIB) dirs
 	$(AR) rcs $@ $^
 
-$(BIN_DIR)/nvtxdump: tools/nvtxdump.c $(LIB) | dirs
+$(BIN_DIR)/nvtxdump: tools/nvtxdump.c include/nvtx_builtin.h include/nvtx_service.h $(LIB) | dirs
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< -L$(LIB_DIR) -lnvtx $(CRYPTO_LIB) -o $@
 
 $(BIN_DIR)/nvtx_builder: tools/nvtx_builder.c $(LIB) | dirs
