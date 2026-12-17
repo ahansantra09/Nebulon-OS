@@ -1143,7 +1143,9 @@ enum nvtx_service_status nvtx_service_query_bookmark(
 {
     if (out_count)
         *out_count = 0;
-    if (!s || !channel_name || !bookmark || !results || !out_count ||
+    if (!s || !channel_name || strlen(channel_name) == 0 ||
+        strlen(channel_name) > NVTX_SERVICE_NAME_MAX || !bookmark ||
+        !results || !out_count ||
         bookmark->version != NVTX_SERVICE_BOOKMARK_VERSION ||
         !memchr(bookmark->channel_name, '\0',
                 sizeof(bookmark->channel_name)) ||
