@@ -37,7 +37,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential gcc g++ binutils make nasm pkg-config \
             libssl-dev libfuse3-dev dosfstools gdisk mtools \
-            qemu-system-x86 ovmf swtpm swtpm-tools tpm2-tools \
+            qemu-system-x86 ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd
 
       - name: Create and verify sparse 10 GiB VM disk
@@ -110,6 +110,12 @@ jobs:
           echo "NEB_OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
           echo "NEB_OVMF_VARS_TEMPLATE=$OVMF_VARS" >> "$GITHUB_ENV"
           make -C vm prepare
+          # Create an explicit UEFI BootOrder entry for the removable-media
+          # fallback path; the first firmware pass must see Stage-1 on disk.
+          virt-fw-vars --inplace vm/firmware/OVMF_VARS.fd \
+            --append-boot-filepath '\EFI\BOOT\BOOTX64.EFI'
+          virt-fw-vars --input vm/firmware/OVMF_VARS.fd --print \
+            > qemu-firmware-vars.log
           # Keep swtpm alive independently so TPM tools can connect after QEMU exits.
           make -C vm tpm-start
 
@@ -375,6 +381,7 @@ jobs:
             qemu-provision.log
             qemu-provision-serial.log
             qemu-provision-debugcon.log
+            qemu-firmware-vars.log
             qemu.log
             qemu-serial.log
             qemu-debugcon.log
