@@ -299,9 +299,9 @@ void nvtx_service_destroy(NVTX_SERVICE *service)
 {
     if (!service)
         return;
-    /* Clear queued message material before releasing memory. */
-    volatile unsigned char *p = (volatile unsigned char *)service->queue;
-    size_t n = sizeof(service->queue);
+    /* The caller must quiesce producers, drain workers and detach sinks first. */
+    volatile unsigned char *p = (volatile unsigned char *)service;
+    size_t n = sizeof(*service);
     while (n--)
         *p++ = 0;
     free(service);
@@ -831,6 +831,23 @@ enum nvtx_service_status nvtx_service_query_ex(
         service_unlock(s);
         if (!have_definition)
             continue;
+        int redact_message = (definition.flags & NVTX_EVENT_SENSITIVE) != 0;
+        if (s->config.redact) {
+            int policy = s->config.redact(s->config.context, principal,
+                definition.provider_guid, definition.event_code,
+                results[i].base.message);
+            if (policy < 0)
+                return NVTX_SERVICE_POLICY_ERROR;
+            if (policy > 0)
+                redact_message = 1;
+        }
+        if (redact_message) {
+            static const char redacted[] = "[REDACTED]";
+            memset(results[i].base.message, 0,
+                   sizeof(results[i].base.message));
+            memcpy(results[i].base.message, redacted, sizeof(redacted) - 1u);
+            results[i].base.message_length = (uint16_t)(sizeof(redacted) - 1u);
+        }
         if (filter) {
             if (filter->provider_guid &&
                 strcmp(filter->provider_guid, definition.provider_guid) != 0)
