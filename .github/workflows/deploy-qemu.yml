@@ -253,7 +253,7 @@ jobs:
           # Query QEMU's monitor and attempt a screen dump for diagnosis.
           # These diagnostics are best-effort and must never gate the boot run.
           python3 - <<'PY'
-          import os, socket, time, json
+          import os, socket, time, json, struct
           root = os.environ["GITHUB_WORKSPACE"]
           sock_path = os.path.join(root, "vm/runtime/qemu-monitor.sock")
           output = os.path.join(root, "qemu-screen.ppm")
@@ -338,6 +338,74 @@ jobs:
               q.close()
           with open(qmp_log, "w", encoding="utf-8") as f:
               f.write("\n".join(qmp_lines))
+          # Capture the guest display over RFB as a fallback independent of QMP/HMP.
+          vnc_output = os.path.join(root, "qemu-vnc.ppm")
+          vnc_log = os.path.join(root, "qemu-vnc.log")
+          vnc_lines = []
+          v = None
+          def vnc_recv_exact(sock, count):
+              data = bytearray()
+              while len(data) < count:
+                  chunk = sock.recv(count - len(data))
+                  if not chunk:
+                      raise RuntimeError("VNC server closed the connection")
+                  data.extend(chunk)
+              return bytes(data)
+          try:
+              v = socket.create_connection(("127.0.0.1", 5901), timeout=8)
+              v.settimeout(8)
+              version = vnc_recv_exact(v, 12)
+              if not version.startswith(b"RFB "):
+                  raise RuntimeError("invalid RFB server greeting: " + repr(version))
+              v.sendall(version)
+              security_count = vnc_recv_exact(v, 1)[0]
+              security_types = vnc_recv_exact(v, security_count)
+              if 1 not in security_types:
+                  raise RuntimeError("VNC None security is unavailable: " + repr(security_types))
+              v.sendall(b"\x01")
+              security_result = vnc_recv_exact(v, 4)
+              if security_result != b"\x00\x00\x00\x00":
+                  raise RuntimeError("VNC security negotiation failed: " + repr(security_result))
+              v.sendall(b"\x01")
+              server_init = vnc_recv_exact(v, 24)
+              width, height = struct.unpack(">HH", server_init[:4])
+              name_size = struct.unpack(">I", server_init[20:24])[0]
+              vnc_recv_exact(v, name_size)
+              pixel_format = struct.pack(">BBBBHHHBBB3x", 32, 24, 0, 1,
+                                          255, 255, 255, 16, 8, 0)
+              v.sendall(b"\x00\x00\x00\x00" + pixel_format)
+              v.sendall(struct.pack(">BBH", 2, 0, 1) + struct.pack(">i", 0))
+              v.sendall(struct.pack(">BBHHHH", 3, 0, 0, 0, width, height))
+              update = vnc_recv_exact(v, 4)
+              if update[0] != 0:
+                  raise RuntimeError("expected VNC framebuffer update, got " + repr(update))
+              rect_count = struct.unpack(">H", update[2:4])[0]
+              frame = bytearray(width * height * 3)
+              for _ in range(rect_count):
+                  rect = vnc_recv_exact(v, 12)
+                  x, y, rw, rh, encoding = struct.unpack(">HHHHi", rect)
+                  if encoding != 0:
+                      raise RuntimeError("unsupported VNC rectangle encoding " + str(encoding))
+                  pixels = vnc_recv_exact(v, rw * rh * 4)
+                  for row in range(rh):
+                      for col in range(rw):
+                          src = (row * rw + col) * 4
+                          dst = ((y + row) * width + (x + col)) * 3
+                          frame[dst:dst + 3] = bytes((pixels[src + 2],
+                                                     pixels[src + 1],
+                                                     pixels[src]))
+              with open(vnc_output, "wb") as image:
+                  image.write(("P6\n%d %d\n255\n" % (width, height)).encode("ascii"))
+                  image.write(frame)
+              vnc_lines.append("Captured VNC framebuffer %dx%d (%d rectangles)" %
+                               (width, height, rect_count))
+          except Exception as exc:
+              vnc_lines.append("VNC capture unavailable: " + repr(exc))
+          finally:
+              if v is not None:
+                  v.close()
+          with open(vnc_log, "w", encoding="utf-8") as f:
+              f.write("\n".join(vnc_lines))
           with open(log_path, "w", encoding="utf-8") as f:
               f.write("\n".join(lines))
           if os.path.isfile(output) and os.path.getsize(output) > 0:
@@ -398,6 +466,8 @@ jobs:
             qemu-serial.log
             qemu-debugcon.log
             qemu-screen.ppm
+            qemu-vnc.ppm
+            qemu-vnc.log
             qemu-monitor.log
             qemu-qmp.log
             vm/firmware/OVMF_VARS.fd
