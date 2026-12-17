@@ -45,10 +45,10 @@ The first 256 bytes are fixed fields. Bytes 0x0100–0x0FFF contain the v4 strin
 | Offset | Size | Type | Field | Description |
 |--------|------|------|-------|-------------|
 | 0x0000 | 4 | char[4] | magic | `"NVTX"` |
-| 0x0004 | 2 | uint16_t | format_version_major | 4 |
+| 0x0004 | 2 | uint16_t | format_version_major | 5 |
 | 0x0006 | 2 | uint16_t | format_version_minor | 0 |
 | 0x0008 | 2 | uint16_t | header_size | 4096 |
-| 0x000A | 2 | uint16_t | flags | bit 0: dirty (1=dirty, 0=clean) |
+| 0x000A | 2 | uint16_t | flags | bit 0: dirty; bit 1: authenticated |
 | 0x000C | 1 | uint8_t | architecture | 0=x86_64 |
 | 0x000D | 1 | uint8_t | endianness | 0=little-endian |
 | 0x000E | 1 | uint8_t | record_version | 4 |
@@ -68,7 +68,7 @@ The first 256 bytes are fixed fields. Bytes 0x0100–0x0FFF contain the v4 strin
 | 0x0070 | 4 | uint32_t | header_checksum | CRC32 of bytes 0x0000–0x00FF (this field zeroed) |
 | 0x0074 | 12 | uint8_t[12] | reserved_before | Must be zero |
 | 0x0080 | 16 | char[16] | os_code | OS identifier (e.g. "NEBBOOT", "NEB1PRO"). NULL = "NEBBOOT" |
-| 0x0090 | 108 | uint8_t[108] | reserved_after | Must be zero |
+| 0x0090 | 2 | uint16_t | auth_algorithm | 1 = HMAC-SHA-256 |\n| 0x0092 | 2 | uint16_t | auth_flags | bit 0 = header/chunk MACs present |\n| 0x0094 | 16 | uint8_t[16] | auth_key_id | SHA-256(key)[0..15] |\n| 0x00A4 | 32 | uint8_t[32] | auth_header_mac | HMAC-SHA-256 over complete header with CRC/MAC fields zeroed |\n| 0x00C4 | 56 | uint8_t[56] | reserved_after | Must be zero |
 | 0x0100 | 3840 | uint8_t[3840] | extended | String pool (v4) + future use |
 
 **Total: 4096 bytes (0x1000)**
@@ -122,7 +122,7 @@ Each chunk begins with a 512-byte header. Chunk size is 65536 bytes total, so 65
 | 0x002C | 4 | uint32_t | header_crc32 | CRC32 over this 512-byte header (this field zeroed) |
 | 0x0030 | 8 | uint64_t | chunk_creation_utc_us | Chunk creation timestamp |
 | 0x0038 | 16 | uint8_t[16] | chunk_uuid | Unique per chunk |
-| 0x0048 | 184 | uint8_t[184] | reserved1 | Must be zero through offset 0x00FF |
+| 0x0048 | 32 | uint8_t[32] | previous_mac | Previous committed chunk MAC; zero for first chunk |\n| 0x0068 | 32 | uint8_t[32] | chunk_mac | HMAC-SHA-256 over chunk header and record bytes |\n| 0x0088 | 120 | uint8_t[120] | reserved1 | Must be zero through offset 0x00FF |
 | 0x0100 | 256 | uint8_t[256] | reserved2 | Must be zero through offset 0x01FF |
 
 **Total: 512 bytes (0x200)**
@@ -286,16 +286,22 @@ This ensures that:
 
 ## 11. Integrity — CRC32 and HMAC-SHA-256
 
-CRC32 detects accidental corruption; it is **not** cryptographic authentication and does not prevent a privileged attacker from editing a log and recomputing checksums. Authenticated log records/checkpoints require a TPM-protected HMAC or signature key and are a separate security milestone.
+CRC32 detects accidental corruption. Authenticated format v5 adds keyed authenticity and chunk-chain tamper evidence. HMAC-SHA-256 does not encrypt log contents.
 
-**Algorithm:** CRC32 (IEEE 802.3 polynomial 0xEDB88320).
+**Algorithms:**
+- CRC32/IEEE 802.3, reflected polynomial `0xEDB88320`.
+- HMAC-SHA-256 with a 32-byte integrity key supplied by the platform.
+- Authentication domain labels are `NEBULON-NVTX-HEADER-v5` and `NEBULON-NVTX-CHUNK-v5`.
 
-**Coverage:**
-- **Header checksum:** CRC32 over the complete 4096-byte file header (checksum field zeroed).
-- **Chunk header checksum:** CRC32 over entire 512-byte chunk header (checksum field zeroed).
-- **Chunk data checksum:** CRC32 over records data area within the chunk.
-- **Record checksum:** CRC32 over fixed header + message content (CRC32 field zeroed).
-- **Footer checksum:** CRC32 over first 48 bytes of footer (checksum field zeroed).
+**Header authentication:** the complete 4096-byte header is authenticated with `header_checksum` and `auth_header_mac` zeroed in the MAC input. The 16-byte key identifier is the first 16 bytes of SHA-256(key). The header CRC32 is then computed independently.
+
+**Chunk authentication:** the complete 512-byte chunk header is authenticated with `header_crc32` and `chunk_mac` zeroed, followed by the exact `records_data_size` bytes. The previous committed chunk MAC is included in the chunk-header MAC input. The reader requires each chunk's `previous_mac` to equal the previously verified chunk MAC, then verifies the current chunk MAC in constant time.
+
+**CRC coverage:** header CRC32, chunk-header CRC32, chunk records CRC32, record CRC32 and footer CRC32 remain independent structural/accidental-corruption checks.
+
+**Fail-closed behavior:** an authenticated log cannot be opened without the matching 32-byte key. A wrong key, key-ID mismatch, invalid header MAC, chunk MAC failure or chain discontinuity returns an authentication/integrity error; the reader does not silently downgrade an authenticated file to CRC-only validation. Legacy v4 logs remain readable only under their legacy validation rules and are not retroactively authenticated.
+
+**Key boundary:** NVTX accepts a protected key through `nvtx_set_integrity_key`; the caller must obtain it from the platform key provider. TPM provisioning, key rotation/revocation/recovery and anti-rollback anchoring are outside the current logger library.
 
 ## 12. Severity Levels
 
@@ -392,7 +398,7 @@ Chunk offset 0x0200+sum: Free space / free-space records
 
 | Version | Meaning |
 |---------|---------|
-| Format version | Major: incompatible changes. Minor: compatible extensions. Current: 4.0. |
+| Format version | Major: incompatible changes. Minor: compatible extensions. Current: 5.0. |
 | Record version | Version of the record structure. Current: 4. |
 
 ### Version History
@@ -401,7 +407,7 @@ Chunk offset 0x0200+sum: Free space / free-space records
 |---------|---------|
 | 3.0 | Initial chunked format with fixed-size inline strings |
 | 4.0 | Variable-length records, string pool for component/source/task, 64-byte packed fixed record header, updated field layout |
-| 4.1 | Added os_code[16] field to file header (offset 0x0080). XML as preferred output format. --legacy flag for text output |
+| 4.1 | Added os_code[16] field to file header (offset 0x0080). XML as preferred output format. --legacy flag for text output |\n| 5.0 | Added authenticated file-header HMAC, per-chunk HMAC, previous-chunk MAC chaining, key identifiers and fail-closed authenticated open. |
 
 ## 17. Endianness
 
@@ -420,10 +426,10 @@ All on-disk structures use `<stdint.h>` fixed-width types. No `long`, `size_t`, 
 struct nvtx_file_header {
     /* Fixed region (0x0000..0x00FF) */
     char      magic[4];                   /* 0x0000 "NVTX" */
-    uint16_t  format_version_major;       /* 0x0004 = 4 */
+    uint16_t  format_version_major;       /* 0x0004 = 5 */
     uint16_t  format_version_minor;       /* 0x0006 = 0 */
     uint16_t  header_size;                /* 0x0008 = 4096 */
-    uint16_t  flags;                      /* 0x000A bit 0: dirty */
+    uint16_t  flags;                      /* 0x000A bit 0: dirty; bit 1: authenticated */
     uint8_t   architecture;               /* 0x000C = 0 (x86_64) */
     uint8_t   endianness;                 /* 0x000D = 0 (little) */
     uint8_t   record_version;             /* 0x000E = 4 */
@@ -443,7 +449,7 @@ struct nvtx_file_header {
     uint32_t  header_checksum;            /* 0x0070 CRC32 */
     uint8_t   reserved_before[12];        /* 0x0074 zeros */
     char      os_code[16];                /* 0x0080 "NEBBOOT" / "NEB1PRO" */
-    uint8_t   reserved_after[108];        /* 0x0090 zeros */
+    uint16_t  auth_algorithm;             /* 0x0090 = 1 (HMAC-SHA256) */\n    uint16_t  auth_flags;                 /* 0x0092 bit 0 = MACs present */\n    uint8_t   auth_key_id[16];           /* 0x0094 key identifier */\n    uint8_t   auth_header_mac[32];       /* 0x00A4 header HMAC */\n    uint8_t   reserved_after[56];        /* 0x00C4 zeros */
     /* Extended region (0x0100..0x0FFF) */
     uint8_t   extended[3840];             /* 0x0100 string pool + zeros */
 };
