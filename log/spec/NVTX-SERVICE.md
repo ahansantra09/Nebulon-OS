@@ -1,6 +1,6 @@
 # NVTX Event Service — Runtime and Policy Specification
 
-Version: 1.1
+Version: 1.2
 Status: Implementation contract for the C17 service layer
 
 ## 1. Purpose and format boundary
@@ -42,7 +42,7 @@ Lock and unlock callbacks, an authorization callback, and an identity-resolution
 
 Producers submit registered event codes and bounded messages. The service applies channel enablement, severity filtering, authorization, redaction, rate limiting and bounded-queue policy before accepting an event.
 
-The queue reserves capacity for critical and audit events. Critical/audit events are inserted ahead of ordinary queued events while preserving FIFO order within each priority class. Critical/audit items are placed ahead of ordinary items; when full, they may evict an ordinary queued event. Ordinary events cannot consume the reserved portion. Critical/audit submissions synchronously drive the drain worker until that specific item is persisted or storage/drain contention is reported. Queue drops and policy failures are counted and audited where the Security/System channels are available.
+The queue reserves capacity for critical and audit events. Critical/audit events are inserted ahead of ordinary queued events while preserving FIFO order within each priority class. Critical/audit items are placed ahead of ordinary items; when full, they may evict an ordinary queued event. Ordinary events cannot consume the reserved portion. Critical/audit submissions synchronously drive the drain worker until that specific item is persisted. If another drain worker is already active, the item remains accepted in the queue and `emit` returns `NVTX_SERVICE_PENDING`; callers must not resubmit it. A storage failure returns `NVTX_SERVICE_STORAGE_ERROR` while retaining the queued head for a later retry. Queue drops and policy failures are counted and audited where the Security/System channels are available.
 
 The queue is an in-memory staging queue, not a persistent write-ahead log. A successful ordinary `nvtx_service_emit` means accepted into the in-memory queue, not yet durably committed. The OS must schedule `nvtx_service_drain`; durable completion is reported by the drain result and persisted count. Critical and audit-priority events request a synchronous one-event drain before `emit` reports success. The drain worker keeps the queue head until NVTX write/commit succeeds, so storage failure does not silently discard it. A power loss before an ordinary event is drained can still lose that event. A persistent spool/WAL is still required before claiming full Windows-class crash durability.
 
