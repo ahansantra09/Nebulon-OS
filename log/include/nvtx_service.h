@@ -86,8 +86,9 @@ typedef int (*nvtx_service_forward_fn)(
     const char *provider_guid, uint16_t event_id, uint8_t version,
     uint8_t level, uint16_t task, uint8_t opcode, uint64_t keywords,
     const struct nvtx_record_resolved *record);
-/* Unsubscribe removes future snapshots; callbacks already snapshotted may still run.
- * Subscriber contexts must remain alive until the service worker is quiesced. */
+/* Subscribers are snapshotted into a bounded delivery queue after persistence.
+ * Unsubscribe removes future snapshots; already queued callbacks may still run.
+ * Keep contexts alive until dispatch is quiesced and the queue is drained. */
 typedef void (*nvtx_service_subscriber_fn)(
     void *context, const char *channel_name,
     const char *provider_guid, uint16_t event_id, uint8_t version,
@@ -350,7 +351,8 @@ enum nvtx_service_status nvtx_service_subscribe(
     uint32_t *out_subscription);
 enum nvtx_service_status nvtx_service_unsubscribe(
     NVTX_SERVICE *service, uint64_t principal, uint32_t subscription);
-/* Dedicated worker dispatches queued callbacks outside the persistence path. */
+/* Dedicated worker dispatches queued callbacks outside the persistence path.
+ * max_deliveries=0 drains all currently queued notifications. */
 enum nvtx_service_status nvtx_service_dispatch_subscribers(
     NVTX_SERVICE *service, uint32_t max_deliveries, uint32_t *out_dispatched);
 
