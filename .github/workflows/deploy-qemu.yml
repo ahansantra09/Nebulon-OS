@@ -116,6 +116,10 @@ jobs:
             --append-boot-filepath '\EFI\BOOT\BOOTX64.EFI'
           virt-fw-vars --input vm/firmware/OVMF_VARS.fd --print \
             > qemu-firmware-vars.log
+          virt-fw-vars --input vm/firmware/OVMF_VARS.fd \
+            --output-json qemu-firmware-vars.json
+          grep -Ei 'SecureBoot|SetupMode|BootOrder|Boot0000' \
+            qemu-firmware-vars.json || true
           # Keep swtpm alive independently so TPM tools can connect after QEMU exits.
           make -C vm tpm-start
 
