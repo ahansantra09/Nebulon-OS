@@ -115,6 +115,21 @@ struct service_catalog_image {
     struct service_channel_policy channels[NVTX_SERVICE_MAX_CHANNELS];
 };
 
+struct service_delivery {
+    nvtx_service_subscriber_fn callback;
+    void *context;
+    char channel_name[SERVICE_NAME_BYTES];
+    char provider_guid[37];
+    uint16_t event_id;
+    uint8_t version;
+    uint8_t level;
+    uint16_t task;
+    uint8_t opcode;
+    uint64_t keywords;
+    struct nvtx_record_resolved record;
+    uint8_t used;
+};
+
 struct service_sink {
     uint32_t id;
     uint64_t principal;
@@ -132,11 +147,14 @@ struct nvtx_service {
     struct service_channel_policy pending_channels[NVTX_SERVICE_MAX_CHANNELS];
     struct service_queue_item queue[NVTX_SERVICE_MAX_QUEUE];
     struct service_sink sinks[NVTX_SERVICE_MAX_SINKS];
+    struct service_delivery deliveries[NVTX_SERVICE_MAX_DELIVERIES];
+    uint32_t delivery_count;
     uint32_t queue_capacity;
     uint32_t queue_count;
     uint32_t next_sink_id;
     uint64_t next_ticket;
     uint8_t draining;
+    uint8_t dispatching;
     uint8_t stopping;
     nvtx_service_stats stats;
 };
@@ -1485,11 +1503,41 @@ enum nvtx_service_status nvtx_service_drain(
         (void)copy_string(resolved.source, sizeof(resolved.source), item.source);
         (void)copy_string(resolved.task, sizeof(resolved.task), item.task);
 
-        for (uint32_t i = 0; i < sink_count; ++i)
-            sinks[i].callback(sinks[i].context, item.channel_name,
-                item.provider_guid, definition.event_id, definition.version,
-                definition.level, definition.task, definition.opcode,
-                definition.keywords, &resolved);
+        service_lock(s);
+        for (uint32_t i = 0; i < sink_count; ++i) {
+            if (s->delivery_count >= NVTX_SERVICE_MAX_DELIVERIES) {
+                ++s->stats.subscriber_dropped;
+                continue;
+            }
+            struct service_delivery *delivery = NULL;
+            for (uint32_t d = 0; d < NVTX_SERVICE_MAX_DELIVERIES; ++d) {
+                if (!s->deliveries[d].used) {
+                    delivery = &s->deliveries[d];
+                    break;
+                }
+            }
+            if (!delivery) {
+                ++s->stats.subscriber_dropped;
+                continue;
+            }
+            memset(delivery, 0, sizeof(*delivery));
+            delivery->callback = sinks[i].callback;
+            delivery->context = sinks[i].context;
+            (void)copy_string(delivery->channel_name,
+                              sizeof(delivery->channel_name), item.channel_name);
+            (void)copy_string(delivery->provider_guid,
+                              sizeof(delivery->provider_guid), item.provider_guid);
+            delivery->event_id = definition.event_id;
+            delivery->version = definition.version;
+            delivery->level = definition.level;
+            delivery->task = definition.task;
+            delivery->opcode = definition.opcode;
+            delivery->keywords = definition.keywords;
+            delivery->record = resolved;
+            delivery->used = 1;
+            ++s->delivery_count;
+        }
+        service_unlock(s);
         ++persisted;
     }
 
@@ -2059,6 +2107,62 @@ enum nvtx_service_status nvtx_service_subscribe(
     }
     service_unlock(s);
     return NVTX_SERVICE_FULL;
+}
+
+enum nvtx_service_status nvtx_service_dispatch_subscribers(
+    NVTX_SERVICE *s, uint32_t max_deliveries, uint32_t *out_dispatched)
+{
+    uint32_t dispatched = 0;
+    if (!s)
+        return NVTX_SERVICE_INVALID;
+    if (out_dispatched)
+        *out_dispatched = 0;
+    if (max_deliveries == 0)
+        max_deliveries = UINT32_MAX;
+
+    service_lock(s);
+    if (s->dispatching) {
+        service_unlock(s);
+        return NVTX_SERVICE_BUSY;
+    }
+    s->dispatching = 1;
+    service_unlock(s);
+
+    while (dispatched < max_deliveries) {
+        struct service_delivery item;
+        uint32_t slot = NVTX_SERVICE_MAX_DELIVERIES;
+        service_lock(s);
+        for (uint32_t i = 0; i < NVTX_SERVICE_MAX_DELIVERIES; ++i) {
+            if (s->deliveries[i].used) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot == NVTX_SERVICE_MAX_DELIVERIES) {
+            s->dispatching = 0;
+            service_unlock(s);
+            break;
+        }
+        item = s->deliveries[slot];
+        memset(&s->deliveries[slot], 0, sizeof(s->deliveries[slot]));
+        if (s->delivery_count)
+            --s->delivery_count;
+        service_unlock(s);
+
+        item.callback(item.context, item.channel_name, item.provider_guid,
+                      item.event_id, item.version, item.level, item.task,
+                      item.opcode, item.keywords, &item.record);
+        memset(&item, 0, sizeof(item));
+        ++dispatched;
+    }
+
+    service_lock(s);
+    s->dispatching = 0;
+    uint32_t remaining = s->delivery_count;
+    service_unlock(s);
+    if (out_dispatched)
+        *out_dispatched = dispatched;
+    return remaining ? NVTX_SERVICE_PENDING : NVTX_SERVICE_SUCCESS;
 }
 
 enum nvtx_service_status nvtx_service_unsubscribe(
