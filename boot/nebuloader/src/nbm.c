@@ -63,6 +63,16 @@ static EFI_GUID gNbmCpuArchProtocolGuid = {
     { 0xbc, 0xe7, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 }
 };
 
+static void
+nbm_log_efi_status(const char *Stage, EFI_STATUS Status)
+{
+    DBG_PUTS("[NBLD] NBM W^X ");
+    DBG_PUTS(Stage);
+    DBG_PUTS(" status 0x");
+    DBG_PHEX64((uint64_t)Status);
+    DBG_PUTS("\n");
+}
+
 static EFI_STATUS
 nbm_cpu_set_memory_attributes(EFI_PHYSICAL_ADDRESS Base, UINT64 Length,
                               UINT64 Attributes)
@@ -229,6 +239,7 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
         Status = nbm_cpu_set_memory_attributes(
             Base, AllocationLength, NBM_MEMORY_XP | NBM_MEMORY_RO);
     }
+    nbm_log_efi_status("whole-image baseline", Status);
     if (EFI_ERROR(Status))
         return Status;
 
@@ -334,8 +345,15 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
             }
         }
 
-        if (EFI_ERROR(Status))
+        if (EFI_ERROR(Status)) {
+            DBG_PUTS("[NBLD] NBM W^X section index ");
+            DBG_PHEX64(i);
+            DBG_PUTS(" permission ");
+            DBG_PHEX64(permission);
+            DBG_PUTS("\n");
+            nbm_log_efi_status("section attributes", Status);
             return Status;
+        }
     }
 
     return EFI_SUCCESS;
@@ -1128,6 +1146,7 @@ NbmLoadModule(
      */
     Status = nbm_protect_loaded_image(Handle, ImageAddress, Pages);
     if (EFI_ERROR(Status)) {
+        nbm_log_efi_status("image protection", Status);
         DBG_PUTS("[NBLD] NBM memory protection unavailable or rejected image\n");
         nbm_close(Handle);
         (void)nbm_free_staging_pages(ImageAddress, Pages);
