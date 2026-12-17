@@ -56,13 +56,13 @@ Retention delegates to NVTX's backup rotation implementation. Archive directorie
 
 ## 7. Forwarding contract
 
-Forwarding and export are callback boundaries, not a built-in network stack. Export has a separate authorization action and counter; sensitive records are excluded from both remote forwarding and export. The service enforces channel authorization, no-remote policy, no-forward and sensitive-event exclusions, and a resumable sequence cursor. The transport callback must implement mutually authenticated transport, peer identity validation, encryption in transit, replay protection, durable receiver acknowledgement and retry policy. The returned last-acknowledged sequence is the resume point.
+Forwarding and export are callback boundaries, not a built-in network stack. Both re-evaluate the redaction policy for each record and pass a redacted copy when policy requires it. Export has a separate authorization action and counter; sensitive records are excluded from both remote forwarding and export. The service enforces channel authorization, no-remote policy, no-forward and sensitive-event exclusions, and a resumable sequence cursor. The transport callback must implement mutually authenticated transport, peer identity validation, encryption in transit, replay protection, durable receiver acknowledgement and retry policy. The returned last-acknowledged sequence is the resume point.
 
 The service does not claim remote delivery merely because a callback was invoked. A nonzero callback result is reported as `NVTX_SERVICE_FORWARD_ERROR`.
 
 ## 8. Privacy
 
-Events marked sensitive are redacted before entering the in-memory queue. The optional redaction policy can additionally redact or reject messages. Sensitive events are never forwarded. Callers must classify fields before constructing a message; credentials, private keys, tokens and raw secrets must never be supplied to the logging API.
+Events marked sensitive are redacted before entering the in-memory queue. The optional redaction policy can additionally redact or reject messages. Sensitive events are never forwarded or exported. The dynamic redaction callback is also applied to query, forwarding and export; unclassified records returned by a service query have their message redacted by default. Callers must classify fields before constructing a message; credentials, private keys, tokens and raw secrets must never be supplied to the logging API.
 
 ## 9. Operational counters
 
