@@ -168,10 +168,27 @@ static int valid_event_code(const char *code)
     return 1;
 }
 
+static int guid_equal(const char *a, const char *b)
+{
+    if (!a || !b || strlen(a) != 36 || strlen(b) != 36)
+        return 0;
+    for (size_t i = 0; i < 36; ++i) {
+        unsigned char ca = (unsigned char)a[i];
+        unsigned char cb = (unsigned char)b[i];
+        if (ca >= 'A' && ca <= 'F')
+            ca = (unsigned char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'F')
+            cb = (unsigned char)(cb - 'A' + 'a');
+        if (ca != cb)
+            return 0;
+    }
+    return 1;
+}
+
 static struct service_provider *find_provider(NVTX_SERVICE *s, const char *guid)
 {
     for (uint32_t i = 0; i < NVTX_SERVICE_MAX_PROVIDERS; ++i)
-        if (s->providers[i].used && strcmp(s->providers[i].guid, guid) == 0)
+        if (s->providers[i].used && guid_equal(s->providers[i].guid, guid))
             return &s->providers[i];
     return NULL;
 }
@@ -189,7 +206,7 @@ static struct service_event_definition *find_provider_event_id(
 {
     for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i)
         if (s->events[i].used && s->events[i].event_id == event_id &&
-            strcmp(s->events[i].provider_guid, guid) == 0)
+            guid_equal(s->events[i].provider_guid, guid))
             return &s->events[i];
     return NULL;
 }
