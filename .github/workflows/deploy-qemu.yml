@@ -275,6 +275,19 @@ jobs:
             ps -L -ww -p "$QEMU_PID" -o pid,tid,stat,pcpu,wchan:32,comm 2>&1 || true
             echo "=== kernel stack ==="
             sudo cat "/proc/$QEMU_PID/stack" 2>&1 || true
+            echo "=== Unix socket table ==="
+            cat /proc/net/unix 2>&1 || true
+            echo "=== Unix socket owners ==="
+            ss -xap 2>&1 || true
+            echo "=== vTPM process ==="
+            if [[ -s vm/runtime/swtpm.pid ]]; then
+              TPM_PID="$(cat vm/runtime/swtpm.pid)"
+              ps -ww -p "$TPM_PID" -o pid,ppid,stat,etime,pcpu,pmem,wchan:32,comm,args 2>&1 || true
+              cat "/proc/$TPM_PID/status" 2>&1 || true
+              ls -l "/proc/$TPM_PID/fd" 2>&1 || true
+            else
+              echo "swtpm PID file is missing"
+            fi
           } > qemu-process.log
           # Query QEMU's monitor and attempt a screen dump for diagnosis.
           # These diagnostics are best-effort and must never gate the boot run.
