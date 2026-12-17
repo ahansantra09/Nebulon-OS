@@ -455,7 +455,7 @@ struct nvtx_file_header {
     uint32_t  last_chunk_offset;          /* 0x0064 */
     uint32_t  file_size;                  /* 0x0068 */
     uint32_t  registry_version;           /* 0x006C */
-    uint32_t  header_checksum;            /* 0x0070 CRC32 */
+    uint32_t  header_checksum;            /* 0x0070 CRC32 over all 4096 bytes */
     uint8_t   reserved_before[12];        /* 0x0074 zeros */
     char      os_code[16];                /* 0x0080 "NEBBOOT" / "NEB1PRO" */
     uint16_t  auth_algorithm;             /* 0x0090 = 1 (HMAC-SHA256) */
@@ -485,8 +485,10 @@ struct nvtx_chunk_header {
     uint32_t  header_crc32;               /* 0x002C */
     uint64_t  chunk_creation_utc_us;      /* 0x0030 */
     uint8_t   chunk_uuid[16];             /* 0x0038 */
-    uint8_t   reserved1[200];             /* 0x0048 */
-    uint8_t   reserved2[238];             /* 0x0100 */
+    uint8_t   previous_mac[32];            /* 0x0048 previous committed chunk HMAC */
+    uint8_t   chunk_mac[32];              /* 0x0068 chunk HMAC */
+    uint8_t   reserved1[120];             /* 0x0088 */
+    uint8_t   reserved2[256];             /* 0x0100 */
 };
 ```
 
