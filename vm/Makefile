@@ -10,8 +10,8 @@ VMFS := $(BIN)/vmfs
 VMCTL := $(ROOT)/vm/tools/vmctl/vmctl.sh
 EFI_LBA := 2048
 SYS_LBA := 2099200
-SYS_SECTORS := 50331648
-SYS_BYTES := 25769803776
+SYS_SECTORS := 18874368
+SYS_BYTES := 9663676416
 CC ?= cc
 CFLAGS += -std=c17 -Wall -Wextra -Werror -O2 -D_POSIX_C_SOURCE=200809L
 CPPFLAGS += -I$(ROOT)/vm/include
@@ -104,7 +104,7 @@ status:
 reset-tpm:
 	"$(VMCTL)" reset-tpm
 list:
-	@echo "Persistent disk: $(IMAGE) | EFI 1 GiB FAT32 | SYSTEM 24 GiB NXFS | TPM 2.0 swtpm"
+	@echo "Persistent disk: $(IMAGE) | total 10 GiB | EFI 1 GiB FAT32 | SYSTEM 9 GiB NXFS | TPM 2.0 swtpm"
 TEST := $(BUILD)/tests
 test: tools $(TEST)/test_vm $(TEST)/test_vmfs
 	$(TEST)/test_vm
