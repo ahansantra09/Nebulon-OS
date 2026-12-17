@@ -159,9 +159,10 @@ jobs:
             cat qemu-provision.log
             echo "QEMU did not publish its PID"; exit 1;
           }
-          # Let OVMF complete its measured firmware path. Stop QEMU before
-          # connecting tpm2-tools: swtpm's command socket is single-client.
+          # Let OVMF complete its measured firmware path. Save swtpm's
+          # volatile PCR state before QEMU sends CMD_SHUTDOWN and closes it.
           sleep 20
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -v
           make -C vm stop
           wait "$VM_JOB" || true
           test ! -s vm/runtime/qemu.pid || {
