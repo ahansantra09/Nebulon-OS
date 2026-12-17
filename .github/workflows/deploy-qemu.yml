@@ -89,6 +89,10 @@ jobs:
             boot/nebuloader/build/nebuloader.efi \
             "$STAGE2_DIR/nebuloader.signed.efi" \
             crypto/key-management/security/stage2/keys/signing.priv.pem
+          file boot/nebuloader/build/nebuloader.efi | tee stage2-file.log
+          objdump -f -h -p boot/nebuloader/build/nebuloader.efi | tee stage2-pe.log
+          file "$STAGE2_DIR/nebuloader.signed.efi" | tee stage2-signed-file.log
+          objdump -f -h -p "$STAGE2_DIR/nebuloader.signed.efi" | tee stage2-signed-pe.log
           crypto/key-management/build/bin/nebkey encryption nbkm-generate \
             "$STAGE2_DIR/nebuloader.nbkm"
           tools/nebuloader encrypt \
@@ -520,6 +524,10 @@ jobs:
             install.log
             bootx64-file.log
             bootx64-pe.log
+            stage2-file.log
+            stage2-pe.log
+            stage2-signed-file.log
+            stage2-signed-pe.log
             qemu-provision.log
             qemu-provision-serial.log
             qemu-provision-debugcon.log
