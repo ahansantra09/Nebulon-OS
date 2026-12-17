@@ -68,6 +68,7 @@ struct service_queue_item {
     uint16_t cpu_id;
     uint8_t failure;
     uint8_t level;
+    uint8_t priority;
 };
 
 struct service_sink {
@@ -356,8 +357,10 @@ enum nvtx_service_status nvtx_service_register_channel(
             ch->rotation.max_age_seconds = c->max_age_seconds;
             ch->severity_mask = c->severity_mask ? c->severity_mask : 0x7u;
             ch->flags = c->flags | NVTX_CHANNEL_ENABLED;
-            if (strcmp(ch->name, "Security") == 0)
+            if (strcmp(ch->name, "Security") == 0) {
+                ch->severity_mask = 0x7u;
                 ch->flags |= NVTX_CHANNEL_AUDIT | NVTX_CHANNEL_PROTECTED;
+            }
             ch->used = 1;
             refresh_stats_locked(s);
             service_unlock(s);
@@ -420,6 +423,8 @@ enum nvtx_service_status nvtx_service_register_event(
             e->keywords = m->keywords;
             e->error_code = m->error_code;
             e->flags = m->flags;
+            if (e->flags & NVTX_EVENT_AUDIT)
+                e->flags |= NVTX_EVENT_NO_RATE_LIMIT;
             e->rate_per_minute = m->rate_per_minute;
             e->used = 1;
             refresh_stats_locked(s);
@@ -544,6 +549,8 @@ enum nvtx_service_status nvtx_service_emit(
     item.cpu_id = trusted_cpu;
     item.failure = event->failure;
     item.level = definition.level;
+    item.priority = (uint8_t)((definition.level == 1 || definition.level == 2 ||
+        (definition.flags & NVTX_EVENT_AUDIT)) ? 1u : 0u);
     if (redact) {
         (void)copy_string(item.message, sizeof(item.message), "[REDACTED]");
         service_audit(s, "EVLG0008", "Sensitive event message redacted by privacy policy", event->pid);
@@ -557,11 +564,19 @@ enum nvtx_service_status nvtx_service_emit(
         service_unlock(s);
         return NVTX_SERVICE_DISABLED;
     }
+    uint32_t reserve = s->queue_capacity > 3u ? s->queue_capacity / 4u : 1u;
+    uint32_t ordinary_limit = s->queue_capacity - reserve;
+    if (!item.priority && s->queue_count >= ordinary_limit) {
+        ++s->stats.queue_dropped;
+        service_unlock(s);
+        service_audit(s, "EVLG0002", "Ordinary event rejected to preserve reserved critical queue capacity", event->pid);
+        return NVTX_SERVICE_FULL;
+    }
     if (s->queue_count >= s->queue_capacity) {
         uint32_t victim = s->queue_count;
-        if (definition.level == 1 || definition.level == 2) {
+        if (item.priority) {
             for (uint32_t i = 0; i < s->queue_count; ++i) {
-                if (s->queue[i].level != 1 && s->queue[i].level != 2) {
+                if (!s->queue[i].priority) {
                     victim = i;
                     break;
                 }
