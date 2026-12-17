@@ -724,7 +724,7 @@ enum nvtx_service_status nvtx_service_drain(
     service_lock(s);
     if (s->draining) {
         service_unlock(s);
-        return NVTX_SERVICE_FULL;
+        return NVTX_SERVICE_BUSY;
     }
     s->draining = 1;
     service_unlock(s);
