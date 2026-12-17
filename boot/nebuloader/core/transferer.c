@@ -28,6 +28,17 @@
 static void neb_serial_puts(const char *message);
 static void neb_serial_puthex64(uint64_t value);
 
+/* Local freestanding zeroization for plaintext staging buffers.
+ * This must not depend on a host crypto helper or an unresolved symbol. */
+static void neb_secure_zero(void *ptr, size_t length)
+{
+    volatile uint8_t *bytes = (volatile uint8_t *)ptr;
+    if (bytes == NULL)
+        return;
+    while (length-- != 0)
+        *bytes++ = 0;
+}
+
 #define NEB_MAX_LOADER_SIZE (32U * 1024U * 1024U)
 #define NEB_PAGE_SIZE 4096ULL
 #define NEB_MEMORY_XP 0x0000000000004000ULL
