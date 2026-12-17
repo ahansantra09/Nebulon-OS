@@ -27,8 +27,6 @@ jobs:
             directory: boot/nbt
           - label: NCFG (.ncfg)
             directory: boot/ncfg
-          - label: NRM (.nrm)
-            directory: kernel/nrm
           - label: Shared crypto
             directory: crypto
           - label: Utility library
