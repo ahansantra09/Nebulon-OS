@@ -462,6 +462,8 @@ jobs:
           name: Nebulon-Install-vTPM-QEMU-Logs
           path: |
             install.log
+            bootx64-file.log
+            bootx64-pe.log
             qemu-provision.log
             qemu-provision-serial.log
             qemu-provision-debugcon.log
