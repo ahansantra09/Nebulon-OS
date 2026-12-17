@@ -903,8 +903,9 @@ enum nvtx_service_status nvtx_service_emit(
     ++s->queue_count;
     ++s->stats.accepted;
     if (service_queue_save_locked(s) != 0) {
-        memcpy(s->queue, queue_backup,
-               (size_t)queue_backup_count * sizeof(queue_backup[0]));
+        if (queue_backup_count)
+            memcpy(s->queue, queue_backup,
+                   (size_t)queue_backup_count * sizeof(queue_backup[0]));
         s->queue_count = queue_backup_count;
         --s->stats.accepted;
         if (queue_evicted && s->stats.queue_dropped)
