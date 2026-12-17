@@ -928,6 +928,12 @@ enum nvtx_service_status nvtx_service_query_ex(
     enum nvtx_status st = nvtx_query_events(channel.logger,
         filter ? &storage_filter : NULL, raw, capacity, &raw_count);
     service_unlock(s);
+    if (st == NVTX_STATUS_AUTH_REQUIRED ||
+        st == NVTX_STATUS_AUTH_FAILED ||
+        st == NVTX_STATUS_AUTH_CHAIN_FAILED ||
+        st == NVTX_STATUS_AUTH_MAC_FAILED ||
+        st == NVTX_STATUS_AUTH_INTEGRITY_FAILED)
+        return NVTX_SERVICE_INTEGRITY_ERROR;
     if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND)
         return NVTX_SERVICE_STORAGE_ERROR;
 
