@@ -1,9 +1,7 @@
 name: Nebulon File-Type Tests
 
-# Run format tests on every push to main; retain manual dispatch.
+# Matrix tests are intentionally manual-only; pushes run the deployment workflow.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -47,9 +45,9 @@ jobs:
       - name: Install test/build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential gcc g++ binutils make nasm \
-            libssl-dev zlib1g-dev libpng-dev uuid-dev \
+          sudo apt-get install -y --no-install-recommends \\
+            build-essential gcc g++ binutils make nasm \\
+            libssl-dev zlib1g-dev libpng-dev uuid-dev \\
             dosfstools gdisk
 
       - name: Run the format's own test target
