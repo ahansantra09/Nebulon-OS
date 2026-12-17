@@ -49,6 +49,16 @@ jobs:
           ls -lh vm/Nebulon.img
           du -h vm/Nebulon.img
 
+      - name: Development packaging - sign and encrypt NBM payloads
+        run: |
+          set -euo pipefail
+          bash boot/nbt/deploy.sh
+          NBM_PREPARE_ONLY=1 bash boot/nbm/deploy.sh
+          test -s boot/build/nbm-prepared/Nebulon_OS.nben
+          test -s boot/build/nbm-prepared/Nebulon_OS.nbkm
+          test -s boot/build/nbm-prepared/Recovery.nben
+          test -s boot/build/nbm-prepared/Recovery.nbkm
+
       - name: Prepare OVMF and vTPM
         run: |
           set -euo pipefail
@@ -110,11 +120,12 @@ jobs:
           fi
           cat qemu-provision.log 2>/dev/null || true
 
-      - name: Package boot formats to the vTPM public key
+      - name: Bind prepared DEKs to the vTPM public key and stage boot formats
         run: |
           set -euo pipefail
           test -s "$DEVICE_PUBLIC_KEY"
           bash boot/deploy.sh
+          test ! -e boot/build/nbm-prepared
 
       - name: Install staged EFI and OS payloads into the VM disk
         run: |
@@ -142,8 +153,8 @@ jobs:
             echo "QEMU serial endpoint did not become available"; exit 1;
           }
 
-          # Confirm PCR 7 is repeatable and the actual packaged NBKM keys
-          # can be recovered by the same persistent TPM key under PCR policy.
+          # Verify PCR 7 repeats and the actual packaged NBKM keys are
+          # recovered by the persistent TPM private key under PCR policy.
           bash vm/tools/tpm/verify-nbde-package.sh \
             "$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI/NEBULON/manifest" \
             "$NEB_TPM_POLICY_DIGEST"

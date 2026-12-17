@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# NBM owns module signing, encryption/package creation and NBM staging.
+# NBM owns module signing, encryption, device wrapping and NBM staging.
+# NBM_PREPARE_ONLY=1 performs the development/package phase without a device.
 set -euo pipefail
+umask 077
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 EFI_STAGE="${EFI_STAGE:-$ROOT/boot/build/mnt_efi/EFI}"
 NBT_FILE="$ROOT/boot/nbt/files/nebulon.nbt"
 NBM_KEY="${NBM_SIGNING_KEY:-$ROOT/crypto/key-management/security/nbm/keys/signing.priv.pem}"
 DEVICE_PUBLIC_KEY="${DEVICE_PUBLIC_KEY:-}"
+PREPARED_DIR="${NBM_PREPARED_DIR:-$ROOT/boot/build/nbm-prepared}"
+PREPARE_ONLY="${NBM_PREPARE_ONLY:-0}"
 KEYMGMT="$ROOT/crypto/key-management/build/bin/nebkey"
 NBT_TOOL="$ROOT/tools/nbt"
 NBM_TOOL="$ROOT/tools/nbm"
@@ -16,9 +20,6 @@ trap 'rm -rf "$TMP"' EXIT
 make -C "$ROOT/boot/nbm" all tools
 [[ -s "$NBT_FILE" ]] || { echo "ERROR: NBT must be generated before NBM deployment: $NBT_FILE" >&2; exit 2; }
 [[ -s "$NBM_KEY" ]] || { echo "ERROR: NBM signing key missing: $NBM_KEY" >&2; exit 2; }
-[[ -n "$DEVICE_PUBLIC_KEY" && -s "$DEVICE_PUBLIC_KEY" ]] || {
-  echo "ERROR: set DEVICE_PUBLIC_KEY to the target device TPM wrapping public key." >&2; exit 2;
-}
 [[ -x "$NBT_TOOL" && -x "$NBM_TOOL" ]] || { echo "ERROR: build NBT/NBM tools first." >&2; exit 1; }
 
 LIST="$("$NBT_TOOL" list "$NBT_FILE")"
@@ -30,17 +31,52 @@ GUID="$(printf '%s\n' "$LIST" | awk '/^ID/ {gsub(/[[:space:]]/, "", $3); if ($3 
 make -C "$ROOT/crypto/key-management" all
 [[ -x "$KEYMGMT" ]] || { echo "ERROR: nebkey was not built." >&2; exit 1; }
 
+if [[ "$PREPARE_ONLY" == "1" ]]; then
+  # Development phase: sign, generate each DEK, encrypt each NBM and retain
+  # the transient NBKM keyfiles only until device binding is complete.
+  rm -rf "$PREPARED_DIR"
+  install -d -m 0700 "$PREPARED_DIR"
+  for item in Nebulon_OS Recovery; do
+    source="$ROOT/boot/nbm/files/$item.nbm"
+    [[ -s "$source" ]] || { echo "ERROR: missing NBM source: $source" >&2; exit 2; }
+    "$NBM_TOOL" sign -in "$source" -key "$NBM_KEY"
+    "$NBM_TOOL" verify "$source"
+    key="$TMP/$item.nbkm"
+    payload="$TMP/$item.nbm"
+    "$KEYMGMT" encryption nbkm-generate "$key"
+    cp "$source" "$payload"
+    "$NBM_TOOL" encrypt -key "$key" "$payload"
+    install -m 0600 "$key" "$PREPARED_DIR/$item.nbkm"
+    install -m 0600 "$payload" "$PREPARED_DIR/$item.nben"
+    echo "Prepared encrypted NBM payload and transient DEK: $item"
+  done
+  echo "NBM development packaging complete; device TPM binding is pending."
+  exit 0
+fi
+
+[[ -n "$DEVICE_PUBLIC_KEY" && -s "$DEVICE_PUBLIC_KEY" ]] || {
+  echo "ERROR: set DEVICE_PUBLIC_KEY to the target device TPM wrapping public key." >&2; exit 2;
+}
 mkdir -p "$EFI_STAGE/NEBULON/manifest"
+
 for item in Nebulon_OS Recovery; do
   source="$ROOT/boot/nbm/files/$item.nbm"
   [[ -s "$source" ]] || { echo "ERROR: missing NBM source: $source" >&2; exit 2; }
   "$NBM_TOOL" sign -in "$source" -key "$NBM_KEY"
   "$NBM_TOOL" verify "$source"
+
   key="$TMP/$item.nbkm"
   payload="$TMP/$item.nbm"
-  "$KEYMGMT" encryption nbkm-generate "$key"
-  cp "$source" "$payload"
-  "$NBM_TOOL" encrypt -key "$key" "$payload"
+  if [[ -s "$PREPARED_DIR/$item.nbkm" && -s "$PREPARED_DIR/$item.nben" ]]; then
+    cp "$PREPARED_DIR/$item.nbkm" "$key"
+    cp "$PREPARED_DIR/$item.nben" "$payload"
+  else
+    # Standalone deployment fallback when no separate development phase ran.
+    "$KEYMGMT" encryption nbkm-generate "$key"
+    cp "$source" "$payload"
+    "$NBM_TOOL" encrypt -key "$key" "$payload"
+  fi
+
   "$NBM_TOOL" package --payload "$payload" --keyfile "$key" \
     --device-public-key "$DEVICE_PUBLIC_KEY" --output "$TMP/$item.final.nbm"
 done
@@ -49,4 +85,5 @@ done
 install -m 0644 "$TMP/Nebulon_OS.final.nbm" "$EFI_STAGE/NEBULON/manifest/{$GUID}.nbm"
 # Recovery intentionally keeps its stable name and zero/blank NBT identity.
 install -m 0644 "$TMP/Recovery.final.nbm" "$EFI_STAGE/NEBULON/manifest/Recovery.nbm"
-printf 'Staged NBM files for NXFS identity {%s}.\n' "$GUID"
+rm -rf "$PREPARED_DIR"
+printf 'Staged NBM files for NXFS identity {%s}; device wrapping completed.\n' "$GUID"
