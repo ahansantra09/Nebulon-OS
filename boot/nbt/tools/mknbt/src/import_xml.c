@@ -96,10 +96,12 @@ static int expand_guid_path(char *path, size_t cap, const char *disk, unsigned p
         read_partition_guid(disk, partition, guid, sizeof(guid)) != 0) return -1;
     prefix = (size_t)(where - path);
     suffix = strlen(where + strlen(token));
-    if (prefix + strlen(guid) + suffix + 1 > cap) return -1;
+    if (prefix + strlen(guid) + suffix + 3 > cap) return -1;
     memcpy(expanded, path, prefix);
-    memcpy(expanded + prefix, guid, strlen(guid));
-    memcpy(expanded + prefix + strlen(guid), where + strlen(token), suffix + 1);
+    expanded[prefix] = '{';
+    memcpy(expanded + prefix + 1, guid, strlen(guid));
+    expanded[prefix + 1 + strlen(guid)] = '}';
+    memcpy(expanded + prefix + strlen(guid) + 2, where + strlen(token), suffix + 1);
     strcpy(path, expanded);
     return 0;
 }
@@ -160,10 +162,14 @@ static int import_entry(const char *tag, const char *end, const char *out,
         xml_attr(tag, end, "partition", partition_s, sizeof(partition_s)) < 0)
         return -1;
     if (partition_s[0]) {
+        const char *image_override = getenv("NEBULON_IMAGE");
         unsigned long part;
         errno = 0; part = strtoul(partition_s, &tail, 10);
         if (errno || !tail || *tail || !part || part > UINT32_MAX || !disk[0]) return -1;
-        if (resolve_disk_path(source_path, disk, resolved_disk, sizeof(resolved_disk)) != 0) return -1;
+        if (image_override && image_override[0]) {
+            if (strlen(image_override) >= sizeof(resolved_disk)) return -1;
+            strcpy(resolved_disk, image_override);
+        } else if (resolve_disk_path(source_path, disk, resolved_disk, sizeof(resolved_disk)) != 0) return -1;
         if (expand_guid_path(nbm, sizeof(nbm), resolved_disk, (unsigned)part) != 0) return -1;
     } else if (strstr(nbm, "{GUID}") || disk[0]) return -1;
     if (xml_bool(active_s, &active) || xml_bool(default_s, &def) ||

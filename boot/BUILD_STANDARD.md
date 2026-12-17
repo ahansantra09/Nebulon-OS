@@ -36,7 +36,7 @@ The module `files/` directories are the persistent source-of-truth locations:
 - `boot/nbt/files/`: editable `nebulon.xml` source and generated `nebulon.nbt`.
   `make -C boot/nbt files` imports XML through the existing `nbt` executable.
   The `{GUID}` path token is expanded from the selected GPT partition GUID;
-  the current XML source uses SYSTEM partition 2 in `vm/Nebulon.img`.
+  deployment sets `NEBULON_IMAGE` to the selected target image; the importer reads SYSTEM partition 2 from that image. The NBM path token expands to a braced GUID (`{GUID}.nbm`). The recovery entry intentionally has no partition/GUID ID yet.
 
 `make clean` removes only build outputs and must preserve everything in
 these `files/` directories. NBT uses XML as its editable source. The existing single `nbt` executable
@@ -66,3 +66,16 @@ writing, and keep a recoverable source copy for important artifacts.
 Each module's test executable is placed under ROOT/tests. Runtime fixtures,
 temporary encrypted payloads, and intermediate files are created under /tmp.
 Permanent test source files stay in the module's tests/ directory.
+
+
+## Deployment orchestration
+
+`boot/deploy.sh` is the end-to-end host-side deployment coordinator. It builds
+boot outputs, imports the XML against the selected `IMAGE`, obtains the NXFS
+partition GUID from the generated NBT, signs/verifies NBT and NCFG, signs and
+packages encrypted NBM copies, stages the EFI tree, then calls
+`make -C vm deploy IMAGE=...` to copy EFI files and signed kernel/driver
+payloads into the persistent disk image. It does not create or overwrite
+`boot.ini`. The OS entry uses the same braced NXFS GUID in its NBT module path,
+NBM filename, and NCFG filename. Recovery remains `Recovery.nbm` with a blank
+NBT entry ID until recovery identity is designed.
