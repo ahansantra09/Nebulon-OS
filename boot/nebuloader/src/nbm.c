@@ -197,9 +197,10 @@ nbm_erase_plaintext_pages(EFI_PHYSICAL_ADDRESS Base, UINTN Pages)
 /*
  * Apply W^X at UEFI page granularity after all relocations and BSS
  * initialization have finished. Unclassified pages remain read-only/NX.
- * Sections may share a page only when their permission classes match.
- * The NBM entry point must reside in an executable section. Missing firmware support is a hard failure, never a silent
- * fallback to writable+executable memory.
+ * Sections may share a page when their merged permissions remain W^X-safe:
+ * RX + RO becomes RX, RO + RW becomes RW/NX, and RX + RW is rejected.
+ * The NBM entry point must reside in an executable section. Missing
+ * firmware support is a hard failure, never a writable+executable fallback.
  */
 static EFI_STATUS
 nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
@@ -307,10 +308,21 @@ nbm_protect_loaded_image(NBM_HANDLE *Handle, EFI_PHYSICAL_ADDRESS Base,
                 DBG_PUTS("[NBLD] NBM W^X overlapping section bytes\n");
                 return EFI_SECURITY_VIOLATION;
             }
-            if (start < page_end[j] && page_start[j] < end &&
-                page_perm[j] != permission) {
-                DBG_PUTS("[NBLD] NBM W^X conflicting permissions share page\n");
-                return EFI_SECURITY_VIOLATION;
+            if (start < page_end[j] && page_start[j] < end) {
+                UINT32 existing = page_perm[j];
+
+                /* Never allow a page to become writable and executable.
+                   RX+RO safely merges to RX; RO+RW safely merges to RW/NX. */
+                if ((existing == 1U && permission == 2U) ||
+                    (existing == 2U && permission == 1U)) {
+                    DBG_PUTS("[NBLD] NBM W^X writable+executable page rejected\n");
+                    return EFI_SECURITY_VIOLATION;
+                }
+
+                UINT32 merged = (existing == 1U || permission == 1U) ? 1U :
+                                ((existing == 2U || permission == 2U) ? 2U : 0U);
+                page_perm[j] = merged;
+                permission = merged;
             }
         }
         if (protected_count >= NBM_MAX_SECTIONS)
