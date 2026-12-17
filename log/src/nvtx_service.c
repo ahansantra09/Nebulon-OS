@@ -656,9 +656,7 @@ enum nvtx_service_status nvtx_service_drain(
             return NVTX_SERVICE_STORAGE_ERROR;
         }
 
-        service_lock(s);
         ++s->stats.persisted;
-        service_unlock(s);
 
         if (channel.archive_directory[0] &&
             (channel.rotation.max_file_size || channel.rotation.max_records ||
@@ -770,7 +768,10 @@ enum nvtx_service_status nvtx_service_clear(
     }
     logger = ch->logger;
     service_unlock(s);
-    if (nvtx_reset(logger) != NVTX_STATUS_SUCCESS)
+    service_lock(s);
+    enum nvtx_status reset_status = nvtx_reset(logger);
+    service_unlock(s);
+    if (reset_status != NVTX_STATUS_SUCCESS)
         return NVTX_SERVICE_STORAGE_ERROR;
     service_audit(s, "EVLG0003", "Operator cleared an event channel", 0);
     return NVTX_SERVICE_SUCCESS;
