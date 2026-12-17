@@ -78,6 +78,7 @@ typedef int (*nvtx_service_forward_fn)(
     void *context, const char *channel_name,
     const char *provider_guid, uint16_t event_id, uint8_t level,
     uint64_t keywords, const struct nvtx_record_resolved *record);
+/* Subscriber contexts must remain alive until callbacks are externally quiesced. */
 typedef void (*nvtx_service_subscriber_fn)(
     void *context, const char *channel_name,
     const char *provider_guid, uint16_t event_id, uint8_t level,
@@ -90,7 +91,7 @@ typedef struct nvtx_service_config {
     nvtx_service_lock_fn lock;
     nvtx_service_lock_fn unlock;
     nvtx_service_clock_fn now_seconds;
-    nvtx_service_identity_fn resolve_identity;
+    nvtx_service_identity_fn resolve_identity; /* mandatory; trusted PID/CPU */
     uint32_t queue_capacity;       /* 1..NVTX_SERVICE_MAX_QUEUE */
     uint32_t default_rate_per_minute;
 } nvtx_service_config;
