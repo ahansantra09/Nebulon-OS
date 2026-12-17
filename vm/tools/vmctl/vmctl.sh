@@ -78,7 +78,7 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
   -drive "if=none,id=nebdisk,format=raw,file=$DISK" -device ide-hd,drive=nebdisk,bus=ide.0,bootindex=1 \
   -chardev "socket,id=chrtpm,path=$SOCK" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-crb,tpmdev=tpm0 \
   -serial "$serial_arg" -monitor "unix:$MONITOR,server=on,wait=off" \
-  -display "${NEB_QEMU_DISPLAY:-gtk}" -no-reboot &
+  -vga std -display "${NEB_QEMU_DISPLAY:-gtk}" -no-reboot &
  local qp=$!; echo "$qp" > "$QPID"; echo "QEMU PID $qp; serial $serial_arg"
  cleanup(){
   rm -f "$QPID" "$MONITOR"
