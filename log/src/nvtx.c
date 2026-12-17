@@ -2144,6 +2144,20 @@ enum nvtx_status nvtx_query_events(
         return NVTX_STATUS_INVALID_PARAM;
     if (!logger->is_open)
         return NVTX_STATUS_ERROR;
+    if (filter) {
+        if ((filter->filter_severity &&
+             strcmp(filter->filter_severity, "INFO") != 0 &&
+             strcmp(filter->filter_severity, "WARN") != 0 &&
+             strcmp(filter->filter_severity, "CRITICAL") != 0) ||
+            (filter->filter_event &&
+             (strlen(filter->filter_event) == 0 ||
+              strlen(filter->filter_event) > 8)) ||
+            (filter->start_time && filter->end_time &&
+             filter->start_time > filter->end_time) ||
+            (filter->after_sequence && filter->before_sequence &&
+             filter->after_sequence >= filter->before_sequence))
+            return NVTX_STATUS_INVALID_PARAM;
+    }
 
     uint32_t count = 0;
     nvtx_cursor_t cursor;
