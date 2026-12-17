@@ -294,20 +294,21 @@ jobs:
           pending = bytearray()
           def receive_qmp():
               while True:
-                  while b"\r\n" not in pending:
+                  while b"\n" not in pending:
                       chunk = q.recv(65536)
                       if not chunk:
                           raise RuntimeError("QMP closed before a complete response")
                       pending.extend(chunk)
-                  end = pending.index(b"\r\n")
-                  line = bytes(pending[:end])
-                  del pending[:end + 2]
+                  end = pending.index(b"\n")
+                  line = bytes(pending[:end]).rstrip(b"\r")
+                  del pending[:end + 1]
                   message = json.loads(line.decode("utf-8", "replace"))
                   if "return" in message or "error" in message or "QMP" in message:
                       return message
                   qmp_lines.append(json.dumps({"event": message}))
           try:
               q.connect(os.path.join(root, "vm/runtime/qemu-qmp.sock"))
+              qmp_lines.append("QMP socket connected; waiting for greeting")
               greeting = receive_qmp()
               qmp_lines.append(json.dumps({"greeting": greeting}))
               def qmp_command(command, arguments=None):
@@ -332,6 +333,7 @@ jobs:
                           {"command-line": "screendump " + output})
           except Exception as exc:
               qmp_lines.append("QMP diagnostic unavailable: " + repr(exc))
+              qmp_lines.append("QMP unread bytes: " + repr(bytes(pending)))
           finally:
               q.close()
           with open(qmp_log, "w", encoding="utf-8") as f:
