@@ -13,7 +13,7 @@
 static int xml_attr(const char *tag, const char *end, const char *wanted,
                     char *out, size_t cap)
 {
-    const char *p = tag;
+    const char *p = tag + 6;
     size_t wanted_len = strlen(wanted);
     int found = 0;
     while (p < end) {
@@ -152,13 +152,19 @@ int command_import(CLI_CONTEXT *context)
     initial.file = tmp;
     if (command_create(&initial) != 0) goto done;
     p = root + 5;
-    while ((p = strstr(p, "<entry")) != NULL && p < root_end) {
-        const char *tag_end = strchr(p, '>');
+    while (p < root_end) {
+        const char *tag_end;
+        while (p < root_end && isspace((unsigned char)*p)) p++;
+        if (p == root_end) break;
+        if (strncmp(p, "<entry", 6) != 0) {
+            fprintf(stderr, "NBT XML: only <entry ... /> elements are allowed inside <nbt>\\n"); goto done;
+        }
+        tag_end = strchr(p, '>');
         if (!tag_end || tag_end >= root_end || tag_end == p || tag_end[-1] != '/') {
-            fprintf(stderr, "NBT XML: each entry must be an empty element (<entry ... />)\n"); goto done;
+            fprintf(stderr, "NBT XML: each entry must be an empty element (<entry ... />)\\n"); goto done;
         }
         if (import_entry(p, tag_end, tmp, &count) != 0) {
-            fprintf(stderr, "NBT XML: invalid entry near byte %zu\n", (size_t)(p - data)); goto done;
+            fprintf(stderr, "NBT XML: invalid entry near byte %zu\\n", (size_t)(p - data)); goto done;
         }
         p = tag_end + 1;
     }
