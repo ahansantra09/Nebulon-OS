@@ -284,7 +284,7 @@ jobs:
           # QMP is used as a second, machine-readable diagnostic channel.
           qmp_log = os.path.join(root, "qemu-qmp.log")
           qmp_lines = []
-          q = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          q = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
           q.settimeout(2)
           pending = bytearray()
           def receive_qmp():
@@ -302,7 +302,7 @@ jobs:
                       return message
                   qmp_lines.append(json.dumps({"event": message}))
           try:
-              q.connect(("127.0.0.1", 4445))
+              q.connect(os.path.join(root, "vm/runtime/qemu-qmp.sock"))
               greeting = receive_qmp()
               qmp_lines.append(json.dumps({"greeting": greeting}))
               def qmp_command(command, arguments=None):
@@ -312,11 +312,17 @@ jobs:
                   q.sendall((json.dumps(request) + "\r\n").encode())
                   response = receive_qmp()
                   qmp_lines.append(json.dumps({"command": request, "response": response}))
+              qmp_lines.append("Connecting QMP commands")
               qmp_command("qmp_capabilities")
+              qmp_lines.append("Querying QEMU status")
               qmp_command("query-status")
+              qmp_lines.append("Querying block devices")
               qmp_command("query-block")
+              qmp_lines.append("Querying PCI devices")
               qmp_command("query-pci")
+              qmp_lines.append("Querying character devices")
               qmp_command("query-chardev")
+              qmp_lines.append("Capturing firmware screen")
               qmp_command("human-monitor-command",
                           {"command-line": "screendump " + output})
           except Exception as exc:
