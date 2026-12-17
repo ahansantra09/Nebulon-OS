@@ -435,6 +435,7 @@ enum nvtx_service_status nvtx_service_register_event(
         (m->message_template &&
         strlen(m->message_template) > NVTX_SERVICE_TEMPLATE_MAX) ||
         m->level > 5 || m->reserved != 0 ||
+        ((m->flags & NVTX_EVENT_CRITICAL) && m->level > 2) ||
         (m->flags & ~(NVTX_EVENT_AUDIT | NVTX_EVENT_SENSITIVE |
           NVTX_EVENT_NO_FORWARD | NVTX_EVENT_CRITICAL |
           NVTX_EVENT_NO_RATE_LIMIT)) != 0 ||
