@@ -28,7 +28,7 @@ mean implementing Windows ETW, which is a separate tracing/session subsystem.
 | Event filtering | Time/sequence/severity/component/event/failure and service provider/ID/level/keyword/PID/error/CPU filters | Query language/parser, stable pagination, bookmark tokens and correct post-filter result limits |
 | Bookmarks | Versioned bookmark bound to channel name, immutable log UUID and sequence; every resume query re-authorizes the caller | Optional caller-side durable bookmark storage and authenticated bookmark sealing if bookmarks are ever accepted across trust boundaries |
 | Subscriptions | Authorized in-process subscribers | Async worker, bounded subscriber queues, overflow policy, replay/seek, delivery acknowledgements and callback quiescence |
-| Reliable ingestion | Bounded priority queue; critical/audit synchronous drain | Persistent WAL/spool, crash replay, exactly-once/at-least-once semantics, durable acknowledgements and full-disk policy |
+| Reliable ingestion | Bounded priority queue; optional versioned durable snapshot callbacks; replay of queued records after service restart; durable acceptance requires atomic backend save | Exactly-once deduplication across NVTX commit and queue-ack transaction, append-only WAL/spool compaction, persistent full-disk policy and power-loss validation |
 | Crash recovery | NVTX dirty-state recovery, committed records, CRC and chained HMAC | Power-cut testing on real storage, recovery journal for service queue and archive/catalog transactions |
 | Retention and archival | Rotation and bounded archive retention hooks | Age/size/count enforcement across reboot, archive manifests, transactional archive/clear and restore workflow |
 | Clear operation | Freeze, drain and archive; never truncate active history | Atomic archive handoff, restore validation and persistent operator audit |
@@ -52,9 +52,9 @@ identity, rate-limit, redaction and ingestion path.
 
 ## Release gates before claiming Windows-class parity
 
-1. Durable service WAL with checksummed/authenticated records, replay, ACK and
-   crash-safe compaction; accepted events must survive power loss before the
-   API reports durable acceptance.
+1. Upgrade the durable queue snapshot backend to an append-only authenticated
+   WAL with crash-safe compaction; coordinate event IDs with NVTX commits to
+   eliminate replay duplicates. The current snapshot backend is at-least-once.
 2. Persistent provider/event/channel catalog with schema generations and
    transactional NCONFIG updates.
 3. Correct query pagination over filtered results; bookmark identity binding is implemented, while durable bookmark storage remains the caller's responsibility.
