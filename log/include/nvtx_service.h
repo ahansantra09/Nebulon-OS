@@ -200,6 +200,7 @@ enum nvtx_service_status nvtx_service_register_event(
 
 enum nvtx_service_status nvtx_service_emit(
     NVTX_SERVICE *service, const nvtx_service_event *event);
+/* Kernel worker entry point; user-mode callers must use authorized flush. */
 enum nvtx_service_status nvtx_service_drain(
     NVTX_SERVICE *service, uint32_t max_events, uint32_t *out_persisted);
 
