@@ -6,6 +6,5 @@
            partition="2" disk="../../../vm/Nebulon.img" />
     <entry name="Nebulon Recovery"
            nbm="\EFI\NEBULON\manifest\Recovery.nbm"
-           priority="-1" active="false" recovery="true"
-           partition="2" disk="../../vm/Nebulon.img" />
+           priority="-1" active="false" recovery="true" />
 </nbt>
