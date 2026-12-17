@@ -35,6 +35,7 @@
 #define NVTX_CHANNEL_AUDIT          0x0002u
 #define NVTX_CHANNEL_PROTECTED      0x0004u
 #define NVTX_CHANNEL_NO_REMOTE      0x0008u
+#define NVTX_CHANNEL_SYNC_ALL       0x0010u
 
 enum nvtx_service_action {
     NVTX_ACTION_WRITE = 1,
