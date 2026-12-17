@@ -723,12 +723,14 @@ enum nvtx_service_status nvtx_service_drain(
     return NVTX_SERVICE_SUCCESS;
 }
 
-enum nvtx_service_status nvtx_service_query(
+enum nvtx_service_status nvtx_service_query_ex(
     NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
-    const nvtx_query_filter_t *filter, struct nvtx_record_resolved *results,
-    uint32_t capacity, uint32_t *out_count)
+    const nvtx_service_query_filter *filter,
+    struct nvtx_record_resolved *results, uint32_t capacity,
+    uint32_t *out_count)
 {
     struct service_channel channel;
+    uint32_t raw_count = 0;
     if (!s || !channel_name || !results || capacity == 0 || !out_count)
         return NVTX_SERVICE_INVALID;
     *out_count = 0;
@@ -746,14 +748,103 @@ enum nvtx_service_status nvtx_service_query(
     }
     channel = *ch;
     service_unlock(s);
+
+    nvtx_query_filter_t storage_filter;
+    memset(&storage_filter, 0, sizeof(storage_filter));
+    if (filter)
+        storage_filter = filter->storage;
+    struct nvtx_record_resolved *raw = results;
     service_lock(s);
-    enum nvtx_status st = nvtx_query_events(channel.logger, filter, results,
-                                             capacity, out_count);
+    enum nvtx_status st = nvtx_query_events(channel.logger,
+        filter ? &storage_filter : NULL, raw, capacity, &raw_count);
     service_unlock(s);
-    if (st == NVTX_STATUS_SUCCESS)
-        return NVTX_SERVICE_SUCCESS;
-    return st == NVTX_STATUS_NOT_FOUND ? NVTX_SERVICE_SUCCESS :
-           NVTX_SERVICE_STORAGE_ERROR;
+    if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND)
+        return NVTX_SERVICE_STORAGE_ERROR;
+
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < raw_count; ++i) {
+        struct service_event_definition definition;
+        int have_definition = 0;
+        service_lock(s);
+        struct service_event_definition *e =
+            find_event(s, raw[i].base.event_code);
+        if (e) {
+            definition = *e;
+            have_definition = 1;
+        }
+        service_unlock(s);
+        if (!have_definition)
+            continue;
+        if (filter) {
+            if (filter->provider_guid &&
+                strcmp(filter->provider_guid, definition.provider_guid) != 0)
+                continue;
+            if (filter->event_id && filter->event_id != definition.event_id)
+                continue;
+            if (filter->minimum_level &&
+                definition.level < filter->minimum_level)
+                continue;
+            if (filter->maximum_level &&
+                definition.level > filter->maximum_level)
+                continue;
+            if ((definition.keywords & filter->required_keywords) !=
+                filter->required_keywords)
+                continue;
+            if (definition.keywords & filter->excluded_keywords)
+                continue;
+        }
+        if (kept != i)
+            results[kept] = results[i];
+        ++kept;
+    }
+    *out_count = kept;
+    return NVTX_SERVICE_SUCCESS;
+}
+
+enum nvtx_service_status nvtx_service_query(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
+    const nvtx_query_filter_t *filter, struct nvtx_record_resolved *results,
+    uint32_t capacity, uint32_t *out_count)
+{
+    nvtx_service_query_filter extended;
+    memset(&extended, 0, sizeof(extended));
+    if (filter)
+        extended.storage = *filter;
+    return nvtx_service_query_ex(s, principal, channel_name,
+        filter ? &extended : NULL, results, capacity, out_count);
+}
+
+enum nvtx_service_status nvtx_service_flush(
+    NVTX_SERVICE *s, uint32_t max_events, uint32_t *out_persisted)
+{
+    return nvtx_service_drain(s, max_events, out_persisted);
+}
+
+enum nvtx_service_status nvtx_service_get_channel_stats(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
+    uint32_t *total_events, uint32_t *valid_events,
+    uint32_t *corrupted_events)
+{
+    NVTX_LOGGER *logger;
+    if (!s || !channel_name || !total_events || !valid_events ||
+        !corrupted_events)
+        return NVTX_SERVICE_INVALID;
+    if (!authorized(s, principal, NVTX_ACTION_READ, channel_name))
+        return NVTX_SERVICE_DENIED;
+    service_lock(s);
+    struct service_channel *ch = find_channel(s, channel_name);
+    if (!ch) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    logger = ch->logger;
+    service_unlock(s);
+    service_lock(s);
+    enum nvtx_status st = nvtx_get_stats(logger, total_events,
+        valid_events, corrupted_events);
+    service_unlock(s);
+    return st == NVTX_STATUS_SUCCESS ? NVTX_SERVICE_SUCCESS :
+        NVTX_SERVICE_STORAGE_ERROR;
 }
 
 enum nvtx_service_status nvtx_service_clear(
