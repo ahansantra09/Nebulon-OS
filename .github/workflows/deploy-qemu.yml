@@ -284,7 +284,7 @@ jobs:
           # QMP is used as a second, machine-readable diagnostic channel.
           qmp_log = os.path.join(root, "qemu-qmp.log")
           qmp_lines = []
-          q = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          q = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
           q.settimeout(2)
           pending = bytearray()
           def receive_qmp():
