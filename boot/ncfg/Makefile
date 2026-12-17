@@ -252,6 +252,7 @@ $(OBJ_DIR)/src/%.o: $(SRC_DIR)/%.c
 # ============================================================
 
 $(LIB): $(OBJ)
+	@mkdir -p $(dir $@)
 	$(AR) rcs \
 	$@ \
 	$(OBJ)
@@ -479,6 +480,7 @@ $(OBJ_DIR)/tools/ncfg-verify/src/ncfg_verify.o: $(TOOLS_DIR)/ncfg-verify/src/ncf
 	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_verify -I$(TOOLS_DIR)/ncfg-verify/include -c $< -o $@
 
 $(UNIFIED_TOOL): $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ) $(NCFG_VERIFY_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/ncfg/main.c
+	@mkdir -p $(dir $@)
 	$(CC) $(TOOLS_DIR)/ncfg/main.c $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ) $(NCFG_VERIFY_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
 
