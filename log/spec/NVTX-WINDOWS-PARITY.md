@@ -1,0 +1,76 @@
+# NVTX / Windows Event Log Feature Parity
+
+Version: 1.0
+Status: implementation inventory and engineering acceptance criteria
+
+## Format boundary
+
+NVTX remains Nebulon's native .nvtx format. It is not a Microsoft .evtx
+reader/writer and must not adopt Microsoft's undocumented container layout.
+Windows interoperability is provided through documented XML or other
+explicitly versioned interchange formats.
+
+"Windows Event Log grade" means matching the relevant service capabilities
+and security/reliability properties, not copying the EVTX bytes. It does not
+mean implementing Windows ETW, which is a separate tracing/session subsystem.
+
+## Feature inventory
+
+| Windows capability | NVTX implementation | Remaining work / acceptance condition |
+|---|---|---|
+| Publisher/provider identity | Runtime provider GUID/name manifests | Persist signed provider catalog across reboot; provider lifecycle and schema compatibility |
+| Event IDs and versions | Provider-local event IDs, event versions, task, opcode, keywords in runtime catalog | Persist metadata or bind immutable catalog generations to each log/archive; retain metadata after provider removal |
+| Message resources | Bounded typed %1..%16 insertion API; string, signed/unsigned integer, hex, boolean | Locale-specific resource packs, pluralization, fallback locale and stable resource IDs |
+| Channels | Named channels, enabled/protected/audit/no-remote/synchronous flags | Persist channel definitions and configuration transactionally; analytic/debug/operational/admin channel classes |
+| Channel access | Mandatory kernel authorization callback; deny by default | Persistent ACL/role model, inheritance, audited policy updates and security descriptor semantics |
+| Event levels | Windows-compatible 0..5 metadata in event manifests | Preserve exact level in the durable record/catalog after reboot; current native record severity remains the three NVTX categories |
+| Tasks, opcodes, keywords | Manifest metadata and query filters | Durable catalog association, standard keyword taxonomy and message rendering |
+| Event filtering | Time/sequence/severity/component/event/failure and service provider/ID/level/keyword/PID/error/CPU filters | Query language/parser, stable pagination, bookmark tokens and correct post-filter result limits |
+| Bookmarks | Sequence-based resume positions | Opaque validated bookmark format bound to log UUID and channel; durable bookmark persistence |
+| Subscriptions | Authorized in-process subscribers | Async worker, bounded subscriber queues, overflow policy, replay/seek, delivery acknowledgements and callback quiescence |
+| Reliable ingestion | Bounded priority queue; critical/audit synchronous drain | Persistent WAL/spool, crash replay, exactly-once/at-least-once semantics, durable acknowledgements and full-disk policy |
+| Crash recovery | NVTX dirty-state recovery, committed records, CRC and chained HMAC | Power-cut testing on real storage, recovery journal for service queue and archive/catalog transactions |
+| Retention and archival | Rotation and bounded archive retention hooks | Age/size/count enforcement across reboot, archive manifests, transactional archive/clear and restore workflow |
+| Clear operation | Freeze, drain and archive; never truncate active history | Atomic archive handoff, restore validation and persistent operator audit |
+| Forwarding | Authorized callback with resume sequence and redaction | Built-in authenticated transport, mutual identity, encryption, receiver ACKs, retry/backoff, deduplication and remote policy |
+| Export | Windows Event schema XML exporter and callback export API | Signed export manifests, typed field fidelity, locale rendering, chain-of-custody and tamper-evident bundles |
+| Integrity | HMAC-SHA-256 header/chunk chain and CRC for accidental corruption | TPM-backed key lifecycle, anti-rollback anchor, key rotation/recovery and external verifier |
+| Privacy | Sensitive flags, redaction callback, no-forward policy | Typed field classification, per-field redaction and data retention/privacy policy |
+| Diagnostics | Service counters, channel stats, parser/export tools | Operational health channel, queue latency/drop metrics, storage pressure alarms and support bundle |
+| Administration | C17 service APIs for register/list/configure/flush/clear/shutdown | nvtxctl administration utility, policy inspection, backup/restore and repair workflows |
+| Windows interchange | Windows Event XML envelope | Validate output with Windows tooling and document unsupported semantics; XML is not native EVTX |
+
+## Implemented typed message insertion
+
+The service now supports nvtx_service_emit_values. A provider can define a
+message template with %1 through %16, and a producer supplies typed values.
+The formatter accepts strings, signed and unsigned decimal integers,
+hexadecimal integers and booleans. %% produces a literal percent sign.
+Arbitrary printf format strings are never executed. Rendering is bounded by
+the NVTX message-size limit and then follows the ordinary event authorization,
+identity, rate-limit, redaction and ingestion path.
+
+## Release gates before claiming Windows-class parity
+
+1. Durable service WAL with checksummed/authenticated records, replay, ACK and
+   crash-safe compaction; accepted events must survive power loss before the
+   API reports durable acceptance.
+2. Persistent provider/event/channel catalog with schema generations and
+   transactional NCONFIG updates.
+3. Opaque bookmarks and correct query pagination over filtered results.
+4. A real subscription worker with bounded per-subscriber queues and explicit
+   delivery semantics.
+5. Built-in mutually authenticated forwarding with encryption, receiver
+   acknowledgements, retry/backoff and deduplication.
+6. Signed export bundles and archive manifests, plus an independent verifier.
+7. TPM-backed key provisioning/rotation and anti-rollback integration.
+8. Fuzzing, disk-full, torn-write, power-loss, concurrency and physical UEFI
+   storage/TPM validation.
+
+## Non-goals
+
+- Native Microsoft .evtx binary compatibility.
+- Implementing Windows ETW session control or kernel trace providers as part of
+  the event-log storage format.
+- Claiming security guarantees that depend on kernel ACL, TPM, storage, or
+  transport callbacks before those OS subsystems exist and are integrated.
