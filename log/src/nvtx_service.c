@@ -198,6 +198,13 @@ static int authorized(NVTX_SERVICE *s, uint64_t principal,
     return s->config.authorize(s->config.context, principal, action, channel) == 1;
 }
 
+static void service_count_denied(NVTX_SERVICE *s)
+{
+    service_lock(s);
+    ++s->stats.denied;
+    service_unlock(s);
+}
+
 static void refresh_stats_locked(NVTX_SERVICE *s)
 {
     s->stats.queued = s->queue_count;
@@ -297,8 +304,10 @@ enum nvtx_service_status nvtx_service_register_provider(
     if (!s || !m || !valid_guid(m->guid) || !m->name ||
         strlen(m->name) == 0 || strlen(m->name) > NVTX_SERVICE_NAME_MAX)
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, NULL))
+    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, NULL)) {
+        service_count_denied(s);
         return NVTX_SERVICE_DENIED;
+    }
     service_lock(s);
     if (find_provider(s, m->guid)) {
         service_unlock(s);
@@ -332,8 +341,10 @@ enum nvtx_service_status nvtx_service_register_channel(
          strlen(c->archive_directory) >= SERVICE_PATH_BYTES) ||
         (c->severity_mask & ~0x7u) != 0)
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, c->name))
+    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, c->name)) {
+        service_count_denied(s);
         return NVTX_SERVICE_DENIED;
+    }
     service_lock(s);
     if (find_channel(s, c->name)) {
         service_unlock(s);
@@ -384,8 +395,10 @@ enum nvtx_service_status nvtx_service_register_event(
         m->level > 5 || m->reserved != 0 ||
         (m->rate_per_minute != 0 && !s->config.now_seconds))
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, m->channel_name))
+    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, m->channel_name)) {
+        service_count_denied(s);
         return NVTX_SERVICE_DENIED;
+    }
     service_lock(s);
     if (!find_provider(s, m->provider_guid) ||
         !find_channel(s, m->channel_name)) {
@@ -917,8 +930,10 @@ enum nvtx_service_status nvtx_service_set_channel_enabled(
 {
     if (!s || !channel_name || (enabled != 0 && enabled != 1))
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, channel_name))
+    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, channel_name)) {
+        service_count_denied(s);
         return NVTX_SERVICE_DENIED;
+    }
     service_lock(s);
     struct service_channel *ch = find_channel(s, channel_name);
     if (!ch) {
@@ -948,8 +963,10 @@ enum nvtx_service_status nvtx_service_subscribe(
     if (!s || !channel_name || !callback || !out_subscription)
         return NVTX_SERVICE_INVALID;
     *out_subscription = 0;
-    if (!authorized(s, principal, NVTX_ACTION_SUBSCRIBE, channel_name))
+    if (!authorized(s, principal, NVTX_ACTION_SUBSCRIBE, channel_name)) {
+        service_count_denied(s);
         return NVTX_SERVICE_DENIED;
+    }
     service_lock(s);
     if (!find_channel(s, channel_name)) {
         service_unlock(s);
@@ -1025,8 +1042,10 @@ enum nvtx_service_status nvtx_service_forward_pending(
         return NVTX_SERVICE_INVALID;
     *out_last_sequence = after_sequence;
     *out_forwarded = 0;
-    if (!authorized(s, principal, NVTX_ACTION_FORWARD, channel_name))
+    if (!authorized(s, principal, NVTX_ACTION_FORWARD, channel_name)) {
+        service_count_denied(s);
         return NVTX_SERVICE_DENIED;
+    }
     service_lock(s);
     struct service_channel *ch = find_channel(s, channel_name);
     if (!ch) {
