@@ -1,6 +1,6 @@
 # NVTX Event Service — Runtime and Policy Specification
 
-Version: 2.6
+Version: 2.7
 Status: Implementation contract for the C17 service layer
 
 ## 1. Purpose and format boundary
@@ -67,6 +67,10 @@ Retention delegates to NVTX's backup rotation implementation. Archive directorie
 ## Bookmarks and resumable queries
 
 A bookmark contains a format version, channel name, immutable NVTX log UUID and exclusive sequence position. `nvtx_service_bookmark_create` rejects a sequence newer than the channel's current committed sequence. `nvtx_service_query_bookmark` verifies the channel and log UUID still match, rejects malformed or stale bookmarks, then resumes with the bookmark sequence as the exclusive lower bound. The operation calls the normal authorized query path; a bookmark is a cursor, never an access token. A bookmark is invalidated when the active log is replaced/rotated to a new log UUID. The OS may persist the fixed-size bookmark structure in NCONFIG or another caller-owned durable store.
+
+## Subscriber delivery worker
+
+Persistence and subscriber execution are separate. The drain worker snapshots the currently registered subscribers and enqueues bounded delivery records into a fixed 64-entry queue after the NVTX record commits. It never invokes subscriber code inline. A dedicated OS worker calls `nvtx_service_dispatch_subscribers`; callbacks execute outside the service lock. A full delivery queue drops that subscriber notification (not the persisted event) and increments `subscriber_dropped`. This is best-effort local notification, not durable delivery. Unsubscribe prevents future snapshots but does not cancel an already queued callback. The owner of a subscriber context must keep it alive until the dispatch worker is quiesced and all queued callbacks have completed. Shutdown orchestration must stop producers, drain event ingestion, dispatch or explicitly abandon pending notifications according to OS policy, then quiesce the subscriber worker before destroying the service.
 
 ## 7. Forwarding contract
 
