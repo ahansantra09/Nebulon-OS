@@ -8,7 +8,7 @@ NBM_TOOL="$ROOT/tools/nbm"
 KEYMGMT="$ROOT/crypto/key-management/build/bin/nebkey"
 DEVICE_PUBLIC_KEY="${DEVICE_PUBLIC_KEY:-}"
 IMAGE="${IMAGE:-$ROOT/vm/Nebulon.img}"
-NBT_FILE="${NBT_FILE:-$ROOT/boot/nbt/nebulon.nbt}"
+NBT_FILE="${NBT_FILE:-$ROOT/boot/nbt/files/nebulon.nbt}"
 SIGNING_KEY="${SIGNING_KEY:-$ROOT/crypto/key-management/security/nbm/keys/signing.priv.pem}"
 
 if [[ -z "$DEVICE_PUBLIC_KEY" || ! -s "$DEVICE_PUBLIC_KEY" ]]; then

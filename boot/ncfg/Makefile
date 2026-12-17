@@ -415,11 +415,12 @@ NCFG_KEY ?= $(KEYSEC_NCFG_DIR)/keys/signing.priv.pem
 # increments it in place on every failed boot, and that key's strings
 # live in the mutable region that ncfg-sign leaves CRC32-only.
 
-NCFG_INI  := $(BUILD_DIR)/boot.ini
-NCFG_FILE := $(BUILD_DIR)/boot.ncfg
+FILES_DIR := $(ROOT)/boot/ncfg/files
+NCFG_INI  := $(FILES_DIR)/boot.ini
+NCFG_FILE := $(FILES_DIR)/boot.ncfg
 
 $(NCFG_INI):
-	@mkdir -p $(BUILD_DIR)
+	@mkdir -p $(FILES_DIR)
 	printf '[Boot]\nfail = 0\nboot = normal\nspecial = \n' > $@
 
 $(NCFG_FILE): $(NCFG_INI) $(MKNCFG)
@@ -504,8 +505,7 @@ tools: $(UNIFIED_TOOL)
 	  rm -f "$(ROOT)/tools/mkncfg" "$(ROOT)/tools/ncfg-edit" "$(ROOT)/tools/ncfg-view" "$(ROOT)/tools/ncfg-sign" "$(ROOT)/tools/ncfg-verify"
 
 files: config
-	@set -eu; mkdir -p "$(ROOT)/boot/ncfg/files"; \
-	  tmp="$(ROOT)/boot/ncfg/files/.boot.ncfg.tmp.$$"; cp "$(NCFG_FILE)" "$tmp"; mv -f "$tmp" "$(ROOT)/boot/ncfg/files/boot.ncfg"
+	@test -s "$(NCFG_FILE)"
 artifacts: files
 
 INPUT ?=

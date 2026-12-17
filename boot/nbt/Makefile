@@ -395,7 +395,7 @@ clean:
 # ============================================================
 
 NBT_KEY ?= $(KEYSEC_NBT_DIR)/keys/signing.priv.pem
-NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
+NBT_FILE := $(ROOT)/boot/nbt/files/nebulon.nbt
 
 
 
@@ -463,10 +463,8 @@ tools: $(UNIFIED_TOOL)
 	  rm -f "$(ROOT)/tools/mknbt" "$(ROOT)/tools/nbt-sign" "$(ROOT)/tools/nbt-verify"
 
 FILES_DIR := $(ROOT)/boot/nbt/files
-NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
 files: all
-	@set -eu; mkdir -p "$(FILES_DIR)"; test -s "$(NBT_FILE)"; \
-	  tmp="$(FILES_DIR)/.nebulon.nbt.tmp.$$"; cp "$(NBT_FILE)" "$tmp"; mv -f "$tmp" "$(FILES_DIR)/nebulon.nbt"
+	@test -s "$(NBT_FILE)"
 artifacts: files
 
 INPUT ?=

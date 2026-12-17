@@ -296,11 +296,11 @@ KEYENC_NBM_OBJ := $(patsubst $(KEYENC_NBM_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/encr
 # NBM Module Sources
 # ============================================================
 
+FILES_DIR := $(ROOT)/boot/nbm/files
 NBM_MODULES := Nebulon_OS Recovery
 
 NBM_ELF := $(patsubst %,$(OBJ_DIR)/%.elf,$(NBM_MODULES))
-
-NBM_BIN := $(patsubst %,$(BIN_DIR)/%.nbm,$(NBM_MODULES))
+NBM_BIN := $(patsubst %,$(FILES_DIR)/%.nbm,$(NBM_MODULES))
 
 
 
@@ -526,7 +526,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(B
 	-DNBM_SECKEYDIR=\"$(KEYSEC_NBM_DIR)/keys\" \
 	-DNBM_ENCKEYDIR=\"$(KEYENC_NBM_DIR)/keys\" \
 	-DNBM_ELFPATH=\"$(OBJ_DIR)/Recovery.elf\" \
-	-DNBM_MODULEDIR=\"$(BIN_DIR)\" \
+	-DNBM_MODULEDIR=\"$(FILES_DIR)\" \
 	$< \
 	$(SIGN_OBJ) \
 	$(TOOL_COMMON_OBJ) \
@@ -551,21 +551,19 @@ test: dirs $(MKNBM) $(NBM_TOOL_BINS) files $(MASTER_TEST_BIN) $(KEYMGMT_BIN)
 # Build NBM files (Nebulon_OS, Recovery)
 # ============================================================
 
-FILES_DIR := $(ROOT)/boot/nbm/files
 artifacts: files
-	@set -eu; mkdir -p "$(FILES_DIR)"; \
-	  for f in $(NBM_BIN); do name=$(basename "$f"); tmp="$(FILES_DIR)/.$name.tmp.$$"; \
-	    cp "$f" "$tmp"; mv -f "$tmp" "$(FILES_DIR)/$name"; done
+	@mkdir -p "$(FILES_DIR)"
+
 
 # mknbm creates unsigned images. Sign each deployable NBM so the
 # Nebuloader's boot-time NEB_SIG_BLOCK verification can accept it.
 # nbm-sign replaces an existing signature block, so this is repeatable.
-$(OBJ_DIR)/uefi_wrap.o: $(ROOT)/boot/nbm/uefi_wrap.S
+$(OBJ_DIR)/uefi_wrap.o: $(FILES_DIR)/uefi_wrap.S
 	@mkdir -p $(dir $@)
 	gcc -ffreestanding -fno-stack-protector -nostdlib -mno-red-zone \
 		-c $< -o $@
 
-$(OBJ_DIR)/%.o: $(ROOT)/boot/nbm/%.c
+$(OBJ_DIR)/%.o: $(FILES_DIR)/%.c
 	@mkdir -p $(dir $@)
 	gcc $(NBM_MODULE_CFLAGS) -c $< -o $@
 
@@ -582,7 +580,7 @@ $(OBJ_DIR)/Nebulon_OS.elf: $(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_
 		$(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(BOOTSEC_LIB) $(CRYPTO_LIB) \
 		-o $@
 
-$(OBJ_DIR)/libc_shim.o: $(ROOT)/boot/nbm/libc_shim.c
+$(OBJ_DIR)/libc_shim.o: $(FILES_DIR)/libc_shim.c
 	@mkdir -p $(dir $@)
 	gcc -ffreestanding -fno-stack-protector -mno-red-zone -mno-sse -mno-mmx -c $< -o $@
 
@@ -598,7 +596,8 @@ $(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)
 		$(BOOTSEC_LIB) $(CRYPTO_LIB) \
 		-o $@
 
-$(BIN_DIR)/%.nbm: $(OBJ_DIR)/%.elf $(MKNBM)
+$(FILES_DIR)/%.nbm: $(OBJ_DIR)/%.elf $(MKNBM)
+	@mkdir -p $(FILES_DIR)
 	$(MKNBM) build $< $@
 
 
