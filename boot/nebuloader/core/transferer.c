@@ -46,11 +46,45 @@ static EFI_GUID gNebMemoryAttributeProtocolGuid = {
     { 0xa1, 0x92, 0xbf, 0x1d, 0x57, 0xd0, 0xb1, 0x89 }
 };
 
-static void neb_secure_zero(void *buffer, UINTN size)
+/* Older OVMF builds expose memory protection through CPU Arch rather than
+ * EFI_MEMORY_ATTRIBUTE_PROTOCOL. Keep the ABI layout of EFI_CPU_ARCH_PROTOCOL
+ * through its SetMemoryAttributes member. */
+typedef struct _NEB_EFI_CPU_ARCH_PROTOCOL NEB_EFI_CPU_ARCH_PROTOCOL;
+typedef EFI_STATUS (EFIAPI *NEB_CPU_SET_MEMORY_ATTRIBUTES)(
+    NEB_EFI_CPU_ARCH_PROTOCOL *, EFI_PHYSICAL_ADDRESS, UINT64, UINT64);
+
+struct _NEB_EFI_CPU_ARCH_PROTOCOL {
+    VOID *FlushDataCache;
+    VOID *EnableInterrupt;
+    VOID *DisableInterrupt;
+    VOID *GetInterruptState;
+    VOID *Init;
+    VOID *RegisterInterruptHandler;
+    VOID *GetTimerValue;
+    NEB_CPU_SET_MEMORY_ATTRIBUTES SetMemoryAttributes;
+    UINT32 NumberOfTimers;
+    UINT32 DmaBufferAlignment;
+};
+
+static EFI_GUID gNebCpuArchProtocolGuid = {
+    0x26baccb1, 0x6f42, 0x11d4,
+    { 0xbc, 0xe7, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 }
+};
+
+static EFI_STATUS neb_cpu_set_memory_attributes(
+    EFI_PHYSICAL_ADDRESS base, UINT64 length, UINT64 attributes)
 {
-    volatile uint8_t *p = (volatile uint8_t *)buffer;
-    while (size-- != 0)
-        *p++ = 0;
+    NEB_EFI_CPU_ARCH_PROTOCOL *cpu = NULL;
+    EFI_STATUS status = uefi_call_wrapper(
+        BS->LocateProtocol, 3,
+        &gNebCpuArchProtocolGuid, NULL, (VOID **)&cpu);
+    if (EFI_ERROR(status))
+        return status;
+    if (cpu == NULL || cpu->SetMemoryAttributes == NULL)
+        return EFI_UNSUPPORTED;
+    return uefi_call_wrapper(
+        cpu->SetMemoryAttributes, 4,
+        cpu, base, length, attributes);
 }
 
 static EFI_STATUS neb_mark_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages)
@@ -64,21 +98,22 @@ static EFI_STATUS neb_mark_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages
     status = uefi_call_wrapper(
         BS->LocateProtocol, 3,
         &gNebMemoryAttributeProtocolGuid, NULL, (VOID **)&protocol);
-    if (EFI_ERROR(status))
-        return status;
-    if (protocol == NULL ||
-        protocol->SetMemoryAttributes == NULL ||
-        protocol->ClearMemoryAttributes == NULL)
-        return EFI_UNSUPPORTED;
+    if (!EFI_ERROR(status) && protocol != NULL &&
+        protocol->SetMemoryAttributes != NULL &&
+        protocol->ClearMemoryAttributes != NULL) {
+        status = uefi_call_wrapper(
+            protocol->SetMemoryAttributes, 4,
+            protocol, base, length, NEB_MEMORY_XP);
+        if (EFI_ERROR(status))
+            return status;
+        return uefi_call_wrapper(
+            protocol->ClearMemoryAttributes, 4,
+            protocol, base, length, NEB_MEMORY_RO);
+    }
 
-    status = uefi_call_wrapper(
-        protocol->SetMemoryAttributes, 4,
-        protocol, base, length, NEB_MEMORY_XP);
-    if (EFI_ERROR(status))
-        return status;
-    return uefi_call_wrapper(
-        protocol->ClearMemoryAttributes, 4,
-        protocol, base, length, NEB_MEMORY_RO);
+    /* EfiLoaderData pages are writable by default. CPU Arch supplies the
+     * NX transition on firmware that does not publish Memory Attribute. */
+    return neb_cpu_set_memory_attributes(base, length, NEB_MEMORY_XP);
 }
 
 static EFI_STATUS neb_free_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages)
@@ -94,29 +129,39 @@ static EFI_STATUS neb_free_loader_staging(EFI_PHYSICAL_ADDRESS base, UINTN pages
     status = uefi_call_wrapper(
         BS->LocateProtocol, 3,
         &gNebMemoryAttributeProtocolGuid, NULL, (VOID **)&protocol);
-    if (EFI_ERROR(status) || protocol == NULL ||
-        protocol->SetMemoryAttributes == NULL ||
-        protocol->ClearMemoryAttributes == NULL)
-        return EFI_UNSUPPORTED;
+    if (!EFI_ERROR(status) && protocol != NULL &&
+        protocol->SetMemoryAttributes != NULL &&
+        protocol->ClearMemoryAttributes != NULL) {
+        /* Enforce NX before removing RO, then erase the complete allocation. */
+        status = uefi_call_wrapper(
+            protocol->SetMemoryAttributes, 4,
+            protocol, base, length, NEB_MEMORY_XP);
+        if (EFI_ERROR(status))
+            return status;
+        status = uefi_call_wrapper(
+            protocol->ClearMemoryAttributes, 4,
+            protocol, base, length, NEB_MEMORY_RO);
+        if (EFI_ERROR(status))
+            return status;
 
-    /* Enforce NX before removing RO, then erase the complete page allocation. */
-    status = uefi_call_wrapper(
-        protocol->SetMemoryAttributes, 4,
-        protocol, base, length, NEB_MEMORY_XP);
-    if (EFI_ERROR(status))
-        return status;
-    status = uefi_call_wrapper(
-        protocol->ClearMemoryAttributes, 4,
-        protocol, base, length, NEB_MEMORY_RO);
-    if (EFI_ERROR(status))
-        return status;
+        neb_secure_zero((void *)(UINTN)base, (UINTN)length);
+        status = uefi_call_wrapper(
+            protocol->ClearMemoryAttributes, 4,
+            protocol, base, length, NEB_MEMORY_XP | NEB_MEMORY_RO);
+        if (EFI_ERROR(status))
+            return status;
+    } else {
+        /* CPU Arch SetMemoryAttributes replaces the page attribute mask.
+         * Clear it after zeroing so freed pages return to the default state. */
+        status = neb_cpu_set_memory_attributes(base, length, NEB_MEMORY_XP);
+        if (EFI_ERROR(status))
+            return status;
+        neb_secure_zero((void *)(UINTN)base, (UINTN)length);
+        status = neb_cpu_set_memory_attributes(base, length, 0);
+        if (EFI_ERROR(status))
+            return status;
+    }
 
-    neb_secure_zero((void *)(UINTN)base, (UINTN)length);
-    status = uefi_call_wrapper(
-        protocol->ClearMemoryAttributes, 4,
-        protocol, base, length, NEB_MEMORY_XP | NEB_MEMORY_RO);
-    if (EFI_ERROR(status))
-        return status;
     return uefi_call_wrapper(BS->FreePages, 2, base, pages);
 }
 
