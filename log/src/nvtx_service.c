@@ -909,7 +909,9 @@ enum nvtx_service_status nvtx_service_query_ex(
          filter->minimum_level > 5 || filter->maximum_level > 5 ||
          (filter->minimum_level && filter->maximum_level &&
           filter->minimum_level > filter->maximum_level) ||
-         (filter->required_keywords & filter->excluded_keywords) != 0)))
+         (filter->required_keywords & filter->excluded_keywords) != 0 ||
+         filter->use_process_id > 1 || filter->use_error_code > 1 ||
+         filter->use_cpu_id > 1)))
         return NVTX_SERVICE_INVALID;
     *out_count = 0;
     if (!authorized(s, principal, NVTX_ACTION_READ, channel_name)) {
