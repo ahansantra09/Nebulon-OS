@@ -1,6 +1,6 @@
 # NVTX Event Service — Runtime and Policy Specification
 
-Version: 2.5
+Version: 2.6
 Status: Implementation contract for the C17 service layer
 
 ## 1. Purpose and format boundary
@@ -30,7 +30,7 @@ Provider GUIDs in the current built-in catalog are Nebulon-assigned identifiers.
 
 ## Persistent provider and event catalog
 
-The service also supports an optional durable provider/event catalog snapshot through `catalog_load` and `catalog_save`. The versioned catalog contains only pointer-free provider and event metadata; runtime rate-window counters are reset on recovery. The backend must authenticate/validate loads and atomically persist saves before returning success. Catalog callbacks execute under the service lock and must not re-enter the service. Configure both callbacks together; `require_durable_catalog=1` makes their presence mandatory. If no durable catalog is configured, the kernel must re-register signed provider and event manifests on every service start. Channel logger handles are deliberately runtime-only: channels must still be attached to the newly opened authenticated NVTX loggers during boot.
+The service also supports an optional durable provider/event catalog snapshot through `catalog_load` and `catalog_save`. The versioned catalog contains only pointer-free provider and event metadata; runtime rate-window counters are reset on recovery. The backend must authenticate/validate loads and atomically persist saves before returning success. Catalog callbacks execute under the service lock and must not re-enter the service. Configure both callbacks together; `require_durable_catalog=1` makes their presence mandatory. If no durable catalog is configured, the kernel must re-register signed provider and event manifests on every service start. Channel logger handles are deliberately runtime-only. Channel names, archive destinations, retention limits, severity masks and policy flags are included in catalog snapshot version 2 and restored as pending policies; the OS attaches each policy to its newly opened authenticated NVTX logger by registering that channel during boot. Channel policy changes are saved transactionally before the update API reports success. If persistence fails, the in-memory policy change is rolled back.
 
 ## 3. Channels
 
@@ -38,7 +38,7 @@ A channel owns a caller-opened NVTX logger and optional archive policy. The serv
 
 The `Boot` channel is synchronous-durability by default. The `Security` channel is automatically marked audit, protected and synchronous-durability, cannot be disabled through the service, and cannot be cleared through the service. Other channels may opt into synchronous durability with `NVTX_CHANNEL_SYNC_ALL`. Clearing any other channel requires an archive destination. The service temporarily freezes new submissions to that channel, drains all previously accepted queue items, then archives the previous authenticated log before opening a fresh one; the service never clears by truncating the active history. A concurrent clear or channel-policy update returns `NVTX_SERVICE_BUSY` while this boundary is in progress. Other channel policy is selected by the channel configuration. Channels must use authenticated NVTX v5 loggers; registration fails closed for an unauthenticated logger. The `NVTX_CHANNEL_ENABLED` flag is honored exactly at registration; a channel without it starts disabled. The built-in `Security` channel is always enabled, audit and protected.
 
-The service supports authorized runtime updates to channel severity masks, archive path, retention limits and policy flags. Protected/audit invariants cannot be weakened through the update API. The service does not own or persist channel configuration. Nebulon's NCONFIG/NCFG layer must persist and restore channel settings before service startup. Channel configuration, including archive destination and retention count, must be validated before registration.
+The service supports authorized runtime updates to channel severity masks, archive path, retention limits and policy flags. Protected/audit invariants cannot be weakened through the update API. When a durable catalog backend is configured, channel policy is persisted with the provider/event catalog. The OS still owns logger creation and channel-to-logger attachment. Without a durable catalog backend, the OS must persist and restore channel settings through NCONFIG/NCFG before service startup. Channel configuration, including archive destination and retention count, must be validated before registration.
 
 ## 4. Authorization and synchronization
 
