@@ -719,6 +719,8 @@ NbmLoadModule(
 
         if (encrypted_size < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
             encrypted_size > UINT32_MAX) {
+            DBG_PUTS("[NBLD] NBM inner NBEN size invalid\\n");
+            DBG_PHEX64((uint64_t)encrypted_size);
             memset(master_key, 0, sizeof(master_key));
             memset(master_salt, 0, sizeof(master_salt));
             memset(nbkm, 0, sizeof(nbkm));
@@ -727,19 +729,33 @@ NbmLoadModule(
         }
 
         ench = (const NEB_ENC_BOOT_HEADER *)encrypted_data;
-        if (neb_enc_boot_validate_header(ench, (uint32_t)encrypted_size) != NEB_ENC_OK ||
-            ench->file_type != NEB_ENC_FILE_NBM ||
-            ench->flags != 0x0001U ||
-            ench->reserved != 0 ||
-            memcmp(ench->key_id, nbkm + 10, 8) != 0) {
-            memset(master_key, 0, sizeof(master_key));
-            memset(master_salt, 0, sizeof(master_salt));
-            memset(nbkm, 0, sizeof(nbkm));
-            FreePool(ImageBuffer);
-            return EFI_SECURITY_VIOLATION;
+        {
+            int header_status = neb_enc_boot_validate_header(ench, (uint32_t)encrypted_size);
+            DBG_PUTS("[NBLD] NBM inner NBEN header fields: validation/type/flags/reserved ");
+            DBG_PHEX64((uint64_t)(uint32_t)header_status);
+            DBG_PHEX64((uint64_t)ench->file_type);
+            DBG_PHEX64((uint64_t)ench->flags);
+            DBG_PHEX64((uint64_t)ench->reserved);
+            DBG_PUTS("\\n");
+            if (header_status != NEB_ENC_OK ||
+                ench->file_type != NEB_ENC_FILE_NBM ||
+                ench->flags != 0x0001U ||
+                ench->reserved != 0 ||
+                memcmp(ench->key_id, nbkm + 10, 8) != 0) {
+                DBG_PUTS("[NBLD] NBM inner NBEN header rejected\\n");
+                DBG_PUTS("[NBLD] NBM inner NBEN key ID match: ");
+                DBG_PHEX64((uint64_t)(memcmp(ench->key_id, nbkm + 10, 8) == 0));
+                DBG_PUTS("\\n");
+                memset(master_key, 0, sizeof(master_key));
+                memset(master_salt, 0, sizeof(master_salt));
+                memset(nbkm, 0, sizeof(nbkm));
+                FreePool(ImageBuffer);
+                return EFI_SECURITY_VIOLATION;
+            }
         }
         for (i = 0; i < sizeof(ench->reserved2); ++i) {
             if (ench->reserved2[i] != 0) {
+                DBG_PUTS("[NBLD] NBM inner NBEN reserved bytes nonzero\\n");
                 memset(master_key, 0, sizeof(master_key));
                 memset(master_salt, 0, sizeof(master_salt));
                 memset(nbkm, 0, sizeof(nbkm));
@@ -749,7 +765,11 @@ NbmLoadModule(
         }
 
         plain_size = ench->plaintext_size;
+        DBG_PUTS("[NBLD] NBM inner NBEN plaintext size ");
+        DBG_PHEX64((uint64_t)plain_size);
+        DBG_PUTS("\\n");
         if (plain_size == 0 || plain_size > NBM_MAX_FILE_SIZE) {
+            DBG_PUTS("[NBLD] NBM plaintext size rejected\\n");
             memset(master_key, 0, sizeof(master_key));
             memset(master_salt, 0, sizeof(master_salt));
             memset(nbkm, 0, sizeof(nbkm));
@@ -790,6 +810,10 @@ NbmLoadModule(
             (uint8_t *)plain_buf, plain_size,
             &bytes_written
         );
+        DBG_PUTS("[NBLD] NBM NBEN decrypt result/bytes ");
+        DBG_PHEX64((uint64_t)(uint32_t)drc);
+        DBG_PHEX64((uint64_t)bytes_written);
+        DBG_PUTS("\\n");
         for (i = 0; i < sizeof(master_key); ++i) {
             ((volatile uint8_t *)master_key)[i] = 0;
             ((volatile uint8_t *)master_salt)[i] = 0;
