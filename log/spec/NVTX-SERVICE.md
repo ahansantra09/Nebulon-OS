@@ -1,6 +1,6 @@
 # NVTX Event Service — Runtime and Policy Specification
 
-Version: 1.2
+Version: 1.3
 Status: Implementation contract for the C17 service layer
 
 ## 1. Purpose and format boundary
@@ -30,7 +30,7 @@ A channel owns a caller-opened NVTX logger and optional archive policy. The serv
 
 The `Security` channel is automatically marked audit and protected, cannot be disabled through the service, and cannot be cleared through the service. Clearing any other channel requires an archive destination and archives the previous authenticated log before opening a fresh one; the service never clears by truncating the active history. Other channel policy is selected by the channel configuration. Channels must use authenticated NVTX v5 loggers; registration fails closed for an unauthenticated logger.
 
-The service does not own or persist channel configuration. Nebulon's NCONFIG/NCFG layer must persist and restore channel settings before service startup. Channel configuration, including archive destination and retention count, must be validated before registration.
+The service supports authorized runtime updates to channel severity masks, archive path, retention limits and policy flags. Protected/audit invariants cannot be weakened through the update API. The service does not own or persist channel configuration. Nebulon's NCONFIG/NCFG layer must persist and restore channel settings before service startup. Channel configuration, including archive destination and retention count, must be validated before registration.
 
 ## 4. Authorization and synchronization
 
