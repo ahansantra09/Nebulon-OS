@@ -24,7 +24,7 @@ MK_SRC := $(wildcard $(ROOT)/vm/tools/mkvmimg/src/*.c)
 MK_OBJ := $(patsubst $(ROOT)/vm/tools/mkvmimg/src/%.c,$(OBJ)/mk-%.o,$(MK_SRC))
 FS_SRC := $(wildcard $(ROOT)/vm/tools/vmfs/src/*.c)
 FS_OBJ := $(patsubst $(ROOT)/vm/tools/vmfs/src/%.c,$(OBJ)/fs-%.o,$(FS_SRC))
-.PHONY: all tools nxfs-tool image format-system deploy verify prepare tpm-start tpm-stop start stop status reset-tpm clean list test
+.PHONY: all tools nxfs-tool image format-system deploy-efi-bootstrap deploy verify prepare tpm-start tpm-stop start stop status reset-tpm clean list test
 all: tools
 tools: $(MKVMIMG) $(VMFS) nxfs-tool
 $(OBJ)/%.o: $(ROOT)/vm/src/%.c
@@ -70,6 +70,18 @@ format-system: tools
 # Deploy EFI with mtools directly to the FAT32 partition. This avoids
 # FUSE mount lifecycle/metadata behavior in unattended GitHub runners.
 # SYSTEM is staged separately and written only within its GPT partition.
+# Bootstrap only the removable-media fallback loader before the first
+# OVMF pass. This creates the firmware's disk boot entry without staging
+# device-bound Stage-2 material before the vTPM identity exists.
+deploy-efi-bootstrap: tools
+	@test -f "$(IMAGE)" || { echo "Run make -C vm image first"; exit 1; }
+	@"$(VMCTL)" require-stopped
+	@test -f "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" || { echo "Missing BOOTX64.EFI"; exit 1; }
+	@command -v mcopy >/dev/null || { echo "mtools (mcopy) is required"; exit 1; }
+	@command -v mdir >/dev/null || { echo "mtools (mdir) is required"; exit 1; }
+	@command -v mmd >/dev/null || { echo "mtools (mmd) is required"; exit 1; }
+	@set -e; echo "Installing Stage-1 EFI fallback loader"; dd if="$(IMAGE)" of="$(BUILD)/efi-bootstrap.fat32" bs=512 skip=$(EFI_LBA) count=2097152 conv=sparse status=none; mmd -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI 2>/dev/null || true; mmd -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT 2>/dev/null || true; mcopy -o -i "$(BUILD)/efi-bootstrap.fat32" "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/; mdir -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT; mcopy -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT/BOOTX64.EFI "$(BUILD)/bootx64-bootstrap.readback"; cmp "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" "$(BUILD)/bootx64-bootstrap.readback"; rm -f "$(BUILD)/bootx64-bootstrap.readback"; dd if="$(BUILD)/efi-bootstrap.fat32" of="$(IMAGE)" bs=512 seek=$(EFI_LBA) conv=notrunc,sparse status=none; sync; rm -f "$(BUILD)/efi-bootstrap.fat32"
+
 deploy: tools
 	@test -f "$(IMAGE)" || { echo "Run make -C vm image first"; exit 1; }
 	@"$(VMCTL)" require-stopped
