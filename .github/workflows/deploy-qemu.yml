@@ -226,6 +226,44 @@ jobs:
 
           # Give OVMF and the boot chain time to execute before stopping QEMU.
           sleep 30
+          # Capture the firmware/boot screen for diagnosis. This is not a
+          # kernel-entry pass/fail condition.
+          python3 - <<'PY'
+          import os, socket, time
+          sock_path = os.path.join(os.environ["GITHUB_WORKSPACE"], "vm/runtime/qemu-monitor.sock")
+          output = os.path.join(os.environ["GITHUB_WORKSPACE"], "qemu-screen.ppm")
+          deadline = time.time() + 10
+          s = None
+          while time.time() < deadline:
+              try:
+                  s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                  s.connect(sock_path)
+                  break
+              except OSError:
+                  if s is not None:
+                      s.close()
+                  s = None
+                  time.sleep(0.2)
+          if s is None:
+              raise SystemExit("QEMU monitor socket did not become available")
+          s.settimeout(2)
+          try:
+              try:
+                  s.recv(4096)
+              except socket.timeout:
+                  pass
+              s.sendall(("screendump " + output + "\\n").encode())
+              time.sleep(1)
+              try:
+                  s.recv(4096)
+              except socket.timeout:
+                  pass
+          finally:
+              s.close()
+          if not os.path.isfile(output) or os.path.getsize(output) == 0:
+              raise SystemExit("QEMU screen capture was not created")
+          print("Captured QEMU firmware/boot screen:", output)
+          PY
           if ! kill -0 "$QEMU_PID" 2>/dev/null; then
             cat qemu.log
             cat "$NEB_SERIAL_FILE" 2>/dev/null || true
@@ -273,6 +311,8 @@ jobs:
             qemu-provision.log
             qemu.log
             qemu-serial.log
+            qemu-screen.ppm
+            vm/firmware/OVMF_VARS.fd
             ${{ runner.temp }}/device-pcr7.policy
             ${{ runner.temp }}/device-public.pem
           if-no-files-found: warn
