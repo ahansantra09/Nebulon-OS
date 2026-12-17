@@ -1094,6 +1094,95 @@ enum nvtx_service_status nvtx_service_forward_pending(
     return callback_failed ? NVTX_SERVICE_FORWARD_ERROR : NVTX_SERVICE_SUCCESS;
 }
 
+enum nvtx_service_status nvtx_service_export_records(
+    NVTX_SERVICE *s, uint64_t principal, const char *channel_name,
+    uint32_t after_sequence, uint32_t max_records,
+    nvtx_service_forward_fn callback, void *context,
+    uint32_t *out_last_sequence, uint32_t *out_exported)
+{
+    struct service_channel channel;
+    struct nvtx_record_resolved *records;
+    uint32_t count = 0, exported = 0, last = after_sequence;
+    int callback_failed = 0;
+    if (!s || !channel_name || !callback || !out_last_sequence ||
+        !out_exported || max_records == 0 || max_records > 4096)
+        return NVTX_SERVICE_INVALID;
+    *out_last_sequence = after_sequence;
+    *out_exported = 0;
+    if (!authorized(s, principal, NVTX_ACTION_EXPORT, channel_name)) {
+        service_lock(s);
+        ++s->stats.denied;
+        service_unlock(s);
+        service_audit(s, "EVLG0001", "Event channel export denied by access policy", 0);
+        return NVTX_SERVICE_DENIED;
+    }
+    service_lock(s);
+    struct service_channel *ch = find_channel(s, channel_name);
+    if (!ch) {
+        service_unlock(s);
+        return NVTX_SERVICE_NOT_FOUND;
+    }
+    channel = *ch;
+    service_unlock(s);
+
+    records = (struct nvtx_record_resolved *)calloc(
+        max_records, sizeof(*records));
+    if (!records)
+        return NVTX_SERVICE_FULL;
+    nvtx_query_filter_t filter;
+    memset(&filter, 0, sizeof(filter));
+    filter.after_sequence = after_sequence;
+    filter.max_results = max_records;
+    service_lock(s);
+    enum nvtx_status st = nvtx_query_events(channel.logger, &filter,
+        records, max_records, &count);
+    service_unlock(s);
+    if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND) {
+        free(records);
+        return NVTX_SERVICE_STORAGE_ERROR;
+    }
+
+    for (uint32_t i = 0; i < count; ++i) {
+        struct service_event_definition definition;
+        int have_definition = 0;
+        service_lock(s);
+        struct service_event_definition *e =
+            find_event(s, records[i].base.event_code);
+        if (e) {
+            definition = *e;
+            have_definition = 1;
+        }
+        service_unlock(s);
+        if (!have_definition ||
+            (definition.flags & NVTX_EVENT_SENSITIVE)) {
+            last = records[i].base.sequence;
+            continue;
+        }
+        if (callback(context, channel_name, definition.provider_guid,
+                     definition.event_id, definition.level,
+                     definition.keywords, &records[i]) != 0) {
+            callback_failed = 1;
+            break;
+        }
+        last = records[i].base.sequence;
+        ++exported;
+    }
+    free(records);
+    *out_last_sequence = last;
+    *out_exported = exported;
+    service_lock(s);
+    s->stats.exported += exported;
+    if (callback_failed)
+        ++s->stats.export_failures;
+    service_unlock(s);
+    if (callback_failed) {
+        service_audit(s, "EVLG0004",
+            "Event export sink failed; resume from last acknowledged sequence", 0);
+        return NVTX_SERVICE_EXPORT_ERROR;
+    }
+    return NVTX_SERVICE_SUCCESS;
+}
+
 enum nvtx_service_status nvtx_service_get_stats(
     NVTX_SERVICE *s, nvtx_service_stats *out_stats)
 {
