@@ -803,10 +803,18 @@ enum nvtx_service_status nvtx_service_drain(
         struct service_event_definition *e = find_event(s, item.event_code);
         struct service_channel *ch = find_channel(s, item.channel_name);
         if (!e || !ch) {
-            queue_remove_front(s);
+            /* Never discard an accepted queue item because its catalog or
+             * channel binding disappeared. Keep the head for explicit repair. */
             ++s->stats.storage_failures;
+            s->draining = 0;
+            refresh_stats_locked(s);
             service_unlock(s);
-            continue;
+            service_audit(s, "EVLG0007",
+                "Queued event lost its provider or channel binding; retained for recovery",
+                item.pid);
+            if (out_persisted)
+                *out_persisted = persisted;
+            return NVTX_SERVICE_POLICY_ERROR;
         }
         definition = *e;
         channel = *ch;
