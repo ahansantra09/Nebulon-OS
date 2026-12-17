@@ -22,6 +22,9 @@
 
 static int valid_event_code(const char *code);
 static int valid_guid(const char *guid);
+static int valid_component(const char *component);
+static int guid_equal(const char *a, const char *b);
+static struct service_provider *find_provider(NVTX_SERVICE *s, const char *guid);
 
 
 struct service_provider {
