@@ -285,7 +285,7 @@ enum nvtx_service_status nvtx_service_register_provider(
     if (!s || !m || !valid_guid(m->guid) || !m->name ||
         strlen(m->name) == 0 || strlen(m->name) > NVTX_SERVICE_NAME_MAX)
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, 0, NVTX_ACTION_CONFIGURE, NULL))
+    if (!authorized(s, s->config.configuration_principal, NVTX_ACTION_CONFIGURE, NULL))
         return NVTX_SERVICE_DENIED;
     service_lock(s);
     if (find_provider(s, m->guid)) {
@@ -320,7 +320,7 @@ enum nvtx_service_status nvtx_service_register_channel(
          strlen(c->archive_directory) >= SERVICE_PATH_BYTES) ||
         (c->severity_mask & ~0x7u) != 0)
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, 0, NVTX_ACTION_CONFIGURE, c->name))
+    if (!authorized(s, s->config.configuration_principal, NVTX_ACTION_CONFIGURE, c->name))
         return NVTX_SERVICE_DENIED;
     service_lock(s);
     if (find_channel(s, c->name)) {
@@ -369,13 +369,21 @@ enum nvtx_service_status nvtx_service_register_event(
         m->level > 5 || m->reserved != 0 ||
         (m->rate_per_minute != 0 && !s->config.now_seconds))
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, 0, NVTX_ACTION_CONFIGURE, m->channel_name))
+    if (!authorized(s, s->config.configuration_principal, NVTX_ACTION_CONFIGURE, m->channel_name))
         return NVTX_SERVICE_DENIED;
     service_lock(s);
     if (!find_provider(s, m->provider_guid) ||
         !find_channel(s, m->channel_name) || find_event(s, m->event_code)) {
         service_unlock(s);
         return NVTX_SERVICE_NOT_FOUND;
+    }
+    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i) {
+        if (s->events[i].used &&
+            strcmp(s->events[i].provider_guid, m->provider_guid) == 0 &&
+            s->events[i].event_id == m->event_id) {
+            service_unlock(s);
+            return NVTX_SERVICE_INVALID;
+        }
     }
     for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i) {
         if (!s->events[i].used) {
@@ -421,6 +429,8 @@ enum nvtx_service_status nvtx_service_emit(
     struct service_channel channel;
     struct service_queue_item item;
     uint64_t now = 0;
+    uint32_t trusted_pid = 0;
+    uint16_t trusted_cpu = 0;
     int redact = 0;
     int queue_evicted = 0;
 
@@ -428,6 +438,11 @@ enum nvtx_service_status nvtx_service_emit(
         event->failure > 1 || event->reserved != 0 || !event->message ||
         strlen(event->message) > NVTX_MAX_MESSAGE_LENGTH)
         return NVTX_SERVICE_INVALID;
+
+    if (!s->config.resolve_identity ||
+        s->config.resolve_identity(s->config.context, event->principal,
+                                   &trusted_pid, &trusted_cpu) != 1)
+        return NVTX_SERVICE_DENIED;
 
     service_lock(s);
     struct service_event_definition *e = find_event(s, event->event_code);
@@ -449,7 +464,7 @@ enum nvtx_service_status nvtx_service_emit(
         service_lock(s);
         ++s->stats.denied;
         service_unlock(s);
-        service_audit(s, "EVLG0001", "Event write denied by channel access policy", event->pid);
+        service_audit(s, "EVLG0001", "Event write denied by channel access policy", trusted_pid);
         return NVTX_SERVICE_DENIED;
     }
 
@@ -485,7 +500,7 @@ enum nvtx_service_status nvtx_service_emit(
             if (e->rate_count >= limit) {
                 ++s->stats.rate_limited;
                 service_unlock(s);
-                service_audit(s, "EVLG0006", "Event producer exceeded its rate limit", event->pid);
+                service_audit(s, "EVLG0006", "Event producer exceeded its rate limit", trusted_pid);
                 return NVTX_SERVICE_RATE_LIMITED;
             }
             ++e->rate_count;
@@ -516,8 +531,8 @@ enum nvtx_service_status nvtx_service_emit(
     (void)copy_string(item.component, sizeof(item.component), definition.component);
     (void)copy_string(item.source, sizeof(item.source), definition.source);
     (void)copy_string(item.task, sizeof(item.task), definition.task_name);
-    item.pid = event->pid;
-    item.cpu_id = event->cpu_id;
+    item.pid = trusted_pid;
+    item.cpu_id = trusted_cpu;
     item.failure = event->failure;
     item.level = definition.level;
     if (redact) {
