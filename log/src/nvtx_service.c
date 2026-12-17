@@ -553,7 +553,7 @@ enum nvtx_service_status nvtx_service_emit(
         (definition.flags & NVTX_EVENT_AUDIT)) ? 1u : 0u);
     if (redact) {
         (void)copy_string(item.message, sizeof(item.message), "[REDACTED]");
-        service_audit(s, "EVLG0008", "Sensitive event message redacted by privacy policy", event->pid);
+        service_audit(s, "EVLG0008", "Sensitive event message redacted by privacy policy", trusted_pid);
     } else {
         (void)copy_string(item.message, sizeof(item.message), event->message);
     }
@@ -569,7 +569,7 @@ enum nvtx_service_status nvtx_service_emit(
     if (!item.priority && s->queue_count >= ordinary_limit) {
         ++s->stats.queue_dropped;
         service_unlock(s);
-        service_audit(s, "EVLG0002", "Ordinary event rejected to preserve reserved critical queue capacity", event->pid);
+        service_audit(s, "EVLG0002", "Ordinary event rejected to preserve reserved critical queue capacity", trusted_pid);
         return NVTX_SERVICE_FULL;
     }
     if (s->queue_count >= s->queue_capacity) {
@@ -585,7 +585,7 @@ enum nvtx_service_status nvtx_service_emit(
         if (victim == s->queue_count) {
             ++s->stats.queue_dropped;
             service_unlock(s);
-            service_audit(s, "EVLG0002", "Bounded event queue is full; event rejected", event->pid);
+            service_audit(s, "EVLG0002", "Bounded event queue is full; event rejected", trusted_pid);
             return NVTX_SERVICE_FULL;
         }
         if (victim + 1u < s->queue_count)
@@ -600,8 +600,13 @@ enum nvtx_service_status nvtx_service_emit(
     refresh_stats_locked(s);
     service_unlock(s);
     if (queue_evicted)
-        service_audit(s, "EVLG0002", "Low-priority event evicted to preserve a critical event", event->pid);
+        service_audit(s, "EVLG0002", "Low-priority event evicted to preserve a critical event", trusted_pid);
     (void)channel;
+    if (item.priority) {
+        enum nvtx_service_status durable = nvtx_service_drain(s, 1, NULL);
+        if (durable != NVTX_SERVICE_SUCCESS)
+            return durable;
+    }
     return NVTX_SERVICE_SUCCESS;
 }
 
@@ -762,7 +767,7 @@ enum nvtx_service_status nvtx_service_query_ex(
         service_lock(s);
         ++s->stats.denied;
         service_unlock(s);
-        service_audit(s, "EVLG0001", "Channel clear denied by access policy", 0);
+        service_audit(s, "EVLG0001", "Event channel read denied by access policy", 0);
         return NVTX_SERVICE_DENIED;
     }
     service_lock(s);
@@ -1044,10 +1049,8 @@ enum nvtx_service_status nvtx_service_forward_pending(
     filter.after_sequence = after_sequence;
     filter.max_results = max_records;
     service_lock(s);
-    service_lock(s);
     enum nvtx_status st = nvtx_query_events(channel.logger, &filter, records,
                                              max_records, &count);
-    service_unlock(s);
     service_unlock(s);
     if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND) {
         free(records);
