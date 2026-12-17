@@ -46,6 +46,7 @@ struct service_event_definition {
     uint8_t level;
     uint16_t task;
     uint8_t opcode;
+    uint8_t version;
     uint64_t keywords;
     uint32_t error_code;
     uint32_t flags;
@@ -481,6 +482,7 @@ enum nvtx_service_status nvtx_service_register_event(
             e->level = (m->flags & NVTX_EVENT_CRITICAL) ? 1u : m->level;
             e->task = m->task;
             e->opcode = m->opcode;
+            e->version = m->version;
             e->keywords = m->keywords;
             e->error_code = m->error_code;
             e->flags = m->flags;
