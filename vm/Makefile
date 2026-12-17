@@ -9,6 +9,7 @@ MKVMIMG := $(BIN)/mkvmimg
 VMFS := $(BIN)/vmfs
 VMCTL := $(ROOT)/vm/tools/vmctl/vmctl.sh
 EFI_LBA := 2048
+EFI_OFFSET := $(shell expr $(EFI_LBA) \* 512)
 SYS_LBA := 2099200
 SYS_SECTORS := 18874368
 SYS_BYTES := 9663676416
@@ -75,8 +76,8 @@ deploy: tools
 	@test -d "$(ROOT)/boot/build/mnt_efi/EFI" || { echo "Missing boot/build/mnt_efi/EFI"; exit 1; }
 	@command -v mcopy >/dev/null || { echo "mtools (mcopy) is required"; exit 1; }
 	@command -v mdir >/dev/null || { echo "mtools (mdir) is required"; exit 1; }
-	@set -e; img="$(IMAGE)@@$(($(EFI_LBA) * 512))"; src="$(ROOT)/boot/build/mnt_efi/EFI"; \
-	  echo "Copying EFI staging tree into FAT32 partition at byte offset $(( $(EFI_LBA) * 512 ))"; \
+	@set -e; img="$(IMAGE)@@$(EFI_OFFSET)"; src="$(ROOT)/boot/build/mnt_efi/EFI"; \
+	  echo "Copying EFI staging tree into FAT32 partition at byte offset $(EFI_OFFSET)"; \
 	  mcopy -s -o -i "$img" "$src" ::/; \
 	  echo "EFI partition after copy:"; mdir -i "$img" ::/; \
 	  mdir -i "$img" ::/EFI/NEBULON/manifest; \
