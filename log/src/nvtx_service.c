@@ -965,6 +965,15 @@ enum nvtx_service_status nvtx_service_query_ex(
                 filter->minimum_level || filter->maximum_level ||
                 filter->required_keywords || filter->excluded_keywords))
                 continue;
+            if (filter && filter->use_process_id &&
+                raw[i].base.pid != filter->process_id)
+                continue;
+            if (filter && filter->use_error_code &&
+                raw[i].base.error_code != filter->error_code)
+                continue;
+            if (filter && filter->use_cpu_id &&
+                raw[i].base.cpu_id != filter->cpu_id)
+                continue;
             if (kept != i)
                 results[kept] = results[i];
             static const char unclassified[] = "[UNCLASSIFIED/REDACTED]";
