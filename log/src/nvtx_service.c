@@ -258,7 +258,8 @@ enum nvtx_service_status nvtx_service_create(
     NVTX_SERVICE **out_service, const nvtx_service_config *config)
 {
     NVTX_SERVICE *s;
-    if (!out_service || !config || !config->lock || !config->unlock ||
+    if (!out_service || !config || !config->authorize ||
+        !config->resolve_identity || !config->lock || !config->unlock ||
         (config->default_rate_per_minute && !config->now_seconds))
         return NVTX_SERVICE_INVALID;
     *out_service = NULL;
@@ -392,14 +393,6 @@ enum nvtx_service_status nvtx_service_register_event(
         find_provider_event_id(s, m->provider_guid, m->event_id)) {
         service_unlock(s);
         return NVTX_SERVICE_INVALID;
-    }
-    for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i) {
-        if (s->events[i].used &&
-            strcmp(s->events[i].provider_guid, m->provider_guid) == 0 &&
-            s->events[i].event_id == m->event_id) {
-            service_unlock(s);
-            return NVTX_SERVICE_INVALID;
-        }
     }
     for (uint32_t i = 0; i < NVTX_SERVICE_MAX_EVENTS; ++i) {
         if (!s->events[i].used) {
@@ -874,6 +867,7 @@ enum nvtx_service_status nvtx_service_clear(
         service_lock(s);
         ++s->stats.denied;
         service_unlock(s);
+        service_audit(s, "EVLG0001", "Channel clear denied by access policy", 0);
         return NVTX_SERVICE_DENIED;
     }
     service_lock(s);
