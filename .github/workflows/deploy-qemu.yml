@@ -302,7 +302,7 @@ jobs:
                       return message
                   qmp_lines.append(json.dumps({"event": message}))
           try:
-              q.connect(os.path.join(root, "vm/runtime/qemu-qmp.sock"))
+              q.connect(("127.0.0.1", 4445))
               greeting = receive_qmp()
               qmp_lines.append(json.dumps({"greeting": greeting}))
               def qmp_command(command, arguments=None):
