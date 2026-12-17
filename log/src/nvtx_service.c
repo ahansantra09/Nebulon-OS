@@ -869,9 +869,15 @@ enum nvtx_service_status nvtx_service_query_ex(
             continue;
         int redact_message = (definition.flags & NVTX_EVENT_SENSITIVE) != 0;
         if (s->config.redact) {
+            char message[NVTX_MAX_MESSAGE_LENGTH + 1u];
+            size_t message_length = results[i].base.message_length;
+            if (message_length > NVTX_MAX_MESSAGE_LENGTH)
+                message_length = NVTX_MAX_MESSAGE_LENGTH;
+            memcpy(message, results[i].base.message, message_length);
+            message[message_length] = '\0';
             int policy = s->config.redact(s->config.context, principal,
-                definition.provider_guid, definition.event_code,
-                results[i].base.message);
+                definition.provider_guid, definition.event_code, message);
+            memset(message, 0, sizeof(message));
             if (policy < 0)
                 return NVTX_SERVICE_POLICY_ERROR;
             if (policy > 0)
