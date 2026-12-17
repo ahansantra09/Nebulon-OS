@@ -65,6 +65,8 @@ typedef int (*nvtx_service_authorize_fn)(
     const char *channel_name);
 typedef void (*nvtx_service_lock_fn)(void *context);
 typedef uint64_t (*nvtx_service_clock_fn)(void *context);
+typedef int (*nvtx_service_identity_fn)(void *context, uint64_t principal,
+                                       uint32_t *out_pid, uint16_t *out_cpu);
 typedef int (*nvtx_service_redact_fn)(
     void *context, uint64_t principal, const char *provider_guid,
     const char *event_code, const char *message);
@@ -84,6 +86,8 @@ typedef struct nvtx_service_config {
     nvtx_service_lock_fn lock;
     nvtx_service_lock_fn unlock;
     nvtx_service_clock_fn now_seconds;
+    nvtx_service_identity_fn resolve_identity;
+    uint64_t configuration_principal;
     uint32_t queue_capacity;       /* 1..NVTX_SERVICE_MAX_QUEUE */
     uint32_t default_rate_per_minute;
 } nvtx_service_config;
