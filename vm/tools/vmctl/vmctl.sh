@@ -5,6 +5,7 @@ DISK="$ROOT/vm/Nebulon.img"; RUN="$ROOT/vm/runtime"
 STATE="$ROOT/vm/tpm/state"; FW="$ROOT/vm/firmware"
 VARS="$FW/OVMF_VARS.fd"; QPID="$RUN/qemu.pid"; TPID="$RUN/swtpm.pid"
 SOCK="$RUN/swtpm.sock"
+MONITOR="$RUN/qemu-monitor.sock"
 TPM_OWNED_BY_VM=0
 TPM_PID_LOCAL=""
 mkdir -p "$RUN" "$STATE" "$FW"
@@ -76,10 +77,11 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
   -drive "if=pflash,unit=0,format=raw,readonly=on,file=$(code)" -drive "if=pflash,unit=1,format=raw,file=$VARS" \
   -drive "if=none,id=nebdisk,format=raw,file=$DISK" -device ide-hd,drive=nebdisk,bus=ide.0,bootindex=1 \
   -chardev "socket,id=chrtpm,path=$SOCK" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-crb,tpmdev=tpm0 \
-  -serial "$serial_arg" -display "${NEB_QEMU_DISPLAY:-gtk}" -no-reboot &
+  -serial "$serial_arg" -monitor "unix:$MONITOR,server=on,wait=off" \
+  -display "${NEB_QEMU_DISPLAY:-gtk}" -no-reboot &
  local qp=$!; echo "$qp" > "$QPID"; echo "QEMU PID $qp; serial $serial_arg"
  cleanup(){
-  rm -f "$QPID"
+  rm -f "$QPID" "$MONITOR"
   if [[ "$TPM_OWNED_BY_VM" -eq 1 ]]; then
    rm -f "$TPID" "$SOCK" "$SOCK.ctrl"
    kill "$TPM_PID_LOCAL" 2>/dev/null || true
