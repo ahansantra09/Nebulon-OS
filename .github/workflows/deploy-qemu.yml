@@ -125,7 +125,7 @@ jobs:
           grep -Ei 'SecureBoot|SetupMode|BootOrder|Boot0000' \
             qemu-firmware-vars.json || true
           # Keep swtpm alive independently so TPM tools can connect after QEMU exits.
-          make -C vm tpm-start
+          NEB_TPM_QEMU_MODE=1 make -C vm tpm-start
 
       - name: Start first firmware pass and capture PCR 7
         run: |
@@ -180,6 +180,10 @@ jobs:
       - name: Provision TPM-resident device key and PCR 7 policy
         run: |
           set -euo pipefail
+          # Switch from QEMU's control-only socket mode to the command-server
+          # mode required by tpm2-tools. Persistent TPM state is unchanged.
+          make -C vm tpm-stop
+          make -C vm tpm-start
           bash vm/tools/tpm/provision-swtpm.sh
           test -s "$RUNNER_TEMP/device-public.pem"
           echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/device-public.pem" >> "$GITHUB_ENV"
@@ -227,6 +231,9 @@ jobs:
       - name: Boot the installed image with the same vTPM identity
         run: |
           set -euo pipefail
+          # Switch the persistent vTPM back to QEMU's control-only mode.
+          make -C vm tpm-stop
+          NEB_TPM_QEMU_MODE=1 make -C vm tpm-start
           # Capture serial output directly to a file. This avoids a TCP serial
           # client race and ensures the boot log is available even on failure.
           export NEB_SERIAL_STDIO=1
