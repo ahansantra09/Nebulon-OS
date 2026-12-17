@@ -113,6 +113,16 @@ typedef struct nvtx_channel_config {
     uint32_t flags;
 } nvtx_channel_config;
 
+typedef struct nvtx_channel_update {
+    const char *archive_directory; /* NULL disables archive rotation */
+    uint32_t max_archives;
+    uint32_t max_file_size;
+    uint32_t max_records;
+    uint32_t max_age_seconds;
+    uint32_t severity_mask;        /* nonzero bitmask of NVTX_SEVERITY_* */
+    uint32_t flags;                /* NVTX_CHANNEL_* */
+} nvtx_channel_update;
+
 typedef struct nvtx_event_manifest {
     const char *provider_guid;
     const char *channel_name;
@@ -203,6 +213,9 @@ enum nvtx_service_status nvtx_service_get_channel_stats(
     uint32_t *corrupted_events);
 enum nvtx_service_status nvtx_service_clear(
     NVTX_SERVICE *service, uint64_t principal, const char *channel_name);
+enum nvtx_service_status nvtx_service_update_channel(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    const nvtx_channel_update *update);
 enum nvtx_service_status nvtx_service_set_channel_enabled(
     NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
     int enabled);
