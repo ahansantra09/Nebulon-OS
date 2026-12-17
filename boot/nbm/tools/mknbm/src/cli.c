@@ -117,7 +117,7 @@ set_string(
  * Main entry
  */
 int
-main(
+nbm_cmd_build(
     int argc,
     char **argv
 )
