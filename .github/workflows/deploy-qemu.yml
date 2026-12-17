@@ -1,8 +1,10 @@
 name: Nebulon Deploy and QEMU Boot
 
-# Manual only: build the VM image, deploy boot formats, install into the
-# image, then run a headless QEMU boot smoke test.
+# Run the complete deploy/QEMU smoke pipeline on every push to main.
+# Manual dispatch remains available for on-demand validation.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -37,19 +39,18 @@ jobs:
             libssl-dev libfuse3-dev dosfstools gdisk mtools \
             qemu-system-x86 ovmf swtpm swtpm-tools netcat-openbsd
 
-      - name: Configure ephemeral deployment wrapping public key
-        env:
-          DEVICE_PUBLIC_KEY_PEM: ${{ secrets.DEVICE_PUBLIC_KEY_PEM }}
+      - name: Generate temporary CI wrapping key
         run: |
           set -euo pipefail
-          if [[ -z "${DEVICE_PUBLIC_KEY_PEM:-}" ]]; then
-            echo "::error::Repository Actions secret DEVICE_PUBLIC_KEY_PEM is required."
-            echo "It must contain the PEM public key corresponding to the vTPM device key used by this test."
-            exit 2
-          fi
-          printf '%s\n' "$DEVICE_PUBLIC_KEY_PEM" > "$RUNNER_TEMP/device-public.pem"
-          chmod 0644 "$RUNNER_TEMP/device-public.pem"
-          echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/device-public.pem" >> "$GITHUB_ENV"
+          # CI needs a public key to exercise NBM packaging. This key pair is
+          # ephemeral and is not a production/device identity.
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 \
+            -out "$RUNNER_TEMP/ci-device-private.pem"
+          openssl pkey -in "$RUNNER_TEMP/ci-device-private.pem" -pubout \
+            -out "$RUNNER_TEMP/ci-device-public.pem"
+          chmod 0600 "$RUNNER_TEMP/ci-device-private.pem"
+          chmod 0644 "$RUNNER_TEMP/ci-device-public.pem"
+          echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/ci-device-public.pem" >> "$GITHUB_ENV"
 
       - name: Create and verify sparse 25 GiB VM disk
         run: |

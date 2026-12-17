@@ -1,7 +1,9 @@
 name: Nebulon File-Type Tests
 
-# Deliberately manual-only. This is not CI and never runs on push or pull_request.
+# Run format tests on every push to main; retain manual dispatch.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
