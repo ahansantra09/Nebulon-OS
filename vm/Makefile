@@ -23,7 +23,7 @@ MK_SRC := $(wildcard $(ROOT)/vm/tools/mkvmimg/src/*.c)
 MK_OBJ := $(patsubst $(ROOT)/vm/tools/mkvmimg/src/%.c,$(OBJ)/mk-%.o,$(MK_SRC))
 FS_SRC := $(wildcard $(ROOT)/vm/tools/vmfs/src/*.c)
 FS_OBJ := $(patsubst $(ROOT)/vm/tools/vmfs/src/%.c,$(OBJ)/fs-%.o,$(FS_SRC))
-.PHONY: all tools nxfs-tool image format-system deploy verify prepare start stop status reset-tpm clean list test
+.PHONY: all tools nxfs-tool image format-system deploy verify prepare tpm-start tpm-stop start stop status reset-tpm clean list test
 all: tools
 tools: $(MKVMIMG) $(VMFS) nxfs-tool
 $(OBJ)/%.o: $(ROOT)/vm/src/%.c
@@ -87,6 +87,10 @@ verify: tools
 	"$(MKVMIMG)" info "$(IMAGE)"
 prepare:
 	"$(VMCTL)" prepare
+tpm-start:
+	"$(VMCTL)" tpm-start
+tpm-stop:
+	"$(VMCTL)" tpm-stop
 start: verify
 	"$(VMCTL)" start
 stop:

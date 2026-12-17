@@ -81,32 +81,38 @@ jobs:
           echo "NEB_OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
           echo "NEB_OVMF_VARS_TEMPLATE=$OVMF_VARS" >> "$GITHUB_ENV"
           make -C vm prepare
+          # Keep swtpm alive independently so TPM tools can connect after QEMU exits.
+          make -C vm tpm-start
 
-      - name: Start first firmware pass to establish PCR 7
+      - name: Start first firmware pass and capture PCR 7
         run: |
           set -euo pipefail
-          timeout --signal=INT --kill-after=10s 180s \
-            make -C vm start > qemu-provision.log 2>&1 &
-          echo $! > "$RUNNER_TEMP/qemu-provision.pid"
-          for _ in $(seq 1 100); do
-            if [[ -S "$NEB_TPM_SOCKET" ]]; then break; fi
-            if ! kill -0 "$(cat "$RUNNER_TEMP/qemu-provision.pid")" 2>/dev/null; then
+          make -C vm start > qemu-provision.log 2>&1 &
+          VM_JOB=$!
+          echo "$VM_JOB" > "$RUNNER_TEMP/qemu-provision.pid"
+          for _ in $(seq 1 120); do
+            if [[ -s vm/runtime/qemu.pid ]]; then break; fi
+            if ! kill -0 "$VM_JOB" 2>/dev/null; then
+              wait "$VM_JOB" || true
               cat qemu-provision.log
-              exit 1
+              echo "QEMU failed to start"; exit 1
             fi
             sleep 1
           done
-          [[ -S "$NEB_TPM_SOCKET" ]] || {
+          [[ -s vm/runtime/qemu.pid ]] || {
             cat qemu-provision.log
-            echo "swtpm socket did not become ready"; exit 1;
+            echo "QEMU did not publish its PID"; exit 1;
           }
-          # Do not probe the serial TCP listener: QEMU's serial server accepts
-          # a single client, and a probe would consume the real capture session.
-          sleep 10
-          kill -0 "$(cat "$RUNNER_TEMP/qemu-provision.pid")" 2>/dev/null || {
+          # Let OVMF complete its measured firmware path. Stop QEMU before
+          # connecting tpm2-tools: swtpm's command socket is single-client.
+          sleep 20
+          make -C vm stop
+          wait "$VM_JOB" || true
+          test -S "$NEB_TPM_SOCKET" || {
             cat qemu-provision.log
-            echo "QEMU exited before TPM provisioning"; exit 1;
+            echo "Persistent swtpm socket disappeared after firmware pass"; exit 1;
           }
+          cat qemu-provision.log
 
       - name: Provision TPM-resident device key and PCR 7 policy
         run: |
@@ -116,15 +122,11 @@ jobs:
           echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/device-public.pem" >> "$GITHUB_ENV"
           echo "NEB_TPM_POLICY_DIGEST=$RUNNER_TEMP/device-pcr7.policy" >> "$GITHUB_ENV"
 
-      - name: Stop provisioning firmware pass without resetting TPM state
-        if: always()
+      - name: Restart vTPM to reset volatile PCRs while preserving TPM objects
         run: |
-          set +e
-          if [[ -s "$RUNNER_TEMP/qemu-provision.pid" ]]; then
-            kill -INT "$(cat "$RUNNER_TEMP/qemu-provision.pid")" 2>/dev/null
-            wait "$(cat "$RUNNER_TEMP/qemu-provision.pid")" 2>/dev/null
-          fi
-          cat qemu-provision.log 2>/dev/null || true
+          set -euo pipefail
+          make -C vm tpm-stop
+          make -C vm tpm-start
 
       - name: Bind prepared DEKs to the vTPM public key and stage boot formats
         run: |
@@ -160,12 +162,6 @@ jobs:
           }
           sleep 5
 
-          # Verify PCR 7 repeats and the actual packaged NBKM keys are
-          # recovered by the persistent TPM private key under PCR policy.
-          bash vm/tools/tpm/verify-nbde-package.sh \
-            "$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI/NEBULON/manifest" \
-            "$NEB_TPM_POLICY_DIGEST"
-
           # Connect exactly once; a TCP probe would consume QEMU's serial client.
           set +e
           timeout 90s nc 127.0.0.1 4444 > qemu-serial.log
@@ -183,9 +179,25 @@ jobs:
           if [[ "$VM_STATUS" -ne 0 && "$VM_STATUS" -ne 124 && "$VM_STATUS" -ne 130 ]]; then
             exit "$VM_STATUS"
           fi
+
+          # QEMU must release swtpm's single-client command socket before
+          # tpm2-tools inspect PCR 7 and unwrap the installed NBKM DEKs.
+          bash vm/tools/tpm/verify-nbde-package.sh \
+            "$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI/NEBULON/manifest" \
+            "$NEB_TPM_POLICY_DIGEST"
+
           grep -q "QEMU PID" qemu.log || {
             echo "QEMU did not report a successful launch"; exit 1;
           }
+
+      - name: Stop QEMU and vTPM after installation test
+        if: always()
+        run: |
+          set +e
+          make -C vm stop
+          make -C vm stop-tpm
+          cat qemu-provision.log 2>/dev/null || true
+          cat qemu.log 2>/dev/null || true
 
       - name: Upload installation, TPM and QEMU diagnostics
         if: always()
