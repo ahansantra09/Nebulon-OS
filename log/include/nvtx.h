@@ -117,6 +117,7 @@ typedef struct nvtx_cursor {
     uint32_t    records_end;
     uint32_t    record_index;
     uint8_t     is_valid;
+    uint8_t     last_chunk_mac[32]; /* authenticated sequential cursor chain */
 } nvtx_cursor_t;
 
 /* ================================================================
