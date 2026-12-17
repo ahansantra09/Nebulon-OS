@@ -25,7 +25,7 @@ This is an interchange/export representation. It is suitable for XML-aware proce
 | Execution ProcessID | Trusted process ID resolved by the OS event service; CPU remains a named EventData field |
 | Channel | Registered event channel (Boot, Security, or System); unknown codes fall back to Nebulon/Boot |
 | Computer | Stable Nebulon device identifier derived from the machine UUID |
-| EventData | EventCode, ProviderGuid, ProviderName, EventId, OSCode, Severity, Component, Source, TaskName, Failure, ErrorCode, Message, BootSessionID, CPU and Sequence |
+| EventData | EventCode, ProviderGuid, ProviderName, EventId, OSCode, Severity, Component, Source, TaskName, MessageTemplate, Failure, ErrorCode, Message, BootSessionID, CPU and Sequence |
 
 XML text values are escaped, validated as UTF-8, and invalid XML 1.0 code points are replaced before output. Event codes remain in EventData so provider-local numeric EventIDs do not lose their original Nebulon identity.
 
