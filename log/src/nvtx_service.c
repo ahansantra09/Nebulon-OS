@@ -120,19 +120,24 @@ static int service_queue_save_locked(NVTX_SERVICE *s)
 {
     if (!s->config.queue_save)
         return s->config.require_durable_queue ? -1 : 0;
-    struct service_queue_image image;
-    memset(&image, 0, sizeof(image));
-    image.magic = SERVICE_QUEUE_IMAGE_MAGIC;
-    image.version = SERVICE_QUEUE_IMAGE_VERSION;
-    image.size = (uint32_t)sizeof(image);
-    image.count = s->queue_count;
-    image.next_ticket = s->next_ticket;
-    if (image.count > NVTX_SERVICE_MAX_QUEUE)
+    struct service_queue_image *image =
+        (struct service_queue_image *)calloc(1, sizeof(*image));
+    if (!image)
         return -1;
-    memcpy(image.items, s->queue,
-           (size_t)image.count * sizeof(image.items[0]));
-    int result = s->config.queue_save(s->config.context, &image, sizeof(image));
-    memset(&image, 0, sizeof(image));
+    image->magic = SERVICE_QUEUE_IMAGE_MAGIC;
+    image->version = SERVICE_QUEUE_IMAGE_VERSION;
+    image->size = (uint32_t)sizeof(*image);
+    image->count = s->queue_count;
+    image->next_ticket = s->next_ticket;
+    if (image->count > NVTX_SERVICE_MAX_QUEUE) {
+        free(image);
+        return -1;
+    }
+    memcpy(image->items, s->queue,
+           (size_t)image->count * sizeof(image->items[0]));
+    int result = s->config.queue_save(s->config.context, image, sizeof(*image));
+    memset(image, 0, sizeof(*image));
+    free(image);
     return result == 1 ? 0 : -1;
 }
 
@@ -140,26 +145,29 @@ static int service_queue_load(NVTX_SERVICE *s)
 {
     if (!s->config.queue_load)
         return s->config.require_durable_queue ? -1 : 0;
-    struct service_queue_image image;
+    struct service_queue_image *image =
+        (struct service_queue_image *)calloc(1, sizeof(*image));
     size_t size = 0;
-    memset(&image, 0, sizeof(image));
-    int result = s->config.queue_load(s->config.context, &image,
-                                      sizeof(image), &size);
+    if (!image)
+        return -1;
+    int result = s->config.queue_load(s->config.context, image,
+                                      sizeof(*image), &size);
     if (result == 0) {
-        memset(&image, 0, sizeof(image));
+        free(image);
         return 0; /* first boot: no queue snapshot */
     }
-    if (result != 1 || size != sizeof(image) ||
-        image.magic != SERVICE_QUEUE_IMAGE_MAGIC ||
-        image.version != SERVICE_QUEUE_IMAGE_VERSION ||
-        image.size != sizeof(image) ||
-        image.count > s->queue_capacity || image.count > NVTX_SERVICE_MAX_QUEUE ||
-        image.next_ticket == 0) {
-        memset(&image, 0, sizeof(image));
+    if (result != 1 || size != sizeof(*image) ||
+        image->magic != SERVICE_QUEUE_IMAGE_MAGIC ||
+        image->version != SERVICE_QUEUE_IMAGE_VERSION ||
+        image->size != sizeof(*image) ||
+        image->count > s->queue_capacity || image->count > NVTX_SERVICE_MAX_QUEUE ||
+        image->next_ticket == 0) {
+        memset(image, 0, sizeof(*image));
+        free(image);
         return -1;
     }
-    for (uint32_t i = 0; i < image.count; ++i) {
-        const struct service_queue_item *item = &image.items[i];
+    for (uint32_t i = 0; i < image->count; ++i) {
+        const struct service_queue_item *item = &image->items[i];
         if (item->ticket == 0 ||
             !memchr(item->provider_guid, '\0', sizeof(item->provider_guid)) ||
             !valid_guid(item->provider_guid) ||
@@ -171,15 +179,17 @@ static int service_queue_load(NVTX_SERVICE *s)
             !memchr(item->task, '\0', sizeof(item->task)) ||
             !memchr(item->message, '\0', sizeof(item->message)) ||
             item->failure > 1 || item->priority > 1) {
-            memset(&image, 0, sizeof(image));
+            memset(image, 0, sizeof(*image));
+            free(image);
             return -1;
         }
     }
-    memcpy(s->queue, image.items,
-           (size_t)image.count * sizeof(s->queue[0]));
-    s->queue_count = image.count;
-    s->next_ticket = image.next_ticket;
-    memset(&image, 0, sizeof(image));
+    memcpy(s->queue, image->items,
+           (size_t)image->count * sizeof(s->queue[0]));
+    s->queue_count = image->count;
+    s->next_ticket = image->next_ticket;
+    memset(image, 0, sizeof(*image));
+    free(image);
     return 0;
 }
 
@@ -680,7 +690,7 @@ enum nvtx_service_status nvtx_service_emit(
     uint16_t trusted_cpu = 0;
     int redact = 0;
     int queue_evicted = 0;
-    struct service_queue_item queue_backup[NVTX_SERVICE_MAX_QUEUE];
+    struct service_queue_item *queue_backup = NULL;
     uint32_t queue_backup_count = 0;
     uint64_t ticket = 0;
 
@@ -830,9 +840,6 @@ enum nvtx_service_status nvtx_service_emit(
     item.priority = (uint8_t)((definition.level == 1 || definition.level == 2 ||
         (definition.flags & (NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL)) ||
         (ch->flags & NVTX_CHANNEL_SYNC_ALL)) ? 1u : 0u);
-    queue_backup_count = s->queue_count;
-    memcpy(queue_backup, s->queue,
-           (size_t)queue_backup_count * sizeof(queue_backup[0]));
     uint32_t reserve = s->queue_capacity > 3u ? s->queue_capacity / 4u :
         (s->queue_capacity > 1u ? 1u : 0u);
     uint32_t ordinary_limit = s->queue_capacity - reserve;
@@ -842,6 +849,16 @@ enum nvtx_service_status nvtx_service_emit(
         service_audit(s, "EVLG0002", "Ordinary event rejected to preserve reserved critical queue capacity", trusted_pid);
         return NVTX_SERVICE_FULL;
     }
+    queue_backup_count = s->queue_count;
+    queue_backup = (struct service_queue_item *)malloc(
+        (size_t)queue_backup_count * sizeof(queue_backup[0]));
+    if (queue_backup_count && !queue_backup) {
+        service_unlock(s);
+        return NVTX_SERVICE_FULL;
+    }
+    if (queue_backup_count)
+        memcpy(queue_backup, s->queue,
+               (size_t)queue_backup_count * sizeof(queue_backup[0]));
     if (s->queue_count >= s->queue_capacity) {
         uint32_t victim = s->queue_count;
         if (item.priority) {
@@ -854,6 +871,7 @@ enum nvtx_service_status nvtx_service_emit(
         }
         if (victim == s->queue_count) {
             ++s->stats.queue_dropped;
+            free(queue_backup);
             service_unlock(s);
             service_audit(s, "EVLG0002", "Bounded event queue is full; event rejected", trusted_pid);
             return NVTX_SERVICE_FULL;
@@ -893,12 +911,20 @@ enum nvtx_service_status nvtx_service_emit(
             --s->stats.queue_dropped;
         refresh_stats_locked(s);
         service_unlock(s);
-        memset(queue_backup, 0, sizeof(queue_backup));
+        if (queue_backup) {
+            memset(queue_backup, 0,
+                   (size_t)queue_backup_count * sizeof(queue_backup[0]));
+            free(queue_backup);
+        }
         return NVTX_SERVICE_STORAGE_ERROR;
     }
     refresh_stats_locked(s);
     service_unlock(s);
-    memset(queue_backup, 0, sizeof(queue_backup));
+    if (queue_backup) {
+        memset(queue_backup, 0,
+               (size_t)queue_backup_count * sizeof(queue_backup[0]));
+        free(queue_backup);
+    }
     if (queue_evicted)
         service_audit(s, "EVLG0002", "Low-priority event evicted to preserve a critical event", trusted_pid);
     if (item.priority) {
