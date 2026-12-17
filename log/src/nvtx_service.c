@@ -158,13 +158,15 @@ static int valid_event_code(const char *code)
 {
     if (!code || strlen(code) != 8)
         return 0;
-    for (unsigned i = 0; i < 3; ++i)
-        if (code[i] < 'A' || code[i] > 'Z')
+    for (unsigned i = 0; i < 4; ++i) {
+        unsigned char c = (unsigned char)code[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '_'))
             return 0;
-    if (!((code[3] >= 'A' && code[3] <= 'Z') || code[3] == '_'))
-        return 0;
+    }
     for (unsigned i = 4; i < 8; ++i)
-        if (code[i] < '0' || code[i] > '9')
+        if (!((code[i] >= '0' && code[i] <= '9') ||
+              (code[i] >= 'A' && code[i] <= 'F')))
             return 0;
     return 1;
 }
