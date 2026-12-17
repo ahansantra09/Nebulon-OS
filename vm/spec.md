@@ -4,7 +4,7 @@ Version: 2.0.0 — source implementation; runtime validation pending.
 
 QEMU boots directly from vm/Nebulon.img. It is one persistent raw GPT
 disk with an EFI FAT32 partition (1 GiB, LBA 2048) and an NXFS SYSTEM
-partition (9 GiB, LBA 2099200). Total image size is 10,738,823,680
+partition (9 GiB, LBA 2099200). Total image size is 10,738,483,712
 bytes because exact partition sizes require alignment and GPT metadata.
 
 NXFS is formatted in an exactly 9 GiB staging image before copying it
