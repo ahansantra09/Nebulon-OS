@@ -183,7 +183,7 @@ jobs:
           # Switch from QEMU's control-only socket mode to the command-server
           # mode required by tpm2-tools. Persistent TPM state is unchanged.
           make -C vm tpm-stop
-          make -C vm tpm-start
+          NEB_TPM_STARTUP=state make -C vm tpm-start
           bash vm/tools/tpm/provision-swtpm.sh
           test -s "$RUNNER_TEMP/device-public.pem"
           echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/device-public.pem" >> "$GITHUB_ENV"
