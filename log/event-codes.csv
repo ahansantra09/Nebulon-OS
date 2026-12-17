@@ -64,3 +64,4 @@ EVLG0006,NLOG,1,0,105,rate_limited,Event producer rate limited,A provider exceed
 EVLG0007,NLOG,2,1,106,archive_failure,Event archive rotation failed,The event channel could not safely archive and rotate its active log,5.0,
 EVLG0008,NLOG,0,0,107,message_redacted,Sensitive event data redacted,The event service redacted message content under privacy policy,5.0,
 EVLG0009,NLOG,0,0,108,provider_registered,Event provider registered,A provider manifest was registered with the event service,5.0,
+EVLG0010,NLOG,1,1,109,export_failure,Event export failed,A local event export sink failed before acknowledging the next sequence,5.0,
