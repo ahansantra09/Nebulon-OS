@@ -56,8 +56,13 @@ static io_manager_t g_iomgr;
 
 void nkrn_main(NKRN_BOOT_CONTEXT *Context)
 {
-    idt_install();
+    /* Bring up COM1 before touching the IDT so the earliest kernel
+       entry and initialization state is visible in the QEMU serial log. */
     kprint_init();
+    kprint_str("\r\n[BOOT] Nebulon NKRN entry reached\r\n");
+
+    idt_install();
+    kprint_str("[BOOT] IDT installed\r\n");
 
     kprint_str("\r\n");
     kprint_str("========================================\r\n");
