@@ -52,7 +52,7 @@ Queries use the native NVTX cursor and support time range, severity, event-code 
 
 Subscribers receive events only after successful persistence. Subscriber, export and forward callbacks receive provider GUID, EventID, event version, level, task, opcode and keywords. Callbacks run outside the service lock, should be nonblocking, and must not retain the record pointer after the callback returns. Subscription IDs are service-instance scoped. Unsubscribe removes the subscription from future drain snapshots, but a callback already copied by an in-flight drain may still execute. The subscriber context must remain alive until the service worker is externally quiesced; unsubscribe is not a callback-join primitive.
 
-Retention delegates to NVTX's backup rotation implementation. Archive directories and limits are configured by the caller. A nonzero archive-retention limit requires directory enumeration and delete callbacks; limits of 256 or more are rejected because the implementation uses a bounded 256-entry directory snapshot. Retention is never silently skipped when the platform cannot enforce it. A rotation failure is surfaced and audited; the just-written event remains persisted.
+Retention delegates to NVTX's backup rotation implementation. Archive directories and limits are configured by the caller. A nonzero archive-retention limit requires directory enumeration and delete callbacks; limits of 256 or more are rejected because the implementation uses a bounded 256-entry directory snapshot. A zero limit means unlimited archive retention. Retention is never silently skipped when the platform cannot enforce it. A rotation failure is surfaced and audited; the just-written event remains persisted.
 
 ## 7. Forwarding contract
 
