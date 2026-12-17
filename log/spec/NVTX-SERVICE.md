@@ -1,6 +1,6 @@
 # NVTX Event Service — Runtime and Policy Specification
 
-Version: 1.0
+Version: 1.1
 Status: Implementation contract for the C17 service layer
 
 ## 1. Purpose and format boundary
@@ -48,7 +48,7 @@ The queue is an in-memory staging queue, not a persistent write-ahead log. A suc
 
 ## 6. Query, subscription and retention
 
-Queries use the native NVTX cursor and support time range, severity, event-code prefix, component, failure-only and exclusive sequence-window filters. The service query extension additionally filters by provider GUID, provider-local EventID, Windows level range and required/excluded keyword masks. Channel authorization is checked before data is returned. Local export has a separate authorization action and resumable sequence cursor; sensitive events are excluded.
+Queries use the native NVTX cursor and support time range, severity, event-code prefix, component, failure-only and exclusive sequence-window filters. The service query extension additionally filters by provider GUID, provider-local EventID, Windows level range and required/excluded keyword masks. Channel authorization is checked before data is returned. Sensitive messages are redacted again on query using the event classification and caller redaction policy. Local export has a separate authorization action and resumable sequence cursor; sensitive events are excluded.
 
 Subscribers receive events only after successful persistence. Callbacks run outside the service lock and must not retain the record pointer after the callback returns. Subscription IDs are service-instance scoped.
 
