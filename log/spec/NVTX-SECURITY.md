@@ -17,6 +17,7 @@ NVTX is not currently Windows-equivalent. The items below distinguish implemente
 - Per-record CRC and commit marker.
 - Per-chunk records CRC and header CRC.
 - Chunk validation before records are exposed.
+- Authenticated cursors independently re-check the chunk HMAC and previous-chunk chain before returning records, so a file modified after `nvtx_open` cannot bypass integrity validation through query/read APIs.
 - Recovery by scanning fixed-size committed chunk extents, including a chunk committed before its file-header index update.
 - Dirty marker persisted before modifying a previously clean log.
 - Footer written and synchronized before the clean header is committed.
@@ -49,7 +50,7 @@ NVTX is not currently Windows-equivalent. The items below distinguish implemente
 
 ## Important distinction
 
-The current CI tests prove structural integrity, authenticated-log checks and the tested accidental-corruption handling scenarios. The XML exporter is covered by a strict-build smoke test for its event envelope and escaping; it does not prove Windows Event Viewer compatibility or native EVTX interoperability. They do **not** prove that logs are tamper-proof against an attacker who can modify the EFI partition, nor that the overall operating system has Windows-level security.
+The current CI tests prove structural integrity, authenticated-log checks and the tested accidental-corruption handling scenarios. Authenticated cursor reads also re-verify the HMAC chain rather than relying only on the initial open-time scan. The XML exporter is covered by a strict-build smoke test for its event envelope and escaping; it does not prove Windows Event Viewer compatibility or native EVTX interoperability. They do **not** prove that logs are tamper-proof against an attacker who can modify the EFI partition, nor that the overall operating system has Windows-level security.
 
 ## Event-service security boundary
 
