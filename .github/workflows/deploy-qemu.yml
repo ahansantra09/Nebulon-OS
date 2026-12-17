@@ -282,7 +282,6 @@ jobs:
           finally:
               s.close()
           # QMP is used as a second, machine-readable diagnostic channel.
-          qmp_path = os.path.join(root, "vm/runtime/qemu-qmp.sock")
           qmp_log = os.path.join(root, "qemu-qmp.log")
           qmp_lines = []
           q = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -303,7 +302,7 @@ jobs:
                       return message
                   qmp_lines.append(json.dumps({"event": message}))
           try:
-              q.connect(qmp_path)
+              q.connect(("127.0.0.1", 4445))
               greeting = receive_qmp()
               qmp_lines.append(json.dumps({"greeting": greeting}))
               def qmp_command(command, arguments=None):
