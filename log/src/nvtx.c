@@ -1131,6 +1131,65 @@ enum nvtx_status nvtx_validate_record(
  *  Cursor Operations (chunk-aware, variable-length)
  * ================================================================ */
 
+static enum nvtx_status nvtx_cursor_verify_chunk_auth(
+    NVTX_LOGGER *logger, nvtx_cursor_t *cursor, uint32_t offset,
+    const struct nvtx_chunk_header *chunk)
+{
+    if (!(logger->header.flags & NVTX_FLAG_AUTHENTICATED))
+        return NVTX_STATUS_SUCCESS;
+    if (!logger->integrity_enabled)
+        return NVTX_STATUS_AUTH_REQUIRED;
+    if (!nvtx_constant_time_equal(chunk->previous_mac,
+                                  cursor->last_chunk_mac, 32))
+        return NVTX_STATUS_AUTH_CHAIN_FAILED;
+
+    if (chunk->records_data_size == 0 && chunk->record_count == 0) {
+        uint8_t zero_mac[32] = {0};
+        return nvtx_constant_time_equal(chunk->chunk_mac, zero_mac, 32) ?
+            NVTX_STATUS_SUCCESS : NVTX_STATUS_AUTH_MAC_FAILED;
+    }
+
+    struct nvtx_chunk_header mac_header = *chunk;
+    mac_header.header_crc32 = 0;
+    memset(mac_header.chunk_mac, 0, sizeof(mac_header.chunk_mac));
+    HMAC_SHA256_CTX hmac;
+    hmac_sha256_init(&hmac, logger->integrity_key,
+                     sizeof(logger->integrity_key));
+    hmac_sha256_update(&hmac, nvtx_chunk_mac_label,
+                       sizeof(nvtx_chunk_mac_label) - 1u);
+    hmac_sha256_update(&hmac, (const uint8_t *)&mac_header,
+                       sizeof(mac_header));
+    nvtx_secure_zero(&mac_header, sizeof(mac_header));
+
+    uint8_t buffer[1024];
+    uint32_t remaining = chunk->records_data_size;
+    uint32_t data_offset = offset + NVTX_CHUNK_HEADER_SIZE;
+    while (remaining > 0) {
+        uint32_t amount = remaining < sizeof(buffer) ?
+            remaining : (uint32_t)sizeof(buffer);
+        if (logger->ops->read(logger->file_handle, data_offset,
+                              buffer, amount) != 0) {
+            nvtx_secure_zero(&hmac, sizeof(hmac));
+            nvtx_secure_zero(buffer, sizeof(buffer));
+            return NVTX_STATUS_IO_ERROR;
+        }
+        hmac_sha256_update(&hmac, buffer, amount);
+        data_offset += amount;
+        remaining -= amount;
+    }
+    uint8_t computed[32];
+    hmac_sha256_final(&hmac, computed);
+    int valid = nvtx_constant_time_equal(computed, chunk->chunk_mac, 32);
+    nvtx_secure_zero(computed, sizeof(computed));
+    nvtx_secure_zero(buffer, sizeof(buffer));
+    if (!valid)
+        return NVTX_STATUS_AUTH_MAC_FAILED;
+    memcpy(cursor->last_chunk_mac, chunk->chunk_mac,
+           sizeof(cursor->last_chunk_mac));
+    return NVTX_STATUS_SUCCESS;
+}
+
+
 enum nvtx_status nvtx_cursor_init(NVTX_LOGGER *logger, nvtx_cursor_t *cursor)
 {
     if (!logger || !cursor)
@@ -1144,6 +1203,7 @@ enum nvtx_status nvtx_cursor_init(NVTX_LOGGER *logger, nvtx_cursor_t *cursor)
     cursor->records_end    = 0;
     cursor->record_index   = 0;
     cursor->is_valid       = 1;
+    memset(cursor->last_chunk_mac, 0, sizeof(cursor->last_chunk_mac));
 
     return NVTX_STATUS_SUCCESS;
 }
@@ -1180,6 +1240,10 @@ enum nvtx_status nvtx_cursor_next(nvtx_cursor_t *cursor, struct nvtx_record *rec
                 cursor->current_offset > l->file_size ||
                 NVTX_CHUNK_HEADER_SIZE + chunk_hdr.records_data_size >
                     l->file_size - cursor->current_offset) {
+                if (l->header.flags & NVTX_FLAG_AUTHENTICATED) {
+                    cursor->is_valid = 0;
+                    return NVTX_STATUS_AUTH_FAILED;
+                }
                 cursor->current_offset += NVTX_CHUNK_SIZE;
                 continue;
             }
@@ -1205,8 +1269,19 @@ enum nvtx_status nvtx_cursor_next(nvtx_cursor_t *cursor, struct nvtx_record *rec
                 return NVTX_STATUS_IO_ERROR;
             }
             if (nvtx_crc32_finalize(crc) != chunk_hdr.records_crc32) {
+                if (l->header.flags & NVTX_FLAG_AUTHENTICATED) {
+                    cursor->is_valid = 0;
+                    return NVTX_STATUS_AUTH_INTEGRITY_FAILED;
+                }
                 cursor->current_offset += NVTX_CHUNK_SIZE;
                 continue;
+            }
+
+            enum nvtx_status auth_status = nvtx_cursor_verify_chunk_auth(
+                l, cursor, cursor->current_offset, &chunk_hdr);
+            if (auth_status != NVTX_STATUS_SUCCESS) {
+                cursor->is_valid = 0;
+                return auth_status;
             }
 
             cursor->record_offset = cursor->current_offset + NVTX_CHUNK_HEADER_SIZE;
