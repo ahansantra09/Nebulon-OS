@@ -418,7 +418,8 @@ enum nvtx_service_status nvtx_service_register_channel(
          (!c->archive_directory || !c->archive_directory[0])) ||
         (c->severity_mask & ~0x7u) != 0 ||
         (c->flags & ~(NVTX_CHANNEL_ENABLED | NVTX_CHANNEL_AUDIT |
-          NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_NO_REMOTE)) != 0)
+          NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_NO_REMOTE |
+          NVTX_CHANNEL_SYNC_ALL)) != 0)
         return NVTX_SERVICE_INVALID;
     if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, c->name)) {
         service_count_denied(s);
@@ -449,7 +450,8 @@ enum nvtx_service_status nvtx_service_register_channel(
             ch->flags = c->flags | NVTX_CHANNEL_ENABLED;
             if (strcmp(ch->name, "Security") == 0) {
                 ch->severity_mask = 0x7u;
-                ch->flags |= NVTX_CHANNEL_AUDIT | NVTX_CHANNEL_PROTECTED;
+                ch->flags |= NVTX_CHANNEL_AUDIT | NVTX_CHANNEL_PROTECTED |
+                            NVTX_CHANNEL_SYNC_ALL;
             }
             ch->used = 1;
             refresh_stats_locked(s);
@@ -650,7 +652,8 @@ enum nvtx_service_status nvtx_service_emit(
     item.failure = event->failure;
     item.level = definition.level;
     item.priority = (uint8_t)((definition.level == 1 || definition.level == 2 ||
-        (definition.flags & (NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL))) ? 1u : 0u);
+        (definition.flags & (NVTX_EVENT_AUDIT | NVTX_EVENT_CRITICAL)) ||
+        (channel.flags & NVTX_CHANNEL_SYNC_ALL)) ? 1u : 0u);
     if (redact) {
         (void)copy_string(item.message, sizeof(item.message), "[REDACTED]");
         service_audit(s, "EVLG0008", "Sensitive event message redacted by privacy policy", trusted_pid);
@@ -1121,7 +1124,8 @@ enum nvtx_service_status nvtx_service_update_channel(
     if (!s || !channel_name || !update ||
         !update->severity_mask || (update->severity_mask & ~0x7u) != 0 ||
         (update->flags & ~(NVTX_CHANNEL_ENABLED | NVTX_CHANNEL_AUDIT |
-          NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_NO_REMOTE)) != 0 ||
+          NVTX_CHANNEL_PROTECTED | NVTX_CHANNEL_NO_REMOTE |
+          NVTX_CHANNEL_SYNC_ALL)) != 0 ||
         (update->archive_directory &&
          strlen(update->archive_directory) >= sizeof(archive_directory)) ||
         update->max_file_size > NVTX_MAX_FILE_SIZE ||
