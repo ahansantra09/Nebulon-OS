@@ -8,11 +8,11 @@ SOCKET="${NEB_TPM_SOCKET:-$ROOT/vm/runtime/swtpm.sock}"
 OUT="${RUNNER_TEMP:-$ROOT/vm/runtime}"
 PUBLIC_KEY="$OUT/device-public.pem"
 POLICY="$OUT/device-pcr7.policy"
+mkdir -p "$OUT"
 WORK="$(mktemp -d "$OUT/tpm-provision.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 [[ -S "$SOCKET" ]] || { echo "swtpm socket missing: $SOCKET" >&2; exit 2; }
-mkdir -p "$OUT"
 export TPM2TOOLS_TCTI="swtpm:path=$SOCKET"
 
 for tool in tpm2_pcrread tpm2_startauthsession tpm2_policypcr \
@@ -60,8 +60,7 @@ for index in 0x01800002 0x01800003 0x01800004 0x01800005 0x01800006 0x01800008 0
     -a "nt=counter|policyread|policywrite" -L "$POLICY" "$index"
 done
 
-cp "$POLICY" "$OUT/device-pcr7.policy"
-chmod 0644 "$PUBLIC_KEY" "$OUT/device-pcr7.policy"
+chmod 0644 "$PUBLIC_KEY" "$POLICY"
 echo "Provisioned TPM-resident RSA-3072 key at 0x81010002."
 echo "Provisioned PCR7-protected device identity NV index 0x01800007."
 echo "Provisioned seven PCR7-protected monotonic counters."
