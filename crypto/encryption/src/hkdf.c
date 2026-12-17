@@ -118,7 +118,7 @@ void hkdf_extract(const uint8_t *salt, size_t salt_len,
 
     if (prk == NULL) return;
     if ((ikm == NULL && ikm_len != 0) || (salt == NULL && salt_len != 0)) {
-        secure_zero(prk, sizeof(prk));
+        secure_zero(prk, HKDF_SHA256_HASH_SIZE);
         return;
     }
     if(salt == NULL || salt_len == 0)
@@ -201,5 +201,5 @@ void hkdf_sha256(const uint8_t *salt, size_t salt_len,
     hkdf_extract(salt, salt_len, ikm, ikm_len, prk);
     hkdf_expand(prk, info, info_len, okm, okm_len);
 
-    memset(prk, 0, HKDF_SHA256_HASH_SIZE);
+    secure_zero(prk, sizeof(prk));
 }
