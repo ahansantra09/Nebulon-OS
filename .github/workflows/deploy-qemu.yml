@@ -1,0 +1,142 @@
+name: Nebulon Deploy and QEMU Boot
+
+# Manual only: build the VM image, deploy boot formats, install into the
+# image, then run a headless QEMU boot smoke test.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nebulon-deploy-qemu
+  cancel-in-progress: false
+
+jobs:
+  deploy-and-boot:
+    name: Deploy Nebulon and boot with QEMU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NEB_QEMU_DISPLAY: none
+      NEB_QEMU_MEMORY: 2G
+      NEB_QEMU_CPUS: 2
+      NEB_SERIAL_PORT: 4444
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+
+      - name: Install build, filesystem and virtualization dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gcc g++ binutils make nasm pkg-config \
+            libssl-dev libfuse3-dev dosfstools gdisk mtools \
+            qemu-system-x86 ovmf swtpm swtpm-tools netcat-openbsd
+
+      - name: Configure ephemeral deployment wrapping public key
+        env:
+          DEVICE_PUBLIC_KEY_PEM: ${{ secrets.DEVICE_PUBLIC_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DEVICE_PUBLIC_KEY_PEM:-}" ]]; then
+            echo "::error::Repository Actions secret DEVICE_PUBLIC_KEY_PEM is required."
+            echo "It must contain the PEM public key corresponding to the vTPM device key used by this test."
+            exit 2
+          fi
+          printf '%s\n' "$DEVICE_PUBLIC_KEY_PEM" > "$RUNNER_TEMP/device-public.pem"
+          chmod 0644 "$RUNNER_TEMP/device-public.pem"
+          echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/device-public.pem" >> "$GITHUB_ENV"
+
+      - name: Create and verify sparse 25 GiB VM disk
+        run: |
+          set -euo pipefail
+          make -C vm image
+          test -s vm/Nebulon.img
+          make -C vm verify
+          ls -lh vm/Nebulon.img
+          du -h vm/Nebulon.img
+
+      - name: Run format-owned boot deployment scripts
+        run: |
+          set -euo pipefail
+          bash boot/deploy.sh
+
+      - name: Install staged EFI and OS payloads into the VM disk
+        run: |
+          set -euo pipefail
+          make -C vm deploy
+          make -C vm verify
+
+      - name: Prepare OVMF and vTPM
+        run: |
+          set -euo pipefail
+          OVMF_CODE=""
+          OVMF_VARS=""
+          for p in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd; do
+            if [[ -s "$p" ]]; then OVMF_CODE="$p"; break; fi
+          done
+          for p in /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd; do
+            if [[ -s "$p" ]]; then OVMF_VARS="$p"; break; fi
+          done
+          [[ -n "$OVMF_CODE" && -n "$OVMF_VARS" ]] || {
+            echo "OVMF firmware files not found"; exit 1;
+          }
+          echo "NEB_OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
+          echo "NEB_OVMF_VARS_TEMPLATE=$OVMF_VARS" >> "$GITHUB_ENV"
+          make -C vm prepare
+
+      - name: Boot the deployed image in headless QEMU
+        run: |
+          set -euo pipefail
+          set +e
+          timeout --signal=INT --kill-after=10s 90s \
+            env NEB_QEMU_DISPLAY=none NEB_QEMU_MEMORY=2G NEB_QEMU_CPUS=2 \
+            make -C vm start > qemu.log 2>&1 &
+          VM_JOB=$!
+          set -e
+
+          # Attach to QEMU's serial TCP server after vmctl has launched it.
+          for _ in $(seq 1 80); do
+            if nc -z 127.0.0.1 4444 2>/dev/null; then break; fi
+            if ! kill -0 "$VM_JOB" 2>/dev/null; then
+              wait "$VM_JOB" || true
+              cat qemu.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if nc -z 127.0.0.1 4444 2>/dev/null; then
+            timeout 75s nc 127.0.0.1 4444 > qemu-serial.log || true
+          else
+            echo "QEMU serial endpoint did not become available" > qemu-serial.log
+            cat qemu.log
+            exit 1
+          fi
+
+          set +e
+          wait "$VM_JOB"
+          VM_STATUS=$?
+          set -e
+          cat qemu.log
+          # timeout status 124/130 is expected: this is a bounded boot smoke test.
+          if [[ "$VM_STATUS" -ne 0 && "$VM_STATUS" -ne 124 && "$VM_STATUS" -ne 130 ]]; then
+            exit "$VM_STATUS"
+          fi
+          grep -q "QEMU PID" qemu.log || {
+            echo "QEMU did not report a successful launch"; exit 1;
+          }
+
+      - name: Upload QEMU boot diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nebulon-QEMU-Boot-Logs
+          path: |
+            qemu.log
+            qemu-serial.log
+          if-no-files-found: warn
+          retention-days: 7
