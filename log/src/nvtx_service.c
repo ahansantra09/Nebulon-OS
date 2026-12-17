@@ -44,7 +44,7 @@ struct service_event_definition {
     char message_template[SERVICE_TEMPLATE_MAX + 1u];
     uint16_t event_id;
     uint8_t level;
-    uint8_t task;
+    uint16_t task;
     uint8_t opcode;
     uint64_t keywords;
     uint32_t error_code;
