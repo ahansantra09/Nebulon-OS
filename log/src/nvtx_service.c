@@ -399,6 +399,7 @@ enum nvtx_service_status nvtx_service_register_provider(
             p->used = 1;
             refresh_stats_locked(s);
             service_unlock(s);
+            service_audit(s, "EVLG0009", "Event provider registered", 0);
             return NVTX_SERVICE_SUCCESS;
         }
     }
