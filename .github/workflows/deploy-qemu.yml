@@ -516,7 +516,11 @@ jobs:
           cp qemu.log qemu-serial.log
           cat qemu.log
           cat "$NEB_DEBUG_FILE" 2>/dev/null || true
-          if [[ "$VM_STATUS" -ne 0 && "$VM_STATUS" -ne 143 && "$VM_STATUS" -ne 130 ]]; then
+          # QEMU may be force-stopped after the observation window if its
+          # halted TCG guest does not exit promptly on SIGTERM. 137 is the
+          # expected SIGKILL status from that cleanup fallback, not a boot test.
+          if [[ "$VM_STATUS" -ne 0 && "$VM_STATUS" -ne 143 &&
+                "$VM_STATUS" -ne 130 && "$VM_STATUS" -ne 137 ]]; then
             exit "$VM_STATUS"
           fi
 
