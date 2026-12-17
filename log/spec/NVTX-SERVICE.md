@@ -26,7 +26,7 @@ Provider GUIDs in the current built-in catalog are Nebulon-assigned identifiers.
 
 ## 3. Channels
 
-A channel owns a caller-opened NVTX logger and optional archive policy. The service borrows the logger pointer; the caller must keep it alive until the service is destroyed and must not mutate it outside the service's synchronization domain.
+A channel owns a caller-opened NVTX logger and optional archive policy. The service borrows the logger pointer; the caller must keep it alive until the service is destroyed and must not mutate it outside the service's synchronization domain. Before destroy, the OS must quiesce producers, drain workers and detach or quiesce all callback sinks.
 
 The `Security` channel is automatically marked audit and protected, cannot be disabled through the service, and cannot be cleared through the service. Clearing any other channel requires an archive destination and archives the previous authenticated log before opening a fresh one; the service never clears by truncating the active history. Other channel policy is selected by the channel configuration. Channels must use authenticated NVTX v5 loggers; registration fails closed for an unauthenticated logger.
 
@@ -50,7 +50,7 @@ The queue is an in-memory staging queue, not a persistent write-ahead log. A suc
 
 Queries use the native NVTX cursor and support time range, severity, event-code prefix, component, failure-only and exclusive sequence-window filters. The service query extension additionally filters by provider GUID, provider-local EventID, Windows level range and required/excluded keyword masks. Channel authorization is checked before data is returned. Sensitive messages are redacted again on query using the event classification and caller redaction policy. Local export has a separate authorization action and resumable sequence cursor; sensitive events are excluded.
 
-Subscribers receive events only after successful persistence. Callbacks run outside the service lock and must not retain the record pointer after the callback returns. Subscription IDs are service-instance scoped.
+Subscribers receive events only after successful persistence. Callbacks run outside the service lock and must not retain the record pointer after the callback returns. Subscription IDs are service-instance scoped. The subscriber context must remain alive until callbacks are externally quiesced; unsubscribe prevents later dispatch but is not a callback-join primitive.
 
 Retention delegates to NVTX's backup rotation implementation. Archive directories and limits are configured by the caller. A rotation failure is surfaced and audited; the just-written event remains persisted.
 
