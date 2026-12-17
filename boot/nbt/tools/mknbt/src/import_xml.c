@@ -77,10 +77,10 @@ static int read_partition_guid(const char *disk, unsigned partition, char *out, 
     fclose(f);
     if (snprintf(out, cap,
         "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
-        entry[19], entry[18], entry[17], entry[16],
-        entry[21], entry[20], entry[23], entry[22],
-        entry[24], entry[25], entry[26], entry[27],
-        entry[28], entry[29], entry[30], entry[31]) != 36) return -1;
+        (unsigned)entry[19], (unsigned)entry[18], (unsigned)entry[17], (unsigned)entry[16],
+        (unsigned)entry[21], (unsigned)entry[20], (unsigned)entry[23], (unsigned)entry[22],
+        (unsigned)entry[24], (unsigned)entry[25], (unsigned)entry[26], (unsigned)entry[27],
+        (unsigned)entry[28], (unsigned)entry[29], (unsigned)entry[30], (unsigned)entry[31]) != 36) return -1;
     return 0;
 }
 
@@ -216,14 +216,14 @@ int command_import(CLI_CONTEXT *context)
         while (p < root_end && isspace((unsigned char)*p)) p++;
         if (p == root_end) break;
         if (strncmp(p, "<entry", 6) != 0) {
-            fprintf(stderr, "NBT XML: only <entry ... /> elements are allowed inside <nbt>\\n"); goto done;
+            fprintf(stderr, "NBT XML: only <entry ... /> elements are allowed inside <nbt>\n"); goto done;
         }
         tag_end = strchr(p, '>');
         if (!tag_end || tag_end >= root_end || tag_end == p || tag_end[-1] != '/') {
-            fprintf(stderr, "NBT XML: each entry must be an empty element (<entry ... />)\\n"); goto done;
+            fprintf(stderr, "NBT XML: each entry must be an empty element (<entry ... />)\n"); goto done;
         }
         if (import_entry(p, tag_end, tmp, &count) != 0) {
-            fprintf(stderr, "NBT XML: invalid entry near byte %zu\\n", (size_t)(p - data)); goto done;
+            fprintf(stderr, "NBT XML: invalid entry near byte %zu\n", (size_t)(p - data)); goto done;
         }
         p = tag_end + 1;
     }
