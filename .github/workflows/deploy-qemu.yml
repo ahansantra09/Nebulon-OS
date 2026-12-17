@@ -236,43 +236,47 @@ jobs:
 
           # Give OVMF and the boot chain time to execute before stopping QEMU.
           sleep 30
-          # Capture the firmware/boot screen for diagnosis. This is not a
-          # kernel-entry pass/fail condition.
+          # Query QEMU's monitor and attempt a screen dump for diagnosis.
+          # These diagnostics are best-effort and must never gate the boot run.
           python3 - <<'PY'
           import os, socket, time
-          sock_path = os.path.join(os.environ["GITHUB_WORKSPACE"], "vm/runtime/qemu-monitor.sock")
-          output = os.path.join(os.environ["GITHUB_WORKSPACE"], "qemu-screen.ppm")
-          deadline = time.time() + 10
-          s = None
-          while time.time() < deadline:
-              try:
-                  s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                  s.connect(sock_path)
-                  break
-              except OSError:
-                  if s is not None:
-                      s.close()
-                  s = None
-                  time.sleep(0.2)
-          if s is None:
-              raise SystemExit("QEMU monitor socket did not become available")
-          s.settimeout(2)
+          root = os.environ["GITHUB_WORKSPACE"]
+          sock_path = os.path.join(root, "vm/runtime/qemu-monitor.sock")
+          output = os.path.join(root, "qemu-screen.ppm")
+          log_path = os.path.join(root, "qemu-monitor.log")
+          lines = []
+          s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          s.settimeout(0.25)
           try:
+              s.connect(sock_path)
               try:
-                  s.recv(4096)
+                  lines.append(s.recv(8192).decode("utf-8", "replace"))
               except socket.timeout:
                   pass
-              s.sendall(("screendump " + output + "\n").encode())
-              time.sleep(1)
-              try:
-                  s.recv(4096)
-              except socket.timeout:
-                  pass
+              for command in ("info status", "info block", "info pci", "info qtree",
+                              "screendump " + output):
+                  s.sendall((command + "\\n").encode())
+                  time.sleep(0.5)
+                  chunks = []
+                  while True:
+                      try:
+                          data = s.recv(8192)
+                          if not data:
+                              break
+                          chunks.append(data.decode("utf-8", "replace"))
+                      except socket.timeout:
+                          break
+                  lines.append("$ " + command + "\\n" + "".join(chunks))
+          except OSError as exc:
+              lines.append("QEMU monitor unavailable: " + str(exc))
           finally:
               s.close()
-          if not os.path.isfile(output) or os.path.getsize(output) == 0:
-              raise SystemExit("QEMU screen capture was not created")
-          print("Captured QEMU firmware/boot screen:", output)
+          with open(log_path, "w", encoding="utf-8") as f:
+              f.write("\\n".join(lines))
+          if os.path.isfile(output) and os.path.getsize(output) > 0:
+              print("Captured QEMU screen:", output)
+          else:
+              print("QEMU screen dump unavailable; monitor diagnostics saved.")
           PY
           if ! kill -0 "$QEMU_PID" 2>/dev/null; then
             cat qemu.log
@@ -323,6 +327,7 @@ jobs:
             qemu.log
             qemu-serial.log
             qemu-screen.ppm
+            qemu-monitor.log
             vm/firmware/OVMF_VARS.fd
             ${{ runner.temp }}/device-pcr7.policy
             ${{ runner.temp }}/device-public.pem
