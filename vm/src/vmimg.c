@@ -4,7 +4,7 @@
  * Everything is written with explicit little-endian byte stores so
  * the layout does not depend on host struct packing.  The image is
  * created sparse: only GPT metadata and the FAT32 EFI volume are
- * written; the 24 GiB SYSTEM region stays a hole (reads as zeros,
+ * written; the 9 GiB SYSTEM region stays a hole (reads as zeros,
  * which is exactly what "unformatted" means here).
  */
 
@@ -35,9 +35,9 @@ const uint8_t VMIMG_GUID_SYSTEM[16] = {
 };
 
 #define FIRST_USABLE   34ull
-#define LAST_USABLE    (VMIMG_TOTAL_SECTORS - 34ull)   /* 52430847 */
-#define BACKUP_ENT_LBA (VMIMG_TOTAL_SECTORS - 33ull)   /* 52430848 */
-#define BACKUP_HDR_LBA (VMIMG_TOTAL_SECTORS - 1ull)    /* 52430880 */
+#define LAST_USABLE    (VMIMG_TOTAL_SECTORS - 34ull)   /* 20973567 */
+#define BACKUP_ENT_LBA (VMIMG_TOTAL_SECTORS - 33ull)   /* 20973568 */
+#define BACKUP_HDR_LBA (VMIMG_TOTAL_SECTORS - 1ull)    /* 20973600 */
 
 static void
 set_err(char *err, size_t errsz, const char *msg)
@@ -544,8 +544,8 @@ vmimg_verify(const char *path, char *err, size_t errsz)
     if ((uint64_t)st.st_size != VMIMG_TOTAL_BYTES)
     {
         set_err(err, errsz,
-                "capacity is not 26,844,611,072 bytes "
-                "(25 GiB + GPT/alignment overhead)");
+                "capacity is not 10,738,823,680 bytes "
+                "(10 GiB + GPT/alignment overhead)");
         goto out;
     }
 
