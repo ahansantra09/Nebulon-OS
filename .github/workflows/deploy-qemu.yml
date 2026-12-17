@@ -124,7 +124,7 @@ jobs:
             "$EFI_STAGE/BOOT/BOOTX64.EFI"
           rm -f "$EFI_STAGE/NEBULON/nebuloader.efi"
           export NEB_SERIAL_FILE="$GITHUB_WORKSPACE/qemu-provision-serial.log"
-          make -C vm deploy
+          make -C vm deploy-efi-bootstrap
           make -C vm start > qemu-provision.log 2>&1 &
           VM_JOB=$!
           echo "$VM_JOB" > "$RUNNER_TEMP/qemu-provision.pid"
