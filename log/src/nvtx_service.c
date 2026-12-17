@@ -494,7 +494,7 @@ enum nvtx_service_status nvtx_service_register_channel(
             if (strcmp(ch->name, "Security") == 0) {
                 ch->severity_mask = 0x7u;
                 ch->flags |= NVTX_CHANNEL_AUDIT | NVTX_CHANNEL_PROTECTED |
-                            NVTX_CHANNEL_SYNC_ALL;
+                            NVTX_CHANNEL_SYNC_ALL | NVTX_CHANNEL_ENABLED;
             }
             ch->used = 1;
             refresh_stats_locked(s);
