@@ -178,19 +178,66 @@ static void xml_print_escaped(const char *text)
 {
     if (!text)
         return;
-    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
-        switch (*p) {
-        case '&':  fputs("&amp;", stdout); break;
-        case '<':  fputs("&lt;", stdout); break;
-        case '>':  fputs("&gt;", stdout); break;
-        case '"':  fputs("&quot;", stdout); break;
-        case '\'': fputs("&apos;", stdout); break;
-        default:
-            /* XML 1.0 forbids most C0 control characters. */
-            if (*p == '\t' || *p == '\n' || *p == '\r' || *p >= 0x20)
-                fputc(*p, stdout);
-            break;
+    const unsigned char *p = (const unsigned char *)text;
+    while (*p) {
+        uint32_t cp = 0;
+        size_t width = 0;
+        if (*p < 0x80u) {
+            cp = *p;
+            width = 1;
+        } else if (*p >= 0xC2u && *p <= 0xDFu &&
+                   (p[1] & 0xC0u) == 0x80u) {
+            cp = ((uint32_t)(p[0] & 0x1Fu) << 6) |
+                 (uint32_t)(p[1] & 0x3Fu);
+            width = 2;
+        } else if (*p >= 0xE0u && *p <= 0xEFu &&
+                   p[1] != 0 && p[2] != 0 &&
+                   (p[1] & 0xC0u) == 0x80u &&
+                   (p[2] & 0xC0u) == 0x80u &&
+                   !(*p == 0xE0u && p[1] < 0xA0u) &&
+                   !(*p == 0xEDu && p[1] >= 0xA0u)) {
+            cp = ((uint32_t)(p[0] & 0x0Fu) << 12) |
+                 ((uint32_t)(p[1] & 0x3Fu) << 6) |
+                 (uint32_t)(p[2] & 0x3Fu);
+            width = 3;
+        } else if (*p >= 0xF0u && *p <= 0xF4u &&
+                   p[1] != 0 && p[2] != 0 && p[3] != 0 &&
+                   (p[1] & 0xC0u) == 0x80u &&
+                   (p[2] & 0xC0u) == 0x80u &&
+                   (p[3] & 0xC0u) == 0x80u &&
+                   !(*p == 0xF0u && p[1] < 0x90u) &&
+                   !(*p == 0xF4u && p[1] > 0x8Fu)) {
+            cp = ((uint32_t)(p[0] & 0x07u) << 18) |
+                 ((uint32_t)(p[1] & 0x3Fu) << 12) |
+                 ((uint32_t)(p[2] & 0x3Fu) << 6) |
+                 (uint32_t)(p[3] & 0x3Fu);
+            width = 4;
+        } else {
+            fputs("&#xFFFD;", stdout);
+            ++p;
+            continue;
         }
+
+        if ((cp < 0x20u && cp != 0x09u && cp != 0x0Au && cp != 0x0Du) ||
+            cp == 0xFFFEu || cp == 0xFFFFu) {
+            fputs("&#xFFFD;", stdout);
+            p += width;
+            continue;
+        }
+
+        if (width == 1) {
+            switch ((unsigned char)cp) {
+            case '&':  fputs("&amp;", stdout); break;
+            case '<':  fputs("&lt;", stdout); break;
+            case '>':  fputs("&gt;", stdout); break;
+            case '"':  fputs("&quot;", stdout); break;
+            case '\'': fputs("&apos;", stdout); break;
+            default:   fputc((int)cp, stdout); break;
+            }
+        } else {
+            (void)fwrite(p, 1, width, stdout);
+        }
+        p += width;
     }
 }
 
