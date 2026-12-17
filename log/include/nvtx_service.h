@@ -159,6 +159,8 @@ typedef struct nvtx_service_stats {
     uint64_t storage_failures;
     uint64_t forwarded;
     uint64_t forwarding_failures;
+    uint64_t exported;
+    uint64_t export_failures;
     uint32_t queued;
     uint32_t providers;
     uint32_t channels;
@@ -214,6 +216,12 @@ enum nvtx_service_status nvtx_service_forward_pending(
     uint32_t after_sequence, uint32_t max_records,
     nvtx_service_forward_fn callback, void *context,
     uint32_t *out_last_sequence, uint32_t *out_forwarded);
+
+enum nvtx_service_status nvtx_service_export_records(
+    NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
+    uint32_t after_sequence, uint32_t max_records,
+    nvtx_service_forward_fn callback, void *context,
+    uint32_t *out_last_sequence, uint32_t *out_exported);
 
 enum nvtx_service_status nvtx_service_get_stats(
     NVTX_SERVICE *service, nvtx_service_stats *out_stats);
