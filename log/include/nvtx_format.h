@@ -61,7 +61,7 @@
 #define NVTX_RECORD_VERSION        UINT8_C(4)
 
 /* ================================================================
- *  Size Constants — matches Windows EVTX layout
+ *  NVTX-native size constants; not EVTX-compatible
  * ================================================================ */
 
 #define NVTX_FILE_HEADER_SIZE      UINT32_C(4096)    /* 4 KiB file header */
