@@ -1976,18 +1976,46 @@ enum nvtx_status nvtx_get_stats(
     if (!logger->is_open || !logger->file_handle)
         return NVTX_STATUS_ERROR;
 
+    if (total_events) *total_events = 0;
+    if (valid_events) *valid_events = 0;
+    if (corrupted_events) *corrupted_events = 0;
+
     uint32_t total = 0;
     uint32_t valid = 0;
     uint32_t corrupted = 0;
+    int authenticated = (logger->header.flags & NVTX_FLAG_AUTHENTICATED) != 0;
+    uint8_t saved_chain[32];
+    if (authenticated) {
+        memcpy(saved_chain, logger->last_chunk_mac, sizeof(saved_chain));
+        memset(logger->last_chunk_mac, 0, sizeof(logger->last_chunk_mac));
+    }
 
     for (uint32_t chunk_offset = NVTX_FILE_HEADER_SIZE;
          chunk_offset <= logger->file_size &&
          NVTX_CHUNK_SIZE <= logger->file_size - chunk_offset;
          chunk_offset += NVTX_CHUNK_SIZE) {
         struct nvtx_chunk_header chunk_hdr;
-        if (!nvtx_validate_chunk_disk(logger, chunk_offset, &chunk_hdr)) {
-            /* If the chunk header itself is readable and bounded, account its
-             * advertised records as corrupted. Otherwise count one bad chunk. */
+        int chunk_status = nvtx_validate_chunk_disk(
+            logger, chunk_offset, &chunk_hdr);
+
+        if (authenticated && chunk_status < 0) {
+            if (authenticated)
+                memcpy(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
+            switch (chunk_status) {
+            case -2: return NVTX_STATUS_AUTH_CHAIN_FAILED;
+            case -3: return NVTX_STATUS_AUTH_MAC_FAILED;
+            case -4: return NVTX_STATUS_AUTH_INTEGRITY_FAILED;
+            default: return NVTX_STATUS_AUTH_FAILED;
+            }
+        }
+        if (authenticated && chunk_status == 0) {
+            memcpy(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
+            return NVTX_STATUS_AUTH_FAILED;
+        }
+        if (chunk_status == 2)
+            continue; /* committed empty terminal extent */
+        if (chunk_status != 1) {
+            /* Unauthenticated logs retain best-effort corruption accounting. */
             if (logger->ops->read(logger->file_handle, chunk_offset,
                                   &chunk_hdr, sizeof(chunk_hdr)) == 0 &&
                 memcmp(chunk_hdr.magic, NVTX_CHUNK_MAGIC, 4) == 0 &&
@@ -2009,8 +2037,11 @@ enum nvtx_status nvtx_get_stats(
                NVTX_RECORD_MIN_SIZE <= rec_end - rec_offset) {
             uint8_t fixed_buf[NVTX_RECORD_MIN_SIZE];
             if (logger->ops->read(logger->file_handle, rec_offset,
-                                  fixed_buf, sizeof(fixed_buf)) != 0)
+                                  fixed_buf, sizeof(fixed_buf)) != 0) {
+                if (authenticated)
+                    memcpy(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
                 return NVTX_STATUS_IO_ERROR;
+            }
 
             if (memcmp(fixed_buf, NVTX_FREE_RECORD_MAGIC, 4) == 0) {
                 uint32_t free_size = 0;
@@ -2047,8 +2078,11 @@ enum nvtx_status nvtx_get_stats(
             struct nvtx_record record;
             memset(&record, 0, sizeof(record));
             if (logger->ops->read(logger->file_handle, rec_offset,
-                                  &record, on_disk_size) != 0)
+                                  &record, on_disk_size) != 0) {
+                if (authenticated)
+                    memcpy(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
                 return NVTX_STATUS_IO_ERROR;
+            }
 
             total++;
             if (nvtx_validate_record(&record, rec_offset) == NVTX_STATUS_SUCCESS)
@@ -2059,6 +2093,8 @@ enum nvtx_status nvtx_get_stats(
         }
     }
 
+    if (authenticated)
+        memcpy(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
     if (total_events)
         *total_events = total;
     if (valid_events)
