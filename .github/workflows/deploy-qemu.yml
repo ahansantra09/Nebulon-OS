@@ -281,15 +281,17 @@ jobs:
           qmp_lines = []
           q = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
           q.settimeout(2)
+          pending = bytearray()
           def receive_qmp():
               while True:
-                  data = b""
-                  while b"\r\n" not in data:
+                  while b"\r\n" not in pending:
                       chunk = q.recv(65536)
                       if not chunk:
                           raise RuntimeError("QMP closed before a complete response")
-                      data += chunk
-                  line = data.partition(b"\r\n")[0]
+                      pending.extend(chunk)
+                  end = pending.index(b"\r\n")
+                  line = bytes(pending[:end])
+                  del pending[:end + 2]
                   message = json.loads(line.decode("utf-8", "replace"))
                   if "return" in message or "error" in message or "QMP" in message:
                       return message
@@ -303,7 +305,7 @@ jobs:
                   if arguments is not None:
                       request["arguments"] = arguments
                   q.sendall((json.dumps(request) + "\r\n").encode())
-                  response, _ = receive_qmp()
+                  response = receive_qmp()
                   qmp_lines.append(json.dumps({"command": request, "response": response}))
               qmp_command("qmp_capabilities")
               qmp_command("query-status")
