@@ -161,6 +161,31 @@ typedef struct nvtx_service_event {
     uint8_t reserved;
 } nvtx_service_event;
 
+typedef enum nvtx_event_value_type {
+    NVTX_VALUE_STRING = 1,
+    NVTX_VALUE_UNSIGNED,
+    NVTX_VALUE_SIGNED,
+    NVTX_VALUE_HEX,
+    NVTX_VALUE_BOOLEAN
+} nvtx_event_value_type;
+
+typedef struct nvtx_event_value {
+    nvtx_event_value_type type;
+    union {
+        const char *string_value;
+        uint64_t unsigned_value;
+        int64_t signed_value;
+        int boolean_value;
+    } value;
+} nvtx_event_value;
+
+/* Message templates use bounded %1..%16 insertion tokens and %% for a
+ * literal percent. Values are typed; arbitrary printf format strings are
+ * never interpreted. */
+enum nvtx_service_status nvtx_service_emit_values(
+    NVTX_SERVICE *service, uint64_t principal, const char *event_code,
+    uint8_t failure, const nvtx_event_value *values, uint32_t value_count);
+
 typedef struct nvtx_service_query_filter {
     nvtx_query_filter_t storage;
     const char *provider_guid;
