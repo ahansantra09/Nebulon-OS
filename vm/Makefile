@@ -97,7 +97,15 @@ reset-tpm:
 	"$(VMCTL)" reset-tpm
 list:
 	@echo "Persistent disk: $(IMAGE) | EFI 1 GiB FAT32 | SYSTEM 24 GiB NXFS | TPM 2.0 swtpm"
-test: tools
-	@echo "VM unit tests remain available in vm/tests; execution intentionally not automatic."
+TEST := $(BUILD)/tests
+test: tools $(TEST)/test_vm $(TEST)/test_vmfs
+	$(TEST)/test_vm
+	$(TEST)/test_vmfs
+$(TEST)/test_vm: $(ROOT)/vm/tests/test_vm.c $(LIB_OBJ)
+	@mkdir -p $(TEST)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -I$(ROOT)/vm/tools/mkvmimg/include -DVM_BINDIR='"$(BIN)"' $^ -o $@ -lcrypto
+$(TEST)/test_vmfs: $(ROOT)/vm/tests/test_vmfs.c $(LIB_OBJ)
+	@mkdir -p $(TEST)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -I$(ROOT)/vm/tools/mkvmimg/include -DVM_BINDIR='"$(BIN)"' $^ -o $@ -lcrypto
 clean:
 	rm -rf "$(BUILD)"
