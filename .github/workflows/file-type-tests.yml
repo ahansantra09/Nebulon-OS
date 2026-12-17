@@ -39,6 +39,8 @@ jobs:
             directory: filesystems/nxfs
           - label: Shared crypto
             directory: crypto
+          - label: Utility library
+            directory: libraries/util
           - label: Key management (nebkey)
             directory: crypto/key-management
           - label: NVTX logging
