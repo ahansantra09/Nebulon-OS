@@ -1,0 +1,86 @@
+# NVTX Event Service — Runtime and Policy Specification
+
+Version: 1.0
+Status: Implementation contract for the C17 service layer
+
+## 1. Purpose and format boundary
+
+NVTX remains Nebulon's native `.nvtx` binary log format. This service adds the operating-system event-log model around the existing NVTX storage engine: registered providers, stable event IDs, named channels, authorization, bounded ingestion, event subscriptions, retention hooks, query, and resumable forwarding.
+
+This is not an EVTX clone. It does not use Microsoft's on-disk structures, magic values, chunk rules, or binary compatibility claims. Windows Event schema XML is an export representation only.
+
+## 2. Provider and event catalog
+
+A provider is identified by a stable RFC-4122 textual GUID and a human-readable name. Each event definition binds:
+
+- Provider GUID and provider-local numeric Event ID.
+- Stable eight-character Nebulon event code.
+- Channel, component, source and task.
+- Windows-compatible level (0 LogAlways, 1 Critical, 2 Error, 3 Warning, 4 Information, 5 Verbose).
+- Task, opcode, 64-bit keyword mask, error code and message template.
+- Audit, sensitive, no-forward, critical and rate-limit policy flags.
+
+The provider-local pair (provider GUID, Event ID) and the NVTX event code are unique in a service instance. The built-in catalog is generated from `event-codes.csv`; callers register channels first, then call `nvtx_service_register_builtin_catalog`.
+
+Provider GUIDs in the current built-in catalog are Nebulon-assigned identifiers. They are not Windows publisher registrations and do not install Windows message resources.
+
+## 3. Channels
+
+A channel owns a caller-opened NVTX logger and optional archive policy. The service borrows the logger pointer; the caller must keep it alive until the service is destroyed and must not mutate it outside the service's synchronization domain.
+
+The `Security` channel is automatically marked audit and protected, cannot be disabled through the service, and cannot be cleared through the service. Other channel policy is selected by the channel configuration. Channels must use authenticated NVTX v5 loggers; registration fails closed for an unauthenticated logger.
+
+The service does not own or persist channel configuration. Nebulon's NCONFIG/NCFG layer must persist and restore channel settings before service startup.
+
+## 4. Authorization and synchronization
+
+The authorization callback is mandatory in practice: if it is absent or does not explicitly return allow, the operation is denied. It receives the caller-supplied principal, action and channel. Principals are opaque OS-defined identities; the service does not invent a root identity or trust a PID as an identity.
+
+Lock and unlock callbacks are mandatory and must provide mutual exclusion with correct acquire/release semantics. All access to a shared NVTX logger through this service is serialized. The clock callback supplies monotonic seconds for token-window rate limiting; configurations that enable a default rate limit must provide it. Per-event rate limits are rejected if no clock exists.
+
+## 5. Ingestion and durability
+
+Producers submit registered event codes and bounded messages. The service applies channel enablement, severity filtering, authorization, redaction, rate limiting and bounded-queue policy before accepting an event.
+
+The queue reserves capacity for critical and audit events. When full, a critical/audit event may evict an ordinary queued event; ordinary events cannot consume the reserved portion. Queue drops and policy failures are counted and audited where the System channel is available.
+
+The queue is an in-memory staging queue, not a persistent write-ahead log. A successful `nvtx_service_emit` means accepted into that queue, not yet durably committed. The OS must schedule `nvtx_service_drain`; durable completion is reported by the drain result and persisted count. The drain worker keeps the queue head until NVTX write/commit succeeds, so storage failure does not silently discard the head event. A power loss before drain can still lose queued events. A persistent spool/WAL and synchronous critical-write path are separate required milestones before claiming Windows-class crash durability.
+
+## 6. Query, subscription and retention
+
+Queries use the native NVTX cursor and support time range, severity, event-code prefix, component, failure-only and exclusive sequence-window filters. Channel authorization is checked before data is returned.
+
+Subscribers receive events only after successful persistence. Callbacks run outside the service lock and must not retain the record pointer after the callback returns. Subscription IDs are service-instance scoped.
+
+Retention delegates to NVTX's backup rotation implementation. Archive directories and limits are configured by the caller. A rotation failure is surfaced and audited; the just-written event remains persisted.
+
+## 7. Forwarding contract
+
+Forwarding is a callback boundary, not a built-in network stack. The service enforces channel authorization, no-remote policy, no-forward and sensitive-event exclusions, and a resumable sequence cursor. The transport callback must implement mutually authenticated transport, peer identity validation, encryption in transit, replay protection, durable receiver acknowledgement and retry policy. The returned last-acknowledged sequence is the resume point.
+
+The service does not claim remote delivery merely because a callback was invoked. A nonzero callback result is reported as `NVTX_SERVICE_FORWARD_ERROR`.
+
+## 8. Privacy
+
+Events marked sensitive are redacted before entering the in-memory queue. The optional redaction policy can additionally redact or reject messages. Sensitive events are never forwarded. Callers must classify fields before constructing a message; credentials, private keys, tokens and raw secrets must never be supplied to the logging API.
+
+## 9. Operational counters
+
+The service exposes accepted, persisted, denied, rate-limited, queue-dropped, storage-failure, forwarded and forwarding-failure counters, plus current queue/provider/channel/event counts. These are runtime counters and reset with the service instance; they are not a durable performance history.
+
+## 10. Explicit non-claims and remaining engineering
+
+The current implementation is a service foundation, not a complete Windows Event Log replacement. The following are still required before production parity can be claimed:
+
+1. Persistent event-service queue/WAL with crash replay and exactly-once or explicitly at-least-once recovery semantics.
+2. Durable channel configuration and ACL persistence in NCONFIG, including identity lifecycle and audited policy changes.
+3. Dedicated synchronous emergency path for critical/audit events and a documented full-disk policy.
+4. Provider message-resource compiler, localized templates, insertion-string typing, parameter validation and event schema versioning.
+5. A stable, documented remote wire protocol with authenticated encryption, receiver acknowledgements, replay protection, certificate/key rotation and offline buffering.
+6. Signed export bundles and authenticated archive manifests; XML output alone is not signed evidence.
+7. A real-time service scheduler, process isolation, service restart/recovery and a kernel/boot API integration.
+8. TPM-backed integrity-key provisioning, rotation, revocation, recovery and anti-rollback anchoring. The logger accepts a protected key from the platform but does not itself implement the complete TPM lifecycle.
+9. Parser fuzzing, fault injection, disk-full, power-loss, concurrent-producer and retention stress campaigns, plus physical UEFI/FAT/TPM validation and independent review.
+10. Full provider metadata use in XML export (GUID, event ID, task, opcode, keywords, channel and computer identity) and a Windows Event Viewer interoperability test.
+
+Do not describe the current queue as durable, the callback as secure transport, XML as EVTX, or this service layer as complete Windows parity.
