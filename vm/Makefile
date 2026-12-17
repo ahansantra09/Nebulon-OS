@@ -53,7 +53,7 @@ image: tools
 	  truncate -s $(SYS_BYTES) "$(STAGE)"; \
 	  "$(NXFS)" format -f -l "N:" "$(STAGE)"; \
 	  "$(NXFS)" populate "$(STAGE)"; \
-	  dd if="$(STAGE)" of="$(IMAGE)" bs=512 seek=$(SYS_LBA) conv=notrunc,sparse status=none; \
+	  dd if="$(STAGE)" of="$(IMAGE)" bs=4M oflag=seek_bytes seek=$(SYS_OFFSET) conv=notrunc,sparse status=none; \
 	  sync; rm -f "$(STAGE)"; "$(MKVMIMG)" verify "$(IMAGE)"; fi
 
 format-system: tools
@@ -63,7 +63,7 @@ format-system: tools
 	truncate -s $(SYS_BYTES) "$(STAGE)"
 	"$(NXFS)" format -f -l "N:" "$(STAGE)"
 	"$(NXFS)" populate "$(STAGE)"
-	dd if="$(STAGE)" of="$(IMAGE)" bs=512 seek=$(SYS_LBA) conv=notrunc,sparse status=none
+	dd if="$(STAGE)" of="$(IMAGE)" bs=4M oflag=seek_bytes seek=$(SYS_OFFSET) conv=notrunc,sparse status=none
 	sync; rm -f "$(STAGE)"
 	"$(MKVMIMG)" verify "$(IMAGE)"
 
@@ -80,7 +80,7 @@ deploy-efi-bootstrap: tools
 	@command -v mcopy >/dev/null || { echo "mtools (mcopy) is required"; exit 1; }
 	@command -v mdir >/dev/null || { echo "mtools (mdir) is required"; exit 1; }
 	@command -v mmd >/dev/null || { echo "mtools (mmd) is required"; exit 1; }
-	@set -e; echo "Installing Stage-1 EFI fallback loader"; dd if="$(IMAGE)" of="$(BUILD)/efi-bootstrap.fat32" bs=512 skip=$(EFI_LBA) count=2097152 conv=sparse status=none; mmd -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI 2>/dev/null || true; mmd -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT 2>/dev/null || true; mcopy -o -i "$(BUILD)/efi-bootstrap.fat32" "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/; mdir -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT; mcopy -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT/BOOTX64.EFI "$(BUILD)/bootx64-bootstrap.readback"; cmp "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" "$(BUILD)/bootx64-bootstrap.readback"; rm -f "$(BUILD)/bootx64-bootstrap.readback"; dd if="$(BUILD)/efi-bootstrap.fat32" of="$(IMAGE)" bs=512 seek=$(EFI_LBA) conv=notrunc,sparse status=none; sync; rm -f "$(BUILD)/efi-bootstrap.fat32"
+	@set -e; echo "Installing Stage-1 EFI fallback loader"; dd if="$(IMAGE)" of="$(BUILD)/efi-bootstrap.fat32" bs=4M iflag=skip_bytes,count_bytes skip=$(EFI_OFFSET) count=$(EFI_BYTES) conv=sparse status=none; mmd -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI 2>/dev/null || true; mmd -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT 2>/dev/null || true; mcopy -o -i "$(BUILD)/efi-bootstrap.fat32" "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/; mdir -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT; mcopy -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT/BOOTX64.EFI "$(BUILD)/bootx64-bootstrap.readback"; cmp "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" "$(BUILD)/bootx64-bootstrap.readback"; rm -f "$(BUILD)/bootx64-bootstrap.readback"; dd if="$(BUILD)/efi-bootstrap.fat32" of="$(IMAGE)" bs=4M oflag=seek_bytes seek=$(EFI_OFFSET) conv=notrunc,sparse status=none; sync; rm -f "$(BUILD)/efi-bootstrap.fat32"
 
 deploy: tools
 	@test -f "$(IMAGE)" || { echo "Run make -C vm image first"; exit 1; }
@@ -88,12 +88,12 @@ deploy: tools
 	@test -d "$(ROOT)/boot/build/mnt_efi/EFI" || { echo "Missing boot/build/mnt_efi/EFI"; exit 1; }
 	@command -v mcopy >/dev/null || { echo "mtools (mcopy) is required"; exit 1; }
 	@command -v mdir >/dev/null || { echo "mtools (mdir) is required"; exit 1; }
-	@set -e; echo "Extracting EFI FAT32 partition"; dd if="$(IMAGE)" of="$(BUILD)/efi.fat32" bs=512 skip=$(EFI_LBA) count=2097152 conv=sparse status=none; echo "Copying EFI staging tree"; mcopy -s -o -i "$(BUILD)/efi.fat32" "$(ROOT)/boot/build/mnt_efi/EFI" ::/; echo "EFI partition after copy:"; mdir -i "$(BUILD)/efi.fat32" ::/; mdir -i "$(BUILD)/efi.fat32" ::/EFI/BOOT; mdir -i "$(BUILD)/efi.fat32" ::/EFI/NEBULON; mcopy -i "$(BUILD)/efi.fat32" ::/EFI/BOOT/BOOTX64.EFI "$(BUILD)/bootx64.readback"; cmp "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" "$(BUILD)/bootx64.readback"; rm -f "$(BUILD)/bootx64.readback"; dd if="$(BUILD)/efi.fat32" of="$(IMAGE)" bs=512 seek=$(EFI_LBA) conv=notrunc,sparse status=none; sync; rm -f "$(BUILD)/efi.fat32"
-	dd if="$(IMAGE)" of="$(STAGE)" bs=512 skip=$(SYS_LBA) count=$(SYS_SECTORS) status=none
+	@set -e; echo "Extracting EFI FAT32 partition"; dd if="$(IMAGE)" of="$(BUILD)/efi.fat32" bs=4M iflag=skip_bytes,count_bytes skip=$(EFI_OFFSET) count=$(EFI_BYTES) conv=sparse status=none; echo "Copying EFI staging tree"; mcopy -s -o -i "$(BUILD)/efi.fat32" "$(ROOT)/boot/build/mnt_efi/EFI" ::/; echo "EFI partition after copy:"; mdir -i "$(BUILD)/efi.fat32" ::/; mdir -i "$(BUILD)/efi.fat32" ::/EFI/BOOT; mdir -i "$(BUILD)/efi.fat32" ::/EFI/NEBULON; mcopy -i "$(BUILD)/efi.fat32" ::/EFI/BOOT/BOOTX64.EFI "$(BUILD)/bootx64.readback"; cmp "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" "$(BUILD)/bootx64.readback"; rm -f "$(BUILD)/bootx64.readback"; dd if="$(BUILD)/efi.fat32" of="$(IMAGE)" bs=4M oflag=seek_bytes seek=$(EFI_OFFSET) conv=notrunc,sparse status=none; sync; rm -f "$(BUILD)/efi.fat32"
+	dd if="$(IMAGE)" of="$(STAGE)" bs=4M iflag=skip_bytes,count_bytes skip=$(SYS_OFFSET) count=$(SYS_BYTES) conv=sparse status=none
 	"$(NXFS)" rm -f "$(STAGE)" "/Nebulon/System32/nbkrnl.nkrn" >/dev/null 2>&1 || true
 	"$(NXFS)" copy-in "$(STAGE)" "$(ROOT)/kernel/file/nbkrnl/nbkrnl.nkrn.signed" "/Nebulon/System32/nbkrnl.nkrn"
 	@set -e; found=0; for f in "$(ROOT)"/drivers/output/*.nbdrv; do [ -f "$$f" ] || continue; found=1; "$(NXFS)" rm -f "$(STAGE)" "/Nebulon/System32/drivers/$$(basename "$$f")" >/dev/null 2>&1 || true; "$(NXFS)" copy-in "$(STAGE)" "$$f" "/Nebulon/System32/drivers/$$(basename "$$f")"; done; [ $$found -eq 1 ] || { echo "No NBDRV files in drivers/output"; exit 1; }
-	dd if="$(STAGE)" of="$(IMAGE)" bs=512 seek=$(SYS_LBA) conv=notrunc,sparse status=none
+	dd if="$(STAGE)" of="$(IMAGE)" bs=4M oflag=seek_bytes seek=$(SYS_OFFSET) conv=notrunc,sparse status=none
 	sync; rm -f "$(STAGE)"
 	"$(MKVMIMG)" verify "$(IMAGE)"
 
