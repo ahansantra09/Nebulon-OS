@@ -31,6 +31,7 @@ struct service_channel {
     uint32_t max_archives;
     uint32_t severity_mask;
     uint32_t flags;
+    uint8_t clearing;
     uint8_t used;
 };
 
@@ -611,6 +612,10 @@ enum nvtx_service_status nvtx_service_emit(
         service_unlock(s);
         return NVTX_SERVICE_NOT_FOUND;
     }
+    if (ch->clearing) {
+        service_unlock(s);
+        return NVTX_SERVICE_BUSY;
+    }
     definition = *e;
     channel = *ch;
     service_unlock(s);
@@ -707,6 +712,10 @@ enum nvtx_service_status nvtx_service_emit(
 
     service_lock(s);
     ch = find_channel(s, definition.channel_name);
+    if (ch && ch->clearing) {
+        service_unlock(s);
+        return NVTX_SERVICE_BUSY;
+    }
     if (!ch || !(ch->flags & NVTX_CHANNEL_ENABLED)) {
         service_unlock(s);
         return NVTX_SERVICE_DISABLED;
@@ -1164,11 +1173,16 @@ enum nvtx_service_status nvtx_service_clear(
         service_audit(s, "EVLG0001", "Channel clear denied by access policy", 0);
         return NVTX_SERVICE_DENIED;
     }
+
     service_lock(s);
     struct service_channel *ch = find_channel(s, channel_name);
     if (!ch) {
         service_unlock(s);
         return NVTX_SERVICE_NOT_FOUND;
+    }
+    if (ch->clearing) {
+        service_unlock(s);
+        return NVTX_SERVICE_BUSY;
     }
     if (ch->flags & NVTX_CHANNEL_PROTECTED) {
         ++s->stats.denied;
@@ -1176,23 +1190,47 @@ enum nvtx_service_status nvtx_service_clear(
         service_audit(s, "EVLG0001", "Protected event channel clear denied", 0);
         return NVTX_SERVICE_DENIED;
     }
-    channel = *ch;
-    if (!channel.archive_directory[0]) {
+    if (!ch->archive_directory[0]) {
         ++s->stats.denied;
         service_unlock(s);
         service_audit(s, "EVLG0001",
             "Channel clear refused because no archive destination is configured", 0);
         return NVTX_SERVICE_POLICY_ERROR;
     }
+    ch->clearing = 1;
+    channel = *ch;
+    service_unlock(s);
 
-    /* Clearing is implemented as a forced archive rotation, never a truncate.
-     * The previous authenticated log is retained before a fresh log is opened. */
+    /* Freeze new submissions to this channel and persist all previously
+     * accepted queue items before archiving its active file. */
+    enum nvtx_service_status drain_status = nvtx_service_drain(s, 0, NULL);
+    if (drain_status != NVTX_SERVICE_SUCCESS) {
+        service_lock(s);
+        ch = find_channel(s, channel_name);
+        if (ch && ch->logger == channel.logger)
+            ch->clearing = 0;
+        service_unlock(s);
+        return drain_status;
+    }
+
+    service_lock(s);
+    ch = find_channel(s, channel_name);
+    if (!ch || ch->logger != channel.logger || !ch->clearing) {
+        if (ch && ch->logger == channel.logger)
+            ch->clearing = 0;
+        service_unlock(s);
+        return NVTX_SERVICE_BUSY;
+    }
+
+    /* Clearing is an archive boundary, never a truncate. The channel stays
+     * frozen until the previous authenticated log is safely archived. */
     nvtx_rotation_policy force_rotation;
     memset(&force_rotation, 0, sizeof(force_rotation));
     force_rotation.max_file_size = 1u;
     enum nvtx_status rotate_status = nvtx_rotate_backup(
         channel.logger, channel.archive_directory,
         channel.max_archives, &force_rotation);
+    ch->clearing = 0;
     service_unlock(s);
     if (rotate_status != NVTX_STATUS_SUCCESS) {
         service_audit(s, "EVLG0007",
@@ -1200,7 +1238,8 @@ enum nvtx_service_status nvtx_service_clear(
         return NVTX_SERVICE_STORAGE_ERROR;
     }
     service_audit(s, "EVLG0003",
-        "Operator cleared channel; previous log archived before new log creation", 0);
+        "Operator cleared channel after flushing pending events; previous log archived",
+        0);
     return NVTX_SERVICE_SUCCESS;
 }
 
@@ -1237,6 +1276,10 @@ enum nvtx_service_status nvtx_service_update_channel(
     if (!ch) {
         service_unlock(s);
         return NVTX_SERVICE_NOT_FOUND;
+    }
+    if (ch->clearing) {
+        service_unlock(s);
+        return NVTX_SERVICE_BUSY;
     }
     if (((ch->flags & NVTX_CHANNEL_PROTECTED) &&
          !(update->flags & NVTX_CHANNEL_PROTECTED)) ||
