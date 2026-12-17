@@ -62,7 +62,7 @@ The service does not claim remote delivery merely because a callback was invoked
 
 ## 8. Privacy
 
-Events marked sensitive are redacted before entering the in-memory queue. The optional redaction policy can additionally redact or reject messages. Sensitive events are never forwarded or exported. The dynamic redaction callback is also applied to query, forwarding and export; unclassified records returned by a service query have their message redacted by default. Callers must classify fields before constructing a message; credentials, private keys, tokens and raw secrets must never be supplied to the logging API.
+Events marked sensitive are redacted before entering the in-memory queue. The optional redaction policy can additionally redact or reject messages. A redaction-policy error fails closed, increments the relevant denial/failure counter and emits a Security audit event when the built-in Security catalog/channel is available. Sensitive events are never forwarded or exported. The dynamic redaction callback is also applied to query, forwarding and export; unclassified records returned by a service query have their message redacted by default. Callers must classify fields before constructing a message; credentials, private keys, tokens and raw secrets must never be supplied to the logging API.
 
 ## 9. Operational counters
 
