@@ -634,25 +634,31 @@ enum nvtx_service_status nvtx_service_drain(
         }
         definition = *e;
         channel = *ch;
-        /* Keep the head queued until durable write succeeds. This reserves its
-         * slot and prevents a concurrent producer from making retry impossible. */
         for (uint32_t i = 0; i < NVTX_SERVICE_MAX_SINKS; ++i)
             if (s->sinks[i].used &&
                 strcmp(s->sinks[i].channel_name, item.channel_name) == 0 &&
                 sink_count < NVTX_SERVICE_MAX_SINKS)
                 sinks[sink_count++] = s->sinks[i];
-        refresh_stats_locked(s);
         service_unlock(s);
 
+        /* Serialize all operations against the same logger. The head remains
+         * in the queue until its record has been committed and synced. */
         service_lock(s);
+        if (s->queue_count == 0 ||
+            s->queue[0].principal != item.principal ||
+            strcmp(s->queue[0].event_code, item.event_code) != 0) {
+            ++s->stats.storage_failures;
+            s->draining = 0;
+            service_unlock(s);
+            if (out_persisted)
+                *out_persisted = persisted;
+            return NVTX_SERVICE_STORAGE_ERROR;
+        }
         enum nvtx_status write_status = nvtx_write_event(
             channel.logger, item.event_code, service_to_nvtx_severity(definition.level),
             item.failure, definition.error_code, item.component,
             item.source, item.task, item.pid, item.cpu_id, NULL, item.message);
-
         if (write_status != NVTX_STATUS_SUCCESS) {
-            service_unlock(s);
-            service_lock(s);
             ++s->stats.storage_failures;
             s->draining = 0;
             refresh_stats_locked(s);
@@ -662,7 +668,9 @@ enum nvtx_service_status nvtx_service_drain(
             return NVTX_SERVICE_STORAGE_ERROR;
         }
 
+        queue_remove_front(s);
         ++s->stats.persisted;
+        refresh_stats_locked(s);
 
         if (channel.archive_directory[0] &&
             (channel.rotation.max_file_size || channel.rotation.max_records ||
@@ -671,8 +679,6 @@ enum nvtx_service_status nvtx_service_drain(
                 channel.logger, channel.archive_directory,
                 channel.max_archives, &channel.rotation);
             if (rotate_status != NVTX_STATUS_SUCCESS) {
-                service_unlock(s);
-                service_lock(s);
                 ++s->stats.storage_failures;
                 s->draining = 0;
                 refresh_stats_locked(s);
@@ -683,7 +689,7 @@ enum nvtx_service_status nvtx_service_drain(
                 return NVTX_SERVICE_STORAGE_ERROR;
             }
         }
-
+        uint32_t sequence = nvtx_get_sequence(channel.logger);
         service_unlock(s);
 
         struct nvtx_record_resolved resolved;
@@ -694,7 +700,7 @@ enum nvtx_service_status nvtx_service_drain(
         resolved.base.error_code = definition.error_code;
         resolved.base.pid = item.pid;
         resolved.base.cpu_id = item.cpu_id;
-        resolved.base.sequence = nvtx_get_sequence(channel.logger);
+        resolved.base.sequence = sequence;
         resolved.base.message_length = (uint16_t)strlen(item.message);
         memcpy(resolved.base.message, item.message, resolved.base.message_length);
         (void)copy_string(resolved.component, sizeof(resolved.component), item.component);
