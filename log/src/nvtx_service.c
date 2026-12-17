@@ -297,7 +297,7 @@ enum nvtx_service_status nvtx_service_register_provider(
     if (!s || !m || !valid_guid(m->guid) || !m->name ||
         strlen(m->name) == 0 || strlen(m->name) > NVTX_SERVICE_NAME_MAX)
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, s->config.configuration_principal, NVTX_ACTION_CONFIGURE, NULL))
+    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, NULL))
         return NVTX_SERVICE_DENIED;
     service_lock(s);
     if (find_provider(s, m->guid)) {
@@ -332,7 +332,7 @@ enum nvtx_service_status nvtx_service_register_channel(
          strlen(c->archive_directory) >= SERVICE_PATH_BYTES) ||
         (c->severity_mask & ~0x7u) != 0)
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, s->config.configuration_principal, NVTX_ACTION_CONFIGURE, c->name))
+    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, c->name))
         return NVTX_SERVICE_DENIED;
     service_lock(s);
     if (find_channel(s, c->name)) {
@@ -384,7 +384,7 @@ enum nvtx_service_status nvtx_service_register_event(
         m->level > 5 || m->reserved != 0 ||
         (m->rate_per_minute != 0 && !s->config.now_seconds))
         return NVTX_SERVICE_INVALID;
-    if (!authorized(s, s->config.configuration_principal, NVTX_ACTION_CONFIGURE, m->channel_name))
+    if (!authorized(s, principal, NVTX_ACTION_CONFIGURE, m->channel_name))
         return NVTX_SERVICE_DENIED;
     service_lock(s);
     if (!find_provider(s, m->provider_guid) ||
