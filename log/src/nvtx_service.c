@@ -1072,8 +1072,15 @@ enum nvtx_service_status nvtx_service_get_channel_stats(
     enum nvtx_status st = nvtx_get_stats(logger, total_events,
         valid_events, corrupted_events);
     service_unlock(s);
-    return st == NVTX_STATUS_SUCCESS ? NVTX_SERVICE_SUCCESS :
-        NVTX_SERVICE_STORAGE_ERROR;
+    if (st == NVTX_STATUS_SUCCESS)
+        return NVTX_SERVICE_SUCCESS;
+    if (st == NVTX_STATUS_AUTH_REQUIRED ||
+        st == NVTX_STATUS_AUTH_FAILED ||
+        st == NVTX_STATUS_AUTH_CHAIN_FAILED ||
+        st == NVTX_STATUS_AUTH_MAC_FAILED ||
+        st == NVTX_STATUS_AUTH_INTEGRITY_FAILED)
+        return NVTX_SERVICE_INTEGRITY_ERROR;
+    return NVTX_SERVICE_STORAGE_ERROR;
 }
 
 enum nvtx_service_status nvtx_service_clear(
