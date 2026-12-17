@@ -438,6 +438,7 @@ $(OBJ_DIR)/tools/nbm-sign/src/%.o: $(TOOLS_DIR)/nbm-sign/src/%.c
 	$(HOST_CFLAGS) \
 	-I$(TOOLS_DIR)/nbm-sign/include \
 	-I$(KEYSEC_NBM_DIR)/tools \
+	-I$(KEYSEC_COMMON_DIR)/tools \
 	-c $< \
 	-o $@
 
