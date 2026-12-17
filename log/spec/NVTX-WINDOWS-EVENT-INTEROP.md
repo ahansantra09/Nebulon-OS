@@ -12,18 +12,18 @@ This is an interchange/export representation. It is suitable for XML-aware proce
 
 | Windows Event field | NVTX source |
 |---|---|
-| Provider Name | Nebulon- plus the resolved NVTX component |
-| EventID | Numeric suffix of the 8-character NVTX event code (decimal when digits-only; hexadecimal when A-F is present) |
+| Provider Name | Registered built-in provider display name; unknown codes fall back to Nebulon- plus component |\n| Provider GUID | Stable Nebulon provider GUID from the built-in event catalog; omitted for unknown codes |
+| EventID | Provider-local numeric Event ID from the built-in catalog; unknown codes fall back to the suffix of the 8-character NVTX event code |
 | Version | 0 |
 | Level | INFO=4, WARN=3, CRITICAL=1 |
-| Task / Opcode | 0; original task name is retained in EventData |
-| Keywords | 0x0 (not yet assigned) |
+| Task / Opcode | Registered numeric task/opcode metadata; current built-ins use zero; original task name is retained in EventData |
+| Keywords | Registered 64-bit provider keyword mask |
 | TimeCreated SystemTime | UTC event timestamp |
 | EventRecordID | NVTX per-log record sequence |
 | Correlation ActivityID | Boot-session UUID |
 | Execution ProcessID | NVTX process ID |
 | Execution ProcessID | NVTX process ID; CPU remains a named EventData field |
-| Channel | Nebulon/Boot |
+| Channel | Registered event channel (Boot, Security, or System); unknown codes fall back to Nebulon/Boot |
 | Computer | Stable Nebulon device identifier derived from the machine UUID |
 | EventData | EventCode, OSCode, Severity, Component, Source, Task, Failure, ErrorCode, Message, BootSessionID, CPU and Sequence |
 
@@ -38,7 +38,7 @@ An XML export is not itself cryptographically signed. Preserve the original .nvt
 ## Work required for full Windows Event Log-class functionality
 
 1. Native EVTX compatibility: a separately specified, independently tested .evtx reader/writer or supported conversion tool. NVTX must retain its own extension and format identity.
-2. Provider manifests: stable provider GUIDs, provider metadata, channel definitions, event templates, numeric IDs, levels, tasks, opcodes, keywords and localized message resources.
+2. Provider metadata is now registered for the built-in catalog (stable GUIDs, numeric IDs, levels, tasks, opcodes, keywords and channels). Remaining: third-party provider manifest loading, schema versioning, event templates with typed insertion strings, and localized message resources.
 3. Channel service: named channels, retention policy, per-channel configuration and isolation.
 4. Access control: authorization for event producers, readers, clear/reset, archive and export operations.
 5. Service model: a protected runtime logging service with bounded queues, backpressure, crash isolation and producer identity.
