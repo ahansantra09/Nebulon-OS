@@ -25,19 +25,33 @@ prepare(){ command -v qemu-system-x86_64 >/dev/null || die "install QEMU";
  echo "OVMF: $(code)"; echo "Persistent VARS: $VARS"; echo "Persistent TPM state: $STATE"; }
 start_tpm(){
  command -v swtpm >/dev/null || die "install swtpm"
- if [[ -s "$TPID" ]] && kill -0 "$(cat "$TPID")" 2>/dev/null && [[ -S "$SOCK" ]]; then
-  echo "Persistent swtpm already running: $(cat "$TPID")"; return
+ local qemu_mode="${NEB_TPM_QEMU_MODE:-0}"
+ local ready_socket="$SOCK"
+ if [[ "$qemu_mode" == "1" ]]; then ready_socket="$SOCK.ctrl"; fi
+ if [[ -s "$TPID" ]] && kill -0 "$(cat "$TPID")" 2>/dev/null && [[ -S "$ready_socket" ]]; then
+  if [[ "$qemu_mode" == "1" && ! -S "$SOCK" ]] || [[ "$qemu_mode" != "1" && -S "$SOCK" && -S "$SOCK.ctrl" ]]; then
+   echo "Persistent swtpm already running in $([[ "$qemu_mode" == "1" ]] && echo QEMU || echo tools) mode: $(cat "$TPID")"
+   return
+  fi
  fi
  rm -f "$SOCK" "$SOCK.ctrl" "$TPID"
  if [[ ! -s "$STATE/tpm2-00.permall" ]]; then
   [[ -z "$(find "$STATE" -mindepth 1 -maxdepth 1 -print -quit)" ]] || die "TPM state is nonempty but uninitialized; inspect before reset"
   swtpm_setup --tpm2 --tpmstate "$STATE"; chmod 0700 "$STATE"
  fi
- swtpm socket --tpmstate "dir=$STATE" --server "type=unixio,path=$SOCK" --ctrl "type=unixio,path=$SOCK.ctrl" --tpm2 --flags not-need-init,startup-clear &
+ if [[ "$qemu_mode" == "1" ]]; then
+  # QEMU's TPM emulator connects to the control channel and passes its own
+  # command socket with CMD_SET_DATAFD. Do not create a --server socket here.
+  swtpm socket --tpmstate "dir=$STATE" --ctrl "type=unixio,path=$SOCK.ctrl" --tpm2 &
+ else
+  # Host TPM tools use the command socket; the control socket remains
+  # available for swtpm management. This mode is not used by QEMU.
+  swtpm socket --tpmstate "dir=$STATE" --server "type=unixio,path=$SOCK" --ctrl "type=unixio,path=$SOCK.ctrl" --tpm2 --flags not-need-init,startup-clear &
+ fi
  local tp=$!; echo "$tp" > "$TPID"
  for _ in $(seq 1 100); do
-  if [[ -S "$SOCK" ]] && kill -0 "$tp" 2>/dev/null; then
-   echo "Persistent swtpm started: $tp"; return
+  if [[ -S "$ready_socket" ]] && kill -0 "$tp" 2>/dev/null; then
+   echo "Persistent swtpm started in $([[ "$qemu_mode" == "1" ]] && echo QEMU || echo tools) mode: $tp"; return
   fi
   sleep .1
  done
@@ -61,9 +75,13 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
  exec 9>"$RUN/vm.lock"; flock -n 9 || die "VM already controlled by another process"
  TPM_OWNED_BY_VM=0
  TPM_PID_LOCAL=""
- if [[ ! -S "$SOCK" ]] || [[ ! -s "$TPID" ]] || ! kill -0 "$(cat "$TPID" 2>/dev/null || echo 0)" 2>/dev/null; then
-  rm -f "$SOCK" "$SOCK.ctrl" "$TPID"
-  start_tpm; TPM_PID_LOCAL="$(cat "$TPID")"; TPM_OWNED_BY_VM=1
+ # QEMU's emulator backend requires the control-only swtpm mode. A host-tools
+ # mode instance also has the command server socket and cannot accept
+ # CMD_SET_DATAFD, so replace it before starting the VM.
+ if [[ ! -S "$SOCK.ctrl" || -S "$SOCK" || ! -s "$TPID" ]] || ! kill -0 "$(cat "$TPID" 2>/dev/null || echo 0)" 2>/dev/null; then
+  if [[ -s "$TPID" ]]; then stop_tpm; else rm -f "$SOCK" "$SOCK.ctrl"; fi
+  NEB_TPM_QEMU_MODE=1 start_tpm
+  TPM_PID_LOCAL="$(cat "$TPID")"; TPM_OWNED_BY_VM=1
  fi
  local serial_arg
  if [[ "${NEB_SERIAL_STDIO:-0}" == "1" ]]; then
