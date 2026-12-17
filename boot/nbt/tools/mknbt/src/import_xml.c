@@ -28,18 +28,19 @@ static int xml_attr(const char *tag, const char *end, const char *wanted,
             key[n++] = *p++;
         }
         key[n] = 0;
-        if (!n) return -1;
+        if (!n) { fprintf(stderr, "NBT XML DEBUG: empty key for %s at offset %ld\\n", wanted, (long)(p - tag)); return -1; }
+        fprintf(stderr, "NBT XML DEBUG: wanted=%s key=%s\\n", wanted, key);
         while (p < end && isspace((unsigned char)*p)) p++;
-        if (p >= end || *p++ != '=') return -1;
+        if (p >= end || *p++ != '=') { fprintf(stderr, "NBT XML DEBUG: expected '=' after %s\\n", key); return -1; }
         while (p < end && isspace((unsigned char)*p)) p++;
-        if (p >= end || (*p != '"' && *p != '\'')) return -1;
+        if (p >= end || (*p != '"' && *p != '\'')) { fprintf(stderr, "NBT XML DEBUG: expected quote after %s\\n", key); return -1; }
         quote = *p++;
         {
             const char *value = p;
             while (p < end && *p != quote) p++;
-            if (p >= end || (size_t)(p - value) >= cap) return -1;
+            if (p >= end || (size_t)(p - value) >= cap) { fprintf(stderr, "NBT XML DEBUG: unterminated/oversize value for %s\\n", key); return -1; }
             if (strlen(key) == wanted_len && !memcmp(key, wanted, wanted_len)) {
-                if (found) return -1;
+                if (found) { fprintf(stderr, "NBT XML DEBUG: duplicate %s\\n", wanted); return -1; }
                 memcpy(out, value, (size_t)(p - value));
                 out[p - value] = 0;
                 found = 1;
@@ -47,7 +48,7 @@ static int xml_attr(const char *tag, const char *end, const char *wanted,
                        strcmp(key, "path") && strcmp(key, "priority") &&
                        strcmp(key, "active") && strcmp(key, "default") &&
                        strcmp(key, "recovery") && strcmp(key, "guid") &&
-                       strcmp(key, "disk") && strcmp(key, "partition")) return -1;
+                       strcmp(key, "disk") && strcmp(key, "partition")) { fprintf(stderr, "NBT XML DEBUG: unknown key %s\\n", key); return -1; }
             p++;
         }
     }
