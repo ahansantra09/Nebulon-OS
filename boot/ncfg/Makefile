@@ -209,9 +209,9 @@ NCFG_TOOL_BINS := $(UNIFIED_TOOL)
 # Targets
 # ============================================================
 
-.PHONY: all dirs clean rebuild test install config sign verify deploy
+.PHONY: all dirs clean test config sign verify
 
-all: dirs $(LIB) $(NCFG_TOOL_BINS)
+all: dirs libs tools
 
 -include $(OBJ:.o=.d)
 -include $(MKNCFG_OBJ:.o=.d)
@@ -379,7 +379,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NCFGSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) 
 	-o $@
 
 test: all $(MASTER_TEST_BIN)
-	$(MASTER_TEST_BIN)
+	TMPDIR=/tmp $(MASTER_TEST_BIN)
 
 
 
@@ -397,10 +397,6 @@ clean:
 # ============================================================
 # Full Rebuild
 # ============================================================
-
-rebuild: clean all
-
-
 
 # ============================================================
 # Signing key (per format - security/ncfg/keys/)
@@ -444,21 +440,9 @@ config: $(NCFG_FILE)
 # libnebcrypto.a) is always rebuilt when the boot-chain verifier or
 # the keys change.
 
-sign: all config
-	$(NCFG_SIGN) sign -in $(NCFG_FILE) -key $(NCFG_KEY)
-
-
-
 # ============================================================
 # Verify boot.ncfg (structure + signature)
 # ============================================================
-
-verify: sign
-	$(UNIFIED_TOOL) build --info $(NCFG_FILE)
-	$(UNIFIED_TOOL) view --crc $(NCFG_FILE)
-	$(NCFG_VERIFY) verify $(NCFG_FILE)
-
-
 
 # ============================================================
 # Deploy NCFG to EFI partition
@@ -471,32 +455,6 @@ verify: sign
 NBT_TOOL  := $(ROOT)/boot/nbt/build/bin/nbt
 NBT_FILE  := $(ROOT)/boot/nbt/nebulon.nbt
 IMG      ?= $(ROOT)/vm/nebulon.img
-
-deploy: verify
-	@echo "Deploying NCFG..."
-	@if [ ! -f $(NBT_FILE) ]; then \
-		echo "Error: $(NBT_FILE) not found. Build NBT first."; \
-		exit 1; \
-	fi
-	@GUID=$$($(NBT_TOOL) list $(NBT_FILE) 2>/dev/null | \
-	 awk '/^ID/ { gsub(/[[:space:]]/, "", $$3); print $$3; exit }'); \
-	if [ -z "$$GUID" ]; then \
-		echo "Error: Could not detect GUID from NBT."; \
-		exit 1; \
-	fi; \
-	echo "  GUID: $$GUID"; \
-	LOOP_DEV=$$(sudo losetup -Pf --show "$(IMG)"); \
-	PARTITION="$${LOOP_DEV}p1"; \
-	mkdir -p $(ROOT)/boot/build/mnt_efi; \
-	sudo mount "$${PARTITION}" $(ROOT)/boot/build/mnt_efi; \
-	sudo mkdir -p $(ROOT)/boot/build/mnt_efi/EFI/NEBULON/Configuration; \
-	sudo cp -f $(NCFG_FILE) "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/Configuration/{$${GUID}}.ncfg"; \
-	echo "  Deployed: EFI/NEBULON/Configuration/{$${GUID}}.ncfg"; \
-	sync; \
-	sudo umount $(ROOT)/boot/build/mnt_efi; \
-	sudo losetup -d "$${LOOP_DEV}"
-
-
 
 # ============================================================
 # Unified NCFG CLI: one executable with format subcommands.
@@ -527,12 +485,44 @@ $(UNIFIED_TOOL): $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ
 	$(CC) $(TOOLS_DIR)/ncfg/main.c $(MKNCFG_OBJ) $(NCFG_EDIT_OBJ) $(NCFG_VIEW_OBJ) $(NCFG_SIGN_OBJ) $(NCFG_VERIFY_OBJ) $(KEYSEC_NCFG_OBJ) $(NCFGSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
 
-install: all
-	@echo "Installing unified NCFG tool..."
-	install -m 0755 $(UNIFIED_TOOL) $(INSTALL_TOOLS)/ncfg
-	@echo "NCFG install complete."
-
 # Extra private key-generation header for the unified NCFG signer.
 $(OBJ_DIR)/tools/ncfg-sign/src/ncfg_sign.o: $(TOOLS_DIR)/ncfg-sign/src/ncfg_sign.c $(ROOT)/boot/ncfg/Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=ncfg_cmd_sign -I$(TOOLS_DIR)/ncfg-sign/include -I$(KEYSEC_NCFG_DIR)/tools -I$(KEYSEC_COMMON_DIR)/tools -c $< -o $@
+
+# ------------------------------------------------------------
+# Standard targets
+# ------------------------------------------------------------
+.PHONY: libs tools files artifacts sign verify list help
+
+libs: $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+
+tools: $(UNIFIED_TOOL)
+	@set -eu; mkdir -p "$(ROOT)/tools"; tmp="$(ROOT)/tools/.ncfg.tmp.$$$$"; \
+	  trap 'rm -f "$$tmp"' EXIT; install -m 0755 "$(UNIFIED_TOOL)" "$$tmp"; \
+	  mv -f "$$tmp" "$(ROOT)/tools/ncfg"; \
+	  rm -f "$(ROOT)/tools/mkncfg" "$(ROOT)/tools/ncfg-edit" "$(ROOT)/tools/ncfg-view" "$(ROOT)/tools/ncfg-sign" "$(ROOT)/tools/ncfg-verify"
+
+files: config
+	@set -eu; mkdir -p "$(ROOT)/boot/ncfg/files"; \
+	  tmp="$(ROOT)/boot/ncfg/files/.boot.ncfg.tmp.$$"; cp "$(NCFG_FILE)" "$tmp"; mv -f "$tmp" "$(ROOT)/boot/ncfg/files/boot.ncfg"
+artifacts: files
+
+INPUT ?=
+NCFG_KEY ?= $(KEYSEC_NCFG_DIR)/keys/signing.priv.pem
+
+sign: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make sign INPUT=<one .ncfg file> [NCFG_KEY=<private-key>]"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "sign accepts exactly one input"; exit 2; }
+	"$(ROOT)/tools/ncfg" sign -in "$(INPUT)" -key "$(NCFG_KEY)"
+
+verify: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make verify INPUT=<one .ncfg file>"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "verify accepts exactly one input"; exit 2; }
+	@if "$(ROOT)/tools/ncfg" verify "$(INPUT)" >/dev/null 2>&1; then echo YES; else echo NO; exit 1; fi
+
+list:
+	@printf '%s\n' 'all dirs libs tools files test sign verify clean list help'
+
+help: list
+	@echo 'sign/verify require INPUT=<one .ncfg file>; signing is in-place.'

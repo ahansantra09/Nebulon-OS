@@ -220,9 +220,9 @@ NBT_TOOL_BINS := $(UNIFIED_TOOL)
 # Targets
 # ============================================================
 
-.PHONY: all dirs clean rebuild test install verify sign deploy
+.PHONY: all dirs clean test verify sign
 
-all: dirs $(LIB) $(NBT_TOOL_BINS)
+all: dirs libs tools
 
 -include $(OBJ:.o=.d)
 -include $(MKNBT_OBJ:.o=.d)
@@ -371,7 +371,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBTSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $
 	-o $@
 
 test: all $(MASTER_TEST_BIN)
-	$(MASTER_TEST_BIN)
+	TMPDIR=/tmp $(MASTER_TEST_BIN)
 
 
 
@@ -390,10 +390,6 @@ clean:
 # Full Rebuild
 # ============================================================
 
-rebuild: clean all
-
-
-
 # ============================================================
 # Signing key (per format - security/nbt/keys/)
 # ============================================================
@@ -410,20 +406,9 @@ NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
 # Any mknbt edit rewrites the table without a signature block, so
 # the boot table must be (re)signed before deployment.
 
-sign: all
-	$(NBT_SIGN) sign -in $(NBT_FILE) -key $(NBT_KEY)
-
-
-
 # ============================================================
 # Verify nebulon.nbt (structure + signature)
 # ============================================================
-
-verify: all
-	$(UNIFIED_TOOL) list $(NBT_FILE)
-	$(NBT_VERIFY) verify $(NBT_FILE)
-
-
 
 # ============================================================
 # Deploy nebulon.nbt to disk image
@@ -436,39 +421,6 @@ verify: all
 
 
 IMG ?= $(ROOT)/vm/nebulon.img
-
-
-deploy: all
-
-	@echo "Deploying nebulon.nbt..."
-
-	@if [ ! -f $(NBT_FILE) ]; then \
-		echo "Error: nebulon.nbt not found. Create it first with mknbt."; \
-		exit 1; \
-	fi
-
-	@echo "  Auto-detecting partition 2 GUID..."
-	GUID=$$($(UNIFIED_TOOL) update $(NBT_FILE) --index 0 --id 2 --disk "$(IMG)" 2>&1 | \
-	 awk '/Updated GUID/ { gsub(/.*: /, ""); gsub(/\n/, ""); print; exit }'); \
-	$(UNIFIED_TOOL) update $(NBT_FILE) --index 0 --nbm "manifest/{$${GUID}}.nbm"; \
-	echo "  NBM path: manifest/{$${GUID}}.nbm"
-
-	@echo "  Signing nebulon.nbt (nbt-sign, security/nbt key)..."
-	$(NBT_SIGN) sign -in $(NBT_FILE) -key $(NBT_KEY)
-
-	$(UNIFIED_TOOL) list $(NBT_FILE)
-	$(NBT_VERIFY) verify $(NBT_FILE)
-
-	LOOP_DEV=$$(sudo losetup -Pf --show "$(IMG)"); \
-	PARTITION="$${LOOP_DEV}p1"; \
-	mkdir -p $(ROOT)/boot/build/mnt_efi; \
-	sudo mount "$${PARTITION}" $(ROOT)/boot/build/mnt_efi; \
-	sudo cp -f $(NBT_FILE) $(ROOT)/boot/build/mnt_efi/EFI/NEBULON/nebulon.nbt; \
-	echo "Deployed: EFI/NEBULON/nebulon.nbt"; \
-	sync; \
-	sudo umount $(ROOT)/boot/build/mnt_efi; \
-	sudo losetup -d "$${LOOP_DEV}"
-
 
 
 # ============================================================
@@ -492,12 +444,46 @@ $(UNIFIED_TOOL): $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ
 	$(CC) $(TOOLS_DIR)/nbt/main.c $(MKNBT_OBJ) $(NBT_SIGN_OBJ) $(NBT_VERIFY_OBJ) $(KEYSEC_NBT_OBJ) $(NBTSIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -o $@
 
 
-install: all
-	@echo "Installing unified NBT tool..."
-	install -m 0755 $(UNIFIED_TOOL) $(INSTALL_TOOLS)/nbt
-	@echo "NBT install complete."
-
 # Extra private key-generation header for the unified NBT signer.
 $(OBJ_DIR)/tools/nbt-sign/src/nbt_sign.o: $(TOOLS_DIR)/nbt-sign/src/nbt_sign.c $(ROOT)/boot/nbt/Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nbt_cmd_sign -I$(TOOLS_DIR)/nbt-sign/include -I$(KEYSEC_NBT_DIR)/tools -I$(KEYSEC_COMMON_DIR)/tools -c $< -o $@
+
+# ------------------------------------------------------------
+# Standard targets
+# ------------------------------------------------------------
+.PHONY: libs tools files artifacts sign verify list help
+
+libs: $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+
+tools: $(UNIFIED_TOOL)
+	@set -eu; mkdir -p "$(ROOT)/tools"; tmp="$(ROOT)/tools/.nbt.tmp.$$$$"; \
+	  trap 'rm -f "$$tmp"' EXIT; install -m 0755 "$(UNIFIED_TOOL)" "$$tmp"; \
+	  mv -f "$$tmp" "$(ROOT)/tools/nbt"; \
+	  rm -f "$(ROOT)/tools/mknbt" "$(ROOT)/tools/nbt-sign" "$(ROOT)/tools/nbt-verify"
+
+FILES_DIR := $(ROOT)/boot/nbt/files
+NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
+files: all
+	@set -eu; mkdir -p "$(FILES_DIR)"; test -s "$(NBT_FILE)"; \
+	  tmp="$(FILES_DIR)/.nebulon.nbt.tmp.$$"; cp "$(NBT_FILE)" "$tmp"; mv -f "$tmp" "$(FILES_DIR)/nebulon.nbt"
+artifacts: files
+
+INPUT ?=
+NBT_KEY ?= $(KEYSEC_NBT_DIR)/keys/signing.priv.pem
+
+sign: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make sign INPUT=<one .nbt file> [NBT_KEY=<private-key>]"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "sign accepts exactly one input"; exit 2; }
+	"$(ROOT)/tools/nbt" sign -in "$(INPUT)" -key "$(NBT_KEY)"
+
+verify: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make verify INPUT=<one .nbt file>"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "verify accepts exactly one input"; exit 2; }
+	@if "$(ROOT)/tools/nbt" verify "$(INPUT)" >/dev/null 2>&1; then echo YES; else echo NO; exit 1; fi
+
+list:
+	@printf '%s\n' 'all dirs libs tools files test sign verify clean list help'
+
+help: list
+	@echo 'sign/verify require INPUT=<one .nbt file>; signing is in-place.'

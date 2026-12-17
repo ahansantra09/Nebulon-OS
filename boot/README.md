@@ -140,3 +140,34 @@ The current implementation has real AES-256-GCM/HKDF decryption, Ed25519 verific
 It is not yet a production security certification. Important remaining items include a separate Stage-2 signing identity, per-device encryption-key derivation/provisioning instead of one shared development master key, a reviewed key rotation/revocation model, authenticated mutable boot state, explicit PCR-mismatch and broader boot-time tamper tests, physical TPM/Secure Boot validation, and repair of the local deploy targets.
 
 See [Boot-flow.md](Boot-flow.md) and [SECURITY-HARDENING-PLAN.md](SECURITY-HARDENING-PLAN.md) for the detailed, source-aligned descriptions.
+
+
+## 8. Standard build interface
+
+Use the subsystem orchestrator:
+
+```sh
+make -C boot all
+make -C boot test
+make -C boot clean
+make -C boot list
+```
+
+Active module targets are `all`, `dirs`, `libs`, `tools`, `files`,
+`artifacts`, `test`, `sign`, `encrypt` (NBM only), `verify`,
+`clean`, `list`, and `help`. Module Makefiles do not expose
+`install`, `deploy`, or `rebuild`.
+
+The build publishes one executable per format in the repository root
+`tools/`: `nbm`, `nbt`, `ncfg`, `nba`, and `nebuloader`.
+Subcommands share that one executable; internal implementation sources
+may remain separated. Generated format artifacts are copied into each
+module's `files/` directory. Test runners are built under root `tests/`;
+transient test data is directed to `/tmp`.
+
+Signing, encryption and verification require exactly one explicit
+`INPUT`. Signing and encryption retain the same filename and extension.
+Verification prints only `YES` or `NO`. Deployment is handled by
+`boot/deploy.sh`, which uses the published tools and delegates disk
+deployment to `vm/Makefile`. It requires a prepared EFI staging tree,
+existing VM image, NBM signing key and target device wrapping public key.

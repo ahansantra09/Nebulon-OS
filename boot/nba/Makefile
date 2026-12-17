@@ -211,9 +211,9 @@ NBA_TOOL_BINS := $(UNIFIED_TOOL)
 # Targets
 # ============================================================
 
-.PHONY: all dirs clean rebuild test install sign verify splash deploy
+.PHONY: all dirs clean test sign verify splash
 
-all: dirs $(LIB) $(NBA_TOOL_BINS)
+all: dirs libs tools files
 
 -include $(OBJ:.o=.d)
 -include $(MKNBA_OBJ:.o=.d)
@@ -382,7 +382,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $
 	-o $@
 
 test: all $(MASTER_TEST_BIN)
-	$(MASTER_TEST_BIN)
+	TMPDIR=/tmp $(MASTER_TEST_BIN)
 
 
 
@@ -400,10 +400,6 @@ clean:
 # ============================================================
 # Full Rebuild
 # ============================================================
-
-rebuild: clean all
-
-
 
 # ============================================================
 # Signing key (per format - security/nba/keys/)
@@ -423,7 +419,7 @@ NBA_KEY ?= $(KEYSEC_NBA_DIR)/keys/signing.priv.pem
 SPLASH_DIR := $(ROOT)/boot/nba/Boot_Screen
 SPLASH     := $(BUILD_DIR)/splash.nba
 
-splash: all
+splash: $(UNIFIED_TOOL) $(LIB)
 	$(MKNBA) build $(SPLASH_DIR) $(SPLASH) \
 	--keyframe-interval 60 \
 	--tile-size 32 \
@@ -441,29 +437,9 @@ splash: all
 # images are signed too; Git-LFS pointer stubs are skipped with a
 # message (pull them with `git lfs pull` first).
 
-sign: splash
-	$(NBA_SIGN) sign -in $(SPLASH) -key $(NBA_KEY)
-	@for f in $(ROOT)/boot/nba/*.nba; do \
-		[ -f "$$f" ] || continue; \
-		if [ "`head -c 4 "$$f"`" = "NBA2" ]; then \
-			echo "signing $$f"; \
-			$(NBA_SIGN) sign -in "$$f" -key $(NBA_KEY) || exit 1; \
-		else \
-			echo "skipping $$f (not an NBA image - Git LFS pointer?)"; \
-		fi; \
-	done
-
-
-
 # ============================================================
 # Verify signed splash (structure + signature)
 # ============================================================
-
-verify: sign
-	$(NBA_VIEW) view $(SPLASH)
-	$(NBA_VERIFY) verify $(SPLASH)
-
-
 
 # ============================================================
 # Deploy splash to EFI partition
@@ -474,21 +450,6 @@ verify: sign
 # ============================================================
 
 IMG ?= $(ROOT)/vm/nebulon.img
-
-deploy: verify
-	@echo "Deploying NBA splash..."
-	LOOP_DEV=$$(sudo losetup -Pf --show "$(IMG)"); \
-	PARTITION="$${LOOP_DEV}p1"; \
-	mkdir -p $(ROOT)/boot/build/mnt_efi; \
-	sudo mount "$${PARTITION}" $(ROOT)/boot/build/mnt_efi; \
-	sudo mkdir -p $(ROOT)/boot/build/mnt_efi/EFI/NEBULON; \
-	sudo cp -f $(SPLASH) "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/display"; \
-	echo "  Deployed: EFI/NEBULON/display"; \
-	sync; \
-	sudo umount $(ROOT)/boot/build/mnt_efi; \
-	sudo losetup -d "$${LOOP_DEV}"
-
-
 
 # ============================================================
 # Unified NBA CLI: one executable with format subcommands.
@@ -519,12 +480,44 @@ $(UNIFIED_TOOL): $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NB
 	$(CC) $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lpng16 -lz -lm -lcrypto -o $@
 
 
-install: all
-	@echo "Installing unified NBA tool..."
-	install -m 0755 $(UNIFIED_TOOL) $(INSTALL_TOOLS)/nba
-	@echo "NBA install complete."
-
 # Extra private key-generation header for the unified NBA signer.
 $(OBJ_DIR)/tools/nba-sign/src/nba_sign.o: $(TOOLS_DIR)/nba-sign/src/nba_sign.c $(ROOT)/boot/nba/Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_sign -I$(TOOLS_DIR)/nba-sign/include -I$(KEYSEC_NBA_DIR)/tools -I$(KEYSEC_COMMON_DIR)/tools -c $< -o $@
+
+# ------------------------------------------------------------
+# Standard targets
+# ------------------------------------------------------------
+.PHONY: libs tools files artifacts sign verify list help
+
+libs: $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+
+tools: $(UNIFIED_TOOL)
+	@set -eu; mkdir -p "$(ROOT)/tools"; tmp="$(ROOT)/tools/.nba.tmp.$$$$"; \
+	  trap 'rm -f "$$tmp"' EXIT; install -m 0755 "$(UNIFIED_TOOL)" "$$tmp"; \
+	  mv -f "$$tmp" "$(ROOT)/tools/nba"; \
+	  rm -f "$(ROOT)/tools/mknba" "$(ROOT)/tools/nba-gen" "$(ROOT)/tools/nba-view" "$(ROOT)/tools/nba-sign" "$(ROOT)/tools/nba-verify"
+
+files: splash
+	@set -eu; mkdir -p "$(ROOT)/boot/nba/files"; \
+	  tmp="$(ROOT)/boot/nba/files/.splash.nba.tmp.$$"; cp "$(SPLASH)" "$tmp"; mv -f "$tmp" "$(ROOT)/boot/nba/files/splash.nba"
+artifacts: files
+
+INPUT ?=
+NBA_KEY ?= $(KEYSEC_NBA_DIR)/keys/signing.priv.pem
+
+sign: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make sign INPUT=<one .nba file> [NBA_KEY=<private-key>]"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "sign accepts exactly one input"; exit 2; }
+	"$(ROOT)/tools/nba" sign -in "$(INPUT)" -key "$(NBA_KEY)"
+
+verify: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make verify INPUT=<one .nba file>"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "verify accepts exactly one input"; exit 2; }
+	@if "$(ROOT)/tools/nba" verify "$(INPUT)" >/dev/null 2>&1; then echo YES; else echo NO; exit 1; fi
+
+list:
+	@printf '%s\n' 'all dirs libs tools files test sign verify clean list help'
+
+help: list
+	@echo 'sign/verify require INPUT=<one .nba file>; signing is in-place.'

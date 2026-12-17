@@ -90,7 +90,7 @@ HOST_CFLAGS := \
 # Used by Nebulon_OS.c and Recovery.c
 # ============================================================
 
-# NBM modules are loaded at arbitrary physical addresses. Link them as
+# NBM files are loaded at arbitrary physical addresses. Link them as
 # self-contained shared ELF images so the builder retains SHT_RELA
 # records and the runtime loader can rebase absolute data/function
 # pointers. A fixed-address ET_EXEC silently loses these relocations.
@@ -323,13 +323,13 @@ NBM_SIGN_KEY  := $(ROOT)/crypto/key-management/security/nbm/keys/signing.priv.pe
 # Targets
 # ============================================================
 
-.PHONY: all dirs clean rebuild deploy modules sign-modules install test
+.PHONY: all dirs clean test
 
 # Build outputs (.elf chain) are real artifacts - never let make
 # delete them as intermediates after a build.
 .SECONDARY:
 
-all: dirs $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(MKNBM) $(NBM_TOOL_BINS) modules
+all: dirs libs tools files
 
 -include $(OBJ:.o=.d)
 -include $(MKNBM_OBJ:.o=.d)
@@ -538,30 +538,28 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(B
 $(KEYMGMT_BIN):
 	$(MAKE) -C $(KEYMGMT_DIR) all
 
-test: dirs $(MKNBM) $(NBM_TOOL_BINS) modules $(MASTER_TEST_BIN) $(KEYMGMT_BIN)
+test: dirs $(MKNBM) $(NBM_TOOL_BINS) files $(MASTER_TEST_BIN) $(KEYMGMT_BIN)
 	@if [ ! -s "$(KEYENC_NBM_DIR)/keys/encryption.key" ]; then \
 		mkdir -p "$(KEYENC_NBM_DIR)/keys"; \
 		$(KEYMGMT_BIN) encryption nbkm-generate "$(KEYENC_NBM_DIR)/keys/encryption.key"; \
 	fi
-	$(MASTER_TEST_BIN)
+	TMPDIR=/tmp $(MASTER_TEST_BIN)
 
 
 
 # ============================================================
-# Build NBM modules (Nebulon_OS, Recovery)
+# Build NBM files (Nebulon_OS, Recovery)
 # ============================================================
 
-modules: $(NBM_BIN)
+FILES_DIR := $(ROOT)/boot/nbm/files
+artifacts: files
+	@set -eu; mkdir -p "$(FILES_DIR)"; \
+	  for f in $(NBM_BIN); do name=$(basename "$f"); tmp="$(FILES_DIR)/.$name.tmp.$$"; \
+	    cp "$f" "$tmp"; mv -f "$tmp" "$(FILES_DIR)/$name"; done
 
 # mknbm creates unsigned images. Sign each deployable NBM so the
 # Nebuloader's boot-time NEB_SIG_BLOCK verification can accept it.
 # nbm-sign replaces an existing signature block, so this is repeatable.
-sign-modules: modules $(NBM_SIGN) $(NBM_SIGN_KEY)
-	$(NBM_SIGN) sign -in $(BIN_DIR)/Nebulon_OS.nbm -key $(NBM_SIGN_KEY)
-	$(NBM_SIGN) sign -in $(BIN_DIR)/Recovery.nbm -key $(NBM_SIGN_KEY)
-	$(NBM_VERIFY) verify $(BIN_DIR)/Nebulon_OS.nbm
-	$(NBM_VERIFY) verify $(BIN_DIR)/Recovery.nbm
-
 $(OBJ_DIR)/uefi_wrap.o: $(ROOT)/boot/nbm/uefi_wrap.S
 	@mkdir -p $(dir $@)
 	gcc -ffreestanding -fno-stack-protector -nostdlib -mno-red-zone \
@@ -591,7 +589,7 @@ $(OBJ_DIR)/libc_shim.o: $(ROOT)/boot/nbm/libc_shim.c
 # Recovery.elf used to borrow crypto objects out of boot/nebuloader's
 # build directory. That forced a specific module build order, and a
 # recovery image could silently link against a stale neb_verify.o —
-# i.e. verify modules with the wrong trust anchor. It now links the
+# i.e. verify files with the wrong trust anchor. It now links the
 # shared libnebcrypto.a built by crypto, so there is no cross-module
 # ordering constraint and no staleness window.
 $(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(BOOTSEC_LIB) $(CRYPTO_LIB)
@@ -616,91 +614,46 @@ clean:
 
 
 
-# ============================================================
-# Full rebuild
-# ============================================================
 
-rebuild: clean all
+# ------------------------------------------------------------
+# Standard targets
+# ------------------------------------------------------------
+.PHONY: libs tools files artifacts sign encrypt verify list help
 
+libs: $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 
+# Build one format executable and atomically replace the root tools/ copy.
+tools: $(UNIFIED_TOOL)
+	@set -eu; mkdir -p "$(ROOT)/tools"; tmp="$(ROOT)/tools/.nbm.tmp.$$$$"; \
+	  trap 'rm -f "$$tmp"' EXIT; install -m 0755 "$(UNIFIED_TOOL)" "$$tmp"; \
+	  mv -f "$tmp" "$(ROOT)/tools/nbm"; \
+	  rm -f "$(ROOT)/tools/mknbm" "$(ROOT)/tools/nbm-sign" "$(ROOT)/tools/nbm-verify" "$(ROOT)/tools/nbm-encrypt" "$(ROOT)/tools/nbm-decrypt"
 
-# ============================================================
-# Deploy NBM modules to disk image
-#
-# Auto-detects partition 2 GUID from NBT and renames
-# .nbm files to {guid}.nbm before deploying.
-# ============================================================
+files: $(NBM_BIN)
 
+# Each security target accepts exactly one explicit input and operates in-place.
+INPUT ?=
+KEY ?= $(NBM_SIGN_KEY)
+ENCRYPTION_KEY ?=
 
-IMG ?= $(ROOT)/vm/nebulon.img
-DEVICE_PUBLIC_KEY ?=
+sign: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make sign INPUT=<one .nbm file> [KEY=<private-key>]"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "sign accepts exactly one input"; exit 2; }
+	"$(ROOT)/tools/nbm" sign -in "$(INPUT)" -key "$(KEY)"
 
-NBT_TOOL := $(ROOT)/boot/nbt/build/bin/nbt
-NBT_FILE := $(ROOT)/boot/nbt/nebulon.nbt
+encrypt: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make encrypt INPUT=<one .nbm file> ENCRYPTION_KEY=<keyfile>"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "encrypt accepts exactly one input"; exit 2; }
+	@test -n "$(ENCRYPTION_KEY)" -a -s "$(ENCRYPTION_KEY)" || { echo "Set ENCRYPTION_KEY to one existing NBM encryption key file."; exit 2; }
+	"$(ROOT)/tools/nbm" encrypt -key "$(ENCRYPTION_KEY)" "$(INPUT)"
 
+verify: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make verify INPUT=<one .nbm file>"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "verify accepts exactly one input"; exit 2; }
+	@if "$(ROOT)/tools/nbm" verify "$(INPUT)" >/dev/null 2>&1; then echo YES; else echo NO; exit 1; fi
 
-deploy: sign-modules $(UNIFIED_TOOL) $(KEYMGMT_BIN)
-	@set -eu; \
-	if [ ! -f "$(IMG)" ]; then echo "Error: disk image not found: $(IMG)"; exit 1; fi; \
-	if [ -z "$(DEVICE_PUBLIC_KEY)" ] || [ ! -s "$(DEVICE_PUBLIC_KEY)" ]; then echo "Error: set DEVICE_PUBLIC_KEY to the target TPM wrapping public key."; exit 1; fi; \
-		GUID=$$($(NBT_TOOL) list "$(NBT_FILE)" 2>/dev/null | awk '/^ID/ { gsub(/[[:space:]]/, "", $$3); print $$3; exit }'); \
-	if [ -z "$GUID" ]; then echo "Error: could not detect partition GUID from NBT."; exit 1; fi; \
-	TMP_DIR=$(mktemp -d); LOOP_DEV=""; MNT="$(ROOT)/boot/build/mnt_efi"; MOUNTED=0; \
-	cleanup() { if [ "$MOUNTED" -eq 1 ]; then sudo umount "$MNT" || true; fi; if [ -n "$LOOP_DEV" ]; then sudo losetup -d "$LOOP_DEV" || true; fi; rm -rf "$TMP_DIR"; }; \
-	trap cleanup EXIT; \
-	$(KEYMGMT_BIN) encryption nbkm-generate "$TMP_DIR/normal.nbkm"; \
-	$(KEYMGMT_BIN) encryption nbkm-generate "$TMP_DIR/recovery.nbkm"; \
-	"$(UNIFIED_TOOL)" encrypt -key "$TMP_DIR/normal.nbkm" "$(BIN_DIR)/Nebulon_OS.nbm" "$TMP_DIR/Nebulon_OS.payload.nbm"; \
-	"$(UNIFIED_TOOL)" encrypt -key "$TMP_DIR/recovery.nbkm" "$(BIN_DIR)/Recovery.nbm" "$TMP_DIR/Recovery.payload.nbm"; \
-	"$(UNIFIED_TOOL)" package --payload "$TMP_DIR/Nebulon_OS.payload.nbm" --keyfile "$TMP_DIR/normal.nbkm" --device-public-key "$(DEVICE_PUBLIC_KEY)" --output "$TMP_DIR/Nebulon_OS.nbm"; \
-	"$(UNIFIED_TOOL)" package --payload "$TMP_DIR/Recovery.payload.nbm" --keyfile "$TMP_DIR/recovery.nbkm" --device-public-key "$(DEVICE_PUBLIC_KEY)" --output "$TMP_DIR/Recovery.nbm"; \
-	LOOP_DEV=$(sudo losetup -Pf --show "$(IMG)"); \
-	mkdir -p "$MNT"; sudo mount "$LOOP_DEV"p1 "$MNT"; MOUNTED=1; \
-	sudo mkdir -p "$MNT/EFI/NEBULON/manifest"; \
-	sudo install -m 0644 "$TMP_DIR/Nebulon_OS.nbm" "$MNT/EFI/NEBULON/manifest/{$GUID}.nbm"; \
-	sudo install -m 0644 "$TMP_DIR/Recovery.nbm" "$MNT/EFI/NEBULON/manifest/Recovery.nbm"; \
-	sudo find "$$MNT/EFI/NEBULON/manifest/" -maxdepth 1 -type f -name "*.nbm" -delete; \
-	sync; sudo umount "$MNT"; MOUNTED=0; sudo losetup -d "$LOOP_DEV"; LOOP_DEV=""; \
-	echo "Device-bound NBDE NBM deployment complete; normal and recovery use independent DEKs.";
+list:
+	@printf '%s\n' 'all dirs libs tools files test sign encrypt verify clean list help'
 
-
-
-# ============================================================
-# Unified NBM CLI: one executable with format subcommands.
-# Existing operation implementations are linked as renamed entrypoints.
-# The build/bin directory contains exactly one host executable: nbm.
-# ============================================================
-
-UNIFIED_TOOL := $(BIN_DIR)/nbm
-
-$(OBJ_DIR)/tools/mknbm/src/cli.o: $(TOOLS_DIR)/mknbm/src/cli.c $(ROOT)/boot/nbm/Makefile
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_build -I$(TOOLS_DIR)/mknbm/include -c $< -o $@
-
-
-$(OBJ_DIR)/tools/nbm-verify/src/nbm_verify.o: $(TOOLS_DIR)/nbm-verify/src/nbm_verify.c $(ROOT)/boot/nbm/Makefile
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_verify -I$(TOOLS_DIR)/nbm-verify/include -c $< -o $@
-
-
-$(OBJ_DIR)/tools/nbm-decrypt/src/nbm_decrypt.o: $(TOOLS_DIR)/nbm-decrypt/src/nbm_decrypt.c $(ROOT)/boot/nbm/Makefile
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_decrypt -I$(TOOLS_DIR)/nbm-decrypt/include -c $< -o $@
-
-$(UNIFIED_TOOL): $(MKNBM_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nbm/main.c $(TOOLS_DIR)/nbm-package.c
-	$(CC) $(TOOLS_DIR)/nbm/main.c $(TOOLS_DIR)/nbm-package.c $(MKNBM_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -I$(ROOT)/crypto/encryption/include -I$(ROOT)/crypto/encryption/host/include/encryption -lcrypto -o $@
-
-
-install: all
-	@echo "Installing unified NBM tool..."
-	install -m 0755 $(UNIFIED_TOOL) $(INSTALL_TOOLS)/nbm
-	@echo "NBM install complete."
-
-# Extra private key-generation headers for the unified NBM entrypoints.
-$(OBJ_DIR)/tools/nbm-sign/src/nbm_sign.o: $(TOOLS_DIR)/nbm-sign/src/nbm_sign.c $(ROOT)/boot/nbm/Makefile
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_sign -I$(TOOLS_DIR)/nbm-sign/include -I$(KEYSEC_NBM_DIR)/tools -I$(KEYSEC_COMMON_DIR)/tools -c $< -o $@
-
-$(OBJ_DIR)/tools/nbm-encrypt/src/nbm_encrypt.o: $(TOOLS_DIR)/nbm-encrypt/src/nbm_encrypt.c $(ROOT)/boot/nbm/Makefile
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nbm_cmd_encrypt -I$(TOOLS_DIR)/nbm-encrypt/include -I$(KEYENC_NBM_DIR)/tools -c $< -o $@
+help: list
+	@echo 'sign/encrypt/verify require INPUT=<one file>; sign/encrypt modify that file in place.'

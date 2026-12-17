@@ -217,18 +217,16 @@ NBM_RECOVERY := $(ROOT)/boot/nbm/build/bin/Recovery.nbm
 # ============================================================
 
 
-.PHONY: all clean rebuild deploy dirs scan-keys host-tools list
+.PHONY: all clean dirs scan-keys list
 
 
-all: dirs $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi $(NEBULOADER_TOOL)
+all: dirs libs tools $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi
 
 
 dirs:
 	mkdir -p $(OBJ_DIR)
 	mkdir -p $(BIN_DIR)
 
-
-host-tools: $(NEBULOADER_TOOL)
 
 $(NEBULOADER_TOOL): $(NEBULOADER_TOOL_SOURCES) $(CRYPTO_LIB)
 	mkdir -p $(dir $@)
@@ -377,13 +375,6 @@ $(BUILD_DIR)/nebuloader.efi: $(BUILD_DIR)/nebuloader.so
 # ============================================================
 
 
-deploy: all scan-keys
-	@echo "ERROR: Nebuloader deployment is disabled until the dedicated Stage-2 trust anchor and verifier are implemented."
-	@echo "Refusing to deploy plaintext or an image signed with the NBM identity."
-	@echo "The CI packaging path remains the only supported end-to-end boot image path."
-	@exit 1;
-
-
 # ============================================================
 # Clean
 # ============================================================
@@ -392,18 +383,17 @@ deploy: all scan-keys
 clean:
 	rm -rf $(BUILD_DIR)
 
-install: all
-	@echo "Installing nebuloader tools..."
-	mkdir -p $(INSTALL_TOOLS)/EFI/BOOT
-	cp $(BUILD_DIR)/BOOTX64.EFI $(INSTALL_TOOLS)/EFI/BOOT/BOOTX64.EFI
-	@echo "BOOTX64.EFI installed."
-
-rebuild:
-	$(MAKE) clean
-	$(MAKE) all
-
-
 # Track header dependencies for every UEFI and wrapper object. This prevents
 # incremental builds from silently retaining objects compiled against old ABIs.
 -include $(TRANSFERER_OBJ:.o=.d) $(NEBULOADER_OBJS:.o=.d) \
          $(NCFG_LDR_OBJ:.o=.d) $(NVTX_RUNTIME_OBJ:.o=.d)
+
+# Standard host-tool publication. This is the single Nebuloader packaging utility.
+.PHONY: libs tools files help
+libs: $(NBT_LIB) $(NBM_LIB) $(NBA_LINK) $(NVTX_LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+tools: $(NEBULOADER_TOOL)
+	@set -eu; mkdir -p "$(ROOT)/tools"; tmp="$(ROOT)/tools/.nebuloader.tmp.$$$$"; \
+	  trap 'rm -f "$$tmp"' EXIT; install -m 0755 "$(NEBULOADER_TOOL)" "$$tmp"; \
+	  mv -f "$$tmp" "$(ROOT)/tools/nebuloader"
+files: all
+help: list
