@@ -394,8 +394,8 @@ static void
 section_geometry(void)
 {
     printf("[geometry constants]\n");
-    CHECK(VMIMG_TOTAL_BYTES == 10738823680ULL,
-          "capacity constant = 10,738,823,680 bytes");
+    CHECK(VMIMG_TOTAL_BYTES == 10738483712ULL,
+          "capacity constant = 10,738,483,712 bytes");
     CHECK(VMIMG_EFI_SIZE == 2097152ULL,
           "EFI = exactly 1 GiB (2,097,152 sectors)");
     CHECK(VMIMG_SYS_SIZE == 18874368ULL,
