@@ -1008,13 +1008,11 @@ enum nvtx_service_status nvtx_service_get_channel_stats(
 enum nvtx_service_status nvtx_service_clear(
     NVTX_SERVICE *s, uint64_t principal, const char *channel_name)
 {
-    NVTX_LOGGER *logger;
+    struct service_channel channel;
     if (!s || !channel_name)
         return NVTX_SERVICE_INVALID;
     if (!authorized(s, principal, NVTX_ACTION_CLEAR, channel_name)) {
-        service_lock(s);
-        ++s->stats.denied;
-        service_unlock(s);
+        service_count_denied(s);
         service_audit(s, "EVLG0001", "Channel clear denied by access policy", 0);
         return NVTX_SERVICE_DENIED;
     }
@@ -1030,14 +1028,31 @@ enum nvtx_service_status nvtx_service_clear(
         service_audit(s, "EVLG0001", "Protected event channel clear denied", 0);
         return NVTX_SERVICE_DENIED;
     }
-    logger = ch->logger;
+    channel = *ch;
+    if (!channel.archive_directory[0]) {
+        ++s->stats.denied;
+        service_unlock(s);
+        service_audit(s, "EVLG0001",
+            "Channel clear refused because no archive destination is configured", 0);
+        return NVTX_SERVICE_POLICY_ERROR;
+    }
+
+    /* Clearing is implemented as a forced archive rotation, never a truncate.
+     * The previous authenticated log is retained before a fresh log is opened. */
+    nvtx_rotation_policy force_rotation;
+    memset(&force_rotation, 0, sizeof(force_rotation));
+    force_rotation.max_file_size = 1u;
+    enum nvtx_status rotate_status = nvtx_rotate_backup(
+        channel.logger, channel.archive_directory,
+        channel.max_archives, &force_rotation);
     service_unlock(s);
-    service_lock(s);
-    enum nvtx_status reset_status = nvtx_reset(logger);
-    service_unlock(s);
-    if (reset_status != NVTX_STATUS_SUCCESS)
+    if (rotate_status != NVTX_STATUS_SUCCESS) {
+        service_audit(s, "EVLG0007",
+            "Channel clear failed while archiving the previous log", 0);
         return NVTX_SERVICE_STORAGE_ERROR;
-    service_audit(s, "EVLG0003", "Operator cleared an event channel", 0);
+    }
+    service_audit(s, "EVLG0003",
+        "Operator cleared channel; previous log archived before new log creation", 0);
     return NVTX_SERVICE_SUCCESS;
 }
 
