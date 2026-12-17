@@ -1938,6 +1938,7 @@ enum nvtx_service_status nvtx_service_update_channel(
         service_unlock(s);
         return NVTX_SERVICE_BUSY;
     }
+    struct service_channel old_channel = *ch;
     if (((ch->flags & NVTX_CHANNEL_PROTECTED) &&
          !(update->flags & NVTX_CHANNEL_PROTECTED)) ||
         ((ch->flags & NVTX_CHANNEL_AUDIT) &&
@@ -1964,6 +1965,11 @@ enum nvtx_service_status nvtx_service_update_channel(
     ch->rotation.max_file_size = update->max_file_size;
     ch->rotation.max_records = update->max_records;
     ch->rotation.max_age_seconds = update->max_age_seconds;
+    if (service_catalog_save_locked(s) != 0) {
+        *ch = old_channel;
+        service_unlock(s);
+        return NVTX_SERVICE_STORAGE_ERROR;
+    }
     service_unlock(s);
     service_audit(s, "EVLG0005", "Event channel policy and retention updated", 0);
     return NVTX_SERVICE_SUCCESS;
@@ -1985,6 +1991,7 @@ enum nvtx_service_status nvtx_service_set_channel_enabled(
         service_unlock(s);
         return NVTX_SERVICE_NOT_FOUND;
     }
+    struct service_channel old_channel = *ch;
     if (!enabled && (ch->flags & NVTX_CHANNEL_AUDIT)) {
         ++s->stats.denied;
         service_unlock(s);
@@ -1996,6 +2003,11 @@ enum nvtx_service_status nvtx_service_set_channel_enabled(
         ch->flags |= NVTX_CHANNEL_ENABLED;
     else
         ch->flags &= ~NVTX_CHANNEL_ENABLED;
+    if (service_catalog_save_locked(s) != 0) {
+        *ch = old_channel;
+        service_unlock(s);
+        return NVTX_SERVICE_STORAGE_ERROR;
+    }
     service_unlock(s);
     service_audit(s, "EVLG0005", enabled ?
         "Event channel enabled by administrator" :
