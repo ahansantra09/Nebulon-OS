@@ -255,7 +255,7 @@ jobs:
                   pass
               for command in ("info status", "info block", "info pci", "info qtree",
                               "screendump " + output):
-                  s.sendall((command + "\\n").encode())
+                  s.sendall((command + "\n").encode())
                   time.sleep(0.5)
                   chunks = []
                   while True:
@@ -266,13 +266,13 @@ jobs:
                           chunks.append(data.decode("utf-8", "replace"))
                       except socket.timeout:
                           break
-                  lines.append("$ " + command + "\\n" + "".join(chunks))
+                  lines.append("$ " + command + "\n" + "".join(chunks))
           except OSError as exc:
               lines.append("QEMU monitor unavailable: " + str(exc))
           finally:
               s.close()
           with open(log_path, "w", encoding="utf-8") as f:
-              f.write("\\n".join(lines))
+              f.write("\n".join(lines))
           if os.path.isfile(output) and os.path.getsize(output) > 0:
               print("Captured QEMU screen:", output)
           else:
