@@ -81,7 +81,8 @@ typedef int (*nvtx_service_forward_fn)(
     const char *provider_guid, uint16_t event_id, uint8_t version,
     uint8_t level, uint16_t task, uint8_t opcode, uint64_t keywords,
     const struct nvtx_record_resolved *record);
-/* Subscriber contexts must remain alive until callbacks are externally quiesced. */
+/* Unsubscribe removes future snapshots; callbacks already snapshotted may still run.
+ * Subscriber contexts must remain alive until the service worker is quiesced. */
 typedef void (*nvtx_service_subscriber_fn)(
     void *context, const char *channel_name,
     const char *provider_guid, uint16_t event_id, uint8_t version,
@@ -115,7 +116,7 @@ typedef struct nvtx_channel_config {
     uint32_t max_records;
     uint32_t max_age_seconds;
     uint32_t severity_mask;        /* bit NVTX_SEVERITY_* */
-    uint32_t flags;
+    uint32_t flags;                /* NVTX_CHANNEL_ENABLED must be explicit */
 } nvtx_channel_config;
 
 typedef struct nvtx_channel_update {
