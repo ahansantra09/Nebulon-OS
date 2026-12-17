@@ -1021,10 +1021,22 @@ enum nvtx_service_status nvtx_service_query_ex(
     enum nvtx_status st = nvtx_query_events(channel.logger,
         filter ? &storage_filter : NULL, raw, capacity, &raw_count);
     service_unlock(s);
-    if (service_is_integrity_error(st))
+    if (service_is_integrity_error(st)) {
+        service_lock(s);
+        ++s->stats.storage_failures;
+        service_unlock(s);
+        service_audit(s, "EVLG0007",
+            "Authenticated log integrity failure blocked event query", 0);
         return NVTX_SERVICE_INTEGRITY_ERROR;
-    if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND)
+    }
+    if (st != NVTX_STATUS_SUCCESS && st != NVTX_STATUS_NOT_FOUND) {
+        service_lock(s);
+        ++s->stats.storage_failures;
+        service_unlock(s);
+        service_audit(s, "EVLG0007",
+            "Storage read failure blocked event query", 0);
         return NVTX_SERVICE_STORAGE_ERROR;
+    }
 
     uint32_t kept = 0;
     for (uint32_t i = 0; i < raw_count; ++i) {
@@ -1181,12 +1193,16 @@ enum nvtx_service_status nvtx_service_get_channel_stats(
     service_unlock(s);
     if (st == NVTX_STATUS_SUCCESS)
         return NVTX_SERVICE_SUCCESS;
-    if (st == NVTX_STATUS_AUTH_REQUIRED ||
-        st == NVTX_STATUS_AUTH_FAILED ||
-        st == NVTX_STATUS_AUTH_CHAIN_FAILED ||
-        st == NVTX_STATUS_AUTH_MAC_FAILED ||
-        st == NVTX_STATUS_AUTH_INTEGRITY_FAILED)
+    service_lock(s);
+    ++s->stats.storage_failures;
+    service_unlock(s);
+    if (service_is_integrity_error(st)) {
+        service_audit(s, "EVLG0007",
+            "Authenticated log integrity failure blocked channel statistics", 0);
         return NVTX_SERVICE_INTEGRITY_ERROR;
+    }
+    service_audit(s, "EVLG0007",
+        "Storage read failure blocked channel statistics", 0);
     return NVTX_SERVICE_STORAGE_ERROR;
 }
 
