@@ -17,7 +17,7 @@
 
 
 int
-main(int argc, char **argv)
+nbm_cmd_sign(int argc, char **argv)
 {
     NBMSIGN_ARGS args;
     int parsed;
