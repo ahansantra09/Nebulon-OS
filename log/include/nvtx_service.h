@@ -232,6 +232,7 @@ typedef struct nvtx_service_stats {
 enum nvtx_service_status nvtx_service_create(
     NVTX_SERVICE **out_service, const nvtx_service_config *config);
 void nvtx_service_destroy(NVTX_SERVICE *service);
+/* max_events=0 drains all; a bounded drain returns PENDING if items remain. */
 enum nvtx_service_status nvtx_service_shutdown(
     NVTX_SERVICE *service, uint64_t principal,
     uint32_t max_events, uint32_t *out_persisted);
