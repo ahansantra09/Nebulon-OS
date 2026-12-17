@@ -56,6 +56,7 @@ struct service_event_definition {
 };
 
 struct service_queue_item {
+    uint64_t ticket;
     uint64_t principal;
     char provider_guid[37];
     char channel_name[SERVICE_NAME_BYTES];
@@ -90,6 +91,7 @@ struct nvtx_service {
     uint32_t queue_capacity;
     uint32_t queue_count;
     uint32_t next_sink_id;
+    uint64_t next_ticket;
     uint8_t draining;
     nvtx_service_stats stats;
 };
@@ -291,6 +293,7 @@ enum nvtx_service_status nvtx_service_create(
         return NVTX_SERVICE_INVALID;
     }
     s->next_sink_id = 1;
+    s->next_ticket = 1;
     *out_service = s;
     return NVTX_SERVICE_SUCCESS;
 }
@@ -469,6 +472,7 @@ enum nvtx_service_status nvtx_service_emit(
     uint16_t trusted_cpu = 0;
     int redact = 0;
     int queue_evicted = 0;
+    uint64_t ticket = 0;
 
     if (!s || !event || !valid_event_code(event->event_code) ||
         event->failure > 1 || event->reserved != 0 || !event->message ||
@@ -617,7 +621,24 @@ enum nvtx_service_status nvtx_service_emit(
         ++s->stats.queue_dropped;
         queue_evicted = 1;
     }
-    s->queue[s->queue_count++] = item;
+    item.ticket = s->next_ticket++;
+    if (item.ticket == 0) {
+        item.ticket = s->next_ticket++;
+        if (item.ticket == 0)
+            item.ticket = 1;
+    }
+    ticket = item.ticket;
+    uint32_t insert_at = s->queue_count;
+    if (item.priority) {
+        insert_at = 0;
+        while (insert_at < s->queue_count && s->queue[insert_at].priority)
+            ++insert_at;
+    }
+    if (insert_at < s->queue_count)
+        memmove(&s->queue[insert_at + 1u], &s->queue[insert_at],
+                (size_t)(s->queue_count - insert_at) * sizeof(s->queue[0]));
+    s->queue[insert_at] = item;
+    ++s->queue_count;
     ++s->stats.accepted;
     refresh_stats_locked(s);
     service_unlock(s);
@@ -625,9 +646,21 @@ enum nvtx_service_status nvtx_service_emit(
         service_audit(s, "EVLG0002", "Low-priority event evicted to preserve a critical event", trusted_pid);
     (void)channel;
     if (item.priority) {
-        enum nvtx_service_status durable = nvtx_service_drain(s, 1, NULL);
-        if (durable != NVTX_SERVICE_SUCCESS)
-            return durable;
+        for (;;) {
+            int pending = 0;
+            service_lock(s);
+            for (uint32_t i = 0; i < s->queue_count; ++i)
+                if (s->queue[i].ticket == ticket) {
+                    pending = 1;
+                    break;
+                }
+            service_unlock(s);
+            if (!pending)
+                break;
+            enum nvtx_service_status durable = nvtx_service_drain(s, 1, NULL);
+            if (durable != NVTX_SERVICE_SUCCESS)
+                return durable;
+        }
     }
     return NVTX_SERVICE_SUCCESS;
 }
@@ -696,8 +729,7 @@ enum nvtx_service_status nvtx_service_drain(
          * in the queue until its record has been committed and synced. */
         service_lock(s);
         if (s->queue_count == 0 ||
-            s->queue[0].principal != item.principal ||
-            strcmp(s->queue[0].event_code, item.event_code) != 0) {
+            s->queue[0].ticket != item.ticket) {
             ++s->stats.storage_failures;
             s->draining = 0;
             service_unlock(s);
