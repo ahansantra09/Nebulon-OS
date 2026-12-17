@@ -159,7 +159,9 @@ jobs:
           # client race and ensures the boot log is available even on failure.
           export NEB_SERIAL_FILE="$GITHUB_WORKSPACE/qemu-serial.log"
           rm -f "$NEB_SERIAL_FILE"
-          make -C vm start > qemu.log 2>&1 &
+# Run vmctl directly: GNU make converts QEMU's intentional SIGTERM
+          # (143) into make status 2, hiding the actual signal.
+          bash vm/tools/vmctl/vmctl.sh start > qemu.log 2>&1 &
           VM_JOB=$!
           for _ in $(seq 1 30); do
             if [[ -s vm/runtime/qemu.pid ]]; then
