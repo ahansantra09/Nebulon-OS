@@ -74,6 +74,23 @@ jobs:
             --key crypto/key-management/security/nkrn/keys/signing.priv.pem
           cp kernel/file/nbkrnl/nbkrnl.nkrn.signed "$RUNNER_TEMP/nbkrnl-verify.nkrn"
           kernel/nkrn/build/bin/nkrn verify "$RUNNER_TEMP/nbkrnl-verify.nkrn"
+          # Rebuild both UEFI stages from source; checked-in EFI staging
+          # binaries may be stale and must never be used for this boot run.
+          make -C boot/nebuloader clean
+          make -C boot/nebuloader all
+          STAGE2_DIR="$RUNNER_TEMP/nebuloader-prepared"
+          install -d -m 0700 "$STAGE2_DIR"
+          tools/nebuloader sign \
+            boot/nebuloader/build/nebuloader.efi \
+            "$STAGE2_DIR/nebuloader.signed.efi" \
+            crypto/key-management/security/stage2/keys/signing.priv.pem
+          crypto/key-management/build/bin/nebkey encryption nbkm-generate \
+            "$STAGE2_DIR/nebuloader.nbkm"
+          tools/nebuloader encrypt \
+            "$STAGE2_DIR/nebuloader.signed.efi" \
+            "$STAGE2_DIR/nebuloader.payload" \
+            "$STAGE2_DIR/nebuloader.nbkm"
+          echo "NEB_STAGE2_DIR=$STAGE2_DIR" >> "$GITHUB_ENV"
 
       - name: Prepare OVMF and vTPM
         run: |
@@ -148,6 +165,19 @@ jobs:
           set -euo pipefail
           test -s "$DEVICE_PUBLIC_KEY"
           bash boot/deploy.sh
+          EFI_STAGE="$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI"
+          # Stage the freshly built unsigned transferer and the newly
+          # device-bound encrypted Stage-2 under their stable ESP paths.
+          install -D -m 0644 boot/nebuloader/build/BOOTX64.EFI \
+            "$EFI_STAGE/BOOT/BOOTX64.EFI"
+          tools/nebuloader package \
+            --payload "$NEB_STAGE2_DIR/nebuloader.payload" \
+            --keyfile "$NEB_STAGE2_DIR/nebuloader.nbkm" \
+            --device-public-key "$DEVICE_PUBLIC_KEY" \
+            --output "$EFI_STAGE/NEBULON/nebuloader.efi"
+          rm -rf "$NEB_STAGE2_DIR"
+          test -s "$EFI_STAGE/BOOT/BOOTX64.EFI"
+          test -s "$EFI_STAGE/NEBULON/nebuloader.efi"
           test ! -e boot/build/nbm-prepared
 
       - name: Install staged EFI and OS payloads into the VM disk
