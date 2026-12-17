@@ -94,6 +94,7 @@ struct nvtx_service {
     uint32_t next_sink_id;
     uint64_t next_ticket;
     uint8_t draining;
+    uint8_t stopping;
     nvtx_service_stats stats;
 };
 
@@ -374,6 +375,23 @@ void nvtx_service_destroy(NVTX_SERVICE *service)
     free(service);
 }
 
+enum nvtx_service_status nvtx_service_shutdown(
+    NVTX_SERVICE *s, uint64_t principal,
+    uint32_t max_events, uint32_t *out_persisted)
+{
+    if (!s)
+        return NVTX_SERVICE_INVALID;
+    if (!authorized(s, principal, NVTX_ACTION_SHUTDOWN, NULL)) {
+        service_count_denied(s);
+        service_audit(s, "EVLG0001", "Event service shutdown denied by access policy", 0);
+        return NVTX_SERVICE_DENIED;
+    }
+    service_lock(s);
+    s->stopping = 1;
+    service_unlock(s);
+    return nvtx_service_drain(s, max_events, out_persisted);
+}
+
 enum nvtx_service_status nvtx_service_register_provider(
     NVTX_SERVICE *s, uint64_t principal, const nvtx_provider_manifest *m)
 {
@@ -567,6 +585,10 @@ enum nvtx_service_status nvtx_service_emit(
     }
 
     service_lock(s);
+    if (s->stopping) {
+        service_unlock(s);
+        return NVTX_SERVICE_SHUTTING_DOWN;
+    }
     struct service_event_definition *e = find_event(s, event->event_code);
     if (!e) {
         service_unlock(s);
