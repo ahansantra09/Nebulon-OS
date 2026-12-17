@@ -75,8 +75,9 @@ deploy: tools
 	"$(VMFS)" mount "$(IMAGE)" "$(EFI_MOUNT)"
 	@set -e; trap '"$(VMFS)" umount "$(EFI_MOUNT)" >/dev/null 2>&1 || true' EXIT; cp -a "$(ROOT)/boot/build/mnt_efi/EFI/." "$(EFI_MOUNT)/"; sync
 	dd if="$(IMAGE)" of="$(STAGE)" bs=512 skip=$(SYS_LBA) count=$(SYS_SECTORS) status=none
+	"$(NXFS)" rm -f "$(STAGE)" "/Nebulon/System32/nbkrnl.nkrn" >/dev/null 2>&1 || true
 	"$(NXFS)" copy-in "$(STAGE)" "$(ROOT)/kernel/file/nbkrnl/nbkrnl.nkrn.signed" "/Nebulon/System32/nbkrnl.nkrn"
-	@set -e; found=0; for f in "$(ROOT)"/drivers/output/*.nbdrv; do [ -f "$$f" ] || continue; found=1; "$(NXFS)" copy-in "$(STAGE)" "$$f" "/Nebulon/System32/drivers/$$(basename "$$f")"; done; [ $$found -eq 1 ] || { echo "No signed NBDRV files in drivers/output"; exit 1; }
+	@set -e; found=0; for f in "$(ROOT)"/drivers/output/*.nbdrv; do [ -f "$$f" ] || continue; found=1; "$(NXFS)" rm -f "$(STAGE)" "/Nebulon/System32/drivers/$(basename "$f")" >/dev/null 2>&1 || true; "$(NXFS)" copy-in "$(STAGE)" "$f" "/Nebulon/System32/drivers/$$(basename "$$f")"; done; [ $$found -eq 1 ] || { echo "No signed NBDRV files in drivers/output"; exit 1; }
 	dd if="$(STAGE)" of="$(IMAGE)" bs=512 seek=$(SYS_LBA) conv=notrunc,sparse status=none
 	sync; rm -f "$(STAGE)"
 	"$(MKVMIMG)" verify "$(IMAGE)"

@@ -14,7 +14,7 @@ template(){ if [[ -n "\${NEB_OVMF_VARS_TEMPLATE:-}" && -s "$NEB_OVMF_VARS_TEMPLA
  for p in /usr/share/edk2/x64/OVMF_VARS.fd /usr/share/OVMF/OVMF_VARS.fd /usr/share/OVMF/OVMF_VARS_4M.fd; do [[ -s "$p" ]] && { echo "$p"; return; }; done
  die "OVMF_VARS missing; set NEB_OVMF_VARS_TEMPLATE"; }
 running(){ [[ -s "$QPID" ]] && kill -0 "$(cat "$QPID")" 2>/dev/null; }
-stopped(){ running && die "QEMU is running; stop it before modifying disk state."; }
+stopped(){ if running; then die "QEMU is running; stop it before modifying disk state."; fi; return 0; }
 prepare(){ command -v qemu-system-x86_64 >/dev/null || die "install QEMU";
  command -v swtpm_setup >/dev/null || die "install swtpm-tools";
  [[ -s "$VARS" ]] || install -m 0600 "$(template)" "$VARS"
