@@ -45,7 +45,8 @@ enum nvtx_service_action {
     NVTX_ACTION_EXPORT,
     NVTX_ACTION_FORWARD,
     NVTX_ACTION_SUBSCRIBE,
-    NVTX_ACTION_FLUSH
+    NVTX_ACTION_FLUSH,
+    NVTX_ACTION_SHUTDOWN
 };
 
 enum nvtx_service_status {
@@ -229,6 +230,9 @@ typedef struct nvtx_service_stats {
 enum nvtx_service_status nvtx_service_create(
     NVTX_SERVICE **out_service, const nvtx_service_config *config);
 void nvtx_service_destroy(NVTX_SERVICE *service);
+enum nvtx_service_status nvtx_service_shutdown(
+    NVTX_SERVICE *service, uint64_t principal,
+    uint32_t max_events, uint32_t *out_persisted);
 
 enum nvtx_service_status nvtx_service_register_provider(
     NVTX_SERVICE *service, uint64_t principal,
