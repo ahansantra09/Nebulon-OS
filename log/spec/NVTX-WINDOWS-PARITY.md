@@ -18,10 +18,10 @@ mean implementing Windows ETW, which is a separate tracing/session subsystem.
 
 | Windows capability | NVTX implementation | Remaining work / acceptance condition |
 |---|---|---|
-| Publisher/provider identity | Runtime provider GUID/name manifests | Persist signed provider catalog across reboot; provider lifecycle and schema compatibility |
-| Event IDs and versions | Provider-local event IDs, event versions, task, opcode, keywords in runtime catalog | Persist metadata or bind immutable catalog generations to each log/archive; retain metadata after provider removal |
+| Publisher/provider identity | Runtime provider GUID/name manifests; optional authenticated persistent catalog snapshot and recovery | Provider removal/update lifecycle, signed schema generations and durable channel policy remain |
+| Event IDs and versions | Provider-local event IDs, event versions, task, opcode, keywords in optional persistent catalog | Bind immutable catalog generations to each log/archive; retain metadata after provider removal and implement signed schema generation history |
 | Message resources | Bounded typed %1..%16 insertion API; string, signed/unsigned integer, hex, boolean | Locale-specific resource packs, pluralization, fallback locale and stable resource IDs |
-| Channels | Named channels, enabled/protected/audit/no-remote/synchronous flags | Persist channel definitions and configuration transactionally; analytic/debug/operational/admin channel classes |
+| Channels | Named channels, enabled/protected/audit/no-remote/synchronous flags | Persist channel policy and classes transactionally; analytic/debug/operational/admin channel classes (logger handles remain runtime-bound) |
 | Channel access | Mandatory kernel authorization callback; deny by default | Persistent ACL/role model, inheritance, audited policy updates and security descriptor semantics |
 | Event levels | Windows-compatible 0..5 metadata in event manifests | Preserve exact level in the durable record/catalog after reboot; current native record severity remains the three NVTX categories |
 | Tasks, opcodes, keywords | Manifest metadata and query filters | Durable catalog association, standard keyword taxonomy and message rendering |
