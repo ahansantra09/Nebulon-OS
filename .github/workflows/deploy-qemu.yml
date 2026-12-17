@@ -76,6 +76,7 @@ jobs:
           kernel/nkrn/build/bin/nkrn verify "$RUNNER_TEMP/nbkrnl-verify.nkrn"
           # Rebuild both UEFI stages from source; checked-in EFI staging
           # binaries may be stale and must never be used for this boot run.
+          make -C boot/nba clean libs
           make -C boot/nebuloader clean
           make -C boot/nebuloader all
           STAGE2_DIR="$RUNNER_TEMP/nebuloader-prepared"
