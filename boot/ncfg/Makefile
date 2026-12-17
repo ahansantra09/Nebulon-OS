@@ -450,8 +450,8 @@ config: tools
 # ============================================================
 
 NBT_TOOL  := $(ROOT)/boot/nbt/build/bin/nbt
-NBT_FILE  := $(ROOT)/boot/nbt/nebulon.nbt
-IMG      ?= $(ROOT)/vm/nebulon.img
+NBT_FILE  := $(ROOT)/boot/nbt/files/nebulon.nbt
+IMG      ?= $(ROOT)/vm/Nebulon.img
 
 # ============================================================
 # Unified NCFG CLI: one executable with format subcommands.

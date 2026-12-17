@@ -2,6 +2,7 @@
 #include "mknbt.h"
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +53,56 @@ static int xml_attr(const char *tag, const char *end, const char *wanted,
     return found;
 }
 
+static int read_partition_guid(const char *disk, unsigned partition, char *out, size_t cap)
+{
+    FILE *f;
+    unsigned char header[512], entry[128];
+    unsigned long long entries_lba;
+    unsigned entry_size;
+    long offset;
+    if (!disk || !partition || !out || cap < 37) return -1;
+    f = fopen(disk, "rb");
+    if (!f) return -1;
+    if (fseek(f, 512, SEEK_SET) || fread(header, 1, sizeof(header), f) != sizeof(header) ||
+        memcmp(header, "EFI PART", 8) != 0) { fclose(f); return -1; }
+    memcpy(&entries_lba, header + 72, sizeof(entries_lba));
+    memcpy(&entry_size, header + 84, sizeof(entry_size));
+    if (entry_size != 128 || entries_lba > (unsigned long long)LONG_MAX / 512ULL) {
+        fclose(f); return -1;
+    }
+    offset = (long)(entries_lba * 512ULL) + (long)((partition - 1U) * entry_size);
+    if (fseek(f, offset, SEEK_SET) || fread(entry, 1, sizeof(entry), f) != sizeof(entry)) {
+        fclose(f); return -1;
+    }
+    fclose(f);
+    if (snprintf(out, cap,
+        "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+        entry[19], entry[18], entry[17], entry[16],
+        entry[21], entry[20], entry[23], entry[22],
+        entry[24], entry[25], entry[26], entry[27],
+        entry[28], entry[29], entry[30], entry[31]) != 36) return -1;
+    return 0;
+}
+
+static int expand_guid_path(char *path, size_t cap, const char *disk, unsigned partition)
+{
+    const char *token = "{GUID}";
+    char guid[40], expanded[VALUE_LIMIT];
+    char *where = strstr(path, token);
+    size_t prefix, suffix;
+    if (!where) return 0;
+    if (strstr(where + strlen(token), token) ||
+        read_partition_guid(disk, partition, guid, sizeof(guid)) != 0) return -1;
+    prefix = (size_t)(where - path);
+    suffix = strlen(where + strlen(token));
+    if (prefix + strlen(guid) + suffix + 1 > cap) return -1;
+    memcpy(expanded, path, prefix);
+    memcpy(expanded + prefix, guid, strlen(guid));
+    memcpy(expanded + prefix + strlen(guid), where + strlen(token), suffix + 1);
+    strcpy(path, expanded);
+    return 0;
+}
+
 static int xml_bool(const char *s, int *v)
 {
     if (!s[0] || !strcmp(s, "false") || !strcmp(s, "0")) { *v = 0; return 0; }
@@ -76,6 +127,12 @@ static int import_entry(const char *tag, const char *end, const char *out,
     }
     if (xml_attr(tag, end, "priority", priority_s, sizeof(priority_s)) != 1 ||
         !name[0] || !nbm[0]) return -1;
+    if (partition_s[0]) {
+        unsigned long part;
+        errno = 0; part = strtoul(partition_s, &tail, 10);
+        if (errno || !tail || *tail || !part || part > UINT32_MAX || !disk[0]) return -1;
+        if (expand_guid_path(nbm, sizeof(nbm), disk, (unsigned)part) != 0) return -1;
+    } else if (strstr(nbm, "{GUID}") || disk[0]) return -1;
     (void)xml_attr(tag, end, "active", active_s, sizeof(active_s));
     (void)xml_attr(tag, end, "default", default_s, sizeof(default_s));
     (void)xml_attr(tag, end, "recovery", recovery_s, sizeof(recovery_s));
@@ -101,8 +158,8 @@ static int import_entry(const char *tag, const char *end, const char *out,
         errno = 0; part = strtoul(partition_s, &tail, 10);
         if (errno || !tail || *tail || !part || part > UINT32_MAX) return -1;
         c.partition_id = (uint32_t)part; c.has_partition_id = 1;
-        c.disk = disk[0] ? disk : NULL;
-    } else if (disk[0]) return -1;
+        c.disk = disk;
+    }
     if (command_add(&c) != 0) return -1;
     (*count)++;
     return 0;

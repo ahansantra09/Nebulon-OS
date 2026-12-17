@@ -35,6 +35,8 @@ The module `files/` directories are the persistent source-of-truth locations:
 - `boot/ncfg/files/`: editable `boot.ini` and generated `boot.ncfg`.
 - `boot/nbt/files/`: editable `nebulon.xml` source and generated `nebulon.nbt`.
   `make -C boot/nbt files` imports XML through the existing `nbt` executable.
+  The `{GUID}` path token is expanded from the selected GPT partition GUID;
+  the current XML source uses SYSTEM partition 2 in `vm/Nebulon.img`.
 
 `make clean` removes only build outputs and must preserve everything in
 these `files/` directories. NBT uses XML as its editable source. The existing single `nbt` executable
