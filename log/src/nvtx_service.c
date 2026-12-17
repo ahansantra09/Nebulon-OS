@@ -451,6 +451,8 @@ enum nvtx_service_status nvtx_service_register_channel(
             ch->rotation.max_age_seconds = c->max_age_seconds;
             ch->severity_mask = c->severity_mask ? c->severity_mask : 0x7u;
             ch->flags = c->flags;
+            if (strcmp(ch->name, "Boot") == 0)
+                ch->flags |= NVTX_CHANNEL_SYNC_ALL;
             if (strcmp(ch->name, "Security") == 0) {
                 ch->severity_mask = 0x7u;
                 ch->flags |= NVTX_CHANNEL_AUDIT | NVTX_CHANNEL_PROTECTED |
