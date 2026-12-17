@@ -730,10 +730,16 @@ static nxfs_status_t insert_into_leaf(nxfs_volume_t *vol,
     uint32_t left_sz = split;
     uint32_t right_sz = sb.size - split;
 
-    /* Median key = first key of right half */
+    /* Median key = first key of right half. Preserve it before freeing sb. */
     nxfs_index_entry_header_t *me = (nxfs_index_entry_header_t *)(sb.data + split);
     uint32_t mkl;
     const wchar_t *mk = ie_key(me, &mkl);
+    wchar_t median_key[NXFS_MAX_NAME];
+    if (mkl > NXFS_MAX_NAME) {
+        sbuf_free(&sb);
+        return NXFS_ERR_CORRUPT;
+    }
+    memcpy(median_key, mk, mkl * sizeof(*median_key));
 
     /* Allocate new cluster for right half */
     uint64_t new_cl;
@@ -806,7 +812,7 @@ static nxfs_status_t insert_into_leaf(nxfs_volume_t *vol,
 
     /* Build new routing entry */
     uint8_t route_buf[256];
-    uint32_t route_len = build_entry(route_buf, sizeof(route_buf), 0, 1, mk, mkl, new_vcn);
+    uint32_t route_len = build_entry(route_buf, sizeof(route_buf), 0, 1, median_key, mkl, new_vcn);
     sbuf_insert_sorted(&routes, route_buf, route_len);
 
     /* Rewrite root */
