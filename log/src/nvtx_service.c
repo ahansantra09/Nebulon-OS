@@ -630,7 +630,8 @@ enum nvtx_service_status nvtx_service_drain(
         }
         definition = *e;
         channel = *ch;
-        queue_remove_front(s); /* claim the event; only one drain worker runs */
+        /* Keep the head queued until durable write succeeds. This reserves its
+         * slot and prevents a concurrent producer from making retry impossible. */
         for (uint32_t i = 0; i < NVTX_SERVICE_MAX_SINKS; ++i)
             if (s->sinks[i].used &&
                 strcmp(s->sinks[i].channel_name, item.channel_name) == 0 &&
@@ -648,7 +649,6 @@ enum nvtx_service_status nvtx_service_drain(
         if (write_status != NVTX_STATUS_SUCCESS) {
             service_unlock(s);
             service_lock(s);
-            queue_insert_front(s, &item);
             ++s->stats.storage_failures;
             s->draining = 0;
             refresh_stats_locked(s);
