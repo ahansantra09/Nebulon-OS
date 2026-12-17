@@ -21,6 +21,7 @@
 #define NVTX_SERVICE_MAX_EVENTS    256u
 #define NVTX_SERVICE_MAX_QUEUE     64u
 #define NVTX_SERVICE_MAX_SINKS     16u
+#define NVTX_SERVICE_MAX_DELIVERIES 64u
 #define NVTX_SERVICE_NAME_MAX      63u
 #define NVTX_SERVICE_GUID_LENGTH   36u
 #define NVTX_SERVICE_TEMPLATE_MAX  127u
@@ -275,6 +276,7 @@ typedef struct nvtx_service_stats {
     uint64_t storage_failures;
     uint64_t forwarded;
     uint64_t forwarding_failures;
+    uint64_t subscriber_dropped;
     uint64_t exported;
     uint64_t export_failures;
     uint32_t queued;
@@ -348,6 +350,9 @@ enum nvtx_service_status nvtx_service_subscribe(
     uint32_t *out_subscription);
 enum nvtx_service_status nvtx_service_unsubscribe(
     NVTX_SERVICE *service, uint64_t principal, uint32_t subscription);
+/* Dedicated worker dispatches queued callbacks outside the persistence path. */
+enum nvtx_service_status nvtx_service_dispatch_subscribers(
+    NVTX_SERVICE *service, uint32_t max_deliveries, uint32_t *out_dispatched);
 
 enum nvtx_service_status nvtx_service_forward_pending(
     NVTX_SERVICE *service, uint64_t principal, const char *channel_name,
