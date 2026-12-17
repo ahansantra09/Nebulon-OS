@@ -19,6 +19,7 @@ NVTX is not currently Windows-equivalent. The items below distinguish implemente
 - Chunk validation before records are exposed.
 - Authenticated cursors independently re-check the chunk HMAC and previous-chunk chain before returning records, so a file modified after `nvtx_open` cannot bypass integrity validation through query/read APIs.
 - Query APIs propagate authenticated cursor failures and discard partial results; the service exposes a distinct integrity-error status instead of flattening it into a generic storage error.
+- Channel statistics scans verify the complete authenticated chunk chain, restore the logger chain state after scanning, and return integrity failures instead of treating negative validation codes as truthy success.
 - Recovery by scanning fixed-size committed chunk extents, including a chunk committed before its file-header index update.
 - Dirty marker persisted before modifying a previously clean log.
 - Footer written and synchronized before the clean header is committed.
