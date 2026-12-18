@@ -11,13 +11,12 @@
 # 2.0.0
 # ============================================================
 #
-# The loader side of NBA (decode + play from a buffer) is compiled by
-# boot/nebuloader's Makefile directly - nebuloader/src/nba.c - which
-# LINKS libnba.a built here; legacy archive is not part of this build.
-# The library therefore stays host-compiled but freestanding-safe:
-# no printf, no allocation in nba_validate/nba_error.
-#
-# verify subcommands are linked into that single executable.
+# Shared NBA format logic is owned by libnba.a: structural validation,
+# RLE rectangle decoding, and raw DEFLATE decoding. The archive is
+# host-compiled but freestanding-safe and is linked by Nebuloader.
+# UEFI-specific file access, GOP rendering, and timing remain in
+# nebuloader/src/nba.c. Host CLI commands also link this same archive.
+# All CLI operations remain subcommands of the single nba executable.
 
 
 # Repository root, derived from this Makefile's location so the
