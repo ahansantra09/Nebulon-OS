@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 typedef NEB_VERIFY_RESULT (*verify_fn)(const uint8_t *, size_t);
 
@@ -149,6 +150,12 @@ out:
 int
 main(int argc, char **argv)
 {
+    time_t verify_time = time(NULL);
+    if (verify_time < 0) {
+        fprintf(stderr, "error: system clock unavailable for signature verification\\n");
+        return 2;
+    }
+    neb_verify_set_time((uint64_t)verify_time);
     const char *input = NULL, *output = NULL;
     const char *key = "security/key-management/security/nbdrv/keys/signing.priv.pem";
     int i;
