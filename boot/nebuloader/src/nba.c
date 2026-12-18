@@ -862,9 +862,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             ? ((uint64_t)rendered_frames * 100000000ULL) / elapsed_us : 0;
         DBG_PUTS("[NBA] rendered frames: ");
         DBG_PHEX64(rendered_frames);
-        DBG_PUTS("\\n[NBA] measured average FPS x100: ");
+        DBG_PUTS("\n[NBA] measured average FPS x100: ");
         DBG_PHEX64(measured_fps_x100);
-        DBG_PUTS("\\n");
+        DBG_PUTS("\n");
     }
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
