@@ -1,6 +1,6 @@
 # Nebulon boot subsystem orchestrator.
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
-MODULES := crypto nbm nbt ncfg nba nebuloader
+MODULES := crypto nbm nbt ncfg nba nbi nbs nebuloader
 .PHONY: all dirs libs tools files test clean list help
 
 .DEFAULT_GOAL := all
@@ -14,13 +14,13 @@ libs:
 	@set -e; for m in $(MODULES); do $(MAKE) -C "$(ROOT)/boot/$$m" libs; done
 
 tools:
-	@set -e; for m in nbm nbt ncfg nba nebuloader; do $(MAKE) -C "$(ROOT)/boot/$$m" tools; done
+	@set -e; for m in nbm nbt ncfg nba nbi nbs nebuloader; do $(MAKE) -C "$(ROOT)/boot/$$m" tools; done
 
 files:
 	@set -e; for m in nbm nbt ncfg nba nebuloader; do $(MAKE) -C "$(ROOT)/boot/$$m" files; done
 
 test:
-	@set -e; for m in nbm nbt ncfg nba; do TMPDIR=/tmp $(MAKE) -C "$(ROOT)/boot/$$m" test; done
+	@set -e; for m in nbm nbt ncfg nba nbi nbs; do TMPDIR=/tmp $(MAKE) -C "$(ROOT)/boot/$$m" test; done
 
 clean:
 	@set -e; for m in $(MODULES); do $(MAKE) -C "$(ROOT)/boot/$$m" clean; done
