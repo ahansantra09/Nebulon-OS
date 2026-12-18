@@ -623,7 +623,7 @@ typedef struct {
  * Memory map buffer
  */
 
-#define MAX_MEMORY_MAP_SIZE  (1024 * 64)
+#define MAX_MEMORY_MAP_SIZE  (1024 * 256)
 
 static UINT8 memory_map_buffer[MAX_MEMORY_MAP_SIZE];
 
@@ -2345,9 +2345,45 @@ nbm_main(
 
     /*
      * =====================================================
-     * Step 8: Get memory map (MUST be last boot service call)
+     * Step 8: Build the kernel handoff context
      * =====================================================
+     *
+     * Finish every operation that can allocate, free, write files, or log
+     * before taking the final memory map. ExitBootServices must follow the
+     * final GetMemoryMap without intervening Boot Services activity.
      */
+
+    NKRN_BOOT_CONTEXT BootContext;
+    memset(&BootContext, 0, sizeof(BootContext));
+
+    BootContext.memory_map          = memory_map_buffer;
+    BootContext.memory_map_entries  = 0;
+    BootContext.rsdp_address        = RsdpAddress;
+    BootContext.framebuffer_address = FramebufferAddr;
+    BootContext.framebuffer_width   = FramebufferWidth;
+    BootContext.framebuffer_height  = FramebufferHeight;
+    BootContext.framebuffer_pitch   = FramebufferPitch;
+    BootContext.framebuffer_format  = FramebufferFormat;
+    BootContext.kernel_address      = (UINT64)KernelBuffer;
+    BootContext.kernel_size         = KernelFileSize;
+    BootContext.initrd_address      = 0;
+    BootContext.initrd_size         = 0;
+    BootContext.boot_drive          = 0;
+    BootContext.nxfs_nbdrv_address  = (UINT64)(uintptr_t)NxfsDrvBuffer;
+    BootContext.nxfs_nbdrv_size     = NxfsDrvFileSize;
+    BootContext.driver_list_address =
+        (uint64_t)(uintptr_t)persistent_driver_list;
+    BootContext.driver_list_count = (uint64_t)saved_driver_count;
+
+    NB_LOG("NBM0028", NVTX_SEVERITY_INFO, "NBM_", "nbm", "boot_ctx",
+           "Boot context built; preparing final memory map");
+
+    /*
+     * Close and flush the logger before GetMemoryMap. NVTX shutdown can
+     * write files and release pool allocations, both of which can change
+     * the firmware memory-map key.
+     */
+    NB_SHUTDOWN();
 
     UINTN MemoryMapSize = MAX_MEMORY_MAP_SIZE;
     UINTN MapKey = 0;
@@ -2364,80 +2400,26 @@ nbm_main(
         &DescriptorVersion
     );
 
-    if(efi_error(Status))
-    {
-        NB_LOGFAIL("NBM0022", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm", "memmap",
-                   "Memory map failed", (uint32_t)Status);
-        for(;;) { __asm__ __volatile__("hlt"); }
+    if (efi_error(Status) || DescriptorSize == 0 ||
+        DescriptorSize < sizeof(EFI_MEMORY_DESCRIPTOR) ||
+        MemoryMapSize == 0 || MemoryMapSize > MAX_MEMORY_MAP_SIZE ||
+        (MemoryMapSize % DescriptorSize) != 0 || DescriptorVersion != 1) {
+        for (;;) { __asm__ __volatile__("hlt"); }
     }
 
-    NB_LOG("NBM0023", NVTX_SEVERITY_INFO, "NBM_", "nbm", "memmap",
-           "Memory map collected");
-
-
-    /*
-     * =====================================================
-     * Step 9: Build the NKRN Boot Context
-     * =====================================================
-     */
-
-    NKRN_BOOT_CONTEXT BootContext;
-    memset(&BootContext, 0, sizeof(BootContext));
-
-    BootContext.memory_map          = memory_map_buffer;
-    BootContext.memory_map_entries  = MemoryMapSize / DescriptorSize;
-    BootContext.rsdp_address        = RsdpAddress;
-    BootContext.framebuffer_address = FramebufferAddr;
-    BootContext.framebuffer_width   = FramebufferWidth;
-    BootContext.framebuffer_height  = FramebufferHeight;
-    BootContext.framebuffer_pitch   = FramebufferPitch;
-    BootContext.framebuffer_format  = FramebufferFormat;
-    BootContext.kernel_address      = (UINT64)KernelBuffer;
-    BootContext.kernel_size         = KernelFileSize;
-    BootContext.initrd_address      = 0;
-    BootContext.initrd_size         = 0;
-    BootContext.boot_drive          = 0;
-    BootContext.nxfs_nbdrv_address  = (UINT64)(uintptr_t)NxfsDrvBuffer;
-    BootContext.nxfs_nbdrv_size     = NxfsDrvFileSize;
-
-    BootContext.driver_list_address =
-        (uint64_t)(uintptr_t)persistent_driver_list;
-    BootContext.driver_list_count = (uint64_t)saved_driver_count;
-
-    NB_LOG("NBM0028", NVTX_SEVERITY_INFO, "NBM_", "nbm", "boot_ctx",
-           "Boot context built");
+    BootContext.memory_map_entries =
+        (uint64_t)(MemoryMapSize / DescriptorSize);
 
     /*
      * =====================================================
-     * Step 10: ExitBootServices
+     * Step 9: ExitBootServices with stale-map-key retries
      * =====================================================
+     *
+     * UEFI permits ExitBootServices to fail with EFI_INVALID_PARAMETER
+     * when firmware activity invalidates the map key. Re-read the map and
+     * retry without allocating, logging, or touching any other Boot Service.
      */
-
-    NB_SHUTDOWN();
-
-    Status = (EFI_STATUS)nebuloader_call_efi(
-        (void *)BS->ExitBootServices,
-        2,
-        Context->ImageHandle,
-        MapKey
-    );
-
-    if(efi_error(Status))
-    {
-        MemoryMapSize = MAX_MEMORY_MAP_SIZE;
-
-        Status = (EFI_STATUS)nebuloader_call_efi(
-            (void *)BS->GetMemoryMap,
-            6,
-            &MemoryMapSize,
-            (EFI_MEMORY_DESCRIPTOR *)memory_map_buffer,
-            &MapKey,
-            &DescriptorSize,
-            &DescriptorVersion
-        );
-
-        BootContext.memory_map_entries = MemoryMapSize / DescriptorSize;
-
+    for (UINT32 attempt = 0; attempt < 3; ++attempt) {
         Status = (EFI_STATUS)nebuloader_call_efi(
             (void *)BS->ExitBootServices,
             2,
@@ -2445,12 +2427,41 @@ nbm_main(
             MapKey
         );
 
-        if(efi_error(Status))
-        {
-            for(;;) { __asm__ __volatile__("hlt"); }
+        if (!efi_error(Status))
+            break;
+
+        if (Status != EFI_INVALID_PARAMETER || attempt == 2)
+            break;
+
+        MemoryMapSize = MAX_MEMORY_MAP_SIZE;
+        DescriptorSize = 0;
+        DescriptorVersion = 0;
+
+        Status = (EFI_STATUS)nebuloader_call_efi(
+            (void *)BS->GetMemoryMap,
+            5,
+            &MemoryMapSize,
+            (EFI_MEMORY_DESCRIPTOR *)memory_map_buffer,
+            &MapKey,
+            &DescriptorSize,
+            &DescriptorVersion
+        );
+
+        if (efi_error(Status) || DescriptorSize == 0 ||
+            DescriptorSize < sizeof(EFI_MEMORY_DESCRIPTOR) ||
+            MemoryMapSize == 0 || MemoryMapSize > MAX_MEMORY_MAP_SIZE ||
+            (MemoryMapSize % DescriptorSize) != 0 || DescriptorVersion != 1) {
+            Status = EFI_COMPROMISED_DATA;
+            break;
         }
+
+        BootContext.memory_map_entries =
+            (uint64_t)(MemoryMapSize / DescriptorSize);
     }
 
+    if (efi_error(Status)) {
+        for (;;) { __asm__ __volatile__("hlt"); }
+    }
 
     /*
      * =====================================================
