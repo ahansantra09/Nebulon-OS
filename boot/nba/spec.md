@@ -320,10 +320,17 @@ boot/.nba/
 ├── sources/
 │   └── frames/
 └── videos/
-    └── video/
-        ├── video.mp4
-        ├── metadata.ini
-        └── frames/
+    ├── video.mp4
+    └── frames/
+        └── video/
+            ├── metadata.ini
+            └── frame_000001.png ... frame_000600.png
 ```
 
-Each source video has its own directory and its own `metadata.ini` beside the source file. Its extracted frames stay in that video's `frames/` directory. The empty `sources/frames/` directory is intentionally present as the standard future source-frame location; it must not be omitted merely because no new video has been supplied yet. See `boot/.nba/SOURCES.md` for the archive convention.
+Each MP4 is stored directly in `videos/`. Its extracted frames and its own
+`metadata.ini` live together in `videos/frames/<video-basename>/`.
+`nba build <video.mp4> <output.nba>` probes the MP4, creates the named
+folder and metadata when missing, extracts frames only when none are present,
+and rejects mismatched video frame count, metadata or PNG count. The empty
+`sources/frames/` directory remains reserved for future source-frame
+material and is not the active per-video extraction path. See `boot/.nba/SOURCES.md` for the archive convention.
