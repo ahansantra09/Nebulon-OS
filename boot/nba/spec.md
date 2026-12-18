@@ -270,7 +270,7 @@ No per-command executables are built or installed.
 ## Build
 
 ```bash
-make          # libnba.a + the single nba executable
+make          # libnba.a + the single nba executable (requires ffmpeg/ffprobe)
 make test     # master test suite using nba subcommands
 make tools    # install only <root>/tools/nba
 make splash   # encode boot/.nba/videos/video.mp4 -> build/splash.nba
@@ -324,7 +324,7 @@ boot/.nba/
     └── frames/
         └── video/
             ├── metadata.ini
-            └── frame_000001.png ... frame_000600.png
+            └── frame_0001.png ... frame_0600.png
 ```
 
 Each MP4 is stored directly in `videos/`. Its extracted frames and its own
