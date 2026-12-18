@@ -56,7 +56,11 @@ typedef void (*NVTX_LOGFAIL_FN)(
 );
 
 typedef void (*NVTX_SHUTDOWN_FN)(void);
-typedef EFI_STATUS (*NBM_TPM_ENFORCE_VERSION_FN)(uint16_t security_version);
+enum {
+    NBM_TPM_ARTIFACT_NKRN = 6,
+    NBM_TPM_ARTIFACT_NBDRV = 7
+};
+typedef EFI_STATUS (*NBM_TPM_ENFORCE_VERSION_FN)(uint32_t artifact, uint16_t security_version);
 typedef EFI_STATUS (*NBM_TPM_MEASURE_IMAGE_FN)(const void *image, uint64_t image_size, const char *description);
 typedef EFI_STATUS (*NBM_TPM_BOOT_SUCCESS_FN)(void);
 typedef EFI_STATUS (*NBM_NCFG_SET_FAIL_COUNT_FN)(
