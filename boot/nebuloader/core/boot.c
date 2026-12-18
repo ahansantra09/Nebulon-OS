@@ -72,12 +72,22 @@ void serial_init(void)
     io_outb(0x0B, SERIAL_PORT + 4);
 }
 
+static int serial_available = 1;
+
 void serial_putc(char c)
 {
-    int timeout = 100000;
-    while (!(io_inb(SERIAL_PORT + 5) & 0x20) && --timeout);
-    if(timeout > 0)
-        io_outb((uint8_t)c, SERIAL_PORT);
+    if (!serial_available)
+        return;
+
+    /* Debug output must not stall the boot path when COM1 is absent. */
+    unsigned int timeout = 256;
+    while (!(io_inb(SERIAL_PORT + 5) & 0x20) && timeout != 0)
+        --timeout;
+    if (timeout == 0) {
+        serial_available = 0;
+        return;
+    }
+    io_outb((uint8_t)c, SERIAL_PORT);
 }
 
 void serial_puts(const char *s)
@@ -966,16 +976,11 @@ efi_main(
     }
     DBG_PUTS("[NBLD] Volume opened\n");
 
-    /* Initialize NVTX boot log */
-    Status = NvtxInit(Root);
-    if (EFI_ERROR(Status)) {
-        /* Logging is diagnostic; a damaged log must not block OS startup. */
-        DBG_PUTS("[NBLD] NVTX unavailable; continuing without file logging\n");
-    }
-
-    /* Initialize trusted key table for signature verification */
+    /* Initialize the trusted key table before accepting any signed boot
+     * asset. NVTX is diagnostic, so its disk work is deferred until the
+     * signed animation has completed its first playback. */
     neb_verify_init();
-    DBG_PUTS("[NBLD] Trust table initialized\n");
+    DBG_PUTS("[NBLD] Trust table initialized\\n");
 
     /* The trust-anchor/revocation policy itself is monotonic per device. */
     Status = NebTpmEnforceSecurityVersion(
@@ -999,6 +1004,12 @@ efi_main(
     } else {
         NvtxLog("BOOT0029", NVTX_SEVERITY_INFO, "NBA_", "boot",
                 "animation", "NBA animation completed");
+    }
+
+    /* Diagnostic logging is not on the pre-animation critical path. */
+    Status = NvtxInit(Root);
+    if (EFI_ERROR(Status)) {
+        DBG_PUTS("[NBLD] NVTX unavailable; continuing without file logging\\n");
     }
 
     NvtxLog("BOOT0001", NVTX_SEVERITY_INFO, "NBLD", "boot", "init_start",
