@@ -44,6 +44,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -1411,6 +1412,8 @@ test_boot_encryption_header_validation(void)
 int
 main(void)
 {
+    /* Boot signature verification requires an explicit trusted clock. */
+    neb_verify_set_time((uint64_t)time(NULL));
     printf("================================================\n");
     printf("NBM master test suite\n");
     printf("================================================\n");
