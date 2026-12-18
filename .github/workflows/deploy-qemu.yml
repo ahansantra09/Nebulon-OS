@@ -83,6 +83,18 @@ jobs:
           export NEB_NKRN_SIGNING_KEY="$KEY_DIR/nkrn.priv.pem"
           export NEB_NBDRV_SIGNING_KEY="$KEY_DIR/nbdrv.priv.pem"
           bash boot/nbt/deploy.sh
+          # NBT is the root of Nebulon's boot-entry metadata. Prove its
+          # embedded boot verifier rejects a modified signature trailer.
+          cp boot/nbt/files/nebulon.nbt "$RUNNER_TEMP/nebulon-tampered.nbt"
+          nbt_size="$(stat -c '%s' "$RUNNER_TEMP/nebulon-tampered.nbt")"
+          test "$nbt_size" -gt 160
+          printf '\001' | dd of="$RUNNER_TEMP/nebulon-tampered.nbt" \
+            bs=1 seek="$((nbt_size - 1))" conv=notrunc status=none
+          if tools/nbt verify "$RUNNER_TEMP/nebulon-tampered.nbt"; then
+            echo "Tampered NBT signature trailer unexpectedly verified" >&2
+            exit 1
+          fi
+          echo "Tampered NBT signature trailer correctly rejected"
           NBM_PREPARE_ONLY=1 bash boot/nbm/deploy.sh
           test -s boot/build/nbm-prepared/Nebulon_OS.nben
           test -s boot/build/nbm-prepared/Nebulon_OS.nbkm
