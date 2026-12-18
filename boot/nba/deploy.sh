@@ -28,6 +28,7 @@ make -C "$NBA_DIR" all
 
 printf '[NBA 2/5] Encoding %s\n' "$SOURCE"
 "$NBA_TOOL" build "$SOURCE" "$OUTPUT" \
+    --target-fps 60 \
     --keyframe-interval 60 \
     --tile-size 32 \
     --verify
