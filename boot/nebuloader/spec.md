@@ -130,7 +130,7 @@ The Nebuloader Makefile links:
 
 Shared cryptographic primitives are produced by `crypto/`; boot-only policy and NBEN integration are produced by `boot/crypto/`.
 
-The current Nebuloader object rules do not consistently generate/include compiler dependency files. Header changes can therefore leave stale objects during incremental local builds; clean CI builds avoid relying on stale objects.
+UEFI and wrapper objects now emit GCC dependency files and the Makefile includes them. Header changes therefore trigger incremental rebuilds instead of silently retaining objects compiled against an older ABI.
 
 ## 8. Remaining production gates
 
@@ -140,8 +140,8 @@ The current Nebuloader object rules do not consistently generate/include compile
 - PCR7 mismatch, TPM NV corruption and interruption/recovery negative tests.
 - Physical TPM2 and physical Secure Boot validation.
 - Authenticated mutable NCFG recovery state.
-- Correct local deploy target that packages NBEN Stage-2 and NBEN NBM artifacts.
-- Complete incremental dependency tracking.
+- A complete local installer that packages and installs both authenticated EFI stages and NBEN NBM artifacts, creates/repairs UEFI Boot####/BootOrder entries without disturbing other OS entries, and stages NXFS.
+- End-to-end QEMU tests for Secure Boot disabled, PCR7 mismatch, TPM NV faults, and corrupted-metadata/recovery paths.
 
 
 ## 9. Artifact filename invariant
