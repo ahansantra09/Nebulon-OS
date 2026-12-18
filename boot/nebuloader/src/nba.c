@@ -786,7 +786,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
         /* Downsample only after decoding each source frame. This preserves
          * the full dirty-rectangle history while rendering at <= target FPS. */
-        if (hdr->fps > target_fps) {
+        if (hdr->fps > target_fps && fi != 0) {
             render_accumulator += target_fps;
             if (render_accumulator < hdr->fps)
                 continue;
@@ -846,8 +846,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             timer_sleep_us(1000000 / target_fps);
         }
 
-        if(fi % 60 == 0 || fi == hdr->frame_count - 1)
-            (void)0;
     }
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
