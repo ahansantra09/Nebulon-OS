@@ -106,7 +106,7 @@ jobs:
           cp boot/nbm/files/Nebulon_OS.nbm "$RUNNER_TEMP/nbm-signature-tampered.nbm"
           nbm_signed_size="$(stat -c '%s' "$RUNNER_TEMP/nbm-signature-tampered.nbm")"
           test "$nbm_signed_size" -gt 160
-          printf '\\001' | dd of="$RUNNER_TEMP/nbm-signature-tampered.nbm" \\
+          printf '\001' | dd of="$RUNNER_TEMP/nbm-signature-tampered.nbm" \
             bs=1 seek="$((nbm_signed_size - 1))" conv=notrunc status=none
           if tools/nbm verify "$RUNNER_TEMP/nbm-signature-tampered.nbm"; then
             echo "Tampered NBM signature trailer unexpectedly verified" >&2
@@ -118,9 +118,9 @@ jobs:
           cp boot/build/nbm-prepared/Nebulon_OS.nben "$RUNNER_TEMP/nbm-gcm-tampered.nbm"
           nbm_encrypted_size="$(stat -c '%s' "$RUNNER_TEMP/nbm-gcm-tampered.nbm")"
           test "$nbm_encrypted_size" -gt 128
-          printf '\\001' | dd of="$RUNNER_TEMP/nbm-gcm-tampered.nbm" \\
+          printf '\001' | dd of="$RUNNER_TEMP/nbm-gcm-tampered.nbm" \
             bs=1 seek="$((nbm_encrypted_size - 1))" conv=notrunc status=none
-          if tools/nbm decrypt -key boot/build/nbm-prepared/Nebulon_OS.nbkm \\
+          if tools/nbm decrypt -key boot/build/nbm-prepared/Nebulon_OS.nbkm \
               "$RUNNER_TEMP/nbm-gcm-tampered.nbm"; then
             echo "Tampered NBM GCM payload unexpectedly decrypted" >&2
             exit 1
