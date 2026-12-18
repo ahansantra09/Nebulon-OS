@@ -7,8 +7,9 @@
 #
 # Stage 1: BOOTX64.EFI (transferer)
 #   Decrypts and verifies nebuloader.efi, then loads it.
-#   The transferer is unsigned; firmware Secure Boot must authenticate it.
-#   Nebulon Secure Boot key enrollment is not implemented yet.
+#   The transferer is unsigned by Nebulon and must be Authenticode-signed
+#   for firmware Secure Boot. CI uses an ephemeral enrolled test certificate;
+#   consumer firmware enrollment is a release provisioning requirement.
 #
 # Stage 2: nebuloader.efi (full nebuloader)
 #   NBT/NCFG/NBM boot logic, Ed25519 verification chain.
