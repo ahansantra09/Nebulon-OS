@@ -198,30 +198,30 @@ NXFS system partition (N:)
 
 The CI disk is 10 GiB raw GPT, with a 512 MiB FAT32 ESP and the remaining usable space assigned to NXFS. The partition-2 GUID is derived from the normal NBT entry as implemented by the workflow.
 
-## 9. Important local deployment caveat
+## 9. Local deployment boundary
 
-The current convenience targets are not yet aligned with this chain:
+There is currently no `deploy` target in the Nebuloader or NBM Makefiles. NBM packaging is provided by `boot/nbm/deploy.sh`: it signs and encrypts normal and recovery modules, then device-wraps them when `DEVICE_PUBLIC_KEY` is supplied. The CI workflow performs the full device-bound staging sequence.
 
-- `make -C boot/nebuloader deploy` copies the raw, plaintext `nebuloader.efi`.
-- `make -C boot/nbm deploy` copies signed but plaintext `.nbm` files.
-
-Both outputs are rejected by the current encrypted-only runtime. The CI workflow performs the required Stage-2 packing and NBM encryption explicitly. These local targets must be corrected before they can be described as secure deployment commands.
+Nebuloader exposes the host `nebuloader sign`, `encrypt`, and `package` operations, but there is not yet a single supported local installer command that provisions the firmware variables, installs both stages, and preserves an existing UEFI boot configuration. Do not treat a raw Makefile copy or a hand-copied EFI binary as a secure installation.
 
 ## 10. Validation evidence and limitations
 
-The latest verified installed-image run (run `50251623130`, commit `bbbd190`) completed the clean packaging/build, 10 GiB GPT image verification, OVMF Secure Boot setup, vTPM provisioning, Stage-1/Stage-2 firmware policy checks, TPM-protected NVTX integrity-key acceptance, NVTX log initialization, and QEMU boot to the NKRN entry marker after 64 seconds. The workflow also shut down QEMU/vTPM and uploaded diagnostics. This run did not yet exercise every negative boot/recovery scenario.
+The latest verified installed-image run is [run #288](https://github.com/ahansantra09/Nebulon-OS/actions/runs/50254199042), commit `a445edea`. It completed the clean build and shared cryptography tests, 10 GiB GPT image verification, OVMF Secure Boot enrollment, vTPM provisioning, device-key binding, EFI/NXFS installation and QEMU boot to `[BOOT] Nebulon NKRN entry reached` after 76 seconds. QEMU and swtpm shut down and diagnostics were uploaded.
 
-Not yet proven by that run:
+The same run positively verified the normal artifacts and required rejection of modified signatures for BOOTX64 Authenticode, NBT, NCFG, NBM and NKRN. It also modified the encrypted NBM authentication trailer and confirmed AES-256-GCM decryption failed. These are offline/packaging negative tests; they do not yet prove every corrupted-ESP recovery path.
 
-- Production firmware Secure Boot key enrollment and revocation lifecycle.
-- Physical TPM 2.0 behavior on real hardware.
-- PCR 7 mismatch negative boot test.
-- Independent Stage-2 signing identity.
-- Per-device unique encryption master-key provisioning.
-- Cryptographic authentication of mutable NCFG recovery state.
-- A full boot-time tampered-NBM rejection test using a deliberately corrupted ESP image.
+Still open:
 
-A successful QEMU run is strong integration evidence, not a production certification.
+- A QEMU boot with Secure Boot disabled and explicit proof that Stage-1 refuses to proceed.
+- PCR 7 mismatch, TPM NV corruption/missing-index and interrupted-provisioning negative boot tests.
+- A QEMU run with corrupted NBT/NCFG or damaged recovery NBM proving standalone recovery behavior end to end.
+- Persistent UEFI Boot####/BootOrder installation and repair that preserves unrelated entries.
+- Authenticated mutable NCFG recovery state.
+- Production firmware Secure Boot key enrollment, revocation and signing-key rotation.
+- Per-installation encryption-key lifecycle and lost-TPM recovery.
+- Physical TPM 2.0 validation (postponed by project scope).
+
+A successful QEMU/vTPM run is integration evidence, not production certification.
 
 ## 11. Firmware clock and signed-artifact lifetime
 
