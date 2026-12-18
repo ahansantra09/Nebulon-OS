@@ -3,7 +3,6 @@
 #include <string.h>
 
 extern int nba_cmd_build(int, char **);
-extern int nba_cmd_generate(int, char **);
 extern int nba_cmd_view(int, char **);
 extern int nba_cmd_sign(int, char **);
 extern int nba_cmd_verify(int, char **);
@@ -15,8 +14,7 @@ usage(FILE *stream)
         "Usage: nba <command> [arguments]\n"
         "\n"
         "Commands:\n"
-        "  build      Encode PNG frames into an .nba animation\n"
-        "  generate   Generate a synthetic .nba fixture\n"
+        "  build      Extract MP4 frames and encode an .nba animation\n"
         "  view       Inspect an .nba animation\n"
         "  sign       Sign an .nba file\n"
         "  verify     Verify an .nba signature and trust anchor\n"
@@ -35,8 +33,6 @@ main(int argc, char **argv)
 
     if (strcmp(argv[1], "build") == 0)
         return nba_cmd_build(argc - 1, argv + 1);
-    if (strcmp(argv[1], "generate") == 0)
-        return nba_cmd_generate(argc - 1, argv + 1);
     if (strcmp(argv[1], "view") == 0)
         return nba_cmd_view(argc - 1, argv + 1);
     if (strcmp(argv[1], "sign") == 0)

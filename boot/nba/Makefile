@@ -17,7 +17,6 @@
 # The library therefore stays host-compiled but freestanding-safe:
 # no printf, no allocation in nba_validate/nba_error.
 #
-# One host executable: tools/nba. Its build, generate, view, sign and
 # verify subcommands are linked into that single executable.
 
 
@@ -117,13 +116,11 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 # shared host crypto is compiled from crypto/security/host (above).
 
 MKNBA_SRC     := $(wildcard $(TOOLS_DIR)/nba/commands/build/src/*.c)
-NBAGEN_SRC    := $(wildcard $(TOOLS_DIR)/nba/commands/generate/src/*.c)
 NBA_VIEW_SRC  := $(wildcard $(TOOLS_DIR)/nba/commands/view/src/*.c)
 NBA_SIGN_SRC  := $(wildcard $(TOOLS_DIR)/nba/commands/sign/src/*.c)
 NBA_VERIFY_SRC := $(wildcard $(TOOLS_DIR)/nba/commands/verify/src/*.c)
 
 MKNBA_OBJ     := $(patsubst $(TOOLS_DIR)/nba/commands/build/src/%.c,$(OBJ_DIR)/tools/nba/commands/build/src/%.o,$(MKNBA_SRC))
-NBAGEN_OBJ    := $(patsubst $(TOOLS_DIR)/nba/commands/generate/src/%.c,$(OBJ_DIR)/tools/nba/commands/generate/src/%.o,$(NBAGEN_SRC))
 NBA_VIEW_OBJ  := $(patsubst $(TOOLS_DIR)/nba/commands/view/src/%.c,$(OBJ_DIR)/tools/nba/commands/view/src/%.o,$(NBA_VIEW_SRC))
 NBA_SIGN_OBJ  := $(patsubst $(TOOLS_DIR)/nba/commands/sign/src/%.c,$(OBJ_DIR)/tools/nba/commands/sign/src/%.o,$(NBA_SIGN_SRC))
 NBA_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/nba/commands/verify/src/%.c,$(OBJ_DIR)/tools/nba/commands/verify/src/%.o,$(NBA_VERIFY_SRC))
@@ -197,7 +194,6 @@ LIB := $(LIB_DIR)/lib$(MODULE_NAME).a
 
 UNIFIED_TOOL := $(BIN_DIR)/nba
 MKNBA      := $(UNIFIED_TOOL)
-NBA_GEN    := $(UNIFIED_TOOL)
 NBA_VIEW   := $(UNIFIED_TOOL)
 NBA_SIGN   := $(UNIFIED_TOOL)
 NBA_VERIFY := $(UNIFIED_TOOL)
@@ -216,7 +212,6 @@ all: dirs libs tools files
 
 -include $(OBJ:.o=.d)
 -include $(MKNBA_OBJ:.o=.d)
--include $(NBAGEN_OBJ:.o=.d)
 -include $(NBA_VIEW_OBJ:.o=.d)
 -include $(NBA_SIGN_OBJ:.o=.d)
 -include $(NBA_VERIFY_OBJ:.o=.d)
@@ -277,7 +272,6 @@ $(OBJ_DIR)/tools/nba/commands/build/src/%.o: $(TOOLS_DIR)/nba/commands/build/src
 	-c $< \
 	-o $@
 
-$(OBJ_DIR)/tools/nba/commands/generate/src/%.o: $(TOOLS_DIR)/nba/commands/generate/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
@@ -371,8 +365,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $
 	-I$(SRC_DIR) \
 	-DNBA_BINDIR=\"$(BIN_DIR)\" \
 	-DNBA_SECKEYDIR=\"$(KEYSEC_NBA_DIR)/keys\" \
-	-DNBA_FRAMES_DIR=\"$(ROOT)/boot/.nba/videos/video/frames\" \
-	$< \
+		$< \
 	$(NBASIGN_COMMON) \
 	$(LIB) \
 	$(BOOTSEC_LIB) $(CRYPTO_LIB) \
@@ -418,7 +411,7 @@ SPLASH_DIR := $(ROOT)/boot/.nba/videos/video
 SPLASH     := $(BUILD_DIR)/splash.nba
 
 splash: $(UNIFIED_TOOL) $(LIB)
-	$(MKNBA) build $(SPLASH_DIR) $(SPLASH) \
+	$(MKNBA) build $(SPLASH_DIR)/video.mp4 $(SPLASH) \
 	--keyframe-interval 60 \
 	--tile-size 32 \
 	--verify
@@ -461,7 +454,6 @@ $(OBJ_DIR)/tools/nba/commands/build/src/mknba.o: $(TOOLS_DIR)/nba/commands/build
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_build -I$(TOOLS_DIR)/nba/commands/build/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nba/commands/generate/src/nba_gen.o: $(TOOLS_DIR)/nba/commands/generate/src/nba_gen.c $(ROOT)/boot/nba/Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_generate -I$(TOOLS_DIR)/nba/commands/generate/include -c $< -o $@
 
@@ -474,8 +466,6 @@ $(OBJ_DIR)/tools/nba/commands/verify/src/nba_verify.o: $(TOOLS_DIR)/nba/commands
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_verify -I$(TOOLS_DIR)/nba/commands/verify/include -c $< -o $@
 
-$(UNIFIED_TOOL): $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nba/main.c
-	$(CC) $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lpng16 -lz -lm -lcrypto -o $@
 
 
 # Extra private key-generation header for the unified NBA signer.

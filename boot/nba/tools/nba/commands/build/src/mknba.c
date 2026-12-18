@@ -839,7 +839,7 @@ build_nba(
     uint32_t frame_count = 0;
 
     snprintf(meta_path, sizeof(meta_path), "%s/metadata.ini", input_dir);
-    snprintf(frame_dir, sizeof(frame_dir), "%s/frames", input_dir);
+    snprintf(frame_dir, sizeof(frame_dir), "%s", input_dir);
 
     if(!parse_metadata(meta_path, &meta))
         return 0;
@@ -854,9 +854,16 @@ build_nba(
 
     if(frame_count != meta.frame_count)
     {
-        printf("Warning: metadata says %u frames, found %u. Using actual count.\n",
+        printf("Error: metadata says %u frames but %u PNG frames exist; refusing mismatched source data.\n",
                meta.frame_count, frame_count);
-        meta.frame_count = frame_count;
+        free_frames(frames, frame_count);
+        return 0;
+    }
+    if(frame_count == 0)
+    {
+        printf("Error: no PNG frames found in %s\n", frame_dir);
+        free_frames(frames, frame_count);
+        return 0;
     }
 
     /* Apply target fps: skip frames to reduce count */
@@ -1373,9 +1380,14 @@ main(int argc, char *argv[])
         }
 
         case MKNBA_PARSE_ENCODE:
-            return build_nba(args.input, args.output, args.do_verify,
+        {
+            char source_dir[PATH_MAX];
+            if(!nba_prepare_video_source(args.input, source_dir, sizeof(source_dir)))
+                return 1;
+            return build_nba(source_dir, args.output, args.do_verify,
                              args.target_fps, args.do_obfuscate,
                              args.keyframe_interval, args.tile_size) ? 0 : 1;
+        }
 
         case MKNBA_PARSE_ERR:
         default:

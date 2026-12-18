@@ -55,7 +55,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential gcc g++ binutils make nasm \
-            libssl-dev zlib1g-dev libpng-dev uuid-dev \
+            libssl-dev zlib1g-dev libpng-dev uuid-dev ffmpeg \
             dosfstools gdisk
 
       - name: Run the format's own test target

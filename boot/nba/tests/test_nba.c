@@ -75,10 +75,6 @@
 #define NBA_SECKEYDIR "security/key-management/security/nba/keys"
 #endif
 
-#ifndef NBA_FRAMES_DIR
-#define NBA_FRAMES_DIR "boot/nba/files/sources/video/frames"
-#endif
-
 #define NBA_SIG_BLOCK   NEB_SIG_BLOCK_SIZE   /* 160 */
 
 
@@ -198,7 +194,6 @@ run_tool(char *argv[])
 
     base = base ? base + 1 : argv[0];
     if (strcmp(base, "mknba") == 0) command = "build";
-    else if (strcmp(base, "nba-gen") == 0) command = "generate";
     else if (strcmp(base, "nba-view") == 0) command = "view";
     else if (strcmp(base, "nba-sign") == 0) command = "sign";
     else if (strcmp(base, "nba-verify") == 0) command = "verify";
@@ -1004,128 +999,6 @@ test_signature_contract(void)
 
 
 /* ============================================================
- * Part B: nba-gen
- * ============================================================ */
-
-static void
-test_nba_gen_tool(void)
-{
-    char gen[512];
-    char gen2[512];
-    char tool[512];
-    char view[512];
-
-    tmp_path(gen, sizeof(gen), "gen.nba");
-    tmp_path(gen2, sizeof(gen2), "gen2.nba");
-    tool_path(tool, sizeof(tool), "nba-gen");
-    tool_path(view, sizeof(view), "nba-view");
-
-    {
-        char *a[12] = {0};
-        a[0] = tool;
-        a[1] = gen;
-        a[2] = "64";
-        a[3] = "48";
-        a[4] = "6";
-        a[5] = "15";
-        run_expect(a, 0, "NBA v2 Synthetic Animation Generator",
-                   "nba-gen encodes 64x48x6@15");
-    }
-
-    /* the generated fixture is structurally valid */
-    {
-        char *a[12] = {0};
-        a[0] = view;
-        a[1] = gen;
-        run_expect(a, 0, "Validate:", "nba-gen output passes nba-view");
-    }
-
-    {
-        char *a[12] = {0};
-        a[0] = tool;
-        a[1] = gen2;
-        a[2] = "80";
-        a[3] = "60";
-        a[4] = "4";
-        a[5] = "10";
-        run_expect(a, 0, "NBA v2 Synthetic Animation Generator",
-                   "nba-gen encodes second fixture");
-    }
-
-    /* argument validation */
-    {
-        char *a[12] = {0};
-        a[0] = tool;
-        a[1] = gen2;
-        a[2] = "0";
-        a[3] = "60";
-        a[4] = "5";
-        a[5] = "10";
-        run_expect(a, 1, "width must be 1..8192", "width 0 rejected");
-    }
-
-    {
-        char *a[12] = {0};
-        a[0] = tool;
-        a[1] = gen2;
-        a[2] = "80";
-        a[3] = "60";
-        a[4] = "0";
-        a[5] = "10";
-        run_expect(a, 1, "frame count must be >= 1", "0 frames rejected");
-    }
-
-    {
-        char *a[12] = {0};
-        a[0] = tool;
-        a[1] = gen2;
-        a[2] = "80";
-        a[3] = "60";
-        a[4] = "5";
-        a[5] = "0";
-        run_expect(a, 1, "fps must be 1..65535", "0 fps rejected");
-    }
-
-    {
-        char *a[12] = {0};
-        a[0] = tool;
-        a[1] = gen2;
-        a[2] = "abc";
-        run_expect(a, 1, "width 'abc' is not a number",
-                   "non-numeric width rejected");
-    }
-
-    {
-        char *a[12] = {0};
-        a[0] = tool;
-        a[1] = "--help";
-        run_expect(a, 0, "(nba generate)", "nba-gen --help");
-    }
-
-    {
-        char *a[12] = {0};
-        a[0] = tool;
-        a[1] = gen2;
-        a[2] = "1";
-        a[3] = "2";
-        a[4] = "3";
-        a[5] = "4";
-        a[6] = "5";
-        a[7] = "6";
-        run_expect(a, 1, "unexpected argument", "too many positionals");
-    }
-
-    {
-        char *a[12] = {0};
-        a[0] = tool;
-        a[1] = gen2;
-        a[2] = "--bogus";
-        run_expect(a, 1, "unknown option", "unknown nba-gen option");
-    }
-}
-
-
-/* ============================================================
  * Part B: mknba
  * ============================================================ */
 
@@ -1746,7 +1619,6 @@ main(void)
     test_signature_contract();
 
     /* Part B (order matters: later tools consume earlier fixtures) */
-    test_nba_gen_tool();
     test_mknba_tool();
     test_sign_tool();
     test_verify_tool();

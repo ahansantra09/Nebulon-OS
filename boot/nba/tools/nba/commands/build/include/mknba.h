@@ -19,7 +19,7 @@
 #define MKNBA_PARSE_VERIFY 3    /* --verify: validate a file        */
 
 typedef struct {
-    const char *input;          /* input folder (or file for --info/--verify) */
+    const char *input;          /* MP4 input (or file for --info/--verify) */
     const char *output;         /* output .nba                                */
     int do_verify;              /* --verify: validate --verify target         */
     int do_info;                /* --info: display a file                     */

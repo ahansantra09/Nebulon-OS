@@ -168,7 +168,7 @@ signature must cover the obfuscated form.
   with `modified after signing` — rebuild, don't bypass;
 - re-signing with a different key replaces the trailer entirely
   (the old `key_id` goes away with it);
-- a fresh `nba build`/`nba generate` output is always unsigned.
+- a fresh `nba build` output is always unsigned.
 
 ## Validation
 
@@ -258,8 +258,7 @@ NBA has exactly one host executable: `nba`. Operations are subcommands.
 
 | Command | Purpose |
 |---|---|
-| `nba build <input-dir> <output.nba>` | Encode PNG frames from `metadata.ini` and `frames/*.png`. |
-| `nba generate <output.nba> [width height frames fps]` | Generate synthetic test animations. |
+| `nba build <input.mp4> <output.nba>` | Extract MP4 frames into `frames/<video-name>/`, create or validate per-video metadata, then encode matching frames. |
 | `nba view <file.nba>` | Inspect format, validation and signature; supports raw and JSON views. |
 | `nba sign -in <file> -key <priv.pem>` | Append Ed25519 signature; supports copy output and key generation. |
 | `nba verify <file.nba>` | Verify using the boot trust anchor or explicit public key. |
@@ -290,7 +289,7 @@ field through `nba_validate()`, and the signing contract (anchor
 identity and distinctness, whole-image sign/verify, unsigned /
 tampered / marker / algorithm / hash / signature / junk-append /
 foreign-key rejections with the exact `NEB_VERIFY_RESULT`, cross-format
-refusal). Part B runs the five real tool binaries as child processes
+refusal). Part B runs the unified `nba` executable as child processes
 with positive and negative cases for each, including the
 `nba build → nba sign → nba verify` encoder chain against real PNG
 frames and `nba sign -keygen`'s 0600 private-key mode.

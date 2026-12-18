@@ -22,10 +22,10 @@ void
 mknba_usage(const char *prog)
 {
     printf("Nebulon Boot Animation Builder v" NBA_TOOL_VERSION " (nba build)\n\n");
-    printf("Usage: %s <input_folder> <output.nba> [options]\n\n", prog);
-    printf("Converts PNG animation frames into an optimized .nba file.\n\n");
+    printf("Usage: %s <input.mp4> <output.nba> [options]\n\n", prog);
+    printf("Extracts MP4 frames and converts them into an optimized .nba file.\n\n");
     printf("Input folder structure:\n");
-    printf("  <input_folder>/metadata.ini    (frame_count, fps)\n");
+    printf("  <input.mp4>/metadata.ini    (frame_count, fps)\n");
     printf("  <input_folder>/frames/*.png    (animation frames)\n\n");
     printf("Options:\n");
     printf("  --verify            Verify the output file after writing\n");
