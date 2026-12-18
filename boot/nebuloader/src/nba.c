@@ -797,21 +797,79 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             render_accumulator -= hdr->fps;
         }
 
-        /* Scale and convert to screen buffer */
-        scale_and_convert(
-            anim_buf, img_w, img_h,
-            dst_bgra, dst_w, dst_h,
-            dst_w * 4,
-            pixel_fmt,
-            &Gop->Mode->Info->PixelInformation
-        );
+        /*
+         * Fast path for a native-size BGRA animation: the decoded frame is
+         * already in the GOP's native pixel layout. Copy scanlines directly
+         * into the linear framebuffer instead of running a per-pixel scaler
+         * and the firmware's comparatively expensive GOP.Blt implementation.
+         *
+         * FrameBufferBase/FrameBufferSize are the GOP-defined linear
+         * framebuffer mapping. Keep GOP.Blt as the compatibility fallback
+         * for PixelBltOnly devices and for unusual GOP layouts.
+         */
+        int direct_framebuffer =
+            Gop->Mode->FrameBufferBase != 0 &&
+            Gop->Mode->Info->PixelFormat ==
+                PixelBlueGreenRedReserved8BitPerColor &&
+            img_w == scr_w && img_h == scr_h &&
+            dst_w == scr_w && dst_h == scr_h &&
+            dst_x == 0 && dst_y == 0 &&
+            src_x == 0 && src_y == 0 &&
+            Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
+            Gop->Mode->FrameBufferSize >=
+                (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4;
 
-        /* BLT to screen */
-        uefi_call_wrapper(
-            Gop->Blt, 10,
-            Gop, dst_bgra, EfiBltBufferToVideo,
-            src_x, src_y, dst_x, dst_y, blt_w, blt_h, dst_w * 4
-        );
+        if(direct_framebuffer)
+        {
+            uint8_t *framebuffer =
+                (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
+            uint32_t framebuffer_stride =
+                Gop->Mode->Info->PixelsPerScanLine * 4;
+            uint32_t source_stride = img_w * 4;
+
+            for(uint32_t row = 0; row < img_h; row++)
+                CopyMem(framebuffer + (UINTN)row * framebuffer_stride,
+                        anim_buf + (UINTN)row * source_stride,
+                        source_stride);
+        }
+        else
+        {
+            /* Scale/convert once, then use linear framebuffer copies when
+             * possible. This avoids GOP.Blt's per-pixel firmware overhead. */
+            scale_and_convert(
+                anim_buf, img_w, img_h,
+                dst_bgra, dst_w, dst_h,
+                dst_w * 4,
+                pixel_fmt,
+                &Gop->Mode->Info->PixelInformation
+            );
+
+            if(Gop->Mode->FrameBufferBase != 0 &&
+               pixel_fmt != PixelBltOnly &&
+               Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
+               Gop->Mode->FrameBufferSize >=
+                   (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4)
+            {
+                uint8_t *framebuffer =
+                    (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
+                uint32_t framebuffer_stride =
+                    Gop->Mode->Info->PixelsPerScanLine * 4;
+                for(uint32_t row = 0; row < blt_h; row++)
+                    CopyMem(framebuffer + (UINTN)(dst_y + row) * framebuffer_stride
+                                          + (UINTN)dst_x * 4,
+                            dst_bgra + (UINTN)(src_y + row) * dst_w * 4
+                                      + (UINTN)src_x * 4,
+                            (UINTN)blt_w * 4);
+            }
+            else
+            {
+                uefi_call_wrapper(
+                    Gop->Blt, 10,
+                    Gop, dst_bgra, EfiBltBufferToVideo,
+                    src_x, src_y, dst_x, dst_y, blt_w, blt_h, dst_w * 4
+                );
+            }
+        }
 
         rendered_frames++;
 
