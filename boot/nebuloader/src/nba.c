@@ -25,7 +25,7 @@
 #include "neb_tpm.h"
 
 
-#define NBA_MAX_FILE_SIZE (64U * 1024U * 1024U)
+#define NBA_MAX_FILE_SIZE (256U * 1024U * 1024U)
 #define NBA_FILE_INFO_MAX_SIZE 4096U
 
 
@@ -578,9 +578,14 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint32_t blt_w = (dst_w > scr_w) ? scr_w : dst_w;
     uint32_t blt_h = (dst_h > scr_h) ? scr_h : dst_h;
 
-    /* Calibrate timer (TSC → HPET → PIT fallback) */
+    /* Calibrate timer (TSC → HPET → PIT fallback). Pace according to
+     * the source FPS when it is below the display target; faster sources
+     * are sampled evenly down to target_fps while every delta is decoded. */
     timer_init();
-    uint64_t frame_interval = ticks_per_frame(target_fps);
+    uint32_t pace_fps = hdr->fps;
+    if (pace_fps == 0 || pace_fps > target_fps)
+        pace_fps = target_fps;
+    uint64_t frame_interval = ticks_per_frame(pace_fps);
 
     /* Allocate intermediate buffer (animation resolution) */
     uint8_t *anim_buf = AllocatePool(raw_frame_size);
@@ -621,11 +626,10 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     const uint8_t *idx = blob + hdr->index_offset;
 
-    /* Compute frame skip for downrate playback */
-    uint32_t frame_skip = 1;
-    if(hdr->fps > target_fps)
-        frame_skip = hdr->fps / target_fps;
-    if(frame_skip < 1) frame_skip = 1;
+    /* Rational frame selection avoids uneven integer-FPS truncation.
+     * All frames are still decoded so dirty-rectangle deltas remain valid. */
+    uint32_t render_accumulator = 0;
+    uint32_t rendered_frames = 0;
 
     /* ===== PLAYBACK LOOP ===== */
     uint64_t play_start = timer_read();
@@ -782,6 +786,15 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         if(!decode_ok)
             continue;
 
+        /* Downsample only after decoding each source frame. This preserves
+         * the full dirty-rectangle history while rendering at <= target FPS. */
+        if (hdr->fps > target_fps) {
+            render_accumulator += target_fps;
+            if (render_accumulator < hdr->fps)
+                continue;
+            render_accumulator -= hdr->fps;
+        }
+
         /* Scale and convert to screen buffer */
         scale_and_convert(
             anim_buf, img_w, img_h,
@@ -797,6 +810,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             Gop, dst_bgra, EfiBltBufferToVideo,
             src_x, src_y, dst_x, dst_y, blt_w, blt_h, dst_w * 4
         );
+        rendered_frames++;
 
         /*
          * Freeze after rendering the requested frame. The library owns
@@ -842,7 +856,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint64_t play_end = timer_read();
     uint64_t play_ticks = play_end - play_start;
     uint64_t play_us = (timer_ticks_per_us > 0) ? (play_ticks / timer_ticks_per_us) : 0;
-    uint32_t actual_fps = (play_us > 0) ? (uint32_t)((uint64_t)hdr->frame_count * 1000000 / play_us) : 0;
+    uint32_t actual_fps = (play_us > 0) ? (uint32_t)((uint64_t)rendered_frames * 1000000 / play_us) : 0;
     Print(L"[NBA] Done: %u frames, %lu us elapsed, ~%u fps\n",
           hdr->frame_count, play_us, actual_fps);
 
@@ -867,7 +881,7 @@ NbaDisplayShow(
     EFI_FILE_PROTOCOL *File = NULL;
     UINTN ReadSize;
 
-    Status = open_file(Root, L"\\EFI\\NEBULON\\display", &File);
+    Status = open_file(Root, L"\\EFI\\NEBULON\\display\\logo_animation.nba", &File);
     if(EFI_ERROR(Status))
     {
         return Status;
