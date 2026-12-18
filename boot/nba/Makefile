@@ -106,7 +106,7 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 # Each tool is a real, multi-file folder split into include/ (its
 # private headers) + src/:
 #
-#   build      encode PNG frames
+#   build      extract MP4 frames
 #   generate   create synthetic fixtures
 #   view       inspect .nba files
 #   sign       append Ed25519 signature
