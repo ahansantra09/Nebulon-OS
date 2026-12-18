@@ -1146,7 +1146,6 @@ build_nba(
             int encode_ok = 1;
             for(uint32_t r = 0; r < rect_count; r++)
             {
-                uint32_t raw_size = dirty_rects[r].pixel_count * 4;
                 uint16_t rx = dirty_rects[r].x;
                 uint16_t ry = dirty_rects[r].y;
                 uint16_t rw = dirty_rects[r].w;
