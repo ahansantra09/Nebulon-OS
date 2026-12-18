@@ -76,7 +76,7 @@
 #endif
 
 #ifndef NBA_FRAMES_DIR
-#define NBA_FRAMES_DIR "boot/nba/files/frames"
+#define NBA_FRAMES_DIR "boot/nba/files/sources/video/frames"
 #endif
 
 #define NBA_SIG_BLOCK   NEB_SIG_BLOCK_SIZE   /* 160 */

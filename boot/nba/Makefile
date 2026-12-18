@@ -371,7 +371,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $
 	-I$(SRC_DIR) \
 	-DNBA_BINDIR=\"$(BIN_DIR)\" \
 	-DNBA_SECKEYDIR=\"$(KEYSEC_NBA_DIR)/keys\" \
-	-DNBA_FRAMES_DIR=\"$(ROOT)/boot/nba/files/frames\" \
+	-DNBA_FRAMES_DIR=\"$(ROOT)/boot/nba/files/sources/video/frames\" \
 	$< \
 	$(NBASIGN_COMMON) \
 	$(LIB) \
@@ -414,7 +414,7 @@ NBA_KEY ?= $(KEYSEC_NBA_DIR)/keys/signing.priv.pem
 # Same recipe as deploy.sh: full-resolution frames, 60-frame
 # keyframes, 32px tiles, structural self-check after writing.
 
-SPLASH_DIR := $(ROOT)/boot/nba/files
+SPLASH_DIR := $(ROOT)/boot/nba/files/sources/video
 SPLASH     := $(BUILD_DIR)/splash.nba
 
 splash: $(UNIFIED_TOOL) $(LIB)
