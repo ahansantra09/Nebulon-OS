@@ -18,7 +18,8 @@ typedef enum {
     NEB_TPM_ARTIFACT_NCFG = 4,
     NEB_TPM_ARTIFACT_NBA = 5,
     NEB_TPM_ARTIFACT_NKRN = 6,
-    NEB_TPM_ARTIFACT_NBDRV = 7
+    NEB_TPM_ARTIFACT_NBDRV = 7,
+    NEB_TPM_ARTIFACT_TRUST_POLICY = 8
 } NEB_TPM_ARTIFACT;
 
 /* TPM monotonic boot-attempt/success counters; failure count is attempts - successes. */
