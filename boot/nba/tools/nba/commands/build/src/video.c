@@ -100,7 +100,7 @@ int nba_prepare_video_source(const char *video,char *dir,size_t cap)
     if(mkdir(root,0755)&&errno!=EEXIST)return 0;
     if(mkdir(dir,0755)&&errno!=EEXIST)return 0;
     n=pngs(dir);
-    if(!n){char*av[]={"ffmpeg","-v","error","-i",(char*)video,"-vsync","0","-start_number","1",pattern,NULL};printf("Extracting %u frames at %u FPS into %s\n",vfc,vfps,dir);if(!run(av)){fprintf(stderr,"nba build: ffmpeg frame extraction failed.\n");return 0;}n=pngs(dir);}
+    if(!n){char*av[]={"ffmpeg","-v","error","-i",(char*)video,"-map","0:v:0","-an","-vsync","0","-start_number","1",pattern,NULL};printf("Extracting %u frames at %u FPS into %s\n",vfc,vfps,dir);if(!run(av)){fprintf(stderr,"nba build: ffmpeg frame extraction failed.\n");return 0;}n=pngs(dir);}
     if(access(ini,F_OK)){FILE*f=fopen(ini,"w");if(!f)return 0;fprintf(f,"; Generated from %s\nsource = %s\nframe_count = %u\nfps = %u\n",name,name,vfc,vfps);if(fclose(f))return 0;strcpy(metadata_source,name);mfc=vfc;mfps=vfps;printf("Created %s\n",ini);}
     else if(!read_ini(ini,&mfc,&mfps,metadata_source,sizeof metadata_source)){fprintf(stderr,"nba build: metadata.ini must define source, frame_count and fps.\n");return 0;}
     if(strcmp(metadata_source,name)!=0||mfc!=vfc||mfps!=vfps){fprintf(stderr,"nba build: metadata/video mismatch (metadata %u frames @ %u FPS; video %u frames @ %u FPS).\n",mfc,mfps,vfc,vfps);return 0;}
