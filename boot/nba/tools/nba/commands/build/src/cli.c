@@ -21,7 +21,7 @@
 void
 mknba_usage(const char *prog)
 {
-    printf("Nebulon Boot Animation Builder v" NBA_TOOL_VERSION " (mknba)\n\n");
+    printf("Nebulon Boot Animation Builder v" NBA_TOOL_VERSION " (nba build)\n\n");
     printf("Usage: %s <input_folder> <output.nba> [options]\n\n", prog);
     printf("Converts PNG animation frames into an optimized .nba file.\n\n");
     printf("Input folder structure:\n");
@@ -36,7 +36,7 @@ mknba_usage(const char *prog)
     printf("  --tile-size N       Tile size for dirty rect detection (default: 32)\n");
     printf("  --help              Show this help message\n");
     printf("\n");
-    printf("Sign the finished file with nba-sign before deploying: the\n");
+    printf("Sign the finished file with 'nba sign' before deploying: the\n");
     printf("bootloader verifies the NEB_SIG_BLOCK trailer (neb_verify_nba)\n");
     printf("before playback.\n");
 }
@@ -100,7 +100,7 @@ mknba_parse(int argc, char **argv, MKNBA_ARGS *args)
         args->keyframe_interval = 60;
     }
 
-    /* Dispatch order mirrors the original mknba main(): help, info,
+    /* Dispatch order mirrors the original build command: help, info,
      * file-mode verify, then encode. */
     if(args->do_info)
     {
@@ -109,7 +109,7 @@ mknba_parse(int argc, char **argv, MKNBA_ARGS *args)
 
     /*
      * --verify with a single file argument validates that file
-     * (mknba --verify <file.nba>); with two arguments it validates
+     * (nba build --verify <file.nba>); with two arguments it validates
      * the output after encoding - that is decided in main().
      */
     if(args->do_verify && args->input != NULL && args->output == NULL)
