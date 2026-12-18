@@ -9,6 +9,8 @@
 #define EV_EFI_ACTION 0x00000005U
 #define NEB_TPM_PCR_BOOT 4U
 #define EFI_TCG2_EVENT_HEADER_VERSION 1U
+/* DataToHash is a precomputed digest when EXTEND_ONLY is requested. */
+#define EFI_TCG2_EXTEND_ONLY 0x00000001ULL
 
 #define TPM_ST_NO_SESSIONS 0x8001U
 #define TPM_ST_SESSIONS    0x8002U
@@ -815,9 +817,22 @@ NebTpmMeasureVerifiedImage(
     NEB_TCG2_EVENT *event;
     UINTN description_size;
     UINTN event_allocation;
+    uint8_t image_digest[32];
 
-    if (image == NULL || image_size == 0 || description == NULL)
+    if (image == NULL || image_size == 0 || description == NULL ||
+        image_size > (uint64_t)(UINTN)-1)
         return EFI_INVALID_PARAMETER;
+
+    /*
+     * Hash the authenticated image in Nebulon's optimized freestanding
+     * SHA-256 implementation, then ask TCG2 to extend the digest. Passing
+     * the full multi-megabyte NBM buffer to firmware for hashing is
+     * exceptionally slow under OVMF/QEMU TCG and can hold the boot path
+     * indefinitely. EXTEND_ONLY preserves the measured value: PCR 4 still
+     * receives SHA256(the complete verified image), while firmware only
+     * performs the TPM extend and event-log operation.
+     */
+    neb_sha256((const uint8_t *)image, (size_t)image_size, image_digest);
 
     description_size = strlen(description) + 1;
     if (description_size > 256)
@@ -846,12 +861,13 @@ NebTpmMeasureVerifiedImage(
         tcg2->HashLogExtendEvent,
         5,
         tcg2,
-        0,
-        (uint64_t)(UINTN)image,
-        image_size,
+        EFI_TCG2_EXTEND_ONLY,
+        image_digest,
+        sizeof(image_digest),
         event
     );
 
+    memset(image_digest, 0, sizeof(image_digest));
     FreePool(event);
     return status;
 }
