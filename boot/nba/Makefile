@@ -58,6 +58,7 @@ HOST_CFLAGS := \
 -Wextra \
 -Werror \
 -g \
+-O2 \
 -MMD \
 -MP \
 -I$(ROOT)/boot/nba/include \
