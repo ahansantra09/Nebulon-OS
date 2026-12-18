@@ -121,7 +121,7 @@ ifeq ($(BUILD_MODE),debug)
   CFLAGS += -DNEBULON_DEBUG=1
   CFLAGS += -g -O0
 else
-  CFLAGS += -O0
+  CFLAGS += -O2
 endif
 
 
