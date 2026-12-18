@@ -9,18 +9,19 @@ nba_decode_rle_rect(const uint8_t *data, size_t data_size,
 {
     size_t src_pos = 0;
     size_t row_bytes;
+    size_t row_count;
     size_t last_row_offset;
 
     if (data == NULL || dst == NULL || width == 0 || height == 0 || dst_pitch == 0)
         return NBA_ERROR_INVALID_PARAMETER;
-    if (width > (SIZE_MAX / 4U))
-        return NBA_ERROR_INTEGER_OVERFLOW;
+    /* width is uint16_t, so width*4 is representable by size_t on x86_64. */
     row_bytes = (size_t)width * 4U;
     if (dst_pitch < ((size_t)x * 4U) + row_bytes)
         return NBA_ERROR_BUFFER_TOO_SMALL;
-    if ((size_t)y > (SIZE_MAX / dst_pitch))
+    row_count = (size_t)y + (size_t)height;
+    if (row_count == 0U || row_count - 1U > SIZE_MAX / dst_pitch)
         return NBA_ERROR_INTEGER_OVERFLOW;
-    last_row_offset = ((size_t)y + (size_t)height - 1U) * dst_pitch;
+    last_row_offset = (row_count - 1U) * dst_pitch;
     if (last_row_offset > dst_size || (size_t)x * 4U > dst_size - last_row_offset ||
         row_bytes > dst_size - last_row_offset - (size_t)x * 4U)
         return NBA_ERROR_BUFFER_TOO_SMALL;
