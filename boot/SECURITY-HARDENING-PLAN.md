@@ -81,7 +81,14 @@ Source: `boot/nebuloader/core/tpm.c`, `boot/nebuloader/include/neb_tpm.h`, `secu
 | Object | Current implementation |
 |---|---|
 | TPM NV `0x01800001` | 64 bytes: 32-byte master key + 32-byte HKDF salt |
-| TPM NV `0x01800002` | 8-byte monotonic security-version counter |
+| TPM NV `0x01800002` | NBM monotonic security-version counter |
+| TPM NV `0x01800003` | Stage-2 monotonic security-version counter |
+| TPM NV `0x01800004` | NBT monotonic security-version counter |
+| TPM NV `0x01800005` | NCFG monotonic security-version counter |
+| TPM NV `0x01800006` | NBA monotonic security-version counter |
+| TPM NV `0x0180000A` | NKRN monotonic security-version counter |
+| TPM NV `0x0180000B` | NBDRV monotonic security-version counter |
+| TPM NV `0x01800008/09` | Boot-attempt / boot-success counters |
 | PCR 7 | SHA-256 policy for protected NV access |
 | PCR 4 | Firmware and Nebulon verified-image measurement |
 
@@ -89,7 +96,9 @@ The provisioning script validates the 114-byte NBKM v1 container, checks the key
 
 The UEFI TPM implementation creates a policy session, applies PCR 7, reads the key material and clears transient buffers. Missing TPM, missing NV data or a policy failure blocks encrypted boot; no embedded-key/plaintext fallback is present in the transferer or NBM loader.
 
-The current anti-rollback implementation uses one global counter. It is not yet a set of independent counters per format/component. Version coordination is therefore required across all signed artifacts.
+Anti-rollback now uses independent TPM NV counters for Stage-2, NBM, NBT,
+NCFG, NBA, NKRN and NBDRV. Kernel and driver payload callbacks select their own
+counter identities. CI must provision and exercise all seven channels on swtpm.
 
 A QEMU swtpm is a vTPM test backend. It proves protocol and state-machine integration in the VM; it does not prove physical TPM isolation or protection from a hostile hypervisor.
 
