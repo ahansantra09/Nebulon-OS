@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 NBA_DIR="$ROOT/boot/nba"
 
-SOURCE="${NBA_SOURCE:-$ROOT/boot/.nba/videos/video.mp4}"
+SOURCE="${NBA_SOURCE:-$NBA_DIR/files/sources/logo_animation.mp4}"
 OUTPUT="${NBA_OUTPUT:-$NBA_DIR/files/logo_animation.nba}"
 SIGNING_KEY="${NBA_SIGNING_KEY:-$ROOT/crypto/key-management/security/nba/keys/signing.priv.pem}"
 EFI_STAGE="${EFI_STAGE:-$ROOT/boot/build/mnt_efi/EFI}"
