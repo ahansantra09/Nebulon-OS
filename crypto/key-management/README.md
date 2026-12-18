@@ -36,21 +36,27 @@ The target device does not need a pre-existing key pair on the packaging PC.
 The target TPM creates the pair; the packager receives only the exported public
 key. QEMU `swtpm` provides the same device-unique lifecycle for CI.
 
-## Development-key warning
+## Development-key policy
 
-The development private PEM files have been removed from the current main
-working tree. Their historical Git objects and any prior clones remain
-recoverable, so treat every former development identity as compromised.
-The checked-in Ed25519 anchors are disabled zero placeholders, so an ordinary
-build fails closed instead of trusting the exposed historical identities. QEMU
-CI generates fresh role-separated Ed25519 keys in the runner's private
- temporary directory and rewrites only that disposable build's embedded trust
-anchors. Those keys are discarded after the run and are not consumer
-release credentials. This is test-key rotation, not a production key ceremony.
+The `security/<role>/keys/` directories contain committed Ed25519 private and
+public key pairs for **public development and CI testing only**. This is
+intentional: GitHub Actions can use the same stable test identities without
+depending on the repository's daily Actions secret allowance.
 
-Production releases still require persistent public trust anchors backed by
-offline/HSM-held private keys, a signed trust transition, re-signing, and a
-revocation/recovery rollout. Never restore the removed private PEM files.
+These keys are public test fixtures, not secrets. Anyone can read and use them.
+They must never be used for production releases, distribution, firmware trust,
+customer devices, or real installations. Production signing requires separate
+identities generated and held offline or in an HSM, with separately provisioned
+production trust anchors.
+
+The workflow `.github/workflows/provision-development-keys.yml` generates
+fresh role-separated test identities, updates the matching embedded public
+trust anchors, and commits the key pairs to `main`. The file
+`DEVELOPMENT-KEYS.txt` is the explicit warning shipped alongside them.
+
+Historical private keys from earlier commits are not reused; this workflow
+creates new development identities. These test keys may be rotated at any
+time, with the matching embedded trust anchors updated in the same commit.
 
 For detailed format layout and device provisioning, see
 `encryption/nbm/NBDE-v1-SPEC.md` and `PRODUCTION-KEY-OPERATIONS.md`.
