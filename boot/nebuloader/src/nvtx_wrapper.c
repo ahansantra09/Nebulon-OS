@@ -820,9 +820,11 @@ NvtxInit(
     DBG_PUTS("[NVTX] initialize logger\\n");
     Status = nvtx_init(&g_nvtx_boot, &uefi_ops, uefi_ts, uefi_uuid);
     if (Status != NVTX_STATUS_SUCCESS) {
+        DBG_PUTS("[NVTX] logger object initialization failed\\n");
         g_nvtx_boot = NULL;
         return EFI_OUT_OF_RESOURCES;
     }
+    DBG_PUTS("[NVTX] logger object initialized\\n");
 
     uint8_t integrity_key[32];
     Status = nvtx_load_integrity_key(integrity_key);
@@ -832,13 +834,16 @@ NvtxInit(
         g_nvtx_boot = NULL;
         return EFI_DEVICE_ERROR;
     }
+    DBG_PUTS("[NVTX] TPM integrity key loaded\\n");
     enum nvtx_status key_status = nvtx_set_integrity_key(g_nvtx_boot, integrity_key);
     nvtx_secret_clear(integrity_key, sizeof(integrity_key));
     if (key_status != NVTX_STATUS_SUCCESS) {
+        DBG_PUTS("[NVTX] logger rejected integrity key\\n");
         nvtx_discard(g_nvtx_boot);
         g_nvtx_boot = NULL;
         return EFI_DEVICE_ERROR;
     }
+    DBG_PUTS("[NVTX] integrity key accepted\\n");
 
     DBG_PUTS("[NVTX] open Boot.nvtx\\n");
     Status = nvtx_open(g_nvtx_boot, "\\EFI\\NEBULON\\log\\Boot.nvtx");
