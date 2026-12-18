@@ -862,17 +862,32 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                blt_w == dst_w && blt_h == dst_h)
             {
                 if(fi == 0) Print(L"[NBA] renderer: high-quality 3:2 bilinear scaler\\n");
-                for(uint32_t row = 0; row < blt_h; row++)
+                /*
+                 * Pixel-center bilinear coordinates advance by a constant
+                 * 16.16 step. Compute each axis increment once; never divide
+                 * inside the 2-million-pixel inner loop.
+                 */
+                const uint32_t x_step_fp = (uint32_t)(
+                    ((uint64_t)img_w << 16) / dst_w
+                );
+                const uint32_t y_step_fp = (uint32_t)(
+                    ((uint64_t)img_h << 16) / dst_h
+                );
+                const int64_t x_max_fp = (int64_t)(img_w - 1u) << 16;
+                const int64_t y_max_fp = (int64_t)(img_h - 1u) << 16;
+                int64_t y_fp = (int64_t)(
+                    ((uint64_t)img_h << 15) / dst_h
+                ) - 32768;
+
+                for(uint32_t row = 0; row < blt_h; row++, y_fp += y_step_fp)
                 {
-                    int64_t y_fp = (int64_t)(
-                        ((uint64_t)(2u * row + 1u) * img_h << 15) / dst_h
-                    ) - 32768;
-                    if(y_fp < 0) y_fp = 0;
-                    int64_t y_max = (int64_t)(img_h - 1u) << 16;
-                    if(y_fp > y_max) y_fp = y_max;
-                    uint32_t y0 = (uint32_t)(y_fp >> 16);
+                    int64_t sample_y = y_fp;
+                    if(sample_y < 0) sample_y = 0;
+                    if(sample_y > y_max_fp) sample_y = y_max_fp;
+                    uint32_t y0 = (uint32_t)(sample_y >> 16);
                     uint32_t y1 = (y0 + 1u < img_h) ? y0 + 1u : y0;
-                    uint32_t wy = (uint32_t)y_fp & 0xffffu;
+                    uint32_t wy = (uint32_t)sample_y & 0xffffu;
+                    uint32_t iy = 65536u - wy;
                     const uint32_t *src_row0 =
                         (const uint32_t *)(anim_buf + (UINTN)y0 * img_w * 4);
                     const uint32_t *src_row1 =
@@ -882,18 +897,19 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                         + (UINTN)(dst_y + row) * framebuffer_stride
                         + (UINTN)dst_x * 4
                     );
+                    int64_t x_fp = (int64_t)(
+                        ((uint64_t)img_w << 15) / dst_w
+                    ) - 32768;
 
-                    for(uint32_t col = 0; col < blt_w; col++)
+                    for(uint32_t col = 0; col < blt_w; col++, x_fp += x_step_fp)
                     {
-                        int64_t x_fp = (int64_t)(
-                            ((uint64_t)(2u * col + 1u) * img_w << 15) / dst_w
-                        ) - 32768;
-                        if(x_fp < 0) x_fp = 0;
-                        int64_t x_max = (int64_t)(img_w - 1u) << 16;
-                        if(x_fp > x_max) x_fp = x_max;
-                        uint32_t x0 = (uint32_t)(x_fp >> 16);
+                        int64_t sample_x = x_fp;
+                        if(sample_x < 0) sample_x = 0;
+                        if(sample_x > x_max_fp) sample_x = x_max_fp;
+                        uint32_t x0 = (uint32_t)(sample_x >> 16);
                         uint32_t x1 = (x0 + 1u < img_w) ? x0 + 1u : x0;
-                        uint32_t wx = (uint32_t)x_fp & 0xffffu;
+                        uint32_t wx = (uint32_t)sample_x & 0xffffu;
+                        uint32_t ix = 65536u - wx;
 
                         uint32_t p00 = src_row0[x0];
                         uint32_t p10 = src_row0[x1];
@@ -907,18 +923,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                             uint32_t c10 = (p10 >> shift) & 0xffu;
                             uint32_t c01 = (p01 >> shift) & 0xffu;
                             uint32_t c11 = (p11 >> shift) & 0xffu;
-                            uint32_t top = (uint32_t)(
-                                ((uint64_t)c00 * (65536u - wx) +
-                                 (uint64_t)c10 * wx) >> 16
-                            );
-                            uint32_t bottom = (uint32_t)(
-                                ((uint64_t)c01 * (65536u - wx) +
-                                 (uint64_t)c11 * wx) >> 16
-                            );
-                            uint32_t value = (uint32_t)(
-                                ((uint64_t)top * (65536u - wy) +
-                                 (uint64_t)bottom * wy) >> 16
-                            );
+                            uint32_t top = (c00 * ix + c10 * wx) >> 16;
+                            uint32_t bottom = (c01 * ix + c11 * wx) >> 16;
+                            uint32_t value = (top * iy + bottom * wy) >> 16;
                             out |= value << shift;
                         }
                         dst_row[col] = out;
