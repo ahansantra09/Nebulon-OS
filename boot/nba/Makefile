@@ -464,6 +464,12 @@ $(OBJ_DIR)/tools/nba/commands/sign/src/nba_sign.o: $(TOOLS_DIR)/nba/commands/sig
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_sign -I$(TOOLS_DIR)/nba/commands/sign/include -I$(KEYSEC_NBA_DIR)/tools -I$(KEYSEC_COMMON_DIR)/tools -c $< -o $@
 
+# Link the single public NBA executable.  Keep all command entry points
+# in this one binary; the removed generator is intentionally absent.
+$(UNIFIED_TOOL): $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(NBASIGN_COMMON) $(NBAVERIFY_COMMON) $(KEYSEC_NBA_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -o $@ $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(NBASIGN_COMMON) $(KEYSEC_NBA_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto
+
 # ------------------------------------------------------------
 # Standard targets
 # ------------------------------------------------------------
