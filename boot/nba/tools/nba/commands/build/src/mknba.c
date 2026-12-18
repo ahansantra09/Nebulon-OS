@@ -1,15 +1,15 @@
 /*
  * mknba.c - NBA v2.0 Bundle Builder Tool
  *
- * Converts PNG animation frames into an optimized .nba file using
+ * Converts MP4 video frames into an optimized .nba file using
  * dirty rectangles and RLE compression for fast UEFI playback.
  *
  * Pipeline: PNG -> libpng decode -> BGRA -> dirty rect detect -> RLE compress -> NBA
  *
- * Usage: mknba <input_folder> <output.nba> [options]
+ * Usage: nba build <input.mp4> <output.nba> [options]
  *
  * Input folder structure:
- *   <input_folder>/
+ *   <video-parent>/frames/<video-basename>/
  *   ├── metadata.ini      (frame_count, fps)
  *   └── frames/           (PNG files, sorted alphabetically)
  *
