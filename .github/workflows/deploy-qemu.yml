@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential gcc g++ binutils make nasm pkg-config \
-            libssl-dev libfuse3-dev dosfstools gdisk mtools \
+            libssl-dev libfuse3-dev dosfstools gdisk mtools ffmpeg \
             qemu-system-x86 ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd sbsigntool
 
