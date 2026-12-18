@@ -158,6 +158,7 @@ jobs:
           fi
           echo "NEB_SECUREBOOT_DIR=$SECURE_BOOT_DIR" >> "$GITHUB_ENV"
           echo "NEB_SECUREBOOT_CERT=$SECURE_BOOT_DIR/db.crt" >> "$GITHUB_ENV"
+          echo "NEB_SECURE_BOOT_GUID=$SECURE_BOOT_GUID" >> "$GITHUB_ENV"
           # Stage-2 must retain its Authenticode PE signature after the Nebulon
           # detached Ed25519 trailer is appended and then encrypted.
           sbsign --key "$SECURE_BOOT_DIR/db.key" --cert "$SECURE_BOOT_DIR/db.crt" \
@@ -201,9 +202,9 @@ jobs:
           # Secure Boot. These throwaway keys are never used for production.
           virt-fw-vars --input vm/firmware/OVMF_VARS.fd \
             --output "$RUNNER_TEMP/OVMF_VARS.secboot.fd" \
-            --set-pk "$SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/PK.crt" \
-            --add-kek "$SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/KEK.crt" \
-            --add-db "$SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/db.crt" \
+            --set-pk "$NEB_SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/PK.crt" \
+            --add-kek "$NEB_SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/KEK.crt" \
+            --add-db "$NEB_SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/db.crt" \
             --secure-boot
           install -m 0600 "$RUNNER_TEMP/OVMF_VARS.secboot.fd" vm/firmware/OVMF_VARS.fd
           virt-fw-vars --input vm/firmware/OVMF_VARS.fd --print \
