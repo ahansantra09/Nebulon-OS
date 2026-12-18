@@ -18,6 +18,7 @@
 
 #include <efi.h>
 #include "neb_verify.h"
+#include "neb_firmware_policy.h"
 
 
 /*
@@ -118,6 +119,11 @@ nbm_main(
         return EFI_ABORTED;
 
     EFI_SYSTEM_TABLE *ST = Context->SystemTable;
+    UINT64 firmware_unix_time = 0;
+    EFI_STATUS time_status = neb_firmware_get_unix_time(ST, &firmware_unix_time);
+    if (EFI_ERROR(time_status) || firmware_unix_time == 0)
+        return EFI_SECURITY_VIOLATION;
+    neb_verify_set_time(firmware_unix_time);
 
 
     efi_print(ST, L"\r\n");
