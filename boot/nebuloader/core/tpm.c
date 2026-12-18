@@ -173,7 +173,11 @@ neb_tpm_submit(
     if (actual_size < 10)
         return EFI_INVALID_PARAMETER;
 
-    TPM_DBG_PUTS("[TPM] command ");
+    TPM_DBG_PUTS("[TPM] protocol ");
+    TPM_DBG_HEX((UINTN)tcg2);
+    TPM_DBG_PUTS(" SubmitCommand ");
+    TPM_DBG_HEX((UINTN)tcg2->SubmitCommand);
+    TPM_DBG_PUTS(" command ");
     TPM_DBG_HEX(neb_get32(command + 6));
     TPM_DBG_PUTS("\n");
     status = uefi_call_wrapper(
