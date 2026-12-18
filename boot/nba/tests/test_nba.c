@@ -1003,63 +1003,60 @@ test_signature_contract(void)
  * ============================================================ */
 
 static void
-setup_mini_input(const char *mini_dir)
+setup_mini_input(const char *video_path)
 {
-    char frames_dir[600];
-    char src[400];
-    char dst[700];
-    char meta[600];
-    static const char ini[] = "frame_count = 4\nfps = 30\n";
-    int i;
-
-    snprintf(frames_dir, sizeof(frames_dir), "%s/frames", mini_dir);
-    make_dir(mini_dir);
-    make_dir(frames_dir);
-
-    for (i = 1; i <= 4; i++) {
-        snprintf(src, sizeof(src), "%s/frame_%04d.png", NBA_FRAMES_DIR, i);
-        snprintf(dst, sizeof(dst), "%s/frame_%04d.png", frames_dir, i);
-        if (!copy_file(src, dst)) {
-            printf("FATAL: cannot copy fixture frame %s\n", src);
-            exit(2);
-        }
+    char command[1024];
+    snprintf(command,sizeof(command),
+        "ffmpeg -v error -f lavfi -i color=c=black:s=64x48:r=30 -frames:v 4 -pix_fmt yuv420p -y '%s'",
+        video_path);
+    if(system(command)!=0) {
+        printf("FATAL: ffmpeg could not create the MP4 test fixture\n");
+        exit(2);
     }
-
-    snprintf(meta, sizeof(meta), "%s/metadata.ini", mini_dir);
-    write_bytes(meta, ini, strlen(ini));
 }
 
 static void
 test_mknba_tool(void)
 {
-    char mini[512];
+    char video[512];
+    char gen[512];
+    char gen2[512];
     char mini_out[512];
     char missing[512];
     char missing_dir[512];
     char never[512];
     char tool[512];
 
-    tmp_path(mini, sizeof(mini), "mini");
+    tmp_path(video, sizeof(video), "video.mp4");
+    tmp_path(gen, sizeof(gen), "gen.nba");
+    tmp_path(gen2, sizeof(gen2), "gen2.nba");
     tmp_path(mini_out, sizeof(mini_out), "mini.nba");
     tmp_path(missing, sizeof(missing), "does_not_exist.nba");
     tmp_path(missing_dir, sizeof(missing_dir), "does_not_exist");
     tmp_path(never, sizeof(never), "never.nba");
     tool_path(tool, sizeof(tool), "mknba");
 
-    setup_mini_input(mini);
+    setup_mini_input(video);
 
-    /* full encode of real PNG frames with structural self-check */
+    /* Build an unsigned fixture consumed by signing, verification and view tests. */
+    {
+        char *a[12] = {0}; a[0]=tool; a[1]=video; a[2]=gen; a[3]="--verify";
+        run_expect(a,0,"Source validated: 4 frames @ 30 FPS","nba build extracts MP4 and creates metadata");
+    }
+    check(copy_file(gen,gen2),"copy unsigned MP4 build fixture");
+
+    /* Full MP4 encode with structural self-check. */
     {
         char *a[12] = {0};
         a[0] = tool;
-        a[1] = mini;
+        a[1] = video;
         a[2] = mini_out;
         a[3] = "--keyframe-interval";
         a[4] = "2";
         a[5] = "--tile-size";
         a[6] = "16";
         a[7] = "--verify";
-        run_expect(a, 0, "Validation PASSED", "mknba encodes 4 PNG frames");
+        run_expect(a, 0, "Validation PASSED", "nba build encodes 4 MP4 frames");
     }
 
     /* file-mode --verify */
@@ -1114,8 +1111,8 @@ test_mknba_tool(void)
         a[0] = tool;
         a[1] = missing_dir;
         a[2] = never;
-        run_expect(a, 1, "Cannot open metadata",
-                   "mknba on a missing input folder fails");
+        run_expect(a, 1, "MP4 input does not exist",
+                   "nba build on a missing MP4 fails");
     }
 }
 
