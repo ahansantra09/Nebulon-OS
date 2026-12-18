@@ -29,6 +29,10 @@ jobs:
             directory: boot/nbt
           - label: NCFG (.ncfg)
             directory: boot/ncfg
+          - label: NBI (.nbi)
+            directory: boot/nbi
+          - label: NBS (.nbs)
+            directory: boot/nbs
           - label: Shared crypto
             directory: crypto
           - label: Utility library
