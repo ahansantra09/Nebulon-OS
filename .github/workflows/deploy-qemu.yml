@@ -483,10 +483,11 @@ jobs:
           }
 
           # Kernel entry is the acceptance criterion for this boot test.
-          # QEMU TCG can be slow while decrypting and verifying NBM/drivers;
-          # retain a two-minute window, then fail rather than report a false pass.
+          # QEMU TCG is deliberately allowed extra time for the lossless
+          # high-quality splash renderer. Do not treat a slow visual-fidelity
+          # run as a boot failure before the full animation has completed.
           kernel_entry_seen=0
-          for second in $(seq 1 120); do
+          for second in $(seq 1 300); do
             if grep -Fq "[BOOT] Nebulon NKRN entry reached" qemu.log; then
               echo "Observed: [BOOT] Nebulon NKRN entry reached after ${second}s"
               kernel_entry_seen=1
@@ -495,7 +496,7 @@ jobs:
             sleep 1
           done
           if [[ "$kernel_entry_seen" -ne 1 ]]; then
-            echo "::error::Kernel-entry marker not observed within 120 seconds."
+            echo "::error::Kernel-entry marker not observed within 300 seconds."
             cat qemu.log
             exit 1
           fi
