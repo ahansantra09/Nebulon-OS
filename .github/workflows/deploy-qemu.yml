@@ -487,7 +487,7 @@ jobs:
           # high-quality splash renderer. Do not treat a slow visual-fidelity
           # run as a boot failure before the full animation has completed.
           kernel_entry_seen=0
-          for second in $(seq 1 900); do
+          for second in $(seq 1 150); do
             if grep -Fq "[BOOT] Nebulon NKRN entry reached" qemu.log; then
               echo "Observed: [BOOT] Nebulon NKRN entry reached after ${second}s"
               kernel_entry_seen=1
@@ -496,7 +496,7 @@ jobs:
             sleep 1
           done
           if [[ "$kernel_entry_seen" -ne 1 ]]; then
-            echo "::error::Kernel-entry marker not observed within 900 seconds."
+            echo "::error::Kernel-entry marker not observed within 150 seconds."
             cat qemu.log
             exit 1
           fi
