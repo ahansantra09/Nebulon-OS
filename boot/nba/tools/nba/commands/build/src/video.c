@@ -37,7 +37,7 @@ static int probe(const char *v,unsigned *fc,unsigned *fps)
 {
     char c[64],r[64],*end,*slash; unsigned long n,a,b;
     char *ca[]={"ffprobe","-v","error","-select_streams","v:0","-count_frames","-show_entries","stream=nb_read_frames","-of","default=nw=1:nk=1",(char*)v,NULL};
-    char *ra[]={"ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=avg_frame_rate","-of","default=nw=1:nk=1",(char*)v,NULL};
+    char *ra[]={"ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=r_frame_rate","-of","default=nw=1:nk=1",(char*)v,NULL};
     if(!capture(ca,c,sizeof c)||!capture(ra,r,sizeof r)) return 0;
     errno=0;n=strtoul(c,&end,10);if(errno||end==c||n==0||n>UINT32_MAX)return 0;
     slash=strchr(r,'/');if(!slash)return 0;*slash=0;
