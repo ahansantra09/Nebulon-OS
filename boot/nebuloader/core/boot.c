@@ -874,6 +874,7 @@ efi_main(
     DBG_PUTS("[NBLD] Nebuloader started\n");
 
     InitializeLib(ImageHandle, SystemTable);
+    DBG_PUTS("boot started\n");
 
     EFI_STATUS Status = neb_require_firmware_secure_boot(SystemTable);
     if (EFI_ERROR(Status)) {
