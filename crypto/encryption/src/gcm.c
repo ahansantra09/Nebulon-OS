@@ -11,7 +11,7 @@ static void inc32(uint8_t c[16]) {
     int i;
     for (i=15;i>=12;--i) if (++c[i] != 0) break;
 }
-static void ghash_mul(uint8_t out[16], const uint8_t x[16], const uint8_t h[16]) {
+static void ghash_mul_slow(uint8_t out[16], const uint8_t x[16], const uint8_t h[16]) {
     uint8_t v[16], z[16];
     int i,j,k;
     memcpy(v,h,16); memset(z,0,16);
@@ -29,16 +29,43 @@ static void ghash_mul(uint8_t out[16], const uint8_t x[16], const uint8_t h[16])
     }
     memcpy(out,z,16); wipe(v,16); wipe(z,16);
 }
+static void ghash_table_init(GCM_CTX *c) {
+    uint8_t basis[16];
+    size_t pos, value;
+    for (pos = 0; pos < 32; ++pos) {
+        for (value = 0; value < 16; ++value) {
+            memset(basis, 0, sizeof(basis));
+            if ((pos & 1U) == 0)
+                basis[pos / 2] = (uint8_t)(value << 4);
+            else
+                basis[pos / 2] = (uint8_t)value;
+            ghash_mul_slow(c->ghash_table[pos][value], basis, c->H);
+        }
+    }
+    wipe(basis, sizeof(basis));
+}
+static void ghash_mul_fast(uint8_t out[16], const uint8_t x[16], const GCM_CTX *c) {
+    size_t pos, k;
+    memset(out, 0, 16);
+    for (pos = 0; pos < 32; ++pos) {
+        uint8_t nibble = (pos & 1U) == 0
+            ? (uint8_t)(x[pos / 2] >> 4)
+            : (uint8_t)(x[pos / 2] & 0x0fU);
+        const uint8_t *entry = c->ghash_table[pos][nibble];
+        for (k = 0; k < 16; ++k)
+            out[k] ^= entry[k];
+    }
+}
 static void gh_block(GCM_CTX *c,const uint8_t b[16]) {
     uint8_t x[16]; size_t i;
     for(i=0;i<16;i++) x[i]=c->ghash_acc[i]^b[i];
-    ghash_mul(c->ghash_acc,x,c->H); wipe(x,16);
+    ghash_mul_fast(c->ghash_acc,x,c); wipe(x,16);
 }
 static void init_h(GCM_CTX *c,const uint8_t key[32]) {
     uint8_t z[16]={0};
     aes256_expand_key(key,c->expanded_key);
     aes256_encrypt_block(z,c->expanded_key);
-    memcpy(c->H,z,16); wipe(z,16);
+    memcpy(c->H,z,16); wipe(z,16); ghash_table_init(c);
 }
 void gcm_init(GCM_CTX *c,const uint8_t key[32],const uint8_t nonce[12]) {
     if(!c||!key||!nonce) return;
