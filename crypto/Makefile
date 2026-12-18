@@ -57,7 +57,7 @@ test: $(CRYPTO_TEST) $(CRYPTO_OPENSSL_TEST)
 	$(CRYPTO_OPENSSL_TEST)
 
 list:
-	@printf '%s\\n' '$(SOURCES)' '$(TARGET)' '$(CRYPTO_TEST)' '$(CRYPTO_OPENSSL_TEST)'
+	@printf '%s\n' '$(SOURCES)' '$(TARGET)' '$(CRYPTO_TEST)' '$(CRYPTO_OPENSSL_TEST)'
 
 clean:
 	rm -rf $(BUILD_DIR)
