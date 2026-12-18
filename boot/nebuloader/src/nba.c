@@ -845,10 +845,15 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             uint32_t framebuffer_stride =
                 Gop->Mode->Info->PixelsPerScanLine * 4;
             /*
-             * Exact 3:2 cover scaling is common for a 1280x720 animation
-             * on a 1920x1080 GOP. Expand pairs of source pixels to three
-             * destination pixels, and duplicate every other scanline.
-             * This avoids per-output-pixel fixed-point coordinate math.
+             * High-quality 3:2 bilinear enlargement for 1280x720 source
+             * frames on a 1920x1080 GOP. The old fast path duplicated
+             * source pixels (2x horizontally and vertically), producing
+             * visible jagged edges and broken-looking diagonal lines.
+             *
+             * NBA frames are lossless; preserve that decoded source and
+             * interpolate only when the display is larger than the source.
+             * Native-size playback below remains a byte-for-byte scanline
+             * copy. This path prioritizes visual fidelity for user review.
              */
             if((img_w & 1u) == 0 && (img_h & 1u) == 0 &&
                (uint64_t)dst_w * 2 == (uint64_t)img_w * 3 &&
@@ -856,37 +861,67 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                src_x == 0 && src_y == 0 &&
                blt_w == dst_w && blt_h == dst_h)
             {
-                if(fi == 0) Print(L"[NBA] renderer: optimized 3:2 framebuffer scaler\n");
-                uint32_t out_y = 0;
-                for(uint32_t row = 0; row < img_h; row++)
+                if(fi == 0) Print(L"[NBA] renderer: high-quality 3:2 bilinear scaler\\n");
+                for(uint32_t row = 0; row < blt_h; row++)
                 {
-                    const uint32_t *src_row =
-                        (const uint32_t *)(anim_buf + (UINTN)row * img_w * 4);
-                    uint8_t *dst_bytes =
+                    int64_t y_fp = (int64_t)(
+                        ((uint64_t)(2u * row + 1u) * img_h << 15) / dst_h
+                    ) - 32768;
+                    if(y_fp < 0) y_fp = 0;
+                    int64_t y_max = (int64_t)(img_h - 1u) << 16;
+                    if(y_fp > y_max) y_fp = y_max;
+                    uint32_t y0 = (uint32_t)(y_fp >> 16);
+                    uint32_t y1 = (y0 + 1u < img_h) ? y0 + 1u : y0;
+                    uint32_t wy = (uint32_t)y_fp & 0xffffu;
+                    const uint32_t *src_row0 =
+                        (const uint32_t *)(anim_buf + (UINTN)y0 * img_w * 4);
+                    const uint32_t *src_row1 =
+                        (const uint32_t *)(anim_buf + (UINTN)y1 * img_w * 4);
+                    uint32_t *dst_row = (uint32_t *)(
                         framebuffer
-                        + (UINTN)(dst_y + out_y) * framebuffer_stride
-                        + (UINTN)dst_x * 4;
-                    uint32_t *dst_row = (uint32_t *)dst_bytes;
-                    uint32_t out_x = 0;
+                        + (UINTN)(dst_y + row) * framebuffer_stride
+                        + (UINTN)dst_x * 4
+                    );
 
-                    for(uint32_t col = 0; col < img_w; col += 2u)
+                    for(uint32_t col = 0; col < blt_w; col++)
                     {
-                        uint32_t pixel = src_row[col];
-                        dst_row[out_x] = pixel;
-                        dst_row[out_x + 1u] = pixel;
-                        dst_row[out_x + 2u] = src_row[col + 1u];
-                        out_x += 3u;
-                    }
+                        int64_t x_fp = (int64_t)(
+                            ((uint64_t)(2u * col + 1u) * img_w << 15) / dst_w
+                        ) - 32768;
+                        if(x_fp < 0) x_fp = 0;
+                        int64_t x_max = (int64_t)(img_w - 1u) << 16;
+                        if(x_fp > x_max) x_fp = x_max;
+                        uint32_t x0 = (uint32_t)(x_fp >> 16);
+                        uint32_t x1 = (x0 + 1u < img_w) ? x0 + 1u : x0;
+                        uint32_t wx = (uint32_t)x_fp & 0xffffu;
 
-                    if((row & 1u) == 0)
-                    {
-                        CopyMem(dst_bytes + framebuffer_stride,
-                                dst_bytes, (UINTN)dst_w * 4);
-                        out_y += 2u;
-                    }
-                    else
-                    {
-                        out_y++;
+                        uint32_t p00 = src_row0[x0];
+                        uint32_t p10 = src_row0[x1];
+                        uint32_t p01 = src_row1[x0];
+                        uint32_t p11 = src_row1[x1];
+                        uint32_t out = 0;
+
+                        for(uint32_t shift = 0; shift < 32; shift += 8)
+                        {
+                            uint32_t c00 = (p00 >> shift) & 0xffu;
+                            uint32_t c10 = (p10 >> shift) & 0xffu;
+                            uint32_t c01 = (p01 >> shift) & 0xffu;
+                            uint32_t c11 = (p11 >> shift) & 0xffu;
+                            uint32_t top = (uint32_t)(
+                                ((uint64_t)c00 * (65536u - wx) +
+                                 (uint64_t)c10 * wx) >> 16
+                            );
+                            uint32_t bottom = (uint32_t)(
+                                ((uint64_t)c01 * (65536u - wx) +
+                                 (uint64_t)c11 * wx) >> 16
+                            );
+                            uint32_t value = (uint32_t)(
+                                ((uint64_t)top * (65536u - wy) +
+                                 (uint64_t)bottom * wy) >> 16
+                            );
+                            out |= value << shift;
+                        }
+                        dst_row[col] = out;
                     }
                 }
             }
