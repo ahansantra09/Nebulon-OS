@@ -95,6 +95,7 @@ CFLAGS := \
     -I$(SECURITY_INC) \
     -I$(BOOT_ENC_INC) \
     -I$(GNU_EFI_DIR)/inc \
+    -DGNU_EFI_USE_MS_ABI \
     -ffreestanding \
     -fshort-wchar \
     -mno-red-zone \
