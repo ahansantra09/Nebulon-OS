@@ -58,6 +58,22 @@ jobs:
             libssl-dev zlib1g-dev libpng-dev uuid-dev ffmpeg \
             dosfstools gdisk
 
+      - name: Provision disposable signing identities for format tests
+        if: matrix.directory == 'boot/nba' || matrix.directory == 'boot/nbm' || matrix.directory == 'boot/nbt' || matrix.directory == 'boot/ncfg'
+        run: |
+          set -euo pipefail
+          KEY_DIR="$RUNNER_TEMP/nebulon-test-signing"
+          make -C crypto/key-management all
+          bash crypto/key-management/tools/prepare-ci-keys.sh "$KEY_DIR"
+          for role in nba nbm nbt ncfg; do
+            install -d -m 0700 "crypto/key-management/security/$role/keys"
+            install -m 0600 "$KEY_DIR/$role.priv.pem" \\
+              "crypto/key-management/security/$role/keys/signing.priv.pem"
+          done
+          # These are disposable test identities, never release keys. Rebuild
+          # the verifier with the matching per-run public trust anchors.
+          make -C crypto clean all
+
       - name: Run the format's own test target
         env:
           TMPDIR: /tmp
