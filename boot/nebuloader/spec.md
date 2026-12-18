@@ -1,6 +1,6 @@
 # Nebuloader Specification
 
-**Implementation snapshot:** 2026-12-06  
+**Implementation snapshot:** 2026-12-18  
 **Scope:** x86_64 UEFI transferer and Stage-2 boot manager.
 
 This specification describes the current source layout and runtime contract. The authoritative operational sequence and current gaps are also recorded in `boot/Boot-flow.md` and `boot/SECURITY-HARDENING-PLAN.md`.
