@@ -1685,8 +1685,12 @@ nbm_main(
     EFI_SYSTEM_TABLE *ST = Context->SystemTable;
     EFI_BOOT_SERVICES *BS = ST->BootServices;
 
+    EFI_TIME firmware_time;
     UINT64 firmware_unix_time = 0;
-    Status = neb_firmware_get_unix_time(ST, &firmware_unix_time);
+    Status = (EFI_STATUS)nebuloader_call_efi(
+        (void *)ST->RuntimeServices->GetTime, 2, &firmware_time, NULL);
+    if (!EFI_ERROR(Status))
+        Status = neb_firmware_time_to_unix(&firmware_time, &firmware_unix_time);
     if (EFI_ERROR(Status) || firmware_unix_time == 0) {
         NB_LOGFAIL("NBM0038", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
                    "signature_time", "Firmware clock unavailable for payload verification",
