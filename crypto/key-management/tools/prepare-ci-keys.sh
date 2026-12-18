@@ -43,7 +43,7 @@ replace_anchor() {
         perl -0pi -e '
             my $name = $ENV{ANCHOR_NAME};
             my $bytes = $ENV{PUBKEY_BYTES};
-            s{(static const uint8_t \Q$name\E\[32\] = \{).*?(\n\};)}
+            s{(static const uint8_t \Q$name\E\[32\] = \{).*?(\};)}
              {$1\n    $bytes$2}s
                 or die "could not replace trust anchor $name\n";
         ' "$ANCHORS"
