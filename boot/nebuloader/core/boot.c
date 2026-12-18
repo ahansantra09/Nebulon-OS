@@ -997,19 +997,21 @@ efi_main(
      * available if the display asset is absent or the GOP cannot render it.
      */
     Status = NbaDisplayShow(Root);
-    if (EFI_ERROR(Status)) {
-        NvtxLog("BOOT0028", NVTX_SEVERITY_WARN, "NBA_", "boot",
-                "animation", "NBA animation unavailable; continuing boot");
-        DBG_PUTS("[NBA] Animation unavailable; continuing boot\n");
-    } else {
-        NvtxLog("BOOT0029", NVTX_SEVERITY_INFO, "NBA_", "boot",
-                "animation", "NBA animation completed");
-    }
+    EFI_STATUS nba_status = Status;
 
     /* Diagnostic logging is not on the pre-animation critical path. */
     Status = NvtxInit(Root);
     if (EFI_ERROR(Status)) {
         DBG_PUTS("[NBLD] NVTX unavailable; continuing without file logging\\n");
+    }
+
+    if (EFI_ERROR(nba_status)) {
+        NvtxLog("BOOT0028", NVTX_SEVERITY_WARN, "NBA_", "boot",
+                "animation", "NBA animation unavailable; continuing boot");
+        DBG_PUTS("[NBA] Animation unavailable; continuing boot\\n");
+    } else {
+        NvtxLog("BOOT0029", NVTX_SEVERITY_INFO, "NBA_", "boot",
+                "animation", "NBA animation completed");
     }
 
     NvtxLog("BOOT0001", NVTX_SEVERITY_INFO, "NBLD", "boot", "init_start",
