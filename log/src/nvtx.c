@@ -539,7 +539,7 @@ enum nvtx_status nvtx_init(
     /* Explicitly establish the closed, unauthenticated initial state. */
     l->file_handle = NULL;
     l->file_size = 0;
-    l->chunk_count = 0;
+    l->current_chunk_offset = 0;
     l->record_count = 0;
     l->next_sequence = 1;
     l->is_open = 0;
