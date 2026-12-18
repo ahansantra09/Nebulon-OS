@@ -415,6 +415,14 @@ efi_main(
         return EFI_SECURITY_VIOLATION;
     }
     neb_serial_puts("[NBLD] Firmware Secure Boot policy accepted\n");
+    UINT64 firmware_unix_time = 0;
+    Status = neb_firmware_get_unix_time(SystemTable, &firmware_unix_time);
+    if (EFI_ERROR(Status) || firmware_unix_time == 0) {
+        neb_serial_puts("[NBLD] Firmware clock unavailable; refusing signed boot artifacts\n");
+        return EFI_SECURITY_VIOLATION;
+    }
+    neb_verify_set_time(firmware_unix_time);
+    neb_serial_puts("[NBLD] Firmware signature time policy initialized\n");
     neb_serial_puts("[NBLD] Transferer started\n");
 
     Status = uefi_call_wrapper(
