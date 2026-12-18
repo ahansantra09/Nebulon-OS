@@ -119,8 +119,12 @@ nbm_main(
         return EFI_ABORTED;
 
     EFI_SYSTEM_TABLE *ST = Context->SystemTable;
+    EFI_TIME firmware_time;
     UINT64 firmware_unix_time = 0;
-    EFI_STATUS time_status = neb_firmware_get_unix_time(ST, &firmware_unix_time);
+    EFI_STATUS time_status = (EFI_STATUS)nebuloader_call_efi(
+        (void *)ST->RuntimeServices->GetTime, 2, &firmware_time, NULL);
+    if (!EFI_ERROR(time_status))
+        time_status = neb_firmware_time_to_unix(&firmware_time, &firmware_unix_time);
     if (EFI_ERROR(time_status) || firmware_unix_time == 0)
         return EFI_SECURITY_VIOLATION;
     neb_verify_set_time(firmware_unix_time);
