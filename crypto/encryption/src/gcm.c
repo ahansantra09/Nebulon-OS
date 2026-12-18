@@ -11,34 +11,74 @@ static void inc32(uint8_t c[16]) {
     int i;
     for (i=15;i>=12;--i) if (++c[i] != 0) break;
 }
-static void ghash_mul(uint8_t out[16], const uint8_t x[16], const uint8_t h[16]) {
-    uint8_t v[16], z[16];
-    int i,j,k;
-    memcpy(v,h,16); memset(z,0,16);
-    for(i=0;i<16;i++) for(j=0;j<8;j++) {
+/*
+ * Precompute a position-specific 4-bit GHASH table.  The input block is
+ * public ciphertext/AAD, so table indices disclose no key material.  The
+ * table replaces 128 serial field-shift rounds per block with 32 lookups.
+ */
+static void init_ghash_table(GCM_CTX *c)
+{
+    uint8_t basis[128][16];
+    unsigned pos, value, bit, k;
+
+    memcpy(basis[0], c->H, 16);
+    for(pos = 1; pos < 128; ++pos)
+    {
+        uint8_t carry = (uint8_t)(basis[pos - 1][15] & 1U);
+        for(k = 15; k > 0; --k)
+            basis[pos][k] = (uint8_t)((basis[pos - 1][k] >> 1)
+                                      | (basis[pos - 1][k - 1] << 7));
+        basis[pos][0] = (uint8_t)(basis[pos - 1][0] >> 1);
+        basis[pos][0] ^= (uint8_t)(0xe1U & (uint8_t)(0U - (unsigned)carry));
+    }
+
+    for(pos = 0; pos < 32; ++pos)
+    {
+        for(value = 0; value < 16; ++value)
         {
-            uint8_t bit_mask = (uint8_t)(0U - (unsigned int)((x[i] >> (7U - (unsigned int)j)) & 1U));
-            for(k=0;k<16;k++) z[k] ^= (uint8_t)(v[k] & bit_mask);
-        }
-        {
-            uint8_t carry=(uint8_t)(v[15]&1U);
-            for(k=15;k>0;k--) v[k]=(uint8_t)((v[k]>>1)|(v[k-1]<<7));
-            v[0]>>=1;
-            v[0] ^= (uint8_t)(0xe1U & (uint8_t)(0U - (unsigned int)carry));
+            uint8_t *entry = c->ghash_table[pos][value];
+            memset(entry, 0, 16);
+            for(bit = 0; bit < 4; ++bit)
+            {
+                if(value & (1U << (3U - bit)))
+                    for(k = 0; k < 16; ++k)
+                        entry[k] ^= basis[pos * 4U + bit][k];
+            }
         }
     }
-    memcpy(out,z,16); wipe(v,16); wipe(z,16);
+    wipe(basis, sizeof(basis));
 }
+
+static void ghash_mul(uint8_t out[16], const uint8_t x[16], const GCM_CTX *c)
+{
+    uint8_t z[16] = {0};
+    unsigned pos, k;
+
+    for(pos = 0; pos < 32; ++pos)
+    {
+        uint8_t byte = x[pos >> 1];
+        uint8_t nibble = (pos & 1U) ? (uint8_t)(byte & 0x0fU)
+                                     : (uint8_t)(byte >> 4);
+        const uint8_t *entry = c->ghash_table[pos][nibble];
+        for(k = 0; k < 16; ++k)
+            z[k] ^= entry[k];
+    }
+
+    memcpy(out, z, 16);
+    wipe(z, sizeof(z));
+}
+
 static void gh_block(GCM_CTX *c,const uint8_t b[16]) {
     uint8_t x[16]; size_t i;
     for(i=0;i<16;i++) x[i]=c->ghash_acc[i]^b[i];
-    ghash_mul(c->ghash_acc,x,c->H); wipe(x,16);
+    ghash_mul(c->ghash_acc,x,c); wipe(x,16);
 }
 static void init_h(GCM_CTX *c,const uint8_t key[32]) {
     uint8_t z[16]={0};
     aes256_expand_key(key,c->expanded_key);
     aes256_encrypt_block(z,c->expanded_key);
     memcpy(c->H,z,16); wipe(z,16);
+    init_ghash_table(c);
 }
 void gcm_init(GCM_CTX *c,const uint8_t key[32],const uint8_t nonce[12]) {
     if(!c||!key||!nonce) return;
