@@ -11,6 +11,7 @@ COUNTERS=(
   "0x01800006:NBA"
   "0x0180000A:NKRN"
   "0x0180000B:NBDRV"
+  "0x0180000C:TrustPolicy"
   "0x01800008:BootAttempts"
   "0x01800009:BootSuccesses"
 )
