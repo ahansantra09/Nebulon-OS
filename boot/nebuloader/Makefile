@@ -148,7 +148,6 @@ NBM_WRAP_SRC := $(WRAPPER_SRC)/nbm.c
 NCFG_WRAP_SRC := $(WRAPPER_SRC)/ncfg.c
 NVTX_WRAP_SRC := $(WRAPPER_SRC)/nvtx_wrapper.c
 NBA_SRC      := $(WRAPPER_SRC)/nba.c
-INFLATE_SRC  := $(WRAPPER_SRC)/inflate.c
 
 BOOT_OBJ     := $(OBJ_DIR)/boot.o
 NBT_OBJ      := $(OBJ_DIR)/nbt.o
@@ -159,7 +158,6 @@ NCFG_OBJ     := $(OBJ_DIR)/ncfg.o
 NCFG_LDR_OBJ := $(OBJ_DIR)/ncfg_loader.o
 NVTX_OBJ     := $(OBJ_DIR)/nvtx_wrapper.o
 NBA_OBJ      := $(OBJ_DIR)/nba.o
-INFLATE_OBJ  := $(OBJ_DIR)/inflate.o
 
 
 # ============================================================
@@ -339,7 +337,7 @@ $(NVTX_LIB): $(NVTX_RUNTIME_OBJ)
 
 
 NEBULOADER_OBJS := $(BOOT_OBJ) $(NBT_OBJ) $(NBM_OBJ) $(TPM_OBJ) $(NCFG_OBJ) \
-                   $(NCFG_LDR_OBJ) $(NVTX_OBJ) $(NBA_OBJ) $(INFLATE_OBJ)
+                   $(NCFG_LDR_OBJ) $(NVTX_OBJ) $(NBA_OBJ)
 
 # $(BOOTSEC_LIB) $(CRYPTO_LIB) is listed last on purpose: libnbm.a references the
 # ed25519/SHA symbols, so an archive providing them must be scanned
