@@ -157,68 +157,6 @@ scale_and_convert(
 }
 
 
-/*
- * Keep the hot 3:2 pixel loop optimized without changing the debug build's
- * timer, decoder, or firmware control-flow optimization level.
- */
-static void __attribute__((noinline, optimize("O2")))
-render_3x2_frame(
-    const uint8_t *anim_buf,
-    uint8_t *framebuffer,
-    uint32_t framebuffer_stride,
-    uint32_t dst_w,
-    uint32_t dst_x,
-    uint32_t dst_y,
-    uint32_t img_w,
-    uint32_t img_h,
-    int debug_progress
-)
-{
-    uint32_t out_y = 0;
-    for(uint32_t row = 0; row < img_h; row++)
-    {
-        if(debug_progress && (row % 240u) == 0)
-            Print(L"[NBA] scaler row %u\n", row);
-
-        const uint32_t *src_row =
-            (const uint32_t *)(anim_buf + (UINTN)row * img_w * 4);
-        uint8_t *dst_bytes =
-            framebuffer
-            + (UINTN)(dst_y + out_y) * framebuffer_stride
-            + (UINTN)dst_x * 4;
-        volatile uint32_t *dst_row = (volatile uint32_t *)dst_bytes;
-        uint32_t out_x = 0;
-
-        for(uint32_t col = 0; col < img_w; col += 2u)
-        {
-            if(debug_progress && (col % 128u) == 0)
-                Print(L"[NBA] scaler col %u\\n", col);
-            uint32_t pixel = src_row[col];
-            dst_row[out_x] = pixel;
-            dst_row[out_x + 1u] = pixel;
-            dst_row[out_x + 2u] = src_row[col + 1u];
-            out_x += 3u;
-        }
-
-        if((row & 1u) == 0)
-        {
-            CopyMem(dst_bytes + framebuffer_stride,
-                    dst_bytes, (UINTN)dst_w * 4);
-            if(debug_progress && row == 0)
-                Print(L"[NBA] scaler row0 copy done\\n");
-            out_y += 2u;
-        }
-        else
-        {
-            out_y++;
-        }
-    }
-
-    if(debug_progress)
-        Print(L"[NBA] scaler complete\n");
-}
-
-
 /* ================================================================
  * FRAME PACING - Multi-timer with fallback chain
  *
@@ -618,6 +556,46 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         return EFI_UNSUPPORTED;
     }
 
+    /*
+     * Prefer a GOP mode matching the 1280x720 animation source. Rendering
+     * natively avoids the expensive 3:2 software scaler; QEMU's fullscreen
+     * display backend scales the guest surface to the 1080p capture.
+     * Restore the original mode after playback so the kernel inherits it.
+     */
+    uint32_t original_gop_mode = Gop->Mode->Mode;
+    int restore_gop_mode = 0;
+    if(Gop->Mode->Info->HorizontalResolution != img_w ||
+       Gop->Mode->Info->VerticalResolution != img_h)
+    {
+        for(uint32_t mode = 0; mode < Gop->Mode->MaxMode; mode++)
+        {
+            EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mode_info = NULL;
+            UINTN mode_info_size = 0;
+            Status = uefi_call_wrapper(
+                Gop->QueryMode, 4, Gop, mode, &mode_info_size, &mode_info
+            );
+            if(EFI_ERROR(Status) || mode_info == NULL)
+                continue;
+
+            int exact_source_mode =
+                mode_info->HorizontalResolution == img_w &&
+                mode_info->VerticalResolution == img_h;
+            FreePool(mode_info);
+
+            if(exact_source_mode)
+            {
+                Status = uefi_call_wrapper(Gop->SetMode, 2, Gop, mode);
+                if(!EFI_ERROR(Status))
+                {
+                    restore_gop_mode = 1;
+                    Print(L"[NBA] GOP switched to native source mode %ux%u\\n",
+                          img_w, img_h);
+                    break;
+                }
+            }
+        }
+    }
+
     uint32_t scr_w = Gop->Mode->Info->HorizontalResolution;
     uint32_t scr_h = Gop->Mode->Info->VerticalResolution;
     EFI_GRAPHICS_PIXEL_FORMAT pixel_fmt = Gop->Mode->Info->PixelFormat;
@@ -658,6 +636,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint8_t *anim_buf = AllocatePool(raw_frame_size);
     if(anim_buf == NULL)
     {
+        if(restore_gop_mode)
+            uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
         return EFI_OUT_OF_RESOURCES;
     }
     SetMem(anim_buf, raw_frame_size, 0);
@@ -668,6 +648,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     if(dst_bgra == NULL)
     {
         FreePool(anim_buf);
+        if(restore_gop_mode)
+            uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
         return EFI_OUT_OF_RESOURCES;
     }
     SetMem(dst_bgra, dst_buf_size, 0);
@@ -678,6 +660,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     {
         FreePool(anim_buf);
         FreePool(dst_bgra);
+        if(restore_gop_mode)
+            uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
         return EFI_OUT_OF_RESOURCES;
     }
 
@@ -688,6 +672,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         FreePool(anim_buf);
         FreePool(dst_bgra);
         FreePool(rect_buf);
+        if(restore_gop_mode)
+            uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
         return EFI_UNSUPPORTED;
     }
 
@@ -910,10 +896,38 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                blt_w == dst_w && blt_h == dst_h)
             {
                 if(fi == 0) Print(L"[NBA] renderer: optimized 3:2 framebuffer scaler\n");
-                render_3x2_frame(
-                    anim_buf, framebuffer, framebuffer_stride,
-                    dst_w, dst_x, dst_y, img_w, img_h, fi == 0
-                );
+                uint32_t out_y = 0;
+                for(uint32_t row = 0; row < img_h; row++)
+                {
+                    const uint32_t *src_row =
+                        (const uint32_t *)(anim_buf + (UINTN)row * img_w * 4);
+                    uint8_t *dst_bytes =
+                        framebuffer
+                        + (UINTN)(dst_y + out_y) * framebuffer_stride
+                        + (UINTN)dst_x * 4;
+                    uint32_t *dst_row = (uint32_t *)dst_bytes;
+                    uint32_t out_x = 0;
+
+                    for(uint32_t col = 0; col < img_w; col += 2u)
+                    {
+                        uint32_t pixel = src_row[col];
+                        dst_row[out_x] = pixel;
+                        dst_row[out_x + 1u] = pixel;
+                        dst_row[out_x + 2u] = src_row[col + 1u];
+                        out_x += 3u;
+                    }
+
+                    if((row & 1u) == 0)
+                    {
+                        CopyMem(dst_bytes + framebuffer_stride,
+                                dst_bytes, (UINTN)dst_w * 4);
+                        out_y += 2u;
+                    }
+                    else
+                    {
+                        out_y++;
+                    }
+                }
             }
             /*
              * Native-size frames need no scaling or per-pixel coordinate
@@ -1071,6 +1085,14 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     FreePool(rect_buf);
     FreePool(dst_bgra);
     FreePool(anim_buf);
+
+    if(restore_gop_mode)
+    {
+        EFI_STATUS restore_status =
+            uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
+        Print(L"[NBA] GOP original mode restore status=%u\\n",
+              (UINT32)restore_status);
+    }
 
     return EFI_SUCCESS;
 }
