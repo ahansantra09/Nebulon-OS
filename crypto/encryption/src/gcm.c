@@ -59,9 +59,24 @@ static void ghash_mul(uint8_t out[16], const uint8_t x[16], const GCM_CTX *c)
         uint8_t byte = x[pos >> 1];
         uint8_t nibble = (pos & 1U) ? (uint8_t)(byte & 0x0fU)
                                      : (uint8_t)(byte >> 4);
-        const uint8_t *entry = c->ghash_table[pos][nibble];
+        uint8_t selected[16] = {0};
+        unsigned value;
+
+        /*
+         * Scan every entry in a fixed order.  The nibble depends on the
+         * GHASH accumulator (and therefore on the key-derived H); using it
+         * directly as an array index would create a cache/timing side channel.
+         * Equality produces an all-zero/all-one mask without a data branch.
+         */
+        for(value = 0; value < 16; ++value)
+        {
+            uint8_t mask = (uint8_t)(0U - (unsigned)(value == nibble));
+            for(k = 0; k < 16; ++k)
+                selected[k] |= (uint8_t)(c->ghash_table[pos][value][k] & mask);
+        }
         for(k = 0; k < 16; ++k)
-            z[k] ^= entry[k];
+            z[k] ^= selected[k];
+        wipe(selected, sizeof(selected));
     }
 
     memcpy(out, z, 16);
