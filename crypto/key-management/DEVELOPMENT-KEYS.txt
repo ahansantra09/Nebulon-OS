@@ -1,0 +1,14 @@
+NEBULON DEVELOPMENT / CI SIGNING KEYS
+=====================================
+
+Every signing private key in this directory tree is intentionally
+committed for public-repository development and automated testing.
+These keys are PUBLIC TEST FIXTURES, not secrets.
+
+Never use these identities for production, distribution, firmware
+trust, customer devices, or release signing. Production signing must
+use separately generated offline/HSM-controlled private keys and
+separately provisioned production trust anchors.
+
+Rotate these test identities whenever test-key compromise or
+accidental production use is suspected.
