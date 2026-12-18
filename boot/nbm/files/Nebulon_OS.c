@@ -27,6 +27,7 @@
 #include "neb_verify.h"
 #include <nbdrv_format.h>
 #include <efi.h>
+#include <string.h>
 
 /*
  * NVTX severity levels (matches nvtx_format.h).
