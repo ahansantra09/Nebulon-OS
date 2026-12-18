@@ -631,7 +631,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
      * All frames are still decoded so dirty-rectangle deltas remain valid. */
     uint32_t render_accumulator = 0;
 
-    DBG_PUTS("[NBA] playback loop started\n");
+    Print(L"[NBA] playback loop started\n");
     /* ===== PLAYBACK LOOP ===== */
     uint64_t playback_start_ticks = timer_read();
     uint32_t rendered_frames = 0;
@@ -860,11 +860,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         uint64_t elapsed_us = elapsed_ticks / timer_ticks_per_us;
         uint64_t measured_fps_x100 = elapsed_us
             ? ((uint64_t)rendered_frames * 100000000ULL) / elapsed_us : 0;
-        DBG_PUTS("[NBA] rendered frames: ");
-        DBG_PHEX64(rendered_frames);
-        DBG_PUTS("\n[NBA] measured average FPS x100: ");
-        DBG_PHEX64(measured_fps_x100);
-        DBG_PUTS("\n");
+        Print(L"[NBA] rendered frames: %u\n", (UINT32)rendered_frames);
+        Print(L"[NBA] measured average FPS x100: %u\n", (UINT32)measured_fps_x100);
     }
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
@@ -887,7 +884,7 @@ NbaDisplayShow(
 )
 {
     EFI_STATUS Status;
-    DBG_PUTS("[NBA] animation loading started\n");
+    Print(L"[NBA] animation loading started\n");
     EFI_FILE_PROTOCOL *File = NULL;
     UINTN ReadSize;
 
@@ -1012,15 +1009,15 @@ NbaDisplayShow(
         return EFI_SECURITY_VIOLATION;
     }
 
-    DBG_PUTS("[NBA] signature and TPM checks passed\n");
+    Print(L"[NBA] signature and TPM checks passed\n");
 
     /* Detect refresh rate and play */
     detect_refresh_rate();
-    DBG_PUTS("[NBA] animation playback starting\n");
+    Print(L"[NBA] animation playback starting\n");
 
 
     Status = play_nba_core(blob, hdr->total_size, 60);
-    DBG_PUTS("[NBA] animation playback finished\n");
+    Print(L"[NBA] animation playback finished\n");
 
     FreePool(blob);
     return Status;
