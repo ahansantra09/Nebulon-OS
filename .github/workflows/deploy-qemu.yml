@@ -74,6 +74,9 @@ jobs:
           echo "NEB_NBDRV_SIGNING_KEY=$KEY_DIR/nbdrv.priv.pem" >> "$GITHUB_ENV"
           export NBT_SIGNING_KEY="$KEY_DIR/nbt.priv.pem"
           export NBM_SIGNING_KEY="$KEY_DIR/nbm.priv.pem"
+          export NEB_STAGE2_SIGNING_KEY="$KEY_DIR/stage2.priv.pem"
+          export NEB_NKRN_SIGNING_KEY="$KEY_DIR/nkrn.priv.pem"
+          export NEB_NBDRV_SIGNING_KEY="$KEY_DIR/nbdrv.priv.pem"
           bash boot/nbt/deploy.sh
           NBM_PREPARE_ONLY=1 bash boot/nbm/deploy.sh
           test -s boot/build/nbm-prepared/Nebulon_OS.nben
