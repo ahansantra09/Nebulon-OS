@@ -26,7 +26,7 @@ static int run(char *const av[])
 static int capture(char *const av[],char *out,size_t cap)
 {
     int fd[2],st=0; pid_t p; size_t used=0;
-    if(pipe(fd)) return 0;
+    if(pipe(fd)) { return 0; }
     p=fork();
     if(p<0){close(fd[0]);close(fd[1]);return 0;}
     if(!p){close(fd[0]);dup2(fd[1],1);close(fd[1]);int n=open("/dev/null",O_WRONLY);if(n>=0){dup2(n,2);close(n);}execvp(av[0],av);_exit(127);}
@@ -63,7 +63,7 @@ int nba_prepare_video_source(const char *video,char *dir,size_t cap)
     const char*slash,*name,*dot;struct stat st;unsigned vfc=0,vfps=0,mfc=0,mfps=0,n;
     if(!video||!dir||!cap||stat(video,&st)||!S_ISREG(st.st_mode)){fprintf(stderr,"nba build: MP4 input does not exist or is not a regular file: %s\n",video?video:"(null)");return 0;}
     slash=strrchr(video,'/');if(slash){size_t z=(size_t)(slash-video);if(!z)z=1;if(z>=sizeof parent)return 0;memcpy(parent,video,z);parent[z]=0;name=slash+1;}else{strcpy(parent,".");name=video;}
-    if(strlen(name)>=sizeof base)return 0;
+    if(strlen(name)>=sizeof base) { return 0; }
     strcpy(base,name);dot=strrchr(base,'.');if(dot&&!strcasecmp(dot,".mp4"))base[dot-base]=0;if(!*base)return 0;
     if(snprintf(root,sizeof root,"%s/frames",parent)>=(int)sizeof root||snprintf(dir,cap,"%s/%s",root,base)>=(int)cap||snprintf(ini,sizeof ini,"%s/metadata.ini",dir)>=(int)sizeof ini||snprintf(pattern,sizeof pattern,"%s/frame_%%06d.png",dir)>=(int)sizeof pattern)return 0;
     if(!probe(video,&vfc,&vfps)){fprintf(stderr,"nba build: ffprobe could not determine video frame count/FPS. Install ffmpeg.\n");return 0;}
