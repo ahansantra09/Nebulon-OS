@@ -307,8 +307,6 @@ $(NVTX_OBJ): $(NVTX_WRAP_SRC)
 $(NBA_OBJ): $(NBA_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(INFLATE_OBJ): $(INFLATE_SRC)
-	$(CC) $(CFLAGS) -c $< -o $@
 
 
 # Build the NVTX runtime with the same freestanding x86_64/UEFI
