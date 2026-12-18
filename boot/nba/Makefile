@@ -484,10 +484,9 @@ tools: $(UNIFIED_TOOL)
 	  mv -f "$$tmp" "$(ROOT)/tools/nba"; \
 	  rm -f "$(ROOT)/tools/mknba" "$(ROOT)/tools/nba-gen" "$(ROOT)/tools/nba-view" "$(ROOT)/tools/nba-sign" "$(ROOT)/tools/nba-verify"
 
-files: splash
-	@set -eu; mkdir -p "$(ROOT)/boot/nba/files"; \
-	  tmp="$(ROOT)/boot/nba/files/.splash.nba.tmp.$$"; cp "$(SPLASH)" "$tmp"; mv -f "$tmp" "$(ROOT)/boot/nba/files/splash.nba"
-artifacts: files
+files: dirs
+	@mkdir -p "$(ROOT)/boot/nba/files"
+artifacts: splash
 
 INPUT ?=
 NBA_KEY ?= $(KEYSEC_NBA_DIR)/keys/signing.priv.pem
