@@ -963,12 +963,38 @@ enum nvtx_status nvtx_create_file(
     }
 
     if (config->machine_uuid_str) {
-        char tmp[37] = {0};
-        strncpy(tmp, config->machine_uuid_str, 36);
-        for (int i = 0; i < 16; i++) {
-            unsigned byte = 0;
-            sscanf(tmp + i * 2, "%2x", &byte);
-            machine_uuid[i] = (uint8_t)byte;
+        const char *p = config->machine_uuid_str;
+        size_t out = 0;
+        unsigned high = 0;
+        int have_high = 0;
+        while (*p && out < sizeof(machine_uuid)) {
+            unsigned value;
+            if (*p >= '0' && *p <= '9') value = (unsigned)(*p - '0');
+            else if (*p >= 'a' && *p <= 'f') value = (unsigned)(*p - 'a' + 10);
+            else if (*p >= 'A' && *p <= 'F') value = (unsigned)(*p - 'A' + 10);
+            else if (*p == '-') { ++p; continue; }
+            else {
+                (void)config->file_ops->close(handle);
+                logger->file_handle = NULL;
+                logger->is_open = 0;
+                logger->owns_handle = 0;
+                return NVTX_STATUS_INVALID_PARAM;
+            }
+            if (!have_high) {
+                high = value;
+                have_high = 1;
+            } else {
+                machine_uuid[out++] = (uint8_t)((high << 4) | value);
+                have_high = 0;
+            }
+            ++p;
+        }
+        if (out != sizeof(machine_uuid) || have_high || *p != '\\0') {
+            (void)config->file_ops->close(handle);
+            logger->file_handle = NULL;
+            logger->is_open = 0;
+            logger->owns_handle = 0;
+            return NVTX_STATUS_INVALID_PARAM;
         }
     }
 
