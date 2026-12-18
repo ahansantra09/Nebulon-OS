@@ -303,3 +303,24 @@ frames and `nba sign -keygen`'s 0600 private-key mode.
 - `boot/nba/src/nba_aes.{c,h}` is dead code: NBA has no encryption,
   and nothing links it. It is kept for reference and reported as
   unused; do not wire it in without a format decision.
+
+## Source asset and metadata layout
+
+Source media and extracted frame sequences are kept in the legacy asset area, separate from distributable `.nba` animation files:
+
+```
+boot/.nba/
+├── images/
+│   └── a.jpg
+└── videos/
+    └── video/
+        ├── video.mp4
+        ├── metadata.ini
+        └── frames/
+            ├── frame_0001.png
+            └── ...
+```
+
+Each video has its own directory under `boot/.nba/videos/`. Its `metadata.ini` is stored beside that video's source file and its `frames/` directory. The metadata is local to that video and defines the extracted sequence's `frame_count` and `fps`; never share one video's metadata with another video's frames. When adding another video, create another sibling directory (for example `boot/.nba/videos/intro/`) containing its own source video, `metadata.ini`, and `frames/` directory.
+
+The active NBA asset directory, `boot/nba/files/`, contains generated or checked-in `.nba` animation files only. Raw source media and extracted PNG frames do not belong there. The legacy source directory is retained for build-time asset inputs; it is not a runtime dependency of the bootloader. The NBA Makefile reads the default source sequence from `boot/.nba/videos/video/` and writes its generated splash to `boot/nba/files/.
