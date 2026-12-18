@@ -736,7 +736,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 else
                 {
                     /* Partial-width rect: inflate into rect_buf, copy row by row */
-                    decomp_len = inflate_deflate(
+                    decomp_len = nba_decode_deflate(
                         src_data, rh->data_size,
                         rect_buf, raw_pixel_size
                     );
