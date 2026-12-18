@@ -1022,6 +1022,9 @@ test_mknba_tool(void)
     char gen[512];
     char gen2[512];
     char mini_out[512];
+    char metadata[600];
+    char regen[512];
+    char mismatch[512];
     char missing[512];
     char missing_dir[512];
     char never[512];
@@ -1031,6 +1034,9 @@ test_mknba_tool(void)
     tmp_path(gen, sizeof(gen), "gen.nba");
     tmp_path(gen2, sizeof(gen2), "gen2.nba");
     tmp_path(mini_out, sizeof(mini_out), "mini.nba");
+    tmp_path(metadata, sizeof(metadata), "frames/video/metadata.ini");
+    tmp_path(regen, sizeof(regen), "regen.nba");
+    tmp_path(mismatch, sizeof(mismatch), "mismatch.nba");
     tmp_path(missing, sizeof(missing), "does_not_exist.nba");
     tmp_path(missing_dir, sizeof(missing_dir), "does_not_exist");
     tmp_path(never, sizeof(never), "never.nba");
@@ -1044,6 +1050,22 @@ test_mknba_tool(void)
         run_expect(a,0,"Source validated: 4 frames @ 30 FPS","nba build extracts MP4 and creates metadata");
     }
     check(copy_file(gen,gen2),"copy unsigned MP4 build fixture");
+    check(access(metadata,F_OK)==0,"per-video metadata.ini was created");
+
+    /* Missing metadata is regenerated from the MP4; inconsistent metadata is rejected. */
+    unlink(metadata);
+    {
+        char *a[12]={0}; a[0]=tool; a[1]=video; a[2]=regen;
+        run_expect(a,0,"Created","missing metadata is regenerated from MP4");
+    }
+    {
+        static const char bad_ini[]="frame_count = 5\nfps = 30\n";
+        write_bytes(metadata,bad_ini,sizeof(bad_ini)-1);
+        char *a[12]={0}; a[0]=tool; a[1]=video; a[2]=mismatch;
+        run_expect(a,1,"metadata/video mismatch","metadata frame count mismatch is rejected");
+        static const char good_ini[]="frame_count = 4\nfps = 30\n";
+        write_bytes(metadata,good_ini,sizeof(good_ini)-1);
+    }
 
     /* Full MP4 encode with structural self-check. */
     {
