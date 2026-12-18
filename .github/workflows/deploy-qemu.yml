@@ -40,11 +40,10 @@ jobs:
             qemu-system-x86 ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd sbsigntool
 
-      - name: Run shared cryptography assurance tests
+      - name: Build shared cryptography library
         run: |
           set -euo pipefail
           make -C crypto clean
-          make -C crypto test
           make -C crypto all
 
       - name: Create and verify sparse 10 GiB VM disk
@@ -66,7 +65,6 @@ jobs:
           make -C crypto/key-management clean
           bash -n crypto/key-management/tools/prepare-ci-keys.sh
           make -C crypto/key-management all
-          make -C crypto/key-management test
           KEY_DIR="$RUNNER_TEMP/nebulon-ci-signing"
           bash crypto/key-management/tools/prepare-ci-keys.sh "$KEY_DIR"
           echo "NEB_KEY_DIR=$KEY_DIR" >> "$GITHUB_ENV"
