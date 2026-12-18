@@ -21,6 +21,16 @@ int nba_deflate_error_code = 0;
 #define LOOKUP_BITS 11
 #define LOOKUP_SIZE (1 << LOOKUP_BITS)
 
+/* Private decoder cursor; kept inside libnba so Nebuloader and host
+ * validation callers use exactly the same DEFLATE implementation. */
+typedef struct {
+    const uint8_t *in;
+    uint32_t in_len;
+    uint32_t in_pos;
+    uint64_t bit_buf;
+    int bit_cnt;
+} INFLATE_STREAM;
+
 typedef struct {
     uint16_t symbol;
     uint8_t  len;
