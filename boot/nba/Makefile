@@ -107,7 +107,6 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 # private headers) + src/:
 #
 #   build      extract MP4 frames
-#   generate   create synthetic fixtures
 #   view       inspect .nba files
 #   sign       append Ed25519 signature
 #   verify     check signature and trust anchor
@@ -275,7 +274,7 @@ $(OBJ_DIR)/tools/nba/commands/build/src/%.o: $(TOOLS_DIR)/nba/commands/build/src
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
-	-I$(TOOLS_DIR)/nba/commands/generate/include \
+	-I$(TOOLS_DIR)/nba/commands/build/include \
 	-c $< \
 	-o $@
 
@@ -455,7 +454,7 @@ $(OBJ_DIR)/tools/nba/commands/build/src/mknba.o: $(TOOLS_DIR)/nba/commands/build
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_build -I$(TOOLS_DIR)/nba/commands/build/include -c $< -o $@
 
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_generate -I$(TOOLS_DIR)/nba/commands/generate/include -c $< -o $@
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_build -I$(TOOLS_DIR)/nba/commands/generate/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nba/commands/view/src/nba_view.o: $(TOOLS_DIR)/nba/commands/view/src/nba_view.c $(ROOT)/boot/nba/Makefile
 	@mkdir -p $(dir $@)
