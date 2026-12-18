@@ -59,7 +59,7 @@ typedef EFI_STATUS (EFIAPI *NEB_TCG2_GET_EVENT_LOG)(
 typedef EFI_STATUS (EFIAPI *NEB_TCG2_HASH_LOG_EXTEND_EVENT)(
     VOID *, uint64_t, uint64_t, uint64_t, NEB_TCG2_EVENT *);
 typedef EFI_STATUS (EFIAPI *NEB_TCG2_SUBMIT_COMMAND)(
-    VOID *, uint32_t, VOID *, uint32_t *, VOID *);
+    VOID *, uint32_t, VOID *, uint32_t, VOID *);
 
 typedef struct {
     NEB_TCG2_GET_CAPABILITY GetCapability;
@@ -178,7 +178,7 @@ neb_tpm_submit(
     TPM_DBG_PUTS("\n");
     status = uefi_call_wrapper(
         tcg2->SubmitCommand, 5,
-        tcg2, command_size, (VOID *)command, &actual_size, response
+        tcg2, command_size, (VOID *)command, actual_size, response
     );
 
     if (EFI_ERROR(status)) {
@@ -188,7 +188,7 @@ neb_tpm_submit(
         return status;
     }
 
-    /* OutputParameterBlockSize is an IN capacity, not an IN/OUT pointer.
+    /* EFI_TCG2_PROTOCOL.SubmitCommand takes OutputParameterBlockSize by value.
      * The TPM response header carries the actual returned byte count. */
     actual_size = neb_get32(response + 2);
     if (actual_size < 10 || actual_size > *response_size) {
