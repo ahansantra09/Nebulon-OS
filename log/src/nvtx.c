@@ -989,7 +989,7 @@ enum nvtx_status nvtx_create_file(
             }
             ++p;
         }
-        if (out != sizeof(machine_uuid) || have_high || *p != '\\0') {
+        if (out != sizeof(machine_uuid) || have_high || *p != '\0') {
             (void)config->file_ops->close(handle);
             logger->file_handle = NULL;
             logger->is_open = 0;
