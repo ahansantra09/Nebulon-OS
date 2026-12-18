@@ -127,12 +127,20 @@ jobs:
           STAGE2_DIR="$RUNNER_TEMP/nebuloader-prepared"
           SECURE_BOOT_DIR="$RUNNER_TEMP/nebulon-secureboot"
           install -d -m 0700 "$STAGE2_DIR" "$SECURE_BOOT_DIR"
-          openssl req -new -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 \
-            -subj "/CN=Nebulon CI Secure Boot Test/" \
-            -addext "extendedKeyUsage=codeSigning" \
-            -keyout "$SECURE_BOOT_DIR/db.key" \
-            -out "$SECURE_BOOT_DIR/db.crt"
-          chmod 0600 "$SECURE_BOOT_DIR/db.key"
+          make_test_cert() {
+            local role="$1"
+            openssl req -new -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 \
+              -subj "/CN=Nebulon CI Secure Boot $role/" \
+              -addext "extendedKeyUsage=codeSigning" \
+              -keyout "$SECURE_BOOT_DIR/$role.key" \
+              -out "$SECURE_BOOT_DIR/$role.crt"
+            chmod 0600 "$SECURE_BOOT_DIR/$role.key"
+          }
+          # Distinct platform, key-exchange and image-database identities.
+          make_test_cert PK
+          make_test_cert KEK
+          make_test_cert db
+          SECURE_BOOT_GUID="00112233-4455-6677-8899-aabbccddeeff"
           # The firmware verifies Stage-1; LoadImage later verifies Stage-2.
           sbsign --key "$SECURE_BOOT_DIR/db.key" --cert "$SECURE_BOOT_DIR/db.crt" \
             --output "$SECURE_BOOT_DIR/BOOTX64.EFI" \
@@ -193,7 +201,10 @@ jobs:
           # Secure Boot. These throwaway keys are never used for production.
           virt-fw-vars --input vm/firmware/OVMF_VARS.fd \
             --output "$RUNNER_TEMP/OVMF_VARS.secboot.fd" \
-            --enroll-cert "$NEB_SECUREBOOT_CERT" --secure-boot
+            --set-pk "$SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/PK.crt" \
+            --add-kek "$SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/KEK.crt" \
+            --add-db "$SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/db.crt" \
+            --secure-boot
           install -m 0600 "$RUNNER_TEMP/OVMF_VARS.secboot.fd" vm/firmware/OVMF_VARS.fd
           virt-fw-vars --input vm/firmware/OVMF_VARS.fd --print \
             | tee qemu-secureboot-vars.log
