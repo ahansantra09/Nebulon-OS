@@ -17,7 +17,7 @@ tools:
 	@set -e; for m in nbm nbt ncfg nba nbi nbs nebuloader; do $(MAKE) -C "$(ROOT)/boot/$$m" tools; done
 
 files:
-	@set -e; for m in nbm nbt ncfg nba nebuloader; do $(MAKE) -C "$(ROOT)/boot/$$m" files; done
+	@set -e; for m in nbm nbt ncfg nba nbi nbs nebuloader; do $(MAKE) -C "$(ROOT)/boot/$m" files; done
 
 test:
 	@set -e; for m in nbm nbt ncfg nba nbi nbs; do TMPDIR=/tmp $(MAKE) -C "$(ROOT)/boot/$$m" test; done
