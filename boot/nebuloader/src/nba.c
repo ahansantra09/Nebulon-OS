@@ -557,44 +557,13 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     }
 
     /*
-     * Prefer a GOP mode matching the 1280x720 animation source. Rendering
-     * natively avoids the expensive 3:2 software scaler; QEMU's fullscreen
-     * display backend scales the guest surface to the 1080p capture.
-     * Restore the original mode after playback so the kernel inherits it.
+     * Keep the firmware-selected GOP mode active for the entire animation.
+     * Changing GOP modes here made the firmware/QEMU display path disagree
+     * with the host capture surface: NBA reported rendered frames, but the
+     * animation was not visible in the captured output.  The direct
+     * framebuffer renderer below has an optimized 3:2 path for 1280x720
+     * source frames on a 1920x1080 GOP, so no mode switch is needed.
      */
-    uint32_t original_gop_mode = Gop->Mode->Mode;
-    int restore_gop_mode = 0;
-    if(Gop->Mode->Info->HorizontalResolution != img_w ||
-       Gop->Mode->Info->VerticalResolution != img_h)
-    {
-        for(uint32_t mode = 0; mode < Gop->Mode->MaxMode; mode++)
-        {
-            EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mode_info = NULL;
-            UINTN mode_info_size = 0;
-            Status = uefi_call_wrapper(
-                Gop->QueryMode, 4, Gop, mode, &mode_info_size, &mode_info
-            );
-            if(EFI_ERROR(Status) || mode_info == NULL)
-                continue;
-
-            int exact_source_mode =
-                mode_info->HorizontalResolution == img_w &&
-                mode_info->VerticalResolution == img_h;
-            FreePool(mode_info);
-
-            if(exact_source_mode)
-            {
-                Status = uefi_call_wrapper(Gop->SetMode, 2, Gop, mode);
-                if(!EFI_ERROR(Status))
-                {
-                    restore_gop_mode = 1;
-                    Print(L"[NBA] GOP switched to native source mode %ux%u\n",
-                          img_w, img_h);
-                    break;
-                }
-            }
-        }
-    }
 
     uint32_t scr_w = Gop->Mode->Info->HorizontalResolution;
     uint32_t scr_h = Gop->Mode->Info->VerticalResolution;
@@ -636,8 +605,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint8_t *anim_buf = AllocatePool(raw_frame_size);
     if(anim_buf == NULL)
     {
-        if(restore_gop_mode)
-            uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
         return EFI_OUT_OF_RESOURCES;
     }
     SetMem(anim_buf, raw_frame_size, 0);
@@ -648,8 +615,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     if(dst_bgra == NULL)
     {
         FreePool(anim_buf);
-        if(restore_gop_mode)
-            uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
         return EFI_OUT_OF_RESOURCES;
     }
     SetMem(dst_bgra, dst_buf_size, 0);
@@ -660,8 +625,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     {
         FreePool(anim_buf);
         FreePool(dst_bgra);
-        if(restore_gop_mode)
-            uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
         return EFI_OUT_OF_RESOURCES;
     }
 
@@ -672,8 +635,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         FreePool(anim_buf);
         FreePool(dst_bgra);
         FreePool(rect_buf);
-        if(restore_gop_mode)
-            uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
         return EFI_UNSUPPORTED;
     }
 
@@ -1089,13 +1050,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     FreePool(dst_bgra);
     FreePool(anim_buf);
 
-    if(restore_gop_mode)
-    {
-        EFI_STATUS restore_status =
-            uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
-        Print(L"[NBA] GOP original mode restore status=%u\n",
-              (UINT32)restore_status);
-    }
 
     return EFI_SUCCESS;
 }
