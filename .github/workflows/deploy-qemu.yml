@@ -382,13 +382,19 @@ jobs:
           }
 
           # Capture the boot output without making kernel entry a CI gate.
-          # Missing markers remain diagnostic evidence; they must not suppress
-          # the process snapshot or artifact upload needed to debug the handoff.
-          sleep 30
-          if grep -Fq "[BOOT] Nebulon NKRN entry reached" qemu.log; then
-            echo "Observed: [BOOT] Nebulon NKRN entry reached"
-          else
-            echo "Kernel-entry marker not observed yet; retaining boot diagnostics."
+          # QEMU TCG is slow while decrypting and verifying the full NBM/driver set.
+          # Wait for the actual kernel-entry marker, up to two minutes.
+          kernel_entry_seen=0
+          for second in $(seq 1 120); do
+            if grep -Fq "[BOOT] Nebulon NKRN entry reached" qemu.log; then
+              echo "Observed: [BOOT] Nebulon NKRN entry reached after ${second}s"
+              kernel_entry_seen=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$kernel_entry_seen" -ne 1 ]]; then
+            echo "::warning::Kernel-entry marker not observed within 120 seconds; retaining diagnostics."
           fi
           # Snapshot QEMU while it is live. Empty serial output alone cannot
           # distinguish a guest that never started from a stalled QEMU main loop.
