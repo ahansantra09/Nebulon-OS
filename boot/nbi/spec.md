@@ -25,6 +25,14 @@ All integers are little-endian. The file is exactly a 40-byte header followed by
 
 Maximum dimensions are 16384 × 16384. Arithmetic is checked before accepting sizes. V1 rejects unknown formats, compression, flags, nonzero reserved data, truncation, and trailing bytes.
 
+## Host tool
+The single `nbi` executable supports:
+- `nbi build <raw-pixels> <out.nbi> <width> <height>`: wraps tightly packed BGRA8888 raw pixels.
+- `nbi validate <file.nbi>`: performs strict structural validation.
+- `nbi info <file.nbi>`: prints validated metadata.
+
+The builder accepts raw pixels rather than PNG/JPEG to keep the format module independent of third-party decoders. Input length must be exactly width × height × 4.
+
 ## Security and ownership
 NBI is a data format, not executable code. Authenticity/confidentiality policy is applied by the owning asset/package trust layer; this format validator does not pretend that structural validation is a signature. Private signing keys must never be embedded in boot assets.
 
