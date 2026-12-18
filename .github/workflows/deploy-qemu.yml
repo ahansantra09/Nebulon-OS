@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential gcc g++ binutils make nasm pkg-config \
-            libssl-dev libfuse3-dev dosfstools gdisk mtools ffmpeg \
+            libssl-dev libfuse3-dev dosfstools gdisk mtools ffmpeg zlib1g-dev libpng-dev \
             qemu-system-x86 ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd sbsigntool
 
@@ -70,12 +70,14 @@ jobs:
           echo "NEB_KEY_DIR=$KEY_DIR" >> "$GITHUB_ENV"
           echo "NBT_SIGNING_KEY=$KEY_DIR/nbt.priv.pem" >> "$GITHUB_ENV"
           echo "NBM_SIGNING_KEY=$KEY_DIR/nbm.priv.pem" >> "$GITHUB_ENV"
+          echo "NBA_SIGNING_KEY=$KEY_DIR/nba.priv.pem" >> "$GITHUB_ENV"
           echo "NCFG_SIGNING_KEY=$KEY_DIR/ncfg.priv.pem" >> "$GITHUB_ENV"
           echo "NEB_STAGE2_SIGNING_KEY=$KEY_DIR/stage2.priv.pem" >> "$GITHUB_ENV"
           echo "NEB_NKRN_SIGNING_KEY=$KEY_DIR/nkrn.priv.pem" >> "$GITHUB_ENV"
           echo "NEB_NBDRV_SIGNING_KEY=$KEY_DIR/nbdrv.priv.pem" >> "$GITHUB_ENV"
           export NBT_SIGNING_KEY="$KEY_DIR/nbt.priv.pem"
           export NBM_SIGNING_KEY="$KEY_DIR/nbm.priv.pem"
+          export NBA_SIGNING_KEY="$KEY_DIR/nba.priv.pem"
           export NCFG_SIGNING_KEY="$KEY_DIR/ncfg.priv.pem"
           export NEB_STAGE2_SIGNING_KEY="$KEY_DIR/stage2.priv.pem"
           export NEB_NKRN_SIGNING_KEY="$KEY_DIR/nkrn.priv.pem"
@@ -715,6 +717,9 @@ jobs:
           name: Nebulon-Install-vTPM-QEMU-Logs
           path: |
             install.log
+            boot/nba/files/logo_animation.nba
+            boot/nba/files/frames/
+            boot/build/mnt_efi/EFI/NEBULON/display
             bootx64-file.log
             bootx64-pe.log
             stage2-file.log
