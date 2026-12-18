@@ -832,15 +832,60 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             uint32_t framebuffer_stride =
                 Gop->Mode->Info->PixelsPerScanLine * 4;
             /*
-             * Native-size frames need no scaling or per-pixel coordinate
-             * arithmetic. Copy each contiguous BGRA scanline directly;
-             * this avoids millions of scalar iterations per frame on the
-             * UEFI CPU-emulation path and is the common 1080p/60 path.
+             * Exact 3:2 cover scaling is common for a 1280x720 animation
+             * on a 1920x1080 GOP. Expand pairs of source pixels to three
+             * destination pixels, and duplicate every other scanline.
+             * This avoids per-output-pixel fixed-point coordinate math.
              */
-            if(img_w == dst_w && img_h == dst_h &&
+            if((img_w & 1u) == 0 && (img_h & 1u) == 0 &&
+               (uint64_t)dst_w * 2 == (uint64_t)img_w * 3 &&
+               (uint64_t)dst_h * 2 == (uint64_t)img_h * 3 &&
                src_x == 0 && src_y == 0 &&
                blt_w == dst_w && blt_h == dst_h)
             {
+                Print(L"[NBA] renderer: optimized 3:2 framebuffer scaler\n");
+                uint32_t out_y = 0;
+                for(uint32_t row = 0; row < img_h; row++)
+                {
+                    const uint32_t *src_row =
+                        (const uint32_t *)(anim_buf + (UINTN)row * img_w * 4);
+                    uint8_t *dst_bytes =
+                        framebuffer
+                        + (UINTN)(dst_y + out_y) * framebuffer_stride
+                        + (UINTN)dst_x * 4;
+                    uint32_t *dst_row = (uint32_t *)dst_bytes;
+                    uint32_t out_x = 0;
+
+                    for(uint32_t col = 0; col < img_w; col += 2)
+                    {
+                        uint32_t pixel = src_row[col];
+                        dst_row[out_x] = pixel;
+                        dst_row[out_x + 1] = pixel;
+                        dst_row[out_x + 2] = src_row[col + 1];
+                        out_x += 3;
+                    }
+
+                    if((row & 1u) == 0)
+                    {
+                        CopyMem(dst_bytes + framebuffer_stride,
+                                dst_bytes, (UINTN)dst_w * 4);
+                        out_y += 2;
+                    }
+                    else
+                    {
+                        out_y++;
+                    }
+                }
+            }
+            /*
+             * Native-size frames need no scaling or per-pixel coordinate
+             * arithmetic. Copy each contiguous BGRA scanline directly.
+             */
+            else if(img_w == dst_w && img_h == dst_h &&
+                    src_x == 0 && src_y == 0 &&
+                    blt_w == dst_w && blt_h == dst_h)
+            {
+                Print(L"[NBA] renderer: native scanline copy\n");
                 for(uint32_t row = 0; row < blt_h; row++)
                 {
                     const void *src_row =
@@ -854,6 +899,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             }
             else
             {
+                Print(L"[NBA] renderer: generic direct framebuffer scaler\n");
                 uint32_t x_step = (img_w << 16) / dst_w;
                 uint32_t y_step = (img_h << 16) / dst_h;
                 uint32_t fy = src_y << 16;
