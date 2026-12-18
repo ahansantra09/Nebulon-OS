@@ -834,11 +834,15 @@ NvtxInit(
         g_nvtx_boot = NULL;
         return EFI_DEVICE_ERROR;
     }
-    DBG_PUTS("[NVTX] TPM integrity key loaded\\n");
+    DBG_PUTS(nvtx_bytes_are_zero(integrity_key, sizeof(integrity_key))
+             ? "[NVTX] loaded integrity key is zero\\n"
+             : "[NVTX] loaded integrity key is nonzero\\n");
     enum nvtx_status key_status = nvtx_set_integrity_key(g_nvtx_boot, integrity_key);
     nvtx_secret_clear(integrity_key, sizeof(integrity_key));
     if (key_status != NVTX_STATUS_SUCCESS) {
-        DBG_PUTS("[NVTX] logger rejected integrity key\\n");
+        DBG_PUTS(key_status == NVTX_STATUS_ERROR
+                 ? "[NVTX] logger unexpectedly open before key install\\n"
+                 : "[NVTX] integrity key rejected as zero or invalid\\n");
         nvtx_discard(g_nvtx_boot);
         g_nvtx_boot = NULL;
         return EFI_DEVICE_ERROR;
