@@ -321,13 +321,13 @@ timer_calibrate(void)
     for(int attempt = 0; attempt < 5; attempt++)
     {
         uint64_t t1 = timer_read();
-        uefi_call_wrapper(BS->Stall, 1, 100000);  /* 100ms */
+        uefi_call_wrapper(BS->Stall, 1, 10000);  /* 10ms */
         uint64_t t2 = timer_read();
         uint64_t delta = t2 - t1;
 
-        if(delta > 100)
+        if(delta > 10)
         {
-            samples[valid++] = delta / 100000;  /* ticks per us: delta over 100ms(=100000us) */
+            samples[valid++] = delta / 10000;  /* ticks per us: delta over 10ms(=10000us) */
             if(valid >= 3) break;
         }
     }
