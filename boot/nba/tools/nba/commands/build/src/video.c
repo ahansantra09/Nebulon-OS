@@ -51,15 +51,45 @@ static unsigned pngs(const char *p)
     while((e=readdir(d))) {size_t l=strlen(e->d_name);if(l>4&&!strcasecmp(e->d_name+l-4,".png"))n++;}
     closedir(d);return n;
 }
-static int read_ini(const char*p,unsigned*fc,unsigned*fps)
+static int read_ini(const char *path, unsigned *fc, unsigned *fps,
+                    char *source, size_t source_cap)
 {
-    FILE*f=fopen(p,"r");char l[256];int a=0,b=0;if(!f)return 0;
-    while(fgets(l,sizeof l,f)){char*k=l,*v,*eq,*end;unsigned long n;while(isspace((unsigned char)*k))k++;if(!*k||*k=='#'||*k==';'||*k=='[')continue;eq=strchr(k,'=');if(!eq)continue;*eq++=0;end=k+strlen(k);while(end>k&&isspace((unsigned char)end[-1]))*--end=0;while(isspace((unsigned char)*eq))eq++;errno=0;n=strtoul(eq,&v,10);while(isspace((unsigned char)*v))v++;if(errno||v==eq||*v||n==0||n>UINT32_MAX)continue;if(!strcmp(k,"frame_count")){*fc=(unsigned)n;a=1;}if(!strcmp(k,"fps")){*fps=(unsigned)n;b=1;}}
-    fclose(f);return a&&b;
+    FILE *f=fopen(path,"r");
+    char line[256];
+    int got_fc=0,got_fps=0,got_source=0;
+    if(!f) return 0;
+    while(fgets(line,sizeof line,f)) {
+        char *key=line,*value,*eq,*tail;
+        unsigned long number;
+        while(isspace((unsigned char)*key)) key++;
+        if(!*key||*key=='#'||*key==';'||*key=='[') continue;
+        eq=strchr(key,'=');
+        if(!eq) continue;
+        *eq++='\\0';
+        tail=key+strlen(key);
+        while(tail>key&&isspace((unsigned char)tail[-1])) *--tail='\\0';
+        while(isspace((unsigned char)*eq)) eq++;
+        tail=eq+strlen(eq);
+        while(tail>eq&&isspace((unsigned char)tail[-1])) *--tail='\\0';
+        if(strcmp(key,"source")==0) {
+            if(strlen(eq)>=source_cap) continue;
+            strcpy(source,eq);
+            got_source=1;
+            continue;
+        }
+        errno=0;
+        number=strtoul(eq,&value,10);
+        if(errno||value==eq||*value||number==0||number>UINT32_MAX) continue;
+        if(strcmp(key,"frame_count")==0) { *fc=(unsigned)number; got_fc=1; }
+        else if(strcmp(key,"fps")==0) { *fps=(unsigned)number; got_fps=1; }
+    }
+    fclose(f);
+    return got_source&&got_fc&&got_fps;
 }
+
 int nba_prepare_video_source(const char *video,char *dir,size_t cap)
 {
-    char parent[PATH_MAX],base[PATH_MAX],root[PATH_MAX],ini[PATH_MAX],pattern[PATH_MAX];
+    char parent[PATH_MAX],base[PATH_MAX],root[PATH_MAX],ini[PATH_MAX],pattern[PATH_MAX],metadata_source[PATH_MAX];
     const char*slash,*name,*dot;struct stat st;unsigned vfc=0,vfps=0,mfc=0,mfps=0,n;
     if(!video||!dir||!cap||stat(video,&st)||!S_ISREG(st.st_mode)){fprintf(stderr,"nba build: MP4 input does not exist or is not a regular file: %s\n",video?video:"(null)");return 0;}
     slash=strrchr(video,'/');if(slash){size_t z=(size_t)(slash-video);if(!z)z=1;if(z>=sizeof parent)return 0;memcpy(parent,video,z);parent[z]=0;name=slash+1;}else{strcpy(parent,".");name=video;}
@@ -73,7 +103,7 @@ int nba_prepare_video_source(const char *video,char *dir,size_t cap)
     if(!n){char*av[]={"ffmpeg","-v","error","-i",(char*)video,"-vsync","0","-start_number","1",pattern,NULL};printf("Extracting %u frames at %u FPS into %s\n",vfc,vfps,dir);if(!run(av)){fprintf(stderr,"nba build: ffmpeg frame extraction failed.\n");return 0;}n=pngs(dir);}
     if(access(ini,F_OK)){FILE*f=fopen(ini,"w");if(!f)return 0;fprintf(f,"; Generated from %s\nframe_count = %u\nfps = %u\n",name,vfc,vfps);if(fclose(f))return 0;mfc=vfc;mfps=vfps;printf("Created %s\n",ini);}
     else if(!read_ini(ini,&mfc,&mfps)){fprintf(stderr,"nba build: metadata.ini must define positive frame_count and fps.\n");return 0;}
-    if(mfc!=vfc||mfps!=vfps){fprintf(stderr,"nba build: metadata/video mismatch (metadata %u frames @ %u FPS; video %u frames @ %u FPS).\n",mfc,mfps,vfc,vfps);return 0;}
+    if((metadata_source[0]&&strcmp(metadata_source,name)!=0)||mfc!=vfc||mfps!=vfps){fprintf(stderr,"nba build: metadata/video mismatch (metadata %u frames @ %u FPS; video %u frames @ %u FPS).\n",mfc,mfps,vfc,vfps);return 0;}
     if(n!=vfc){fprintf(stderr,"nba build: frame/video mismatch (%u PNGs; MP4 has %u frames). Remove the incomplete frame folder to re-extract.\n",n,vfc);return 0;}
     printf("Source validated: %u frames @ %u FPS; video, metadata and PNGs match.\n",vfc,vfps);return 1;
 }
