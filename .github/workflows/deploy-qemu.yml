@@ -343,6 +343,20 @@ jobs:
           test -s "$DEVICE_PUBLIC_KEY"
           EFI_STAGE="$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI"
           NEB_DEVICE_PUBLIC_KEY="$DEVICE_PUBLIC_KEY" EFI_STAGE="$EFI_STAGE" bash boot/deploy.sh
+          # Verify the signed configuration using the bootloader verifier,
+          # then flip one signature-trailer byte and require rejection.
+          NCFG_FILE="$(find "$EFI_STAGE/NEBULON/Configuration" -type f -name '*.ncfg' -print -quit)"
+          test -n "$NCFG_FILE" && test -s "$NCFG_FILE"
+          cp "$NCFG_FILE" "$RUNNER_TEMP/ncfg-tampered.ncfg"
+          ncfg_size="$(stat -c '%s' "$RUNNER_TEMP/ncfg-tampered.ncfg")"
+          test "$ncfg_size" -gt 160
+          printf '\001' | dd of="$RUNNER_TEMP/ncfg-tampered.ncfg" \
+            bs=1 seek="$((ncfg_size - 1))" conv=notrunc status=none
+          if tools/ncfg verify "$RUNNER_TEMP/ncfg-tampered.ncfg"; then
+            echo "Tampered NCFG signature trailer unexpectedly verified" >&2
+            exit 1
+          fi
+          echo "Tampered NCFG signature trailer correctly rejected"
           # Stage the freshly built unsigned transferer and the newly
           # device-bound encrypted Stage-2 under their stable ESP paths.
           install -D -m 0644 "$NEB_SECUREBOOT_DIR/BOOTX64.EFI" \
