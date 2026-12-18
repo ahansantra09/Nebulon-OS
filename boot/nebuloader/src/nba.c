@@ -900,11 +900,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
              * Native-size playback below remains a byte-for-byte scanline
              * copy. This path prioritizes visual fidelity for user review.
              */
-            if((img_w & 1u) == 0 && (img_h & 1u) == 0 &&
-               (uint64_t)dst_w * 2 == (uint64_t)img_w * 3 &&
-               (uint64_t)dst_h * 2 == (uint64_t)img_h * 3 &&
-               src_x == 0 && src_y == 0 &&
-               blt_w == dst_w && blt_h == dst_h)
+            if(use_bilinear_3to2)
             {
                 if(fi == 0) Print(L"[NBA] renderer: high-quality 3:2 bilinear scaler\\n");
                 /*
