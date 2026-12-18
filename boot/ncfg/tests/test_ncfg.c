@@ -56,6 +56,7 @@
 #define _DEFAULT_SOURCE
 
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -1705,6 +1706,8 @@ test_tool_view(void)
 int
 main(void)
 {
+    /* Boot signature verification requires an explicit trusted clock. */
+    neb_verify_set_time((uint64_t)time(NULL));
     printf("NCFG master test suite\n");
 
     tmp_setup();
