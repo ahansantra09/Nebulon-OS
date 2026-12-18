@@ -677,6 +677,16 @@ efi_main(
     }
 
     Status = NebTpmEnforceSecurityVersion(
+        NEB_TPM_ARTIFACT_TRUST_POLICY, NEB_VERIFY_TRUST_POLICY_VERSION);
+    if (EFI_ERROR(Status)) {
+        neb_serial_puts("[NBLD] trust policy rollback rejected\n");
+        (void)neb_erase_loader_plaintext(plain_address, plain_pages);
+        plain_address = 0;
+        plain_pages = 0;
+        return EFI_SECURITY_VIOLATION;
+    }
+
+    Status = NebTpmEnforceSecurityVersion(
         NEB_TPM_ARTIFACT_STAGE2,
         neb_verify_security_version((const uint8_t *)plain_data, plain_size));
     if (EFI_ERROR(Status)) {
