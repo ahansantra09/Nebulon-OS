@@ -62,6 +62,18 @@ ctz32(uint32_t v)
     return n;
 }
 
+/*
+ * Exact fixed-point interpolation for 8-bit channels.
+ * The difference form uses one multiply instead of two weighted
+ * multiplies while producing the same floor-rounded 16.16 result.
+ */
+static inline uint32_t
+nba_lerp_u8(uint32_t a, uint32_t b, uint32_t weight)
+{
+    return (uint32_t)((int32_t)a +
+        (((int32_t)b - (int32_t)a) * (int32_t)weight >> 16));
+}
+
 
 /* ================================================================
  * SCALE + PIXEL FORMAT CONVERSION
@@ -923,9 +935,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                             uint32_t c10 = (p10 >> shift) & 0xffu;
                             uint32_t c01 = (p01 >> shift) & 0xffu;
                             uint32_t c11 = (p11 >> shift) & 0xffu;
-                            uint32_t top = (c00 * ix + c10 * wx) >> 16;
-                            uint32_t bottom = (c01 * ix + c11 * wx) >> 16;
-                            uint32_t value = (top * iy + bottom * wy) >> 16;
+                            uint32_t top = nba_lerp_u8(c00, c10, wx);
+                            uint32_t bottom = nba_lerp_u8(c01, c11, wx);
+                            uint32_t value = nba_lerp_u8(top, bottom, wy);
                             out |= value << shift;
                         }
                         dst_row[col] = out;
