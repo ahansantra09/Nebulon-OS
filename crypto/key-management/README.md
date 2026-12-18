@@ -38,12 +38,17 @@ key. QEMU `swtpm` provides the same device-unique lifecycle for CI.
 
 ## Development-key warning
 
-The repository contains historical development private-key material. Treat
-those identities as compromised for production. A private GitHub repository
-does not make checked-in private keys safe, and deleting a current file does
-not remove it from Git history. Production requires replacement identities,
-public-anchor updates, re-signing, and revocation through an offline/HSM-backed
-release process.
+The development private PEM files have been removed from the current main
+working tree. Their historical Git objects and any prior clones remain
+recoverable, so treat every former development identity as compromised.
+QEMU CI now generates fresh role-separated Ed25519 keys in the runner's
+private temporary directory and rewrites only that disposable build's embedded
+trust anchors. Those keys are discarded after the run and are not consumer
+release credentials. This is test-key rotation, not a production key ceremony.
+
+Production releases still require persistent public trust anchors backed by
+offline/HSM-held private keys, a signed trust transition, re-signing, and a
+revocation/recovery rollout. Never restore the removed private PEM files.
 
 For detailed format layout and device provisioning, see
 `encryption/nbm/NBDE-v1-SPEC.md` and `PRODUCTION-KEY-OPERATIONS.md`.
