@@ -7,6 +7,7 @@ umask 077
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 EFI_STAGE="${EFI_STAGE:-$ROOT/boot/build/mnt_efi/EFI}"
 NBT_FILE="$ROOT/boot/nbt/files/nebulon.nbt"
+FILES_DIR="$ROOT/boot/nbm/files"
 NBM_KEY="${NBM_SIGNING_KEY:-$ROOT/crypto/key-management/security/nbm/keys/signing.priv.pem}"
 DEVICE_PUBLIC_KEY="${DEVICE_PUBLIC_KEY:-}"
 PREPARED_DIR="${NBM_PREPARED_DIR:-$ROOT/boot/build/nbm-prepared}"
@@ -29,7 +30,7 @@ GUID="$(printf '%s\n' "$LIST" | awk '/^ID/ {gsub(/[[:space:]]/, "", $3); if ($3 
 }
 
 make -C "$ROOT/crypto/key-management" all
-[[ -x "$KEYMGMT" ]] || { echo "ERROR: nebkey was not built." >&2; exit 1; }
+[[ -x "$KEYMGMT" ]] || { echo "ERROR: nebkey was not built."; exit 1; }
 
 if [[ "$PREPARE_ONLY" == "1" ]]; then
   # Development phase: sign, generate each DEK, encrypt each NBM and retain
@@ -37,7 +38,7 @@ if [[ "$PREPARE_ONLY" == "1" ]]; then
   rm -rf "$PREPARED_DIR"
   install -d -m 0700 "$PREPARED_DIR"
   for item in Nebulon_OS Recovery; do
-    source="$ROOT/boot/nbm/files/$item.nbm"
+    source="$FILES_DIR/$item.nbm"
     [[ -s "$source" ]] || { echo "ERROR: missing NBM source: $source" >&2; exit 2; }
     "$NBM_TOOL" sign -in "$source" -key "$NBM_KEY"
     "$NBM_TOOL" verify "$source"
@@ -57,10 +58,10 @@ fi
 [[ -n "$DEVICE_PUBLIC_KEY" && -s "$DEVICE_PUBLIC_KEY" ]] || {
   echo "ERROR: set DEVICE_PUBLIC_KEY to the target device TPM wrapping public key." >&2; exit 2;
 }
-mkdir -p "$EFI_STAGE/NEBULON/manifest"
+mkdir -p "$EFI_STAGE/NEBULON/manifest" "$FILES_DIR"
 
 for item in Nebulon_OS Recovery; do
-  source="$ROOT/boot/nbm/files/$item.nbm"
+  source="$FILES_DIR/$item.nbm"
   [[ -s "$source" ]] || { echo "ERROR: missing NBM source: $source" >&2; exit 2; }
 
   key="$TMP/$item.nbkm"
@@ -83,9 +84,15 @@ for item in Nebulon_OS Recovery; do
     --device-public-key "$DEVICE_PUBLIC_KEY" --output "$TMP/$item.final.nbm"
 done
 
-# Braces are literal characters in the normal OS module filename.
-install -m 0644 "$TMP/Nebulon_OS.final.nbm" "$EFI_STAGE/NEBULON/manifest/{$GUID}.nbm"
-# Recovery intentionally keeps its stable name and zero/blank NBT identity.
-install -m 0644 "$TMP/Recovery.final.nbm" "$EFI_STAGE/NEBULON/manifest/Recovery.nbm"
+# Preserve the deployable, device-bound outputs in the format's files/ folder.
+# The OS module is keyed to the NBT NXFS identity; Recovery keeps its stable name.
+install -m 0644 "$TMP/Nebulon_OS.final.nbm" "$FILES_DIR/{$GUID}.nbm"
+install -m 0644 "$TMP/Recovery.final.nbm" "$FILES_DIR/Recovery.nbm"
+
+# Stage exact copies into the EFI manifest directory.
+install -m 0644 "$FILES_DIR/{$GUID}.nbm" "$EFI_STAGE/NEBULON/manifest/{$GUID}.nbm"
+install -m 0644 "$FILES_DIR/Recovery.nbm" "$EFI_STAGE/NEBULON/manifest/Recovery.nbm"
+cmp -s "$FILES_DIR/{$GUID}.nbm" "$EFI_STAGE/NEBULON/manifest/{$GUID}.nbm"
+cmp -s "$FILES_DIR/Recovery.nbm" "$EFI_STAGE/NEBULON/manifest/Recovery.nbm"
 rm -rf "$PREPARED_DIR"
-printf 'Staged NBM files for NXFS identity {%s}; device wrapping completed.\n' "$GUID"
+printf 'NBM files stored in files/ and staged for NXFS identity {%s}; device wrapping completed.\n' "$GUID"
