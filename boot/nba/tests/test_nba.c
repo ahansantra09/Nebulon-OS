@@ -1616,6 +1616,29 @@ test_view_tool(void)
 }
 
 
+/*
+ * Playback controls are library state, not host CLI commands.
+ */
+static void
+test_playback_controls(void)
+{
+    nba_play();
+    check_eq((unsigned)nba_is_paused(), 0, "nba_play leaves playback running");
+    check_eq(nba_pause(2), NBA_SUCCESS, "nba_pause accepts a frame number");
+    check_eq((unsigned)nba_pause_checkpoint(0), 0, "pause not before target");
+    check_eq((unsigned)nba_pause_checkpoint(1), 0, "pause remains armed");
+    check_eq((unsigned)nba_pause_checkpoint(2), 1, "pause triggers at target");
+    check_eq((unsigned)nba_is_paused(), 1, "paused state is observable");
+    check_eq((unsigned)nba_pause_checkpoint(3), 1, "pause persists");
+    nba_play();
+    check_eq((unsigned)nba_is_paused(), 0, "nba_play resumes playback");
+    check_eq((unsigned)nba_pause_checkpoint(3), 0, "resume stays running");
+    check_eq(nba_pause(0), NBA_SUCCESS, "frame zero is a valid target");
+    check_eq((unsigned)nba_pause_checkpoint(0), 1, "frame-zero pause triggers");
+    nba_play();
+    check_eq((unsigned)nba_is_paused(), 0, "play clears frame-zero pause");
+}
+
 /* ============================================================
  * main
  * ============================================================ */
@@ -1638,6 +1661,7 @@ main(void)
     test_format_constants();
     test_error_strings();
     test_validate();
+    test_playback_controls();
     test_signature_contract();
 
     /* Part B (order matters: later tools consume earlier fixtures) */
