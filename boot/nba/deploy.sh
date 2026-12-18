@@ -41,7 +41,7 @@ printf '[NBA 4/5] Verifying signed output against the bootloader trust anchor\n'
 "$NBA_TOOL" verify "$OUTPUT"
 
 printf '[NBA 5/5] Staging verified animation for EFI deployment\n'
-DEST="$EFI_STAGE/NEBULON/display"
+DEST="$EFI_STAGE/NEBULON/display/logo_animation.nba"
 install -D -m 0644 "$OUTPUT" "$DEST"
 cmp -s "$OUTPUT" "$DEST" || fail "staged animation differs from verified build"
 
