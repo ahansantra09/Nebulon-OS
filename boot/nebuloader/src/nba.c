@@ -887,6 +887,28 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 );
                 const int64_t x_max_fp = (int64_t)(img_w - 1u) << 16;
                 const int64_t y_max_fp = (int64_t)(img_h - 1u) << 16;
+                typedef struct {
+                    uint32_t x0, x1, weight;
+                } NBA_BILINEAR_X;
+                NBA_BILINEAR_X *x_map = AllocatePool(
+                    (UINTN)blt_w * sizeof(NBA_BILINEAR_X)
+                );
+                if(x_map != NULL)
+                {
+                    int64_t map_x_fp = (int64_t)(
+                        ((uint64_t)img_w << 15) / dst_w
+                    ) - 32768;
+                    for(uint32_t col = 0; col < blt_w; col++, map_x_fp += x_step_fp)
+                    {
+                        int64_t sx = map_x_fp;
+                        if(sx < 0) sx = 0;
+                        if(sx > x_max_fp) sx = x_max_fp;
+                        x_map[col].x0 = (uint32_t)(sx >> 16);
+                        x_map[col].x1 = (x_map[col].x0 + 1u < img_w)
+                            ? x_map[col].x0 + 1u : x_map[col].x0;
+                        x_map[col].weight = (uint32_t)sx & 0xffffu;
+                    }
+                }
                 int64_t y_fp = (int64_t)(
                     ((uint64_t)img_h << 15) / dst_h
                 ) - 32768;
@@ -916,11 +938,21 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                     for(uint32_t col = 0; col < blt_w; col++, x_fp += x_step_fp)
                     {
                         int64_t sample_x = x_fp;
-                        if(sample_x < 0) sample_x = 0;
-                        if(sample_x > x_max_fp) sample_x = x_max_fp;
-                        uint32_t x0 = (uint32_t)(sample_x >> 16);
-                        uint32_t x1 = (x0 + 1u < img_w) ? x0 + 1u : x0;
-                        uint32_t wx = (uint32_t)sample_x & 0xffffu;
+                        uint32_t x0, x1, wx;
+                        if(x_map != NULL)
+                        {
+                            x0 = x_map[col].x0;
+                            x1 = x_map[col].x1;
+                            wx = x_map[col].weight;
+                        }
+                        else
+                        {
+                            if(sample_x < 0) sample_x = 0;
+                            if(sample_x > x_max_fp) sample_x = x_max_fp;
+                            x0 = (uint32_t)(sample_x >> 16);
+                            x1 = (x0 + 1u < img_w) ? x0 + 1u : x0;
+                            wx = (uint32_t)sample_x & 0xffffu;
+                        }
                         uint32_t ix = 65536u - wx;
 
                         uint32_t p00 = src_row0[x0];
@@ -943,6 +975,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                         dst_row[col] = out;
                     }
                 }
+                if(x_map != NULL)
+                    FreePool(x_map);
             }
             /*
              * Native-size frames need no scaling or per-pixel coordinate
