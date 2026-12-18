@@ -408,6 +408,13 @@ efi_main(
     neb_serial_puts("[NBLD] Transferer entry\n");
 
     InitializeLib(ImageHandle, SystemTable);
+
+    Status = neb_require_firmware_secure_boot(SystemTable);
+    if (EFI_ERROR(Status)) {
+        neb_serial_puts("[NBLD] Firmware Secure Boot disabled or SetupMode active; refusing boot\n");
+        return EFI_SECURITY_VIOLATION;
+    }
+    neb_serial_puts("[NBLD] Firmware Secure Boot policy accepted\n");
     neb_serial_puts("[NBLD] Transferer started\n");
 
     Status = uefi_call_wrapper(
