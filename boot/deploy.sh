@@ -15,15 +15,17 @@ EFI_STAGE="${EFI_STAGE:-$ROOT/boot/build/mnt_efi/EFI}"
 
 export IMAGE EFI_STAGE NEBULON_IMAGE="$IMAGE"
 
-echo "[1/3] NBT deployment"
+echo "[1/4] NBT deployment"
 bash "$ROOT/boot/nbt/deploy.sh"
 
-echo "[2/3] NBM deployment"
+echo "[2/4] NBM deployment"
 bash "$ROOT/boot/nbm/deploy.sh"
 
-echo "[3/3] NCFG deployment"
+echo "[3/4] NCFG deployment"
 bash "$ROOT/boot/ncfg/deploy.sh"
 
+echo "[4/4] NBA deployment"
+bash "$ROOT/boot/nba/deploy.sh"
 
 # Provision the NVTX HMAC key only after the device-bound TPM public key exists.
 # Preserve an existing envelope on upgrades so authenticated logs remain verifiable.
