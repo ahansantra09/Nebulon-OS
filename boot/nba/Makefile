@@ -271,12 +271,6 @@ $(OBJ_DIR)/tools/nba/commands/build/src/%.o: $(TOOLS_DIR)/nba/commands/build/src
 	-c $< \
 	-o $@
 
-	@mkdir -p $(dir $@)
-	$(CC) \
-	$(HOST_CFLAGS) \
-	-I$(TOOLS_DIR)/nba/commands/build/include \
-	-c $< \
-	-o $@
 
 $(OBJ_DIR)/tools/nba/commands/view/src/%.o: $(TOOLS_DIR)/nba/commands/view/src/%.c
 	@mkdir -p $(dir $@)
@@ -453,8 +447,6 @@ $(OBJ_DIR)/tools/nba/commands/build/src/mknba.o: $(TOOLS_DIR)/nba/commands/build
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_build -I$(TOOLS_DIR)/nba/commands/build/include -c $< -o $@
 
-	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_build -I$(TOOLS_DIR)/nba/commands/generate/include -c $< -o $@
 
 $(OBJ_DIR)/tools/nba/commands/view/src/nba_view.o: $(TOOLS_DIR)/nba/commands/view/src/nba_view.c $(ROOT)/boot/nba/Makefile
 	@mkdir -p $(dir $@)
