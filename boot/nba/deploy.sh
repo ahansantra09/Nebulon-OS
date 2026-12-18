@@ -7,7 +7,7 @@ ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 NBA_DIR="$ROOT/boot/nba"
 
 SOURCE="${NBA_SOURCE:-$NBA_DIR/files/sources/logo_animation.mp4}"
-OUTPUT="${NBA_OUTPUT:-$NBA_DIR/build/splash.nba}"
+OUTPUT="${NBA_OUTPUT:-$NBA_DIR/files/logo_animation.nba}"
 SIGNING_KEY="${NBA_SIGNING_KEY:-$ROOT/crypto/key-management/security/nba/keys/signing.priv.pem}"
 EFI_STAGE="${EFI_STAGE:-$ROOT/boot/build/mnt_efi/EFI}"
 NBA_TOOL="$NBA_DIR/build/bin/nba"
@@ -20,11 +20,11 @@ command -v make >/dev/null 2>&1 || fail "make is required"
 command -v ffmpeg >/dev/null 2>&1 || fail "ffmpeg is required"
 command -v ffprobe >/dev/null 2>&1 || fail "ffprobe is required"
 
+mkdir -p "$NBA_DIR/files"
 printf '[NBA 1/5] Building NBA tools and libraries\n'
 make -C "$NBA_DIR" all
 
 [[ -x "$NBA_TOOL" ]] || fail "NBA executable was not produced: $NBA_TOOL"
-mkdir -p "$(dirname "$OUTPUT")"
 
 printf '[NBA 2/5] Encoding %s\n' "$SOURCE"
 "$NBA_TOOL" build "$SOURCE" "$OUTPUT" \
@@ -32,15 +32,15 @@ printf '[NBA 2/5] Encoding %s\n' "$SOURCE"
     --tile-size 32 \
     --verify
 
-[[ -s "$OUTPUT" ]] || fail "NBA output was not created"
+[[ -s "$OUTPUT" ]] || fail "NBA output was not created in files/: $OUTPUT"
 
-printf '[NBA 3/5] Signing output\n'
+printf '[NBA 3/5] Signing output in files/\n'
 "$NBA_TOOL" sign -in "$OUTPUT" -key "$SIGNING_KEY"
 
 printf '[NBA 4/5] Verifying signed output against the bootloader trust anchor\n'
 "$NBA_TOOL" verify "$OUTPUT"
 
-printf '[NBA 5/5] Staging signed animation for the EFI deployment\n'
+printf '[NBA 5/5] Staging verified animation for EFI deployment\n'
 DEST="$EFI_STAGE/NEBULON/display"
 install -D -m 0644 "$OUTPUT" "$DEST"
 cmp -s "$OUTPUT" "$DEST" || fail "staged animation differs from verified build"
