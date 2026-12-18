@@ -391,6 +391,71 @@ ncfg_read_and_parse(
 }
 
 
+
+/*
+ * Recovery that does not depend on NBT or NCFG. The fixed recovery module
+ * is still authenticated, anti-rollback checked, TPM measured and decrypted
+ * by the normal NBM loader before execution.
+ */
+static EFI_STATUS
+boot_recovery_standalone(
+    EFI_HANDLE ImageHandle,
+    EFI_SYSTEM_TABLE *SystemTable,
+    EFI_FILE_PROTOCOL *Root
+)
+{
+    static CHAR8 recovery_path[] = "\\EFI\\NEBULON\\manifest\\Recovery.nbm";
+    EFI_STATUS Status;
+    NBM_CONTEXT *RecoveryCtx = NULL;
+    NBM_HANDLE *RecoveryModule = NULL;
+
+    if (Root == NULL || SystemTable == NULL)
+        return EFI_INVALID_PARAMETER;
+
+    NvtxLog("BOOT0024", NVTX_SEVERITY_CRITICAL, "NBLD", "recovery",
+            "standalone_recovery", "Normal boot metadata unavailable; using standalone recovery");
+
+    RecoveryCtx = AllocateZeroPool(sizeof(NBM_CONTEXT));
+    RecoveryModule = AllocateZeroPool(sizeof(NBM_HANDLE));
+    if (RecoveryCtx == NULL || RecoveryModule == NULL) {
+        if (RecoveryCtx != NULL) FreePool(RecoveryCtx);
+        if (RecoveryModule != NULL) FreePool(RecoveryModule);
+        return EFI_OUT_OF_RESOURCES;
+    }
+
+    RecoveryCtx->ImageHandle = ImageHandle;
+    RecoveryCtx->SystemTable = SystemTable;
+    RecoveryCtx->TpmRecordBootSuccess = NebTpmRecordBootSuccess;
+    RecoveryCtx->TpmEnforceSecurityVersion = nbm_tpm_enforce_security_version;
+    RecoveryCtx->TpmMeasureVerifiedImage = NebTpmMeasureVerifiedImage;
+    RecoveryCtx->NvtxLog = nvtx_log_shim;
+    RecoveryCtx->NvtxLogFail = nvtx_logfail_shim;
+    RecoveryCtx->NvtxShutdown = NvtxShutdown;
+
+    Status = NbmLoadModule(Root, recovery_path, RecoveryModule);
+    if (EFI_ERROR(Status)) {
+        NvtxLogFail("BOOT0025", NVTX_SEVERITY_CRITICAL, "NBLD", "recovery",
+                    "standalone_load", "Standalone recovery NBM could not be authenticated or loaded",
+                    (uint32_t)Status);
+        FreePool(RecoveryModule);
+        FreePool(RecoveryCtx);
+        return Status;
+    }
+
+    NvtxLog("BOOT0026", NVTX_SEVERITY_WARN, "NBLD", "recovery",
+            "standalone_execute", "Executing independently located recovery NBM");
+    Status = NbmExecuteModule(RecoveryModule, RecoveryCtx);
+
+    NbmUnloadModule(RecoveryModule);
+    FreePool(RecoveryModule);
+    FreePool(RecoveryCtx);
+
+    NvtxLogFail("BOOT0027", NVTX_SEVERITY_CRITICAL, "NBLD", "recovery",
+                "standalone_return", "Standalone recovery returned instead of completing its reset",
+                (uint32_t)(EFI_ERROR(Status) ? Status : EFI_ABORTED));
+    return EFI_ERROR(Status) ? Status : EFI_ABORTED;
+}
+
 /*
  * ============================================================
  * Boot recovery (extracted to reduce stack usage)
@@ -414,8 +479,8 @@ boot_recovery(
     if(EFI_ERROR(Status) || RecoveryEntry == NULL)
     {
         NvtxLogFail("BOOT0011", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "recovery",
-                    "No recovery entry found", 0);
-        return EFI_NOT_FOUND;
+                    "No recovery entry found; trying independent Recovery.nbm", 0);
+        return boot_recovery_standalone(ImageHandle, SystemTable, Root);
     }
 
     NvtxLog("BOOT0013", NVTX_SEVERITY_WARN, "NBLD", "boot", "recovery",
@@ -463,7 +528,7 @@ boot_recovery(
                             RecoveryEntry->path_length, &RecoveryPath) != NBT_SUCCESS ||
            RecoveryPath == NULL) {
             FreePool(RecoveryCtx);
-            return EFI_SECURITY_VIOLATION;
+            return boot_recovery_standalone(ImageHandle, SystemTable, Root);
         }
 
         for(UINT32 i = 0; i < RecoveryEntry->path_length; i++)
@@ -477,7 +542,7 @@ boot_recovery(
                         (uint32_t)Status);
             FreePool(RecoveryModule);
             FreePool(RecoveryCtx);
-            return Status;
+            return boot_recovery_standalone(ImageHandle, SystemTable, Root);
         }
 
         Status = NbmExecuteModule(RecoveryModule, RecoveryCtx);
@@ -591,7 +656,7 @@ execute_boot_entry(
     Status = ncfg_read_and_parse(Root, Entry->id.data, &ncfg);
     if(EFI_ERROR(Status))
     {
-        return Status;
+        return boot_recovery_standalone(ImageHandle, SystemTable, Root);
     }
     DBG_PUTS("[NBLD] NCFG parsed\n");
 
@@ -941,7 +1006,7 @@ efi_main(
         DBG_PUTS("[NBLD] NBT open FAILED\n");
         NvtxLogFail("BOOT0003", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_open",
                     "Failed to open NBT file", (uint32_t)Status);
-        return Status;
+        return boot_recovery_standalone(ImageHandle, SystemTable, Root);
     }
     DBG_PUTS("[NBLD] NBT file opened\n");
 
@@ -954,7 +1019,7 @@ efi_main(
         NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_open",
                     "Failed to parse NBT", (uint32_t)Status);
         uefi_call_wrapper(File->Close, 1, File);
-        return Status;
+        return boot_recovery_standalone(ImageHandle, SystemTable, Root);
     }
 
     uefi_call_wrapper(File->Close, 1, File);
@@ -967,7 +1032,7 @@ efi_main(
         DBG_PUTS("[NBLD] NBT validation FAILED: entry_count\n");
         NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_validate",
                     "NBT entry count exceeds maximum", Table.table->header.entry_count);
-        return EFI_SECURITY_VIOLATION;
+        return boot_recovery_standalone(ImageHandle, SystemTable, Root);
     }
 
     if(Table.table->header.string_table_size > NBT_MAX_STRING_SIZE)
@@ -975,7 +1040,7 @@ efi_main(
         DBG_PUTS("[NBLD] NBT validation FAILED: string_table_size\n");
         NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_validate",
                     "NBT string table size exceeds maximum", Table.table->header.string_table_size);
-        return EFI_SECURITY_VIOLATION;
+        return boot_recovery_standalone(ImageHandle, SystemTable, Root);
     }
 
     if(Table.table->header.string_table_offset >= Table.table->header.table_size)
@@ -983,7 +1048,7 @@ efi_main(
         DBG_PUTS("[NBLD] NBT validation FAILED: string_table_offset\n");
         NvtxLogFail("BOOT0004", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_validate",
                     "NBT string table offset out of bounds", 0);
-        return EFI_SECURITY_VIOLATION;
+        return boot_recovery_standalone(ImageHandle, SystemTable, Root);
     }
     DBG_PUTS("[NBLD] NBT validation OK\n");
 
@@ -997,7 +1062,7 @@ efi_main(
         {
             NvtxLogFail("BOOT0015", NVTX_SEVERITY_CRITICAL, "NBT_", "boot", "nbt_verify",
                         neb_verify_result_str(vrc), (uint32_t)(-vrc));
-            return EFI_SECURITY_VIOLATION;
+            return boot_recovery_standalone(ImageHandle, SystemTable, Root);
         }
         NvtxLog("BOOT0016", NVTX_SEVERITY_INFO, "NBT_", "boot", "nbt_verify",
                 "NBT signature verified");
@@ -1006,7 +1071,7 @@ efi_main(
                 NEB_TPM_ARTIFACT_NBT,
                 neb_verify_security_version((const uint8_t *)Table.table, Table.size));
             if (EFI_ERROR(rollback_status))
-                return EFI_SECURITY_VIOLATION;
+                return boot_recovery_standalone(ImageHandle, SystemTable, Root);
         }
         DBG_PUTS("[NBLD] NBT verified OK\n");
     }
@@ -1018,7 +1083,7 @@ efi_main(
     {
         NvtxLogFail("BOOT0011", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "config_load",
                     "No boot entries in NBT", 0);
-        return EFI_NOT_FOUND;
+        return boot_recovery_standalone(ImageHandle, SystemTable, Root);
     }
 
     NBT_ENTRY *Entry = NULL;
@@ -1028,7 +1093,7 @@ efi_main(
     {
         NvtxLogFail("BOOT0011", NVTX_SEVERITY_CRITICAL, "NBLD", "boot", "config_load",
                     "No priority-1 entry found", 0);
-        return EFI_NOT_FOUND;
+        return boot_recovery_standalone(ImageHandle, SystemTable, Root);
     }
 
     DBG_PUTS("[NBLD] Executing boot entry...\n");
