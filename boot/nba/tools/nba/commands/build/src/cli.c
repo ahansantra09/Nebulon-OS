@@ -26,7 +26,7 @@ mknba_usage(const char *prog)
     printf("Extracts MP4 frames and converts them into an optimized .nba file.\n\n");
     printf("Input folder structure:\n");
     printf("  <input.mp4>/metadata.ini    (frame_count, fps)\n");
-    printf("  <input_folder>/frames/*.png    (animation frames)\n\n");
+    printf("  <input.mp4>/frames/*.png    (animation frames)\n\n");
     printf("Options:\n");
     printf("  --verify            Verify the output file after writing\n");
     printf("  --info              Show information about an .nba file\n");
@@ -119,7 +119,7 @@ mknba_parse(int argc, char **argv, MKNBA_ARGS *args)
 
     if(args->input == NULL || args->output == NULL)
     {
-        fprintf(stderr, "error: <input_folder> and <output.nba> are required\n");
+        fprintf(stderr, "error: <input.mp4> and <output.nba> are required\n");
         return MKNBA_PARSE_ERR;
     }
 
