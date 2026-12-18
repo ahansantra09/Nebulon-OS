@@ -1,6 +1,6 @@
 # Nebulon OS Boot Security — Verified Status and Completion Plan
 
-**Snapshot:** 2026-12-06  
+**Snapshot:** 2026-12-18  
 **Branch policy:** `main` only; no feature branches.  
 **Scope:** OS-side boot security and boot-side payload verification. Kernel/driver source changes and host-side security are excluded.
 
@@ -35,7 +35,7 @@ Source: `boot/nebuloader/core/transferer.c`, `boot/nebuloader/tools/efi_pack.c`,
 - The decrypted image is checked with the Nebulon Ed25519 EFI verifier.
 - Signed security version is checked against TPM NV counter `0x01800002`.
 - The detached trailer is stripped before UEFI `LoadImage`.
-- `efi-pack` signs the raw PE with the Ed25519 key currently used for NBM, then encrypts it as EFI type.
+- CI generates a separate ephemeral Stage-2 Ed25519 signing identity, injects its public anchor into the boot verifier, signs the raw PE, and encrypts it as EFI type. Production Stage-2 key custody/rotation remains a release gate.
 - CI additionally Authenticode-signs the transferer and Stage-2 PE with a temporary test certificate so OVMF Secure Boot accepts them.
 
 **Important identity gap:** Stage-2 currently reuses the NBM Ed25519 signing identity. A dedicated Stage-2 publisher key and key-version/revocation lifecycle are not implemented.
@@ -116,9 +116,9 @@ A QEMU swtpm is a vTPM test backend. It proves protocol and state-machine integr
 ### Remaining OS-side key risks
 
 1. The current NBKM master-key file is a shared development key input to packaging and provisioning. Provisioning the same material into each TPM protects access through that TPM policy, but does not make the underlying master key unique per device.
-2. Stage-2 and NBM currently share an Ed25519 signing identity. This couples their revocation and compromise domains.
+2. Stage-2 and NBM use distinct ephemeral identities in QEMU CI; production HSM-backed keys and independent rotation/revocation ceremonies remain outstanding.
 3. The current key model needs explicit key-version acceptance, revocation semantics and recovery-key ceremony, not only key generation.
-4. A single TPM rollback counter couples versions across formats.
+4. Independent per-format counters now exist for the seven artifact families; counter recovery/exhaustion tests remain outstanding.
 5. The format-signing keys currently represent a development signing set. The OS trust model needs a documented root/intermediate or per-purpose authority hierarchy and a recovery procedure.
 6. NBEN format version 2 authenticates the complete fixed 64-byte header as AES-256-GCM additional authenticated data (AAD). Host encryption/decryption and the freestanding UEFI decryptor use the same header bytes. Compile-time assertions enforce a 64-byte host and boot header. CI run #215 passed the full QEMU boot chain after this change. The format revision still needs explicit cross-implementation known-answer tests and canonical serialization review before production.
 
