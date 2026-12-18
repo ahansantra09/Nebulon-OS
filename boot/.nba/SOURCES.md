@@ -19,13 +19,13 @@ boot/.nba/
     └── frames/
         └── video/
             ├── metadata.ini
-            └── frame_000001.png ... frame_000600.png
+            └── frame_0001.png ... frame_0600.png
 ```
 
 ## Source layout rule
 
-- `sources/` is reserved for source inputs.
-- `sources/frames/` exists now, even when no source video has been added yet.
+- `videos/` contains source MP4 files.
+- `sources/frames/` is reserved for future standalone source-frame sets and exists even when empty.
 - When a source video is introduced, run `nba build <video.mp4> <output.nba>`. The builder creates `videos/frames/<video-basename>/metadata.ini` and extracts PNG frames directly into that folder. Metadata frame count/FPS and extracted PNG count must match the source MP4; mismatches fail closed.
 - Finished or historical `.nba` files are kept at this legacy root, not in the active `boot/nba/files/` output directory.
 
