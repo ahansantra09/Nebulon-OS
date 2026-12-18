@@ -2051,7 +2051,7 @@ nbm_main(
     if (total_drv_size > 0 && drv_blob == NULL) {
         NB_LOGFAIL("NBM0030", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm",
                    "driver_migrate", "Unable to reserve persistent driver storage",
-                   EFI_OUT_OF_RESOURCES);
+                   (uint32_t)EFI_OUT_OF_RESOURCES);
         return EFI_OUT_OF_RESOURCES;
     }
 
@@ -2092,7 +2092,7 @@ nbm_main(
         if (persistent_driver_list == NULL) {
             NB_LOGFAIL("NBM0031", NVTX_SEVERITY_CRITICAL, "NBM_", "nbm",
                        "driver_migrate", "Unable to reserve persistent driver list",
-                       EFI_OUT_OF_RESOURCES);
+                       (uint32_t)EFI_OUT_OF_RESOURCES);
             return EFI_OUT_OF_RESOURCES;
         }
 
