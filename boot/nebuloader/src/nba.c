@@ -633,7 +633,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     DBG_PUTS("[NBA] playback loop started\n");
     /* ===== PLAYBACK LOOP ===== */
-    uint64_t next_deadline = timer_read();
+    uint64_t playback_start_ticks = timer_read();
+    uint32_t rendered_frames = 0;
+    uint64_t next_deadline = playback_start_ticks;
 
     for(uint32_t fi = 0; fi < hdr->frame_count; fi++)
     {
@@ -811,6 +813,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             src_x, src_y, dst_x, dst_y, blt_w, blt_h, dst_w * 4
         );
 
+        rendered_frames++;
+
         /*
          * Freeze after rendering the requested frame. The library owns
          * pause state; Nebuloader owns the UEFI wait. nba_play() can be
@@ -848,6 +852,19 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             timer_sleep_us(1000000 / target_fps);
         }
 
+    }
+
+    /* Report measured render throughput without printing inside the frame loop. */
+    if (timer_ticks_per_us != 0) {
+        uint64_t elapsed_ticks = timer_read() - playback_start_ticks;
+        uint64_t elapsed_us = elapsed_ticks / timer_ticks_per_us;
+        uint64_t measured_fps_x100 = elapsed_us
+            ? ((uint64_t)rendered_frames * 100000000ULL) / elapsed_us : 0;
+        DBG_PUTS("[NBA] rendered frames: ");
+        DBG_PHEX64(rendered_frames);
+        DBG_PUTS("\\n[NBA] measured average FPS x100: ");
+        DBG_PHEX64(measured_fps_x100);
+        DBG_PUTS("\\n");
     }
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
