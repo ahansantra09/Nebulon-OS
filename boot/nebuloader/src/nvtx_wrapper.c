@@ -642,17 +642,52 @@ done:
 static int uefi_ensure_directory(const char *path)
 {
     CHAR16 wide[128];
-    if (!g_nvtx_root || uefi_path_to_char16(path, wide, 128) != 0)
+    UINTN length = 0;
+
+    if (!g_nvtx_root || uefi_path_to_char16(path, wide, 128) != 0 ||
+        wide[0] != L'\\')
         return -1;
-    EFI_FILE_PROTOCOL *dir = NULL;
-    EFI_STATUS st = uefi_call_wrapper(g_nvtx_root->Open, 5,
-        g_nvtx_root, &dir, wide,
-        EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
-        EFI_FILE_DIRECTORY);
-    if (EFI_ERROR(st) || !dir)
+
+    while (wide[length] != L'\0' && length < 127)
+        length++;
+    if (length == 0 || length >= 127)
         return -1;
-    st = uefi_call_wrapper(dir->Close, 1, dir);
-    return EFI_ERROR(st) ? -1 : 0;
+
+    /*
+     * UEFI Simple File System does not create missing parent directories
+     * when Open() is given a multi-component path. Create each component
+     * from the ESP root downward so a clean install can create log/archive.
+     */
+    for (UINTN i = 1; i <= length; i++) {
+        if (wide[i] != L'\\' && wide[i] != L'\0')
+            continue;
+
+        CHAR16 saved = wide[i];
+        wide[i] = L'\0';
+        if (wide[1] != L'\0') {
+            EFI_FILE_PROTOCOL *dir = NULL;
+            EFI_STATUS st = uefi_call_wrapper(g_nvtx_root->Open, 5,
+                g_nvtx_root, &dir, wide,
+                EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
+                EFI_FILE_DIRECTORY);
+            if (EFI_ERROR(st) || dir == NULL) {
+                st = uefi_call_wrapper(g_nvtx_root->Open, 5,
+                    g_nvtx_root, &dir, wide,
+                    EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0);
+            }
+            if (EFI_ERROR(st) || dir == NULL) {
+                wide[i] = saved;
+                return -1;
+            }
+            st = uefi_call_wrapper(dir->Close, 1, dir);
+            if (EFI_ERROR(st)) {
+                wide[i] = saved;
+                return -1;
+            }
+        }
+        wide[i] = saved;
+    }
+    return 0;
 }
 
 static int uefi_file_list_dir(const char *dir_path, const char *ext,
