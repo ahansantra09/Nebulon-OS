@@ -366,13 +366,13 @@ nba_decode_deflate(
 
             if(len != (nlen ^ 0xFFFF))
             {
-                inflate_err_code = 1;
+                nba_deflate_error_code = 1;
                 return -1;
             }
 
             if(out_pos + len > out_len)
             {
-                inflate_err_code = 2;
+                nba_deflate_error_code = 2;
                 return -1;
             }
 
@@ -393,7 +393,7 @@ nba_decode_deflate(
             {
                 if(decode_dynamic_tables(&s, &lit_table, &dist_table) < 0)
                 {
-                    inflate_err_code = 3;
+                    nba_deflate_error_code = 3;
                     return -1;
                 }
             }
@@ -403,7 +403,7 @@ nba_decode_deflate(
                 int sym = huff_decode(&s, &lit_table);
                 if(__builtin_expect(sym < 0, 0))
                 {
-                    inflate_err_code = 4;
+                    nba_deflate_error_code = 4;
                     return -1;
                 }
 
@@ -414,7 +414,7 @@ nba_decode_deflate(
                 {
                     if(out_pos >= out_len)
                     {
-                        inflate_err_code = 5;
+                        nba_deflate_error_code = 5;
                         return -1;
                     }
                     out[out_pos++] = (uint8_t)sym;
@@ -433,7 +433,7 @@ nba_decode_deflate(
 
                     if(dist > out_pos || out_pos + length > out_len)
                     {
-                        inflate_err_code = 8;
+                        nba_deflate_error_code = 8;
                         return -1;
                     }
 
@@ -453,7 +453,7 @@ nba_decode_deflate(
         }
         else
         {
-            inflate_err_code = 9;
+            nba_deflate_error_code = 9;
             return -1;
         }
 
