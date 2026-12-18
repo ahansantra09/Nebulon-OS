@@ -14,7 +14,7 @@ static int build(int argc,char**argv){
  f=fopen(argv[3],"wb");if(!f){perror(argv[3]);free(raw);return 2;}if(fwrite(&head,1,sizeof head,f)!=sizeof head||fwrite(raw,1,n,f)!=n||fclose(f)){fprintf(stderr,"failed writing NBI output\n");free(raw);return 2;}free(raw);printf("Built NBI: %ux%u, %u bytes\n",w,h,head.total_size);return 0;
 }
 static int run(const char *op,const char *path) {
- FILE *f; size_t n; uint8_t *p; const char *why=NULL; NBI_ERROR e;
+ size_t n; uint8_t *p; const char *why=NULL; NBI_ERROR e;
  if(!path) { fprintf(stderr,"usage: nbi <build|validate|info> ...\n"); return 2; }
  p=read_file(path,&n); if(!p){perror(path);return 2;}
  e=nbi_validate(p,n,&why);
