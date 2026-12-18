@@ -9,8 +9,6 @@
 #define EV_EFI_ACTION 0x00000005U
 #define NEB_TPM_PCR_BOOT 4U
 #define EFI_TCG2_EVENT_HEADER_VERSION 1U
-/* DataToHash is a precomputed digest when EXTEND_ONLY is requested. */
-#define EFI_TCG2_EXTEND_ONLY 0x00000001ULL
 
 #define TPM_ST_NO_SESSIONS 0x8001U
 #define TPM_ST_SESSIONS    0x8002U
@@ -823,13 +821,15 @@ NebTpmMeasureVerifiedImage(
         return EFI_INVALID_PARAMETER;
 
     /*
-     * Hash the authenticated image in Nebulon's optimized freestanding
-     * SHA-256 implementation, then ask TCG2 to extend the digest. Passing
-     * the full multi-megabyte NBM buffer to firmware for hashing is
-     * exceptionally slow under OVMF/QEMU TCG and can hold the boot path
-     * indefinitely. EXTEND_ONLY preserves the measured value: PCR 4 still
-     * receives SHA256(the complete verified image), while firmware only
-     * performs the TPM extend and event-log operation.
+     * Hash the authenticated image in Nebulon's freestanding SHA-256
+     * implementation. TCG2's firmware-side hashing of the full multi-
+     * megabyte NBM buffer is prohibitively slow under OVMF/QEMU TCG.
+     *
+     * The event binds the complete image digest. TCG2 hashes that fixed-size
+     * digest and extends PCR 4, while recording the original SHA-256 digest
+     * in the event payload. This retains a verifiable event-log record and
+     * a collision-resistant commitment to every byte of the authenticated
+     * image without making firmware re-hash the entire NBM.
      */
     neb_sha256((const uint8_t *)image, (size_t)image_size, image_digest);
 
@@ -844,23 +844,25 @@ NebTpmMeasureVerifiedImage(
 
     event_allocation = sizeof(uint32_t) +
                        sizeof(NEB_TCG2_EVENT_HEADER) +
-                       description_size;
+                       description_size + sizeof(image_digest);
     event = AllocateZeroPool(event_allocation);
     if (event == NULL)
         return EFI_OUT_OF_RESOURCES;
 
-    event->Size = (uint32_t)(sizeof(NEB_TCG2_EVENT_HEADER) + description_size);
+    event->Size = (uint32_t)(sizeof(NEB_TCG2_EVENT_HEADER) +
+                             description_size + sizeof(image_digest));
     event->Header.HeaderSize = sizeof(NEB_TCG2_EVENT_HEADER);
     event->Header.HeaderVersion = EFI_TCG2_EVENT_HEADER_VERSION;
     event->Header.PCRIndex = NEB_TPM_PCR_BOOT;
     event->Header.EventType = EV_EFI_ACTION;
     memcpy(event->Event, description, description_size);
+    memcpy(event->Event + description_size, image_digest, sizeof(image_digest));
 
     status = uefi_call_wrapper(
         tcg2->HashLogExtendEvent,
         5,
         tcg2,
-        EFI_TCG2_EXTEND_ONLY,
+        0,
         image_digest,
         sizeof(image_digest),
         event
