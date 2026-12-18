@@ -11,7 +11,7 @@ nba_decode_rle_rect(const uint8_t *data, size_t data_size,
     size_t row_bytes;
     size_t last_row_offset;
 
-    if (data == NULL || dst == NULL || width == 0 || height == 0)
+    if (data == NULL || dst == NULL || width == 0 || height == 0 || dst_pitch == 0)
         return NBA_ERROR_INVALID_PARAMETER;
     if (width > (SIZE_MAX / 4U))
         return NBA_ERROR_INTEGER_OVERFLOW;
