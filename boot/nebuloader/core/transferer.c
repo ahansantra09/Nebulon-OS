@@ -20,6 +20,7 @@
 #include <stddef.h>
 
 #include "neb_verify.h"
+#include "neb_firmware_policy.h"
 #include "neb_enc_boot.h"
 #include "neb_tpm.h"
 #include "sha256.h"
