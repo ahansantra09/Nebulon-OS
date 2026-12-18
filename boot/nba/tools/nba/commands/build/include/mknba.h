@@ -42,4 +42,7 @@ mknba_usage(const char *prog);
 int
 mknba_parse(int argc, char **argv, MKNBA_ARGS *args);
 
+/* Validate/extract an MP4 source into its frames/<video>/ directory. */
+int nba_prepare_video_source(const char *video, char *dir, size_t cap);
+
 #endif /* MKNBA_H */
