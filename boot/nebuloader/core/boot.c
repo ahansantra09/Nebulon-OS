@@ -985,6 +985,22 @@ efi_main(
         return EFI_SECURITY_VIOLATION;
     }
 
+    /*
+     * Start the signed boot animation before reading NBT/NCFG or selecting
+     * an NBM. The trust table, firmware time and TPM policy are ready here.
+     * Animation failure is non-fatal: recovery and text boot paths remain
+     * available if the display asset is absent or the GOP cannot render it.
+     */
+    Status = NbaDisplayShow(Root);
+    if (EFI_ERROR(Status)) {
+        NvtxLog("BOOT0028", NVTX_SEVERITY_WARN, "NBA_", "boot",
+                "animation", "NBA animation unavailable; continuing boot");
+        DBG_PUTS("[NBA] Animation unavailable; continuing boot\n");
+    } else {
+        NvtxLog("BOOT0029", NVTX_SEVERITY_INFO, "NBA_", "boot",
+                "animation", "NBA animation completed");
+    }
+
     NvtxLog("BOOT0001", NVTX_SEVERITY_INFO, "NBLD", "boot", "init_start",
             "Nebuloader started");
     NvtxLog("BOOT0002", NVTX_SEVERITY_INFO, "NBLD", "boot", "init_done",
