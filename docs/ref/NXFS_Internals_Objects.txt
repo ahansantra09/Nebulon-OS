@@ -1,6 +1,0 @@
-NMT   - Nebulon Metadata Table
-NJN   - Nebulon Journal
-NACL  - Nebulon Access Control List Store
-NQT   - Nebulon Quota Table
-NIX   - Nebulon Index Store
-NSP   - Nebulon Snapshot Store

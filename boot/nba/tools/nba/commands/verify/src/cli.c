@@ -1,5 +1,5 @@
 /*
- * cli.c - command-line parsing for nba-verify.
+ * cli.c - command-line parsing for nba verify.
  */
 
 #include "cli.h"
@@ -13,7 +13,7 @@ void
 nbaverify_usage(const char *prog)
 {
     fprintf(stderr,
-        "nba-verify v" NBA_TOOL_VERSION " - NBA signature verification\n"
+        "nba verify v" NBA_TOOL_VERSION " - NBA signature verification\n"
         "\n"
         "Verifies the 160-byte NEB_SIG_BLOCK on a Nebulon Boot Animation.\n"
         "The signed region is the WHOLE image: [0..total_size) as the NBA\n"

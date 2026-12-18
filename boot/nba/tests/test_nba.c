@@ -1099,7 +1099,7 @@ test_nba_gen_tool(void)
         char *a[12] = {0};
         a[0] = tool;
         a[1] = "--help";
-        run_expect(a, 0, "(nba-gen)", "nba-gen --help");
+        run_expect(a, 0, "(nba generate)", "nba-gen --help");
     }
 
     {
@@ -1718,7 +1718,7 @@ test_view_tool(void)
         char *a[12] = {0};
         a[0] = tool;
         a[1] = "--help";
-        run_expect(a, 0, "(nba-view)", "view --help");
+        run_expect(a, 0, "(nba view)", "view --help");
     }
 }
 

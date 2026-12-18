@@ -1,4 +1,0 @@
-Nebulon Architecture Specification
-Version: 1.0.0
-Status: Frozen
-Date: July 2026

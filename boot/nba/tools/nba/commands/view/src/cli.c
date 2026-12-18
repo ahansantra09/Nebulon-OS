@@ -1,5 +1,5 @@
 /*
- * cli.c - command-line surface for nba-view: usage and option
+ * cli.c - command-line surface for nba view: usage and option
  * parsing.  The view formats live in nba_view.c.
  *
  * Both "-opt" and "--opt" spellings are accepted.  Unknown options
@@ -16,7 +16,7 @@
 void
 nbaview_usage(const char *prog)
 {
-    printf("Nebulon Boot Animation Viewer (nba-view) v" NBA_TOOL_VERSION "\n\n");
+    printf("Nebulon Boot Animation Viewer (nba view) v" NBA_TOOL_VERSION "\n\n");
     printf("Usage: %s <file.nba> [options]\n\n", prog);
     printf("Options:\n");
     printf("  --raw       Show the raw binary layout (header + frame index)\n");
@@ -25,7 +25,7 @@ nbaview_usage(const char *prog)
     printf("\n");
     printf("The default view shows the layout, the structural validation\n");
     printf("status and the signature trailer (NEB_SIG_BLOCK) if one is\n");
-    printf("present.  Use nba-verify to actually check the signature\n");
+    printf("present.  Use nba verify to actually check the signature\n");
     printf("against the bootloader's trust anchor.\n");
 }
 

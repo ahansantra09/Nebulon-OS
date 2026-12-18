@@ -1,8 +1,8 @@
 /*
- * cli.c - command-line parsing for nba-sign.
+ * cli.c - command-line parsing for nba sign.
  *
  * Both "-opt" and "--opt" spellings are accepted.  Only NBA options
- * exist here: nba-sign owns the .nba format and nothing else.
+ * exist here: nba sign owns the .nba format and nothing else.
  */
 
 #include "cli.h"
@@ -17,7 +17,7 @@ void
 nbasign_usage(const char *prog)
 {
     fprintf(stderr,
-        "nba-sign v" NBA_TOOL_VERSION " - NBA signing tool\n"
+        "nba sign v" NBA_TOOL_VERSION " - NBA signing tool\n"
         "\n"
         "Signs a Nebulon Boot Animation (.nba) with Ed25519 and appends\n"
         "the 160-byte NEB_SIG_BLOCK that nebuloader verifies\n"
@@ -48,11 +48,11 @@ nbasign_usage(const char *prog)
         "  An existing valid NEB_SIG_BLOCK is replaced, so re-signing\n"
         "  is idempotent.  A block whose hash no longer matches the\n"
         "  image is refused (modified after signing) - rebuild with\n"
-        "  mknba first.  Sign the final byte form of the file: if the\n"
-        "  embedded splash is obfuscated (mknba --obfuscate), sign\n"
+        "  nba build first.  Sign the final byte form of the file: if the\n"
+        "  embedded splash is obfuscated (nba build --obfuscate), sign\n"
         "  AFTER obfuscating, since the loader verifies before it\n"
         "  deobfuscates.\n"
-        "  nba-sign accepts .nba files only: .nbm, .nbt, .ncfg and\n"
+        "  nba sign accepts .nba files only: .nbm, .nbt, .ncfg and\n"
         "  EFI images are rejected - use the tool that owns that\n"
         "  format.\n"
         "\n"
@@ -193,7 +193,7 @@ nbasign_parse(int argc, char **argv, NBASIGN_ARGS *args)
     if (args->key == NULL) {
         fprintf(stderr,
                 "error: -key <privkey.pem> is required "
-                "(nba-sign has no built-in default key)\n");
+                "(nba sign has no built-in default key)\n");
         return NBA_PARSE_ERR;
     }
 

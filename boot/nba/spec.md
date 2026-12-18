@@ -28,7 +28,7 @@ Ed25519 `NEB_SIG_BLOCK` trailer authenticates the whole image. See
 |   NBA_RECT_HEADER[rect_cnt] |   12 bytes each
 |   pixel data                |   sum of data_size
 +-----------------------------+
-| NEB_SIG_BLOCK (optional)    |  160 bytes  (appended by nba-sign)
+| NEB_SIG_BLOCK (optional)    |  160 bytes  (appended by nba sign)
 +-----------------------------+
 ```
 
@@ -140,9 +140,9 @@ untouched file. There is no `mutable_offset` and no per-header region
 field; the trailer's position (last 160 bytes) is the only thing that
 defines the split.
 
-`nba-sign` therefore refuses any input whose
+`nba sign` therefore refuses any input whose
 `header.total_size` (u32 @0x1E) does not equal the image length: an
-edited image must be rebuilt with `mknba`, not re-signed.
+edited image must be rebuilt with `nba build`, not re-signed.
 `neb_verify_nba()` requires `size >= 48 + 160` and returns
 `NEB_VERIFY_NOT_SIGNED` below that, otherwise `BAD_COMMIT` /
 `BAD_ALGORITHM` / `TAMPERED` / `BAD_SIGNATURE` in that order.
@@ -156,19 +156,19 @@ returns `EFI_SECURITY_VIOLATION` and display halts.
 deobfuscating, then decodes; a missing embedded blob stays soft
 (`EFI_UNSUPPORTED`) so systems without a splash still boot.
 
-If the splash is embedded via `mknba --obfuscate`, sign **after**
+If the splash is embedded via `nba build --obfuscate`, sign **after**
 obfuscating: the loader verifies the embedded bytes, so the
 signature must cover the obfuscated form.
 
 ### Re-signing rules
 
-- `nba-sign` is idempotent: an existing valid trailer is replaced
+- `nba sign` is idempotent: an existing valid trailer is replaced
   (`re-sign: replacing existing`);
 - a trailer whose `data_hash` no longer matches the image is refused
   with `modified after signing` — rebuild, don't bypass;
 - re-signing with a different key replaces the trailer entirely
   (the old `key_id` goes away with it);
-- a fresh `mknba`/`nba-gen` output is always unsigned.
+- a fresh `nba build`/`nba generate` output is always unsigned.
 
 ## Validation
 
@@ -199,8 +199,8 @@ with `SIZE_MISMATCH` — that is the format's split contract, not a
 bug). The function is freestanding-safe: no I/O, no allocation, only
 literal reason strings, and byte-wise reads of unaligned fields.
 
-The loader re-checks bounds again while decoding; `mknba --verify`
-and `nba-verify` run this validator on every file they touch.
+The loader re-checks bounds again while decoding; `nba build --verify`
+and `nba verify` run this validator on every file they touch.
 
 ## Constraints
 
@@ -222,7 +222,7 @@ and `nba-verify` run this validator on every file they touch.
 | `nba_validate(data, size, &reason)` | Full structural validation of an image (see [Validation](#validation)); on failure returns the exact `NBA_ERROR_CODE` and a static reason string |
 | `nba_error_string(code)` | Human-readable string for any `NBA_ERROR_CODE` |
 
-Encoding lives in `mknba` (libpng + dirty-rectangle + RLE/DEFLATE);
+Encoding lives in `nba build` (libpng + dirty-rectangle + RLE/DEFLATE);
 frame decoding lives in the loader (`boot/nebuloader/src/nba.c` +
 `src/inflate.c`) — `libnba.a` carries only the format definition,
 validation and error strings, and is linked into both the host tools
@@ -292,8 +292,8 @@ tampered / marker / algorithm / hash / signature / junk-append /
 foreign-key rejections with the exact `NEB_VERIFY_RESULT`, cross-format
 refusal). Part B runs the five real tool binaries as child processes
 with positive and negative cases for each, including the
-`mknba → nba-sign → nba-verify` encoder chain against real PNG
-frames and `nba-sign -keygen`'s 0600 private-key mode.
+`nba build → nba sign → nba verify` encoder chain against real PNG
+frames and `nba sign -keygen`'s 0600 private-key mode.
 
 ## Legacy Copy and Dead Code
 
