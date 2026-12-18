@@ -169,7 +169,7 @@ The current main tip subsequently received a signature-refresh commit. The evide
 - [x] Correct the Nebuloader local deploy target to require an Authenticode-signed Stage-2 input, a dedicated Stage-2 signing key distinct from the NBM key, and an encryption key; it packages Stage-2 before deployment and refuses unsafe implicit/plaintext deployment.
 - [x] Bind the fixed NBEN v2 header as GCM AAD; full QEMU boot passed in CI run [#215](https://github.com/ahansantra09/Nebulon-OS/actions/runs/47609688495).
 - [ ] Add a boot-time corrupted-NBM image test that proves rejection before execution.
-- [x] Make NBM PCR4 measurement mandatory: missing TCG2 or a failed extension now blocks module execution (QEMU regression pending).
+- [x] Make NBM PCR4 measurement mandatory: missing TCG2 or a failed extension blocks module execution; installed-image QEMU regression passed in run [#288](https://github.com/ahansantra09/Nebulon-OS/actions/runs/50254199042).
 
 ### B. TPM, rollback and recovery
 
@@ -189,7 +189,7 @@ The current main tip subsequently received a signature-refresh commit. The evide
 
 ### D. Build and documentation
 
-- [ ] Make local deployment use the same secure packagers as CI (NBM packaging is fixed; Stage-2 remains deliberately blocked pending its dedicated verifier anchor).
+- [ ] Provide one supported local installer that uses the CI-equivalent Stage-2/NBM packagers, installs the ESP/NXFS payloads, and safely creates/repairs UEFI NVRAM entries. The current NBM script and Nebuloader host commands are packaging primitives, not a complete installer.
 - [x] Add compiler-generated header dependency files to Nebuloader UEFI/wrapper objects.
 - [ ] Keep source tree, build graph, artifact layout and documentation in agreement.
 - [ ] Re-run the complete workflow on the current main tip after documentation and subsequent code changes.
@@ -203,7 +203,7 @@ The current main tip subsequently received a signature-refresh commit. The evide
 
 ## 9. Definition of done
 
-Boot security is complete only when the full firmware-to-kernel chain is authenticated, Stage-2 and every NBM are encrypted and authenticated, the correct TPM-authorized key is required, rollback/revocation/recovery behavior is tested, mutable boot state cannot be abused to bypass trust, and a reproducible 25 GiB image passes positive and negative QEMU+swtpm tests plus physical TPM/Secure Boot validation.
+Boot security is complete only when the full firmware-to-kernel chain is authenticated, Stage-2 and every NBM are encrypted and authenticated, the correct TPM-authorized key is required, rollback/revocation/recovery behavior is tested, mutable boot state cannot be abused to bypass trust, and a reproducible 10 GiB image passes positive and negative QEMU+swtpm tests plus physical TPM/Secure Boot validation.
 
 A successful build or a successful normal boot alone is not sufficient.
 
@@ -224,6 +224,14 @@ The NBM local deploy target now signs then encrypts both normal and recovery mod
 The Nebuloader local deploy target is deliberately fail-closed. Although the host `efi-pack` tool can create an encrypted Stage-2 container, the current boot verifier still selects the NBM trust anchor for EFI Stage-2. Merely signing with a new Stage-2 key would therefore produce a package that the current transferer rejects. Deployment remains disabled until a distinct Stage-2 trust anchor and verifier path are added and tested.
 
 Nebuloader UEFI/wrapper compilation now emits and includes GCC dependency files, preventing stale objects after header changes.
+
+## 6.2 Current installed-image QEMU evidence (2026-12-18)
+
+Run [#288](https://github.com/ahansantra09/Nebulon-OS/actions/runs/50254199042), commit `a445edea`, passed on `main`. It ran shared cryptography assurance tests, built and verified the sparse 10 GiB GPT disk, enrolled OVMF Secure Boot test keys, provisioned and reused the same swtpm identity, installed the staged ESP/NXFS payloads, and reached `[BOOT] Nebulon NKRN entry reached` after 76 seconds.
+
+The run's negative tests confirmed rejection of altered BOOTX64 Authenticode, NBT, NCFG, NBM and NKRN signature trailers, plus AES-256-GCM rejection of a modified encrypted NBM. The QEMU/vTPM processes shut down and diagnostics uploaded successfully.
+
+This does not close the boot-time damaged-ESP/recovery tests, Secure Boot-disabled boot test, PCR7/TPM-NV corruption tests, persistent NVRAM installer, production key lifecycle or physical TPM validation. The latter remains postponed by project scope.
 
 ## 6.1 Current QEMU verification update (2026-12-18)
 
