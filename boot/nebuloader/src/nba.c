@@ -191,6 +191,8 @@ render_3x2_frame(
 
         for(uint32_t col = 0; col < img_w; col += 2u)
         {
+            if(debug_progress && (col % 128u) == 0)
+                Print(L"[NBA] scaler col %u\\n", col);
             uint32_t pixel = src_row[col];
             dst_row[out_x] = pixel;
             dst_row[out_x + 1u] = pixel;
@@ -202,6 +204,8 @@ render_3x2_frame(
         {
             CopyMem(dst_bytes + framebuffer_stride,
                     dst_bytes, (UINTN)dst_w * 4);
+            if(debug_progress && row == 0)
+                Print(L"[NBA] scaler row0 copy done\\n");
             out_y += 2u;
         }
         else
