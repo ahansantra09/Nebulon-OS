@@ -6,7 +6,7 @@
  * Both "-opt" and "--opt" spellings are accepted; unknown "-..." is
  * silently treated as a positional (historical behaviour of mknba's
  * original parse loop - an unknown word before the two positionals
- * would be taken as the input folder).
+ * would be taken as the input video).
  */
 
 #include "mknba.h"
@@ -24,9 +24,12 @@ mknba_usage(const char *prog)
     printf("Nebulon Boot Animation Builder v" NBA_TOOL_VERSION " (nba build)\n\n");
     printf("Usage: %s <input.mp4> <output.nba> [options]\n\n", prog);
     printf("Extracts MP4 frames and converts them into an optimized .nba file.\n\n");
-    printf("Input folder structure:\n");
-    printf("  <input.mp4>/metadata.ini    (frame_count, fps)\n");
-    printf("  <input.mp4>/frames/*.png    (animation frames)\n\n");
+    printf("Per-video source structure (created beside the MP4):\n");
+    printf("  <video-parent>/frames/<video-name>/metadata.ini\n");
+    printf("  <video-parent>/frames/<video-name>/frame_*.png\n\n");
+    printf("The metadata frame_count and fps, PNG count and probed MP4 properties\n");
+    printf("must agree. Missing metadata is generated from the video; missing frames\n");
+    printf("are extracted with ffmpeg.\n\n");
     printf("Options:\n");
     printf("  --verify            Verify the output file after writing\n");
     printf("  --info              Show information about an .nba file\n");
