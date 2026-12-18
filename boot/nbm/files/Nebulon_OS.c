@@ -1958,7 +1958,7 @@ nbm_main(
             Status = nxfs_boot_read_file(&vol, drv_inode, &drv_buffer, &drv_size);
 
             if (efi_error(Status) || drv_size == 0 || drv_buffer == NULL) {
-                NB_LOGWARN("NBM0063", NVTX_SEVERITY_WARNING, "NBM_", "driver", "read_skip",
+                NB_LOG("NBM0063", NVTX_SEVERITY_WARN, "NBM_", "driver", "read_skip",
                            drv_paths[d]);
                 continue;
             }
