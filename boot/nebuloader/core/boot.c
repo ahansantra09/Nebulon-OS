@@ -898,6 +898,14 @@ efi_main(
     neb_verify_init();
     DBG_PUTS("[NBLD] Trust table initialized\n");
 
+    /* The trust-anchor/revocation policy itself is monotonic per device. */
+    Status = NebTpmEnforceSecurityVersion(
+        NEB_TPM_ARTIFACT_TRUST_POLICY, NEB_VERIFY_TRUST_POLICY_VERSION);
+    if (EFI_ERROR(Status)) {
+        DBG_PUTS("[NBLD] trust policy rollback or TPM enforcement failure\n");
+        return EFI_SECURITY_VIOLATION;
+    }
+
     NvtxLog("BOOT0001", NVTX_SEVERITY_INFO, "NBLD", "boot", "init_start",
             "Nebuloader started");
     NvtxLog("BOOT0002", NVTX_SEVERITY_INFO, "NBLD", "boot", "init_done",
