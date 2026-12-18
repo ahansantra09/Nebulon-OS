@@ -41,9 +41,9 @@
 
 /* NBM ABI carries only the version; bind it explicitly to the NBM counter. */
 static EFI_STATUS
-nbm_tpm_enforce_security_version(uint16_t security_version)
+nbm_tpm_enforce_security_version(uint32_t artifact, uint16_t security_version)
 {
-    return NebTpmEnforceSecurityVersion(NEB_TPM_ARTIFACT_NBM, security_version);
+    return NebTpmEnforceSecurityVersion((NEB_TPM_ARTIFACT)artifact, security_version);
 }
 
 #ifdef NEBULON_DEBUG
