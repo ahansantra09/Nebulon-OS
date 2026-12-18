@@ -251,29 +251,36 @@ static void neb_serial_init(void)
     neb_serial_outb(0x0B, NEB_SERIAL_PORT + 4);
 }
 
+static int neb_serial_available = 1;
+
+static void neb_serial_putc_fast(uint8_t ch)
+{
+    /* Debugcon is non-blocking; a missing COM1 must not stall startup. */
+    neb_serial_outb(ch, 0xE9);
+    if (!neb_serial_available)
+        return;
+
+    unsigned int timeout = 256;
+    while (!(neb_serial_inb(NEB_SERIAL_PORT + 5) & 0x20) && timeout != 0)
+        --timeout;
+    if (timeout == 0) {
+        neb_serial_available = 0;
+        return;
+    }
+    neb_serial_outb(ch, NEB_SERIAL_PORT);
+}
+
 static void neb_serial_puts(const char *message)
 {
-    while (*message) {
-        uint8_t ch = (uint8_t)*message++;
-        /* QEMU debugcon is an independent diagnostic path from COM1. */
-        neb_serial_outb(ch, 0xE9);
-        int timeout = 100000;
-        while (!(neb_serial_inb(NEB_SERIAL_PORT + 5) & 0x20) && --timeout) { }
-        if (timeout > 0)
-            neb_serial_outb(ch, NEB_SERIAL_PORT);
-    }
+    while (*message)
+        neb_serial_putc_fast((uint8_t)*message++);
 }
+
 static void neb_serial_puthex64(uint64_t value)
 {
     static const char digits[] = "0123456789ABCDEF";
-    for (int shift = 60; shift >= 0; shift -= 4) {
-        uint8_t ch = (uint8_t)digits[(value >> shift) & 0x0F];
-        neb_serial_outb(ch, 0xE9);
-        int timeout = 100000;
-        while (!(neb_serial_inb(NEB_SERIAL_PORT + 5) & 0x20) && --timeout) { }
-        if (timeout > 0)
-            neb_serial_outb(ch, NEB_SERIAL_PORT);
-    }
+    for (int shift = 60; shift >= 0; shift -= 4)
+        neb_serial_putc_fast((uint8_t)digits[(value >> shift) & 0x0F]);
 }
 
 
