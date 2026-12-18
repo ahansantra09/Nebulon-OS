@@ -635,6 +635,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     /* ===== PLAYBACK LOOP ===== */
     uint64_t playback_start_ticks = timer_read();
     uint32_t rendered_frames = 0;
+    uint64_t decode_ticks_total = 0;
+    uint64_t render_ticks_total = 0;
     uint64_t next_deadline = playback_start_ticks;
 
     for(uint32_t fi = 0; fi < hdr->frame_count; fi++)
@@ -654,6 +656,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             continue;
         }
 
+        uint64_t decode_start_ticks = timer_read();
         const uint8_t *frame_data = blob + entry->offset;
 
         /* For keyframes, clear the animation buffer first */
@@ -785,6 +788,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             data_pos = rect_data_offset + rh->data_size;
         }
 
+        decode_ticks_total += timer_read() - decode_start_ticks;
         if(!decode_ok)
             continue;
 
@@ -796,6 +800,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 continue;
             render_accumulator -= hdr->fps;
         }
+
+        uint64_t render_start_ticks = timer_read();
 
         /*
          * Fast path for a native-size BGRA animation: the decoded frame is
@@ -871,6 +877,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             }
         }
 
+        render_ticks_total += timer_read() - render_start_ticks;
         rendered_frames++;
 
         /*
@@ -920,6 +927,10 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             ? ((uint64_t)rendered_frames * 100000000ULL) / elapsed_us : 0;
         Print(L"[NBA] rendered frames: %u\n", (UINT32)rendered_frames);
         Print(L"[NBA] measured average FPS x100: %u\n", (UINT32)measured_fps_x100);
+        Print(L"[NBA] average decode us: %u\n",
+              (UINT32)((decode_ticks_total / timer_ticks_per_us) / hdr->frame_count));
+        Print(L"[NBA] average render us: %u\n",
+              (UINT32)((render_ticks_total / timer_ticks_per_us) / rendered_frames));
     }
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
