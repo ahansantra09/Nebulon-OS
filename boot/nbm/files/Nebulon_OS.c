@@ -25,6 +25,7 @@
 
 #include "nbm_context.h"
 #include "neb_verify.h"
+#include "neb_firmware_policy.h"
 #include <nbdrv_format.h>
 #include <efi.h>
 #include <string.h>
@@ -1683,6 +1684,16 @@ nbm_main(
 
     EFI_SYSTEM_TABLE *ST = Context->SystemTable;
     EFI_BOOT_SERVICES *BS = ST->BootServices;
+
+    UINT64 firmware_unix_time = 0;
+    Status = neb_firmware_get_unix_time(ST, &firmware_unix_time);
+    if (EFI_ERROR(Status) || firmware_unix_time == 0) {
+        NB_LOGFAIL("NBM0038", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                   "signature_time", "Firmware clock unavailable for payload verification",
+                   (uint32_t)Status);
+        return EFI_SECURITY_VIOLATION;
+    }
+    neb_verify_set_time(firmware_unix_time);
 
 
     NB_LOG("NBM0001", NVTX_SEVERITY_INFO, "NBM_", "nbm", "entry",
