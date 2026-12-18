@@ -197,6 +197,8 @@ jobs:
           }
           echo "NEB_OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
           echo "NEB_OVMF_VARS_TEMPLATE=$OVMF_VARS" >> "$GITHUB_ENV"
+          export NEB_OVMF_CODE="$OVMF_CODE"
+          export NEB_OVMF_VARS_TEMPLATE="$OVMF_VARS"
           make -C vm prepare
           # Enroll the per-run test signer as PK/KEK/db and enable firmware
           # Secure Boot. These throwaway keys are never used for production.
@@ -209,7 +211,7 @@ jobs:
           install -m 0600 "$RUNNER_TEMP/OVMF_VARS.secboot.fd" vm/firmware/OVMF_VARS.fd
           virt-fw-vars --input vm/firmware/OVMF_VARS.fd --print \
             | tee qemu-secureboot-vars.log
-          grep -Ei 'SecureBoot.*(1|true)' qemu-secureboot-vars.log
+          grep -Ei 'SecureBootEnable.*(ON|true|1)' qemu-secureboot-vars.log
           # Create an explicit UEFI BootOrder entry for the removable-media
           # fallback path; the first firmware pass must see Stage-1 on disk.
           virt-fw-vars --inplace vm/firmware/OVMF_VARS.fd \
