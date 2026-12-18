@@ -355,6 +355,10 @@ jobs:
           # client race and ensures the boot log is available even on failure.
           export NEB_SERIAL_STDIO=1
           unset NEB_SERIAL_FILE
+          # Keep the guest memory ceiling explicit in this step. The hosted
+          # runner must not reserve QEMU's 4 GiB default while doing TCG boot.
+          export NEB_QEMU_MEMORY=2G
+          export NEB_QEMU_CPUS=2
           export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-debugcon.log"
           export NEB_QEMU_DEBUG_LOG="$GITHUB_WORKSPACE/qemu-debug.log"
           rm -f "$NEB_DEBUG_FILE"
@@ -381,9 +385,9 @@ jobs:
             exit 1
           }
 
-          # Capture the boot output without making kernel entry a CI gate.
-          # QEMU TCG is slow while decrypting and verifying the full NBM/driver set.
-          # Wait for the actual kernel-entry marker, up to two minutes.
+          # Kernel entry is the acceptance criterion for this boot test.
+          # QEMU TCG can be slow while decrypting and verifying NBM/drivers;
+          # retain a two-minute window, then fail rather than report a false pass.
           kernel_entry_seen=0
           for second in $(seq 1 120); do
             if grep -Fq "[BOOT] Nebulon NKRN entry reached" qemu.log; then
@@ -394,7 +398,9 @@ jobs:
             sleep 1
           done
           if [[ "$kernel_entry_seen" -ne 1 ]]; then
-            echo "::warning::Kernel-entry marker not observed within 120 seconds; retaining diagnostics."
+            echo "::error::Kernel-entry marker not observed within 120 seconds."
+            cat qemu.log
+            exit 1
           fi
           # Snapshot QEMU while it is live. Empty serial output alone cannot
           # distinguish a guest that never started from a stalled QEMU main loop.
