@@ -33,22 +33,64 @@ static int capture(char *const av[],char *out,size_t cap)
     close(fd[1]); while(used+1<cap){ssize_t n=read(fd[0],out+used,cap-used-1);if(n<=0)break;used+=(size_t)n;} close(fd[0]);out[used]=0;
     return waitpid(p,&st,0)>=0 && WIFEXITED(st) && WEXITSTATUS(st)==0;
 }
+static int compare_double(const void *a,const void *b)
+{
+    double x=*(const double*)a,y=*(const double*)b;
+    return (x>y)-(x<y);
+}
 static int probe(const char *v,unsigned *fc,unsigned *fps)
 {
-    char c[64],r[64],nominal[64],duration[64],*end,*slash; unsigned long n,a,b;
+    char count_text[64],timestamps[65536],*end;
+    unsigned long count;
+    double *deltas;
+    unsigned delta_count=0;
     char *ca[]={"ffprobe","-v","error","-select_streams","v:0","-count_frames","-show_entries","stream=nb_read_frames","-of","default=nw=1:nk=1",(char*)v,NULL};
-    char *ra[]={"ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=avg_frame_rate","-of","default=nw=1:nk=1",(char*)v,NULL};
-    char *na[]={"ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=r_frame_rate","-of","default=nw=1:nk=1",(char*)v,NULL};
-    char *da[]={"ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",(char*)v,NULL};
-    if(!capture(ca,c,sizeof c)||!capture(ra,r,sizeof r)||
-       !capture(na,nominal,sizeof nominal)||!capture(da,duration,sizeof duration)) return 0;
-    errno=0;n=strtoul(c,&end,10);if(errno||end==c||n==0||n>UINT32_MAX)return 0;
-    slash=strchr(r,'/');if(!slash)return 0;*slash=0;
-    errno=0;a=strtoul(r,&end,10);if(errno||end==r)return 0;
-    errno=0;b=strtoul(slash+1,&end,10);if(errno||end==slash+1||b==0)return 0;
-    *fc=(unsigned)n;*fps=(unsigned)((a+b/2)/b);
-    printf("Source timing: %u decoded frames, avg_frame_rate=%s, r_frame_rate=%s, duration=%s seconds.\\n",
-           *fc,r,nominal,duration);
+    char *ta[]={"ffprobe","-v","error","-select_streams","v:0","-show_entries","frame=best_effort_timestamp_time","-of","csv=p=0",(char*)v,NULL};
+    if(!capture(ca,count_text,sizeof count_text)||
+       !capture(ta,timestamps,sizeof timestamps)) return 0;
+    errno=0;count=strtoul(count_text,&end,10);
+    if(errno||end==count_text||count<2||count>UINT32_MAX) return 0;
+    deltas=malloc((size_t)count*sizeof(double));
+    if(!deltas) return 0;
+    double previous=0.0;
+    int have_previous=0;
+    char *line=timestamps;
+    while(*line && delta_count+1<count)
+    {
+        char *next=strchr(line,'\\n');
+        if(next) *next='\\0';
+        while(isspace((unsigned char)*line)) line++;
+        if(*line)
+        {
+            errno=0;
+            double stamp=strtod(line,&end);
+            if(!errno && end!=line)
+            {
+                if(have_previous)
+                {
+                    double delta=stamp-previous;
+                    if(delta>0.000001 && delta<1.0)
+                        deltas[delta_count++]=delta;
+                }
+                previous=stamp;
+                have_previous=1;
+            }
+        }
+        if(!next) break;
+        line=next+1;
+    }
+    if(delta_count==0)
+    {
+        free(deltas);
+        return 0;
+    }
+    qsort(deltas,delta_count,sizeof(double),compare_double);
+    double median=deltas[delta_count/2];
+    free(deltas);
+    *fc=(unsigned)count;
+    *fps=(unsigned)(1.0/median+0.5);
+    printf("Source timing: %u frames, median PTS cadence %.3f ms (%u FPS).\\n",
+           *fc,median*1000.0,*fps);
     return *fps>0&&*fps<=65535;
 }
 static unsigned pngs(const char *p)
