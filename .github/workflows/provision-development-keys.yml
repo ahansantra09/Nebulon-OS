@@ -1,0 +1,83 @@
+name: Provision Nebulon Development Signing Keys
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/provision-development-keys.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nebulon-development-key-provisioning
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: true
+
+      - name: Install key-generation dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential gcc make libssl-dev
+
+      - name: Generate fresh development-only signing identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEY_DIR="$RUNNER_TEMP/nebulon-development-signing"
+          bash crypto/key-management/tools/prepare-ci-keys.sh "$KEY_DIR"
+
+          for role in nbm stage2 nbt ncfg nba nkrn nbdrv; do
+            target="crypto/key-management/security/$role/keys"
+            install -d -m 0755 "$target"
+            install -m 0644 "$KEY_DIR/$role.priv.pem" "$target/signing.priv.pem"
+            install -m 0644 "$KEY_DIR/$role.pub.pem" "$target/signing.pub.pem"
+          done
+
+          # These are deliberately public, reproducible development/test keys.
+          # Never use them for production releases or real devices.
+          cat > crypto/key-management/DEVELOPMENT-KEYS.txt <<'EOF'
+          NEBULON DEVELOPMENT / CI SIGNING KEYS
+          =====================================
+
+          Every signing private key in this directory tree is intentionally
+          committed for public-repository development and automated testing.
+          These keys are PUBLIC TEST FIXTURES, not secrets.
+
+          Never use these identities for production, distribution, firmware
+          trust, customer devices, or release signing. Production signing must
+          use separately generated offline/HSM-controlled private keys and
+          separately provisioned production trust anchors.
+
+          Rotate these test identities whenever test-key compromise or
+          accidental production use is suspected.
+          EOF
+
+      - name: Commit development keys and matching trust anchors to main
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add crypto/key-management/security/*/keys/signing.priv.pem
+          git add crypto/key-management/security/*/keys/signing.pub.pem
+          git add crypto/key-management/DEVELOPMENT-KEYS.txt
+          git add boot/crypto/verification/src/neb_verify.c
+          if git diff --cached --quiet; then
+            echo "Development keys and trust anchors are already provisioned."
+            exit 0
+          fi
+          git commit -m "Provision public development signing keys"
+          git push origin HEAD:main
