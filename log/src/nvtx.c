@@ -536,6 +536,21 @@ enum nvtx_status nvtx_init(
     if (!l)
         return NVTX_STATUS_ERROR;
 
+    /* Explicitly establish the closed, unauthenticated initial state. */
+    l->file_handle = NULL;
+    l->file_size = 0;
+    l->chunk_count = 0;
+    l->record_count = 0;
+    l->next_sequence = 1;
+    l->is_open = 0;
+    l->owns_handle = 0;
+    l->integrity_enabled = 0;
+    memset(l->integrity_key, 0, sizeof(l->integrity_key));
+    memset(l->integrity_key_id, 0, sizeof(l->integrity_key_id));
+    memset(l->last_chunk_mac, 0, sizeof(l->last_chunk_mac));
+    memset(l->current_chunk_previous_mac, 0,
+           sizeof(l->current_chunk_previous_mac));
+
     l->ops       = ops;
     l->timestamp = timestamp;
     l->uuid      = uuid;
@@ -548,8 +563,10 @@ enum nvtx_status nvtx_set_integrity_key(NVTX_LOGGER *logger,
                                                const uint8_t key[32])
 {
     uint8_t digest[32];
-    if (!logger || !key || logger->is_open)
+    if (!logger || !key)
         return NVTX_STATUS_INVALID_PARAM;
+    if (logger->is_open)
+        return NVTX_STATUS_ERROR;
     uint8_t nonzero = 0;
     for (size_t i = 0; i < 32; ++i)
         nonzero |= key[i];
