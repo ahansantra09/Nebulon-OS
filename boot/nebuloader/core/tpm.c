@@ -819,8 +819,7 @@ NebTpmMeasureVerifiedImage(
     UINTN event_allocation;
     uint8_t image_digest[32];
 
-    if (image == NULL || image_size == 0 || description == NULL ||
-        image_size > (uint64_t)(UINTN)-1)
+    if (image == NULL || image_size == 0 || description == NULL)
         return EFI_INVALID_PARAMETER;
 
     /*
