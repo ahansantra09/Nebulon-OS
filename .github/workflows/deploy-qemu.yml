@@ -99,6 +99,18 @@ jobs:
             --key "$NEB_NKRN_SIGNING_KEY"
           cp kernel/file/nbkrnl/nbkrnl.nkrn.signed "$RUNNER_TEMP/nbkrnl-verify.nkrn"
           kernel/nkrn/build/bin/nkrn verify "$RUNNER_TEMP/nbkrnl-verify.nkrn"
+          # A valid signature must fail closed after even one authenticated
+          # trailer byte is changed. Keep the positive artifact untouched.
+          cp "$RUNNER_TEMP/nbkrnl-verify.nkrn" "$RUNNER_TEMP/nbkrnl-tampered.nkrn"
+          nkrn_size="$(stat -c '%s' "$RUNNER_TEMP/nbkrnl-tampered.nkrn")"
+          test "$nkrn_size" -gt 160
+          printf '\\001' | dd of="$RUNNER_TEMP/nbkrnl-tampered.nkrn" \\
+            bs=1 seek="$((nkrn_size - 1))" conv=notrunc status=none
+          if kernel/nkrn/build/bin/nkrn verify "$RUNNER_TEMP/nbkrnl-tampered.nkrn"; then
+            echo "Tampered NKRN signature trailer unexpectedly verified" >&2
+            exit 1
+          fi
+          echo "Tampered NKRN signature trailer correctly rejected"
           # Drivers are separate signed boot payloads. Rebuild from source,
           # append the NBDRV signature trailer, and verify every output against
           # the exact public trust anchor embedded in Nebuloader.
