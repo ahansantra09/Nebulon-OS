@@ -588,7 +588,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 if(!EFI_ERROR(Status))
                 {
                     restore_gop_mode = 1;
-                    Print(L"[NBA] GOP switched to native source mode %ux%u\\n",
+                    Print(L"[NBA] GOP switched to native source mode %ux%u\n",
                           img_w, img_h);
                     break;
                 }
@@ -628,7 +628,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     if (pace_fps == 0 || pace_fps > target_fps)
         pace_fps = target_fps;
     uint64_t frame_interval = ticks_per_frame(pace_fps);
-    Print(L"[NBA] timer: type=%u ticks/us=%u frame_ticks=%u\\n",
+    Print(L"[NBA] timer: type=%u ticks/us=%u frame_ticks=%u\n",
           (UINT32)timer_type, (UINT32)timer_ticks_per_us,
           (UINT32)frame_interval);
 
@@ -1040,13 +1040,16 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             {
                 uint64_t slack = next_deadline - now;
                 uint64_t slack_us = slack / timer_ticks_per_us;
-                /* A bad timer calibration must never turn a 16.7 ms
-                 * frame deadline into the 200 ms generic Stall cap. */
+                /* Use Stall only for the coarse portion. Firmware Stall can
+                 * overshoot by a fraction of a millisecond, so reserve the
+                 * final 500 us for a precise TSC spin to hold 60 FPS. */
                 uint64_t max_frame_sleep_us = 1000000ULL / pace_fps;
                 if(slack_us > max_frame_sleep_us)
                     slack_us = max_frame_sleep_us;
-                if(slack_us > 0)
-                    timer_sleep_us(slack_us);
+                if(slack_us > 1000)
+                    timer_sleep_us(slack_us - 500);
+                while(timer_read() < next_deadline)
+                    __asm__ __volatile__("pause" : : : "memory");
             }
             next_deadline += frame_interval;
             /* Catch up if we fell behind */
@@ -1090,7 +1093,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     {
         EFI_STATUS restore_status =
             uefi_call_wrapper(Gop->SetMode, 2, Gop, original_gop_mode);
-        Print(L"[NBA] GOP original mode restore status=%u\\n",
+        Print(L"[NBA] GOP original mode restore status=%u\n",
               (UINT32)restore_status);
     }
 
