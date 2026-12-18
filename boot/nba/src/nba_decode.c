@@ -42,8 +42,12 @@ nba_decode_rle_rect(const uint8_t *data, size_t data_size,
             if (ctrl & 0x80U) {
                 if (data_size - src_pos < 4U)
                     return NBA_ERROR_DATA_TRUNCATED;
+                uint32_t pixel;
+                memcpy(&pixel, data + src_pos, sizeof(pixel));
+                uint32_t *run_dst =
+                    (uint32_t *)(row_dst + pixels_written * 4U);
                 for (size_t i = 0; i < count; ++i)
-                    memcpy(row_dst + (pixels_written + i) * 4U, data + src_pos, 4U);
+                    run_dst[i] = pixel;
                 src_pos += 4U;
             } else {
                 bytes = count * 4U;
