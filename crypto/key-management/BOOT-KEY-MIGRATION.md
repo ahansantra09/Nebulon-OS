@@ -66,7 +66,7 @@ The old shared encryption.key file is no longer consumed by the current boot pat
 
 ## Rollback counters
 
-Independent TPM NV counters are provisioned for NBM, Stage-2, NBT, NCFG and NBA at indices 0x01800002 through 0x01800006. BootAttempts and BootSuccesses use 0x01800008 and 0x01800009. The dedicated provision-rollback-counters.sh script provisions only these counters; it does not copy a shared NBKM key into TPM NV.
+Independent TPM NV counters are provisioned for NBM, Stage-2, NBT, NCFG, NBA, NKRN and NBDRV at indices 0x01800002 through 0x01800006, 0x0180000A and 0x0180000B. BootAttempts and BootSuccesses use 0x01800008 and 0x01800009. The provisioners seed each monotonic counter once and refuse to overwrite existing state; they do not copy a shared NBKM key into TPM NV.
 
 ## Mutable recovery state
 
