@@ -236,6 +236,18 @@ nba_decode_rle_rect(const uint8_t *data, size_t data_size,
                     uint8_t *dst, size_t dst_size, size_t dst_pitch,
                     uint16_t x, uint16_t y, uint16_t width, uint16_t height);
 
+/*
+ * Playback control shared with Nebuloader.
+ * nba_pause() arms a one-shot pause at a zero-based frame number.
+ * nba_play() releases the pause and resumes at the next frame.
+ * The platform playback loop calls nba_pause_checkpoint() after
+ * rendering each frame and waits while nba_is_paused() is non-zero.
+ */
+NBA_ERROR_CODE nba_pause(uint32_t frame_number);
+void nba_play(void);
+int nba_pause_checkpoint(uint32_t current_frame);
+int nba_is_paused(void);
+
 /* Raw DEFLATE decoder used by NBA_COMP_DEFLATE frames. */
 extern int nba_deflate_error_code;
 int nba_decode_deflate(const uint8_t *in, uint32_t in_len,
