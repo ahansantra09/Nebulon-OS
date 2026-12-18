@@ -304,10 +304,8 @@ $(NCFG_LDR_OBJ): $(NCFG_LOADER_SRC)
 $(NVTX_OBJ): $(NVTX_WRAP_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-# NBA playback is frame-time critical even in debug firmware builds.
-# Keep debug symbols and NEBULON_DEBUG, but optimize the pixel renderer.
 $(NBA_OBJ): $(NBA_SRC)
-	$(CC) $(CFLAGS) -O2 -c $< -o $@
+	$(CC) $(CFLAGS) -c $< -o $@
 
 
 
