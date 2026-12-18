@@ -15,11 +15,11 @@ boot/.nba/
 │   └── frames/
 │       └── .gitkeep
 └── videos/
-    └── video/
-        ├── video.mp4
-        ├── metadata.ini
-        └── frames/
-            └── frame_0001.png ... frame_0600.png
+    ├── video.mp4
+    └── frames/
+        └── video/
+            ├── metadata.ini
+            └── frame_000001.png ... frame_000600.png
 ```
 
 ## Source layout rule
