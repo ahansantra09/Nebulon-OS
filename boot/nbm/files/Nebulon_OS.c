@@ -64,6 +64,7 @@ nbm_verify_payload(
     void *buffer,
     uint64_t *file_size,
     NBM_PAYLOAD_VERIFY_FN verify,
+    uint32_t artifact,
     const char *description
 )
 {
@@ -92,6 +93,7 @@ nbm_verify_payload(
     NB_LOG("NBM0047", NVTX_SEVERITY_INFO, "NBM_", "security",
            "payload_verify", "Boot payload signature accepted");
     status = context->TpmEnforceSecurityVersion(
+        artifact,
         neb_verify_security_version((const uint8_t *)buffer, (size_t)*file_size));
     if(EFI_ERROR(status)) {
         NB_LOGFAIL("NBM0041", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
@@ -1795,7 +1797,8 @@ nbm_main(
     }
 
     Status = nbm_verify_payload(Context, KernelBuffer, &KernelFileSize,
-                                neb_verify_nkrn, "Nebulon: verified NKRN kernel");
+                                neb_verify_nkrn, NBM_TPM_ARTIFACT_NKRN,
+                                "Nebulon: verified NKRN kernel");
     if (efi_error(Status)) {
         efi_free_pool(BS, KernelBuffer);
         return EFI_SECURITY_VIOLATION;
@@ -1832,7 +1835,7 @@ nbm_main(
             NxfsDrvFileSize = 0;
         } else {
             Status = nbm_verify_payload(Context, NxfsDrvBuffer, &NxfsDrvFileSize,
-                                         neb_verify_nbdrv,
+                                         neb_verify_nbdrv, NBM_TPM_ARTIFACT_NBDRV,
                                          "Nebulon: verified nxfs.nbdrv");
             if (efi_error(Status) ||
                 NxfsDrvFileSize < sizeof(NBDRV_FILE_HEADER) ||
@@ -1943,7 +1946,7 @@ nbm_main(
             }
 
             Status = nbm_verify_payload(Context, drv_buffer, &drv_size,
-                                         neb_verify_nbdrv,
+                                         neb_verify_nbdrv, NBM_TPM_ARTIFACT_NBDRV,
                                          "Nebulon: verified NBDrv payload");
             if (efi_error(Status) ||
                 drv_size < sizeof(NBDRV_FILE_HEADER) ||
