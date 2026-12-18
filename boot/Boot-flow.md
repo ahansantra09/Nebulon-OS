@@ -1,6 +1,6 @@
 # Nebulon OS Boot Flow
 
-**Implementation snapshot:** 2026-12-06  
+**Implementation snapshot:** 2026-12-18  
 **Primary sources:** `boot/nebuloader/core/transferer.c`, `boot/nebuloader/core/boot.c`, `boot/nebuloader/core/tpm.c`, `boot/nebuloader/src/nbt.c`, `ncfg.c`, `nbm.c`, `nba.c`, and `boot/nbm/Nebulon_OS.c`.
 
 This document records the implemented flow and separates it from unfinished production policy.
@@ -112,6 +112,8 @@ The current boot code uses the NCFG Boot section for the requested mode, but TPM
 | Boot.boot = special | Resolve the configured GUID in NBT, bounded by maximum recursion depth |
 | Boot.boot = normal or empty | Load the selected normal NBM |
 
+Recovery selection uses the TPM attempt/success counters. In addition, `boot_recovery_standalone()` loads the fixed `\\EFI\\NEBULON\\manifest\\Recovery.nbm` path directly when NBT is missing, malformed, invalidly signed, or cannot supply a recovery entry. This path does not parse or depend on NBT/NCFG. The recovery NBM still passes through the normal encrypted NBDE/NBEN loader, signature verification, TPM anti-rollback and PCR4 measurement. It resets the pending boot-failure state and requests a cold reboot; failure to authenticate/load recovery is fail-closed.
+
 Recovery authority is held in TPM monotonic NV counters: BootAttempts at 0x01800008 and BootSuccesses at 0x01800009. Nebuloader increments attempts before NBM loading. After all kernel payloads are verified and the kernel handoff is ready, the normal NBM calls the Stage-2 TpmRecordBootSuccess callback before ExitBootServices. Recovery uses the same callback to clear pending attempts before cold reboot.
 
 NCFG Boot.fail remains a mutable display/cache mirror and is not trusted to force or suppress recovery. Editing or replaying the NCFG file cannot roll back the TPM counters. Kernel failures after ExitBootServices are not yet counted; that requires the postponed kernel TPM driver.
@@ -149,11 +151,21 @@ The CI workflow signs the NKRN image and 24 NBDRV images, verifies them, perform
 | TPM object | Current use |
 |---|---|
 | NV `0x01800001` | 64-byte payload: 32-byte AES master key followed by 32-byte HKDF salt |
-| NV `0x01800002` | 8-byte monotonic security-version counter |
-| SHA-256 PCR 7 | PolicyRead/PolicyWrite authorization for the NV objects; bound to firmware Secure Boot measurements |
-| PCR 4 | UEFI image measurement and Nebulon verified-image measurements |
+| NV `0x01800001` | 64-byte master-key + HKDF-salt payload |
+| NV `0x01800002` | NBM security-version counter |
+| NV `0x01800003` | Stage-2 security-version counter |
+| NV `0x01800004` | NBT security-version counter |
+| NV `0x01800005` | NCFG security-version counter |
+| NV `0x01800006` | NBA security-version counter |
+| NV `0x01800007` | TPM-resident device private key / device-key object |
+| NV `0x01800008/09` | Boot-attempt / boot-success counters |
+| NV `0x0180000A` | NKRN security-version counter |
+| NV `0x0180000B` | NBDRV security-version counter |
+| NV `0x0180000C` | Reserved/provisioned boot security state |
+| SHA-256 PCR 7 | PolicyRead/PolicyWrite authorization for protected NV objects |
+| PCR 4 | UEFI image and Nebulon verified-image measurements |
 
-The current counter is shared across artifact types, not independently versioned per component. All artifacts in a boot set must therefore be versioned consistently. A component-specific rollback design is still needed before independent update channels are introduced.
+Each signed artifact family has an independent TPM NV monotonic counter. Kernel and driver versions are not coupled to the NBM counter. Boot attempts and successful boots use separate TPM NV counters; mutable NCFG failure metadata is only a cache/display mirror.
 
 QEMU uses OVMF plus swtpm. This is a vTPM test environment; it does not provide the same isolation as a physical TPM against a hostile hypervisor or host.
 
@@ -184,7 +196,7 @@ NXFS system partition (N:)
             └── *.nbdrv           signed driver payloads
 ```
 
-The CI disk is 25 GiB raw GPT, with a 512 MiB FAT32 ESP and the remaining usable space assigned to NXFS. The partition-2 GUID is derived from the normal NBT entry as implemented by the workflow.
+The CI disk is 10 GiB raw GPT, with a 512 MiB FAT32 ESP and the remaining usable space assigned to NXFS. The partition-2 GUID is derived from the normal NBT entry as implemented by the workflow.
 
 ## 9. Important local deployment caveat
 
@@ -197,7 +209,7 @@ Both outputs are rejected by the current encrypted-only runtime. The CI workflow
 
 ## 10. Validation evidence and limitations
 
-The latest inspected successful CI run (run `47513703619`) completed the build, four format test suites, encrypted NBM round-trip/tamper/truncation/wrong-type checks, Secure Boot test signing, TPM provisioning, QEMU kernel handoff, PCR readback, recovery cold reboot, and 25 GiB image packaging.
+The latest verified installed-image run (run `50251623130`, commit `bbbd190`) completed the clean packaging/build, 10 GiB GPT image verification, OVMF Secure Boot setup, vTPM provisioning, Stage-1/Stage-2 firmware policy checks, TPM-protected NVTX integrity-key acceptance, NVTX log initialization, and QEMU boot to the NKRN entry marker after 64 seconds. The workflow also shut down QEMU/vTPM and uploaded diagnostics. This run did not yet exercise every negative boot/recovery scenario.
 
 Not yet proven by that run:
 
@@ -210,3 +222,9 @@ Not yet proven by that run:
 - A full boot-time tampered-NBM rejection test using a deliberately corrupted ESP image.
 
 A successful QEMU run is strong integration evidence, not a production certification.
+
+## 11. Firmware clock and signed-artifact lifetime
+
+Both EFI stages require UEFI `SecureBoot=1` and `SetupMode=0`; missing, malformed or unsafe firmware variables fail closed. The transferer and Stage-2 obtain UEFI RTC time through Runtime Services and initialize the boot verifier before checking signed artifacts. The verifier requires a nonzero signed timestamp, an expiration later than the signing timestamp, rejects expired signatures, and permits at most five minutes of future timestamp skew. The normal and recovery NBM entry points also initialize this time policy before payload verification, using the NBM EFI ABI wrapper.
+
+The firmware RTC is a wall-clock input and is not a trusted monotonic clock. It can be changed by an attacker with firmware access. TPM NV security-version counters remain the independent anti-rollback mechanism; signature expiry is an additional lifecycle check, not a replacement for TPM anti-rollback or a revocation service.
