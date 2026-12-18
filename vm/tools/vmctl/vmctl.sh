@@ -119,6 +119,14 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
   serial_arg="tcp:127.0.0.1:${NEB_SERIAL_PORT:-4444},server=on,wait=off"
  fi
  rm -f "$MONITOR" "$QMP"
+ # Optional EDID-backed 1080p mode for visual boot capture. Normal local
+ # runs retain standard VGA unless explicitly requested.
+ local -a video_args
+ if [[ "${NEB_QEMU_VIDEO_MODE:-}" == "1080p" ]]; then
+  video_args=(-device VGA,edid=on,xres=1920,yres=1080)
+ else
+  video_args=(-vga std)
+ fi
  # Use bootindex on the disk; do not combine it with legacy -boot order.
  qemu-system-x86_64 -name Nebulon-OS -machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on -accel "${NEB_QEMU_ACCEL:-tcg,thread=multi}" -cpu max -smp "${NEB_QEMU_CPUS:-4}" -m "${NEB_QEMU_MEMORY:-4G}" \
   -drive "if=pflash,unit=0,format=raw,readonly=on,file=$(code)" -drive "if=pflash,unit=1,format=raw,file=$VARS" \
@@ -126,7 +134,7 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
   -chardev "socket,id=chrtpm,path=$SOCK.ctrl" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-crb,tpmdev=tpm0 \
   -serial "$serial_arg" -debugcon "file:${NEB_DEBUG_FILE:-/dev/null}" -global isa-debugcon.iobase=0xe9 -monitor "unix:$MONITOR,server=on,wait=off" -qmp "unix:$QMP,server=on,wait=off" \
   -d int,guest_errors,unimp -D "${NEB_QEMU_DEBUG_LOG:-/dev/null}" \
-  -vga std -display "${NEB_QEMU_DISPLAY:-gtk}" -no-reboot &
+  "${video_args[@]}" -display "${NEB_QEMU_DISPLAY:-gtk}" -no-reboot &
  local qp=$!; echo "$qp" > "$QPID"; echo "QEMU PID $qp; serial $serial_arg"
  cleanup(){
   rm -f "$QPID" "$MONITOR" "$QMP"
