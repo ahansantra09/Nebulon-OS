@@ -17,9 +17,8 @@
 # The library therefore stays host-compiled but freestanding-safe:
 # no printf, no allocation in nba_validate/nba_error.
 #
-# Tools: mknba (encoder), nba-gen (synthetic fixtures), nba-view
-# (inspect), nba-sign (Ed25519, appends NEB_SIG_BLOCK), nba-verify
-# (boot trust anchor, or explicit key).
+# One host executable: tools/nba. Its build, generate, view, sign and
+# verify subcommands are linked into that single executable.
 
 
 # Repository root, derived from this Makefile's location so the
@@ -64,7 +63,7 @@ HOST_CFLAGS := \
 -MMD \
 -MP \
 -I$(ROOT)/boot/nba/include \
--I$(ROOT)/boot/nba/tools/common/include \
+-I$(ROOT)/boot/nba/tools/nba/common/include \
 -I$(ROOT)/crypto/verification/include \
 -I$(ROOT)/boot/crypto/verification/include \
 -I$(ROOT)/boot/crypto/encryption/include \
@@ -108,13 +107,13 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 # Each tool is a real, multi-file folder split into include/ (its
 # private headers) + src/:
 #
-#   mknba      build .nba from PNG frames   (cli.c + mknba.c)
-#   nba-gen    synthetic .nba fixtures      (cli.c + nba_gen.c)
-#   nba-view   inspect .nba                 (cli.c + nba_view.c)
-#   nba-sign   sign .nba (Ed25519, appends NEB_SIG_BLOCK)
-#   nba-verify verify .nba (boot trust anchor, or explicit key)
+#   build      encode PNG frames
+#   generate   create synthetic fixtures
+#   view       inspect .nba files
+#   sign       append Ed25519 signature
+#   verify     check signature and trust anchor
 #
-# Shared support (tool version string) lives in tools/common;
+# Shared support (tool version string) lives in tools/nba/common;
 # shared host crypto is compiled from crypto/security/host (above).
 
 MKNBA_SRC     := $(wildcard $(TOOLS_DIR)/nba/commands/build/src/*.c)
@@ -359,9 +358,8 @@ $(OBJ_DIR)/keymgmt/security/common/%.o: $(KEYSEC_COMMON_DIR)/tools/%.c
 #
 # boot/nba/tests/test_nba.c is the one NBA test entry point.  It runs
 # the libnba/libnebcrypto checks in-process and then exercises the
-# real tool binaries in boot/nba/build/bin (mknba, nba-gen,
-# nba-view, nba-sign, nba-verify) as child processes, with positive
-# and negative cases for each.
+# the one boot/nba/build/bin/nba executable using its subcommands,
+# with positive and negative cases for each operation.
 
 MASTER_TEST_SRC := $(ROOT)/boot/nba/tests/test_nba.c
 MASTER_TEST_BIN := $(INSTALL_TESTS)/test_nba
@@ -431,7 +429,7 @@ splash: $(UNIFIED_TOOL) $(LIB)
 # Sign build/splash.nba (appends NEB_SIG_BLOCK, idempotent)
 # ============================================================
 #
-# Any mknba rebuild rewrites the file without a signature block, so
+# Any nba build operation rewrites the file without a signature block, so
 # the splash must be (re)signed after the last rebuild and before
 # deployment/embedding.  Checked-in splash assets that are real NBA
 # images are signed too; Git-LFS pointer stubs are skipped with a
