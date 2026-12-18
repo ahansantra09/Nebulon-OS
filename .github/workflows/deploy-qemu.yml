@@ -143,7 +143,7 @@ jobs:
             exit 1
           fi
           cp "$SECURE_BOOT_DIR/BOOTX64.EFI" "$SECURE_BOOT_DIR/BOOTX64.tampered.EFI"
-          printf '\\0' | dd of="$SECURE_BOOT_DIR/BOOTX64.tampered.EFI" bs=1 seek=0 conv=notrunc status=none
+          printf 'X' | dd of="$SECURE_BOOT_DIR/BOOTX64.tampered.EFI" bs=1 seek=0 conv=notrunc status=none
           if sbverify --cert "$SECURE_BOOT_DIR/db.crt" "$SECURE_BOOT_DIR/BOOTX64.tampered.EFI" >/dev/null 2>&1; then
             echo "Tampered BOOTX64.EFI unexpectedly passed Authenticode verification" >&2
             exit 1
