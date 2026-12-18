@@ -157,6 +157,64 @@ scale_and_convert(
 }
 
 
+/*
+ * Keep the hot 3:2 pixel loop optimized without changing the debug build's
+ * timer, decoder, or firmware control-flow optimization level.
+ */
+static void __attribute__((noinline, optimize("O2")))
+render_3x2_frame(
+    const uint8_t *anim_buf,
+    uint8_t *framebuffer,
+    uint32_t framebuffer_stride,
+    uint32_t dst_w,
+    uint32_t dst_x,
+    uint32_t dst_y,
+    uint32_t img_w,
+    uint32_t img_h,
+    int debug_progress
+)
+{
+    uint32_t out_y = 0;
+    for(uint32_t row = 0; row < img_h; row++)
+    {
+        if(debug_progress && (row % 240u) == 0)
+            Print(L"[NBA] scaler row %u\n", row);
+
+        const uint32_t *src_row =
+            (const uint32_t *)(anim_buf + (UINTN)row * img_w * 4);
+        uint8_t *dst_bytes =
+            framebuffer
+            + (UINTN)(dst_y + out_y) * framebuffer_stride
+            + (UINTN)dst_x * 4;
+        volatile uint32_t *dst_row = (volatile uint32_t *)dst_bytes;
+        uint32_t out_x = 0;
+
+        for(uint32_t col = 0; col < img_w; col += 2u)
+        {
+            uint32_t pixel = src_row[col];
+            dst_row[out_x] = pixel;
+            dst_row[out_x + 1u] = pixel;
+            dst_row[out_x + 2u] = src_row[col + 1u];
+            out_x += 3u;
+        }
+
+        if((row & 1u) == 0)
+        {
+            CopyMem(dst_bytes + framebuffer_stride,
+                    dst_bytes, (UINTN)dst_w * 4);
+            out_y += 2u;
+        }
+        else
+        {
+            out_y++;
+        }
+    }
+
+    if(debug_progress)
+        Print(L"[NBA] scaler complete\n");
+}
+
+
 /* ================================================================
  * FRAME PACING - Multi-timer with fallback chain
  *
@@ -848,38 +906,10 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                blt_w == dst_w && blt_h == dst_h)
             {
                 if(fi == 0) Print(L"[NBA] renderer: optimized 3:2 framebuffer scaler\n");
-                uint32_t out_y = 0;
-                for(uint32_t row = 0; row < img_h; row++)
-                {
-                    const uint32_t *src_row =
-                        (const uint32_t *)(anim_buf + (UINTN)row * img_w * 4);
-                    uint8_t *dst_bytes =
-                        framebuffer
-                        + (UINTN)(dst_y + out_y) * framebuffer_stride
-                        + (UINTN)dst_x * 4;
-                    uint32_t *dst_row = (uint32_t *)dst_bytes;
-                    uint32_t out_x = 0;
-
-                    for(uint32_t col = 0; col < img_w; col += 2)
-                    {
-                        uint32_t pixel = src_row[col];
-                        dst_row[out_x] = pixel;
-                        dst_row[out_x + 1] = pixel;
-                        dst_row[out_x + 2] = src_row[col + 1];
-                        out_x += 3;
-                    }
-
-                    if((row & 1u) == 0)
-                    {
-                        CopyMem(dst_bytes + framebuffer_stride,
-                                dst_bytes, (UINTN)dst_w * 4);
-                        out_y += 2;
-                    }
-                    else
-                    {
-                        out_y++;
-                    }
-                }
+                render_3x2_frame(
+                    anim_buf, framebuffer, framebuffer_stride,
+                    dst_w, dst_x, dst_y, img_w, img_h, fi == 0
+                );
             }
             /*
              * Native-size frames need no scaling or per-pixel coordinate
