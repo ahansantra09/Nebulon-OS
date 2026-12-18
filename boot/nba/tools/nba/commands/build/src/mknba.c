@@ -175,7 +175,7 @@ collect_frames(const char *frame_dir, uint32_t *count)
     FRAME_INFO *frames = NULL;
     uint32_t capacity = 64;
     uint32_t num = 0;
-    char path[1024];
+    char path[PATH_MAX + NAME_MAX + 2];
 
     dir = opendir(frame_dir);
     if(dir == NULL)
@@ -636,7 +636,7 @@ cache_init(NBA_CACHE *cache, const char *input_dir, int enabled)
         return;
     }
 
-    char path[1024];
+    char path[PATH_MAX + 16];
     struct stat st;
 
     snprintf(path, sizeof(path), "%s/.nba_cache", input_dir);
@@ -832,8 +832,8 @@ build_nba(
     uint32_t tile_size
 )
 {
-    char meta_path[1024];
-    char frame_dir[1024];
+    char meta_path[PATH_MAX + 32];
+    char frame_dir[PATH_MAX + 1];
     NBA_METADATA meta;
     FRAME_INFO *frames = NULL;
     uint32_t frame_count = 0;
