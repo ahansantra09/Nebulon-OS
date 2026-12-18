@@ -102,7 +102,7 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 
 
 # ============================================================
-# NBA host tools (boot/nba/tools/<tool>)
+# NBA host tools (boot/nba/tools/nba/commands/<command>)
 # ============================================================
 #
 # Each tool is a real, multi-file folder split into include/ (its
@@ -117,17 +117,17 @@ OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
 # Shared support (tool version string) lives in tools/common;
 # shared host crypto is compiled from crypto/security/host (above).
 
-MKNBA_SRC     := $(wildcard $(TOOLS_DIR)/mknba/src/*.c)
-NBAGEN_SRC    := $(wildcard $(TOOLS_DIR)/nba-gen/src/*.c)
-NBA_VIEW_SRC  := $(wildcard $(TOOLS_DIR)/nba-view/src/*.c)
-NBA_SIGN_SRC  := $(wildcard $(TOOLS_DIR)/nba-sign/src/*.c)
-NBA_VERIFY_SRC := $(wildcard $(TOOLS_DIR)/nba-verify/src/*.c)
+MKNBA_SRC     := $(wildcard $(TOOLS_DIR)/nba/commands/build/src/*.c)
+NBAGEN_SRC    := $(wildcard $(TOOLS_DIR)/nba/commands/generate/src/*.c)
+NBA_VIEW_SRC  := $(wildcard $(TOOLS_DIR)/nba/commands/view/src/*.c)
+NBA_SIGN_SRC  := $(wildcard $(TOOLS_DIR)/nba/commands/sign/src/*.c)
+NBA_VERIFY_SRC := $(wildcard $(TOOLS_DIR)/nba/commands/verify/src/*.c)
 
-MKNBA_OBJ     := $(patsubst $(TOOLS_DIR)/mknba/src/%.c,$(OBJ_DIR)/tools/mknba/src/%.o,$(MKNBA_SRC))
-NBAGEN_OBJ    := $(patsubst $(TOOLS_DIR)/nba-gen/src/%.c,$(OBJ_DIR)/tools/nba-gen/src/%.o,$(NBAGEN_SRC))
-NBA_VIEW_OBJ  := $(patsubst $(TOOLS_DIR)/nba-view/src/%.c,$(OBJ_DIR)/tools/nba-view/src/%.o,$(NBA_VIEW_SRC))
-NBA_SIGN_OBJ  := $(patsubst $(TOOLS_DIR)/nba-sign/src/%.c,$(OBJ_DIR)/tools/nba-sign/src/%.o,$(NBA_SIGN_SRC))
-NBA_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/nba-verify/src/%.c,$(OBJ_DIR)/tools/nba-verify/src/%.o,$(NBA_VERIFY_SRC))
+MKNBA_OBJ     := $(patsubst $(TOOLS_DIR)/nba/commands/build/src/%.c,$(OBJ_DIR)/tools/nba/commands/build/src/%.o,$(MKNBA_SRC))
+NBAGEN_OBJ    := $(patsubst $(TOOLS_DIR)/nba/commands/generate/src/%.c,$(OBJ_DIR)/tools/nba/commands/generate/src/%.o,$(NBAGEN_SRC))
+NBA_VIEW_OBJ  := $(patsubst $(TOOLS_DIR)/nba/commands/view/src/%.c,$(OBJ_DIR)/tools/nba/commands/view/src/%.o,$(NBA_VIEW_SRC))
+NBA_SIGN_OBJ  := $(patsubst $(TOOLS_DIR)/nba/commands/sign/src/%.c,$(OBJ_DIR)/tools/nba/commands/sign/src/%.o,$(NBA_SIGN_SRC))
+NBA_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/nba/commands/verify/src/%.c,$(OBJ_DIR)/tools/nba/commands/verify/src/%.o,$(NBA_VERIFY_SRC))
 
 
 
@@ -139,14 +139,14 @@ NBA_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/nba-verify/src/%.c,$(OBJ_DIR)/tools/nb
 # No intermediate archive anywhere in the link.
 
 NBASIGN_COMMON := \
-$(OBJ_DIR)/tools/common/security/neb_sign.o \
-$(OBJ_DIR)/tools/common/security/pemkey.o \
-$(OBJ_DIR)/tools/common/host/hostfile.o
+$(OBJ_DIR)/tools/nba/common/security/neb_sign.o \
+$(OBJ_DIR)/tools/nba/common/security/pemkey.o \
+$(OBJ_DIR)/tools/nba/common/host/hostfile.o
 
 NBAVERIFY_COMMON := \
-$(OBJ_DIR)/tools/common/security/neb_sign.o \
-$(OBJ_DIR)/tools/common/security/pemkey.o \
-$(OBJ_DIR)/tools/common/host/hostfile.o
+$(OBJ_DIR)/tools/nba/common/security/neb_sign.o \
+$(OBJ_DIR)/tools/nba/common/security/pemkey.o \
+$(OBJ_DIR)/tools/nba/common/host/hostfile.o
 
 
 
@@ -270,44 +270,44 @@ $(LIB): $(OBJ) | dirs
 # distinct names, so a shared include path on HOST_CFLAGS would
 # cross-wire them silently.
 
-$(OBJ_DIR)/tools/mknba/src/%.o: $(TOOLS_DIR)/mknba/src/%.c
+$(OBJ_DIR)/tools/nba/commands/build/src/%.o: $(TOOLS_DIR)/nba/commands/build/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
-	-I$(TOOLS_DIR)/mknba/include \
+	-I$(TOOLS_DIR)/nba/commands/build/include \
 	-c $< \
 	-o $@
 
-$(OBJ_DIR)/tools/nba-gen/src/%.o: $(TOOLS_DIR)/nba-gen/src/%.c
+$(OBJ_DIR)/tools/nba/commands/generate/src/%.o: $(TOOLS_DIR)/nba/commands/generate/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
-	-I$(TOOLS_DIR)/nba-gen/include \
+	-I$(TOOLS_DIR)/nba/commands/generate/include \
 	-c $< \
 	-o $@
 
-$(OBJ_DIR)/tools/nba-view/src/%.o: $(TOOLS_DIR)/nba-view/src/%.c
+$(OBJ_DIR)/tools/nba/commands/view/src/%.o: $(TOOLS_DIR)/nba/commands/view/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
-	-I$(TOOLS_DIR)/nba-view/include \
+	-I$(TOOLS_DIR)/nba/commands/view/include \
 	-c $< \
 	-o $@
 
-$(OBJ_DIR)/tools/nba-sign/src/%.o: $(TOOLS_DIR)/nba-sign/src/%.c
+$(OBJ_DIR)/tools/nba/commands/sign/src/%.o: $(TOOLS_DIR)/nba/commands/sign/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
-	-I$(TOOLS_DIR)/nba-sign/include \
+	-I$(TOOLS_DIR)/nba/commands/sign/include \
 	-I$(KEYSEC_NBA_DIR)/tools \
 	-c $< \
 	-o $@
 
-$(OBJ_DIR)/tools/nba-verify/src/%.o: $(TOOLS_DIR)/nba-verify/src/%.c
+$(OBJ_DIR)/tools/nba/commands/verify/src/%.o: $(TOOLS_DIR)/nba/commands/verify/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
-	-I$(TOOLS_DIR)/nba-verify/include \
+	-I$(TOOLS_DIR)/nba/commands/verify/include \
 	-c $< \
 	-o $@
 
@@ -317,7 +317,7 @@ $(OBJ_DIR)/tools/nba-verify/src/%.o: $(TOOLS_DIR)/nba-verify/src/%.c
 # Compile shared host tool objects (crypto/security/host)
 # ============================================================
 
-$(OBJ_DIR)/tools/common/%.o: $(HOST_COMMON_DIR)/src/%.c
+$(OBJ_DIR)/tools/nba/common/%.o: $(HOST_COMMON_DIR)/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) \
 	$(HOST_CFLAGS) \
@@ -373,7 +373,7 @@ $(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $
 	-I$(SRC_DIR) \
 	-DNBA_BINDIR=\"$(BIN_DIR)\" \
 	-DNBA_SECKEYDIR=\"$(KEYSEC_NBA_DIR)/keys\" \
-	-DNBA_FRAMES_DIR=\"$(ROOT)/boot/nba/Boot_Screen/frames\" \
+	-DNBA_FRAMES_DIR=\"$(ROOT)/boot/nba/files/frames\" \
 	$< \
 	$(NBASIGN_COMMON) \
 	$(LIB) \
@@ -410,13 +410,13 @@ NBA_KEY ?= $(KEYSEC_NBA_DIR)/keys/signing.priv.pem
 
 
 # ============================================================
-# Splash generation (Boot_Screen -> build/splash.nba)
+# Splash generation (files/ -> build/splash.nba)
 # ============================================================
 #
 # Same recipe as deploy.sh: full-resolution frames, 60-frame
 # keyframes, 32px tiles, structural self-check after writing.
 
-SPLASH_DIR := $(ROOT)/boot/nba/Boot_Screen
+SPLASH_DIR := $(ROOT)/boot/nba/files
 SPLASH     := $(BUILD_DIR)/splash.nba
 
 splash: $(UNIFIED_TOOL) $(LIB)
@@ -459,31 +459,31 @@ IMG ?= $(ROOT)/vm/nebulon.img
 
 UNIFIED_TOOL := $(BIN_DIR)/nba
 
-$(OBJ_DIR)/tools/mknba/src/mknba.o: $(TOOLS_DIR)/mknba/src/mknba.c $(ROOT)/boot/nba/Makefile
+$(OBJ_DIR)/tools/nba/commands/build/src/mknba.o: $(TOOLS_DIR)/nba/commands/build/src/mknba.c $(ROOT)/boot/nba/Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_build -I$(TOOLS_DIR)/mknba/include -c $< -o $@
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_build -I$(TOOLS_DIR)/nba/commands/build/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nba-gen/src/nba_gen.o: $(TOOLS_DIR)/nba-gen/src/nba_gen.c $(ROOT)/boot/nba/Makefile
+$(OBJ_DIR)/tools/nba/commands/generate/src/nba_gen.o: $(TOOLS_DIR)/nba/commands/generate/src/nba_gen.c $(ROOT)/boot/nba/Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_generate -I$(TOOLS_DIR)/nba-gen/include -c $< -o $@
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_generate -I$(TOOLS_DIR)/nba/commands/generate/include -c $< -o $@
 
-$(OBJ_DIR)/tools/nba-view/src/nba_view.o: $(TOOLS_DIR)/nba-view/src/nba_view.c $(ROOT)/boot/nba/Makefile
+$(OBJ_DIR)/tools/nba/commands/view/src/nba_view.o: $(TOOLS_DIR)/nba/commands/view/src/nba_view.c $(ROOT)/boot/nba/Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_view -I$(TOOLS_DIR)/nba-view/include -c $< -o $@
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_view -I$(TOOLS_DIR)/nba/commands/view/include -c $< -o $@
 
 
-$(OBJ_DIR)/tools/nba-verify/src/nba_verify.o: $(TOOLS_DIR)/nba-verify/src/nba_verify.c $(ROOT)/boot/nba/Makefile
+$(OBJ_DIR)/tools/nba/commands/verify/src/nba_verify.o: $(TOOLS_DIR)/nba/commands/verify/src/nba_verify.c $(ROOT)/boot/nba/Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_verify -I$(TOOLS_DIR)/nba-verify/include -c $< -o $@
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_verify -I$(TOOLS_DIR)/nba/commands/verify/include -c $< -o $@
 
 $(UNIFIED_TOOL): $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) $(TOOLS_DIR)/nba/main.c
 	$(CC) $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBAGEN_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(KEYSEC_NBA_OBJ) $(NBASIGN_COMMON) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lpng16 -lz -lm -lcrypto -o $@
 
 
 # Extra private key-generation header for the unified NBA signer.
-$(OBJ_DIR)/tools/nba-sign/src/nba_sign.o: $(TOOLS_DIR)/nba-sign/src/nba_sign.c $(ROOT)/boot/nba/Makefile
+$(OBJ_DIR)/tools/nba/commands/sign/src/nba_sign.o: $(TOOLS_DIR)/nba/commands/sign/src/nba_sign.c $(ROOT)/boot/nba/Makefile
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_sign -I$(TOOLS_DIR)/nba-sign/include -I$(KEYSEC_NBA_DIR)/tools -I$(KEYSEC_COMMON_DIR)/tools -c $< -o $@
+	$(CC) $(HOST_CFLAGS) -Dmain=nba_cmd_sign -I$(TOOLS_DIR)/nba/commands/sign/include -I$(KEYSEC_NBA_DIR)/tools -I$(KEYSEC_COMMON_DIR)/tools -c $< -o $@
 
 # ------------------------------------------------------------
 # Standard targets

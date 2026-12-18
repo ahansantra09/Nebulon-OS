@@ -252,46 +252,33 @@ and `nebuloader.efi`.
 | 17 | NBA_ERROR_TOO_MANY_RECTS | Too many rectangles |
 | 18 | NBA_ERROR_SIZE_MISMATCH | Header total_size does not match image length |
 
-## Tools
+## Single host tool
 
-Every tool lives in `boot/nba/tools/<tool>/{include,src}` (private
-headers + sources), shares `tools/common/include/toolver.h` for its
-`NBA_TOOL_VERSION` string (2.0.0, tracking format v2.0), and is
-installed into the repository root `tools/`:
+NBA has exactly one host executable: `nba`. Operations are subcommands.
 
-| Tool | Purpose |
-|------|---------|
-| `mknba` | Build a `.nba` from a PNG directory (`metadata.ini` + `frames/*.png`). `--keyframe-interval`, `--tile-size`, `--verify` (structural self-check after encoding), `--obfuscate` (XOR the pixel stream for the embedded path), `--info <file>` inspects an existing file. Output is always unsigned. |
-| `nba-gen` | Synthetic fixture generator (no libpng): `nba-gen <out> [width height frames fps]`. |
-| `nba-view` | Inspect a `.nba`: default view (header + signature status), `--raw`, `--json`. The trailer is stripped before validation, so the image half is what gets checked. |
-| `nba-sign` | Append the `NEB_SIG_BLOCK` (Ed25519) over the whole image. `-in <file> -key <priv.pem>`, `-out <file>` signs a copy, `-keygen <basename>` generates the format's key pair. Refuses non-`.nba` input and images whose trailer no longer matches (`modified after signing`). |
-| `nba-verify` | Check a signature. By default it runs `neb_verify_nba()` — the very routine the loader runs — so `PASS` means the boot will accept the file. `-key <pub.pem>` verifies against an explicit key instead. Exit 0 = pass, 1 = fail, 2 = usage/geometry/I-O error. |
+| Command | Purpose |
+|---|---|
+| `nba build <input-dir> <output.nba>` | Encode PNG frames from `metadata.ini` and `frames/*.png`. |
+| `nba generate <output.nba> [width height frames fps]` | Generate synthetic test animations. |
+| `nba view <file.nba>` | Inspect format, validation and signature; supports raw and JSON views. |
+| `nba sign -in <file> -key <priv.pem>` | Append Ed25519 signature; supports copy output and key generation. |
+| `nba verify <file.nba>` | Verify using the boot trust anchor or explicit public key. |
 
-The key generation code itself lives in
-`security/key-management/security/nba/tools/`; `nba-sign -keygen` links
-it.
+Implementations live in `boot/nba/tools/nba/commands/<command>/{include,src}`
+and link into one `build/bin/nba`, installed only as `tools/nba`.
+No per-command executables are built or installed.
 
 ## Build
 
 ```bash
-make          # libnba.a + all five host tools (host-only: the
-              # loader compiles/links the verify path itself)
-make test     # build + run boot/nba/tests/test_nba.c against the
-              # real tool binaries in build/bin
-make install  # copy the tools into <root>/tools
-make splash   # mknba Boot_Screen/ -> build/splash.nba (signed later)
-make sign     # sign build/splash.nba + module-root *.nba images
-make verify   # structure + signature of build/splash.nba
-make deploy   # splash -> sign -> verify, copy to EFI/NEBULON/display
-make clean    # Clean build artifacts
-make rebuild  # Full rebuild
+make          # libnba.a + the single nba executable
+make test     # master test suite using nba subcommands
+make tools    # install only <root>/tools/nba
+make splash   # encode files/ -> build/splash.nba
+make sign INPUT=<file.nba> [NBA_KEY=<private-key>]
+make verify INPUT=<file.nba>
+make clean
 ```
-
-`sign` skips files whose first four bytes are not `NBA2` with a
-message — the committed `splash*.nba` files in the module root may be
-Git LFS pointer stubs on machines without git-lfs, and a stub is not
-an image. `sign` depends on `splash` and `verify` on `sign`, so the
-chain (`deploy`) always ends with a verified file.
 
 ## Tests
 
