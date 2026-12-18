@@ -30,6 +30,7 @@
 #include "nba_wrapper.h"
 #include "nvtx_wrapper.h"
 #include "neb_verify.h"
+#include "neb_firmware_policy.h"
 #include "neb_tpm.h"
 
 
@@ -799,7 +800,12 @@ efi_main(
 
     InitializeLib(ImageHandle, SystemTable);
 
-    EFI_STATUS Status;
+    EFI_STATUS Status = neb_require_firmware_secure_boot(SystemTable);
+    if (EFI_ERROR(Status)) {
+        DBG_PUTS("[NBLD] Firmware Secure Boot disabled or SetupMode active; refusing Stage-2\\n");
+        return EFI_SECURITY_VIOLATION;
+    }
+    DBG_PUTS("[NBLD] Firmware Secure Boot policy accepted\\n");
 
     EFI_LOADED_IMAGE *LoadedImage = NULL;
     EFI_LOADED_IMAGE *ParentLoadedImage = NULL;
