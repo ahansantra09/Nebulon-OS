@@ -469,7 +469,7 @@ $(OBJ_DIR)/tools/nba/commands/sign/src/nba_sign.o: $(TOOLS_DIR)/nba/commands/sig
 # in this one binary; the removed generator is intentionally absent.
 $(UNIFIED_TOOL): $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(NBASIGN_COMMON) $(NBAVERIFY_COMMON) $(KEYSEC_NBA_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) -o $@ $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(NBASIGN_COMMON) $(KEYSEC_NBA_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto
+	$(CC) $(HOST_CFLAGS) -o $@ $(TOOLS_DIR)/nba/main.c $(MKNBA_OBJ) $(NBA_VIEW_OBJ) $(NBA_SIGN_OBJ) $(NBA_VERIFY_OBJ) $(NBASIGN_COMMON) $(KEYSEC_NBA_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto -lpng -lz
 
 # ------------------------------------------------------------
 # Standard targets
