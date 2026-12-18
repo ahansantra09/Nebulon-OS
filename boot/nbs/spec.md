@@ -26,6 +26,14 @@ All integers are little-endian. A 40-byte header is followed by exactly the decl
 
 Payload length must be nonzero and a whole number of PCM frames. V1 rejects unknown codecs, channel counts, sample rates, inconsistent rates/alignment, reserved bits, truncation, and trailing data.
 
+## Host tool
+The single `nbs` executable supports:
+- `nbs build <raw-s16le.pcm> <out.nbs> <sample-rate> <channels>`: wraps raw signed 16-bit little-endian PCM.
+- `nbs validate <file.nbs>`: performs strict structural validation.
+- `nbs info <file.nbs>`: prints validated metadata.
+
+The builder accepts raw PCM to keep this module independent of WAV/audio codec libraries.
+
 ## Security and ownership
 NBS contains data, not executable code. Authenticity/confidentiality is the responsibility of the asset/package trust layer; successful structural validation is not proof of a signature. Playback must be optional and failure must not block boot.
 
