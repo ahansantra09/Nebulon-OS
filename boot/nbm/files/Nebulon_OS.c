@@ -722,13 +722,27 @@ static EFI_STATUS nxfs_boot_read_sectors(
        count > vol->header.total_sectors - lba_offset)
         return EFI_VOLUME_CORRUPTED;
 
-    /* Add partition base LBA for whole-disk I/O */
+    /* Add partition base LBA for whole-disk I/O with overflow checks. */
+    if (vol->partition_lba > UINT64_MAX - lba_offset ||
+        (UINTN)count > (~(UINTN)0) / vol->header.sector_size)
+        return EFI_VOLUME_CORRUPTED;
+
     uint64_t abs_lba = vol->partition_lba + lba_offset;
+    EFI_BLOCK_IO_MEDIA *media = vol->block_io->Media;
+    if (media == NULL || !media->MediaPresent ||
+        abs_lba > media->LastBlock ||
+        (uint64_t)count - 1U > media->LastBlock - abs_lba) {
+        NB_LOGFAIL("NBM0060", NVTX_SEVERITY_CRITICAL, "NBM_", "security",
+                   "block_bounds", "NXFS read exceeds physical device bounds",
+                   (uint32_t)(abs_lba & 0xFFFFFFFFU));
+        return EFI_VOLUME_CORRUPTED;
+    }
+
     EFI_STATUS st = (EFI_STATUS)nebuloader_call_efi(
         (void *)vol->block_io->ReadBlocks,
         5,
         vol->block_io,
-        vol->block_io->Media->MediaId,
+        media->MediaId,
         (EFI_LBA)abs_lba,
         (UINTN)(count * vol->header.sector_size),
         buf
@@ -1939,11 +1953,17 @@ nbm_main(
 
             void *drv_buffer = NULL;
             uint64_t drv_size = 0;
+            NB_LOG("NBM0061", NVTX_SEVERITY_INFO, "NBM_", "driver", "read_begin",
+                   drv_paths[d]);
             Status = nxfs_boot_read_file(&vol, drv_inode, &drv_buffer, &drv_size);
 
             if (efi_error(Status) || drv_size == 0 || drv_buffer == NULL) {
+                NB_LOGWARN("NBM0063", NVTX_SEVERITY_WARNING, "NBM_", "driver", "read_skip",
+                           drv_paths[d]);
                 continue;
             }
+            NB_LOG("NBM0062", NVTX_SEVERITY_INFO, "NBM_", "driver", "read_complete",
+                   drv_paths[d]);
 
             Status = nbm_verify_payload(Context, drv_buffer, &drv_size,
                                          neb_verify_nbdrv, NBM_TPM_ARTIFACT_NBDRV,
