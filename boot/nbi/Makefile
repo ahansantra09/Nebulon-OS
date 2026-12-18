@@ -23,7 +23,7 @@ $(TEST): $(ROOT)/boot/nbi/tests/test_nbi.c $(LIB)
 libs: $(LIB)
 tools: $(TOOL)
 files: 
-test: $(TEST)
+test: all $(TEST)
 	$(TEST)
 clean:
 	rm -rf $(ROOT)/boot/nbi/build
