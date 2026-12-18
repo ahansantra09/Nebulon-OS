@@ -831,26 +831,50 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
             uint32_t framebuffer_stride =
                 Gop->Mode->Info->PixelsPerScanLine * 4;
-            uint32_t x_step = (img_w << 16) / dst_w;
-            uint32_t y_step = (img_h << 16) / dst_h;
-            uint32_t fy = src_y << 16;
-
-            for(uint32_t row = 0; row < blt_h; row++)
+            /*
+             * Native-size frames need no scaling or per-pixel coordinate
+             * arithmetic. Copy each contiguous BGRA scanline directly;
+             * this avoids millions of scalar iterations per frame on the
+             * UEFI CPU-emulation path and is the common 1080p/60 path.
+             */
+            if(img_w == dst_w && img_h == dst_h &&
+               src_x == 0 && src_y == 0 &&
+               blt_w == dst_w && blt_h == dst_h)
             {
-                uint32_t sy = fy >> 16;
-                fy += y_step;
-                const uint32_t *src_row =
-                    (const uint32_t *)(anim_buf + (UINTN)sy * img_w * 4);
-                uint32_t *dst_row =
-                    (uint32_t *)(framebuffer
-                        + (UINTN)(dst_y + row) * framebuffer_stride
-                        + (UINTN)dst_x * 4);
-                uint32_t fx = src_x << 16;
-
-                for(uint32_t col = 0; col < blt_w; col++)
+                for(uint32_t row = 0; row < blt_h; row++)
                 {
-                    dst_row[col] = src_row[fx >> 16];
-                    fx += x_step;
+                    const void *src_row =
+                        anim_buf + (UINTN)row * img_w * 4;
+                    void *dst_row =
+                        framebuffer
+                        + (UINTN)(dst_y + row) * framebuffer_stride
+                        + (UINTN)dst_x * 4;
+                    CopyMem(dst_row, src_row, (UINTN)blt_w * 4);
+                }
+            }
+            else
+            {
+                uint32_t x_step = (img_w << 16) / dst_w;
+                uint32_t y_step = (img_h << 16) / dst_h;
+                uint32_t fy = src_y << 16;
+
+                for(uint32_t row = 0; row < blt_h; row++)
+                {
+                    uint32_t sy = fy >> 16;
+                    fy += y_step;
+                    const uint32_t *src_row =
+                        (const uint32_t *)(anim_buf + (UINTN)sy * img_w * 4);
+                    uint32_t *dst_row =
+                        (uint32_t *)(framebuffer
+                            + (UINTN)(dst_y + row) * framebuffer_stride
+                            + (UINTN)dst_x * 4);
+                    uint32_t fx = src_x << 16;
+
+                    for(uint32_t col = 0; col < blt_w; col++)
+                    {
+                        dst_row[col] = src_row[fx >> 16];
+                        fx += x_step;
+                    }
                 }
             }
         }
