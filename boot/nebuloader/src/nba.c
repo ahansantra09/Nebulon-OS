@@ -615,18 +615,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         return EFI_OUT_OF_RESOURCES;
     }
 
-    /* Keep decoded dirty rectangles so the renderer can update only the
-     * changed screen area after the complete frame has decoded. */
-    NBA_RECT_HEADER *dirty_rects =
-        AllocatePool((UINTN)NBA_MAX_RECTS * sizeof(NBA_RECT_HEADER));
-    if(dirty_rects == NULL)
-    {
-        FreePool(anim_buf);
-        FreePool(dst_bgra);
-        FreePool(rect_buf);
-        return EFI_OUT_OF_RESOURCES;
-    }
-
     /* Validate index bounds */
     uint32_t index_size = hdr->frame_count * NBA_INDEX_ENTRY_SIZE;
     if(hdr->index_offset + index_size > blob_size)
@@ -634,7 +622,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         FreePool(anim_buf);
         FreePool(dst_bgra);
         FreePool(rect_buf);
-        FreePool(dirty_rects);
         return EFI_UNSUPPORTED;
     }
 
@@ -800,7 +787,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 }
             }
 
-            dirty_rects[r] = *rh;
             dirty_pixels_total += (uint64_t)rh->width * rh->height;
             decoded_rectangles_total++;
             data_pos = rect_data_offset + rh->data_size;
@@ -845,13 +831,11 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
             uint32_t framebuffer_stride =
                 Gop->Mode->Info->PixelsPerScanLine * 4;
-
             /*
-             * The 3:2 path is used for 1280x720 -> 1920x1080. Delta frames
-             * already describe the changed source rectangles, so scale and
-             * copy only those regions instead of rewriting all 2.07M pixels.
-             * Expand rectangle edges to source-pixel pairs because each pair
-             * maps to three destination pixels.
+             * Exact 3:2 cover scaling is common for a 1280x720 animation
+             * on a 1920x1080 GOP. Expand pairs of source pixels to three
+             * destination pixels, and duplicate every other scanline.
+             * This avoids per-output-pixel fixed-point coordinate math.
              */
             if((img_w & 1u) == 0 && (img_h & 1u) == 0 &&
                (uint64_t)dst_w * 2 == (uint64_t)img_w * 3 &&
@@ -859,132 +843,63 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                src_x == 0 && src_y == 0 &&
                blt_w == dst_w && blt_h == dst_h)
             {
-                if(fi == 0)
-                    Print(L"[NBA] renderer: dirty 3:2 framebuffer scaler\n");
-
-                if(fi == 0 || entry->frame_type == NBA_FRAME_KEYFRAME)
+                if(fi == 0) Print(L"[NBA] renderer: optimized 3:2 framebuffer scaler\n");
+                uint32_t out_y = 0;
+                for(uint32_t row = 0; row < img_h; row++)
                 {
-                    uint32_t out_y = 0;
-                    for(uint32_t row = 0; row < img_h; row++)
+                    const uint32_t *src_row =
+                        (const uint32_t *)(anim_buf + (UINTN)row * img_w * 4);
+                    uint8_t *dst_bytes =
+                        framebuffer
+                        + (UINTN)(dst_y + out_y) * framebuffer_stride
+                        + (UINTN)dst_x * 4;
+                    uint32_t *dst_row = (uint32_t *)dst_bytes;
+                    uint32_t out_x = 0;
+
+                    for(uint32_t col = 0; col < img_w; col += 2)
                     {
-                        const uint32_t *src_row =
-                            (const uint32_t *)(anim_buf + (UINTN)row * img_w * 4);
-                        uint8_t *dst_bytes =
-                            framebuffer
-                            + (UINTN)(dst_y + out_y) * framebuffer_stride
-                            + (UINTN)dst_x * 4;
-                        uint32_t *dst_row = (uint32_t *)dst_bytes;
-                        uint32_t out_x = 0;
-
-                        for(uint32_t col = 0; col < img_w; col += 2)
-                        {
-                            uint32_t pixel = src_row[col];
-                            dst_row[out_x] = pixel;
-                            dst_row[out_x + 1] = pixel;
-                            dst_row[out_x + 2] = src_row[col + 1];
-                            out_x += 3;
-                        }
-
-                        if((row & 1u) == 0)
-                        {
-                            CopyMem(dst_bytes + framebuffer_stride,
-                                    dst_bytes, (UINTN)dst_w * 4);
-                            out_y += 2;
-                        }
-                        else
-                        {
-                            out_y++;
-                        }
+                        uint32_t pixel = src_row[col];
+                        dst_row[out_x] = pixel;
+                        dst_row[out_x + 1] = pixel;
+                        dst_row[out_x + 2] = src_row[col + 1];
+                        out_x += 3;
                     }
-                }
-                else
-                {
-                    for(uint16_t r = 0; r < rect_count; r++)
+
+                    if((row & 1u) == 0)
                     {
-                        const NBA_RECT_HEADER *rh = &dirty_rects[r];
-                        uint32_t x0 = (uint32_t)rh->x & ~1u;
-                        uint32_t x_end = (uint32_t)rh->x + rh->width;
-                        uint32_t x1 = (x_end + 1u) & ~1u;
-                        if(x1 > img_w)
-                            x1 = img_w;
-
-                        for(uint32_t sy = rh->y;
-                            sy < (uint32_t)rh->y + rh->height; sy++)
-                        {
-                            const uint32_t *src_row =
-                                (const uint32_t *)(anim_buf + (UINTN)sy * img_w * 4);
-                            uint32_t dy = dst_y + (sy / 2u) * 3u
-                                        + ((sy & 1u) ? 2u : 0u);
-                            uint8_t *dst_bytes =
-                                framebuffer + (UINTN)dy * framebuffer_stride
-                                + (UINTN)dst_x * 4
-                                + (UINTN)(x0 / 2u) * 3u * 4u;
-                            uint32_t *dst_row = (uint32_t *)dst_bytes;
-
-                            for(uint32_t sx = x0; sx < x1; sx += 2u)
-                            {
-                                uint32_t out_x = ((sx - x0) / 2u) * 3u;
-                                uint32_t pixel = src_row[sx];
-                                dst_row[out_x] = pixel;
-                                dst_row[out_x + 1u] = pixel;
-                                dst_row[out_x + 2u] = src_row[sx + 1u];
-                            }
-
-                            if((sy & 1u) == 0)
-                            {
-                                CopyMem(dst_bytes + framebuffer_stride,
-                                        dst_bytes,
-                                        (UINTN)((x1 - x0) / 2u) * 3u * 4u);
-                            }
-                        }
+                        CopyMem(dst_bytes + framebuffer_stride,
+                                dst_bytes, (UINTN)dst_w * 4);
+                        out_y += 2;
+                    }
+                    else
+                    {
+                        out_y++;
                     }
                 }
             }
             /*
-             * Native-size BGRA frames also need only rectangle copies.
+             * Native-size frames need no scaling or per-pixel coordinate
+             * arithmetic. Copy each contiguous BGRA scanline directly.
              */
             else if(img_w == dst_w && img_h == dst_h &&
                     src_x == 0 && src_y == 0 &&
                     blt_w == dst_w && blt_h == dst_h)
             {
-                if(fi == 0)
-                    Print(L"[NBA] renderer: dirty native scanline copy\n");
-
-                if(fi == 0 || entry->frame_type == NBA_FRAME_KEYFRAME)
+                if(fi == 0) Print(L"[NBA] renderer: native scanline copy\n");
+                for(uint32_t row = 0; row < blt_h; row++)
                 {
-                    for(uint32_t row = 0; row < blt_h; row++)
-                    {
-                        const void *src_row =
-                            anim_buf + (UINTN)row * img_w * 4;
-                        void *dst_row =
-                            framebuffer
-                            + (UINTN)(dst_y + row) * framebuffer_stride
-                            + (UINTN)dst_x * 4;
-                        CopyMem(dst_row, src_row, (UINTN)blt_w * 4);
-                    }
-                }
-                else
-                {
-                    for(uint16_t r = 0; r < rect_count; r++)
-                    {
-                        const NBA_RECT_HEADER *rh = &dirty_rects[r];
-                        for(uint32_t row = 0; row < rh->height; row++)
-                        {
-                            const uint8_t *src_row =
-                                anim_buf + ((UINTN)(rh->y + row) * img_w + rh->x) * 4;
-                            uint8_t *dst_row =
-                                framebuffer
-                                + (UINTN)(dst_y + rh->y + row) * framebuffer_stride
-                                + (UINTN)(dst_x + rh->x) * 4;
-                            CopyMem(dst_row, src_row, (UINTN)rh->width * 4);
-                        }
-                    }
+                    const void *src_row =
+                        anim_buf + (UINTN)row * img_w * 4;
+                    void *dst_row =
+                        framebuffer
+                        + (UINTN)(dst_y + row) * framebuffer_stride
+                        + (UINTN)dst_x * 4;
+                    CopyMem(dst_row, src_row, (UINTN)blt_w * 4);
                 }
             }
             else
             {
-                if(fi == 0)
-                    Print(L"[NBA] renderer: generic direct framebuffer scaler\n");
+                if(fi == 0) Print(L"[NBA] renderer: generic direct framebuffer scaler\n");
                 uint32_t x_step = (img_w << 16) / dst_w;
                 uint32_t y_step = (img_h << 16) / dst_h;
                 uint32_t fy = src_y << 16;
@@ -1110,7 +1025,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
-    FreePool(dirty_rects);
     FreePool(rect_buf);
     FreePool(dst_bgra);
     FreePool(anim_buf);
