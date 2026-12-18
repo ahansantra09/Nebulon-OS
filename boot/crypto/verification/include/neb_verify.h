@@ -66,6 +66,7 @@ typedef struct {
 
 /* Initialize trust table (loads embedded public key) */
 void neb_verify_init(void);
+void neb_verify_set_time(uint64_t unix_time);
 
 /* Verify full file (for NBT, NBM) */
 NEB_VERIFY_RESULT
