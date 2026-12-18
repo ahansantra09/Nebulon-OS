@@ -7,24 +7,39 @@ static void wipe(void *p, size_t n) {
     volatile uint8_t *v = (volatile uint8_t *)p;
     while (n--) *v++ = 0;
 }
+static uint64_t load_be64(const uint8_t *p)
+{
+    return ((uint64_t)p[0] << 56) | ((uint64_t)p[1] << 48)
+         | ((uint64_t)p[2] << 40) | ((uint64_t)p[3] << 32)
+         | ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16)
+         | ((uint64_t)p[6] << 8) | (uint64_t)p[7];
+}
+static void store_be64(uint8_t *p, uint64_t v)
+{
+    p[0] = (uint8_t)(v >> 56); p[1] = (uint8_t)(v >> 48);
+    p[2] = (uint8_t)(v >> 40); p[3] = (uint8_t)(v >> 32);
+    p[4] = (uint8_t)(v >> 24); p[5] = (uint8_t)(v >> 16);
+    p[6] = (uint8_t)(v >> 8);  p[7] = (uint8_t)v;
+}
 static void inc32(uint8_t c[16]) {
     int i;
     for (i=15;i>=12;--i) if (++c[i] != 0) break;
 }
 /*
- * Precompute a position-specific 4-bit GHASH table.  The input block is
- * public ciphertext/AAD, so table indices disclose no key material.  The
- * table replaces 128 serial field-shift rounds per block with 32 lookups.
+ * Precompute four basis vectors for each 4-bit position.  Selection uses
+ * fixed loops and arithmetic masks, never a key-dependent table index.
+ * Two 64-bit words process each 128-bit field value efficiently.
  */
-static void init_ghash_table(GCM_CTX *c)
+static void init_ghash_basis(GCM_CTX *c)
 {
     uint8_t basis[128][16];
-    unsigned pos, value, bit, k;
+    unsigned pos, bit;
 
     memcpy(basis[0], c->H, 16);
     for(pos = 1; pos < 128; ++pos)
     {
         uint8_t carry = (uint8_t)(basis[pos - 1][15] & 1U);
+        unsigned k;
         for(k = 15; k > 0; --k)
             basis[pos][k] = (uint8_t)((basis[pos - 1][k] >> 1)
                                       | (basis[pos - 1][k - 1] << 7));
@@ -34,16 +49,11 @@ static void init_ghash_table(GCM_CTX *c)
 
     for(pos = 0; pos < 32; ++pos)
     {
-        for(value = 0; value < 16; ++value)
+        for(bit = 0; bit < 4; ++bit)
         {
-            uint8_t *entry = c->ghash_table[pos][value];
-            memset(entry, 0, 16);
-            for(bit = 0; bit < 4; ++bit)
-            {
-                if(value & (1U << (3U - bit)))
-                    for(k = 0; k < 16; ++k)
-                        entry[k] ^= basis[pos * 4U + bit][k];
-            }
+            const uint8_t *v = basis[pos * 4U + bit];
+            c->ghash_basis[pos][bit][0] = load_be64(v);
+            c->ghash_basis[pos][bit][1] = load_be64(v + 8);
         }
     }
     wipe(basis, sizeof(basis));
@@ -51,36 +61,27 @@ static void init_ghash_table(GCM_CTX *c)
 
 static void ghash_mul(uint8_t out[16], const uint8_t x[16], const GCM_CTX *c)
 {
-    uint8_t z[16] = {0};
-    unsigned pos, k;
+    uint64_t z_hi = 0, z_lo = 0;
+    unsigned pos, bit;
 
     for(pos = 0; pos < 32; ++pos)
     {
         uint8_t byte = x[pos >> 1];
         uint8_t nibble = (pos & 1U) ? (uint8_t)(byte & 0x0fU)
                                      : (uint8_t)(byte >> 4);
-        uint8_t selected[16] = {0};
-        unsigned value;
-
-        /*
-         * Scan every entry in a fixed order.  The nibble depends on the
-         * GHASH accumulator (and therefore on the key-derived H); using it
-         * directly as an array index would create a cache/timing side channel.
-         * Equality produces an all-zero/all-one mask without a data branch.
-         */
-        for(value = 0; value < 16; ++value)
+        for(bit = 0; bit < 4; ++bit)
         {
-            uint8_t mask = (uint8_t)(0U - (unsigned)(value == nibble));
-            for(k = 0; k < 16; ++k)
-                selected[k] |= (uint8_t)(c->ghash_table[pos][value][k] & mask);
+            uint64_t mask = UINT64_C(0)
+                - (uint64_t)((nibble >> (3U - bit)) & 1U);
+            z_hi ^= c->ghash_basis[pos][bit][0] & mask;
+            z_lo ^= c->ghash_basis[pos][bit][1] & mask;
         }
-        for(k = 0; k < 16; ++k)
-            z[k] ^= selected[k];
-        wipe(selected, sizeof(selected));
     }
 
-    memcpy(out, z, 16);
-    wipe(z, sizeof(z));
+    store_be64(out, z_hi);
+    store_be64(out + 8, z_lo);
+    wipe(&z_hi, sizeof(z_hi));
+    wipe(&z_lo, sizeof(z_lo));
 }
 
 static void gh_block(GCM_CTX *c,const uint8_t b[16]) {
@@ -93,7 +94,7 @@ static void init_h(GCM_CTX *c,const uint8_t key[32]) {
     aes256_expand_key(key,c->expanded_key);
     aes256_encrypt_block(z,c->expanded_key);
     memcpy(c->H,z,16); wipe(z,16);
-    init_ghash_table(c);
+    init_ghash_basis(c);
 }
 void gcm_init(GCM_CTX *c,const uint8_t key[32],const uint8_t nonce[12]) {
     if(!c||!key||!nonce) return;
