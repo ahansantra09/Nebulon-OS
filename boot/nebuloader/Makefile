@@ -256,7 +256,7 @@ scan-keys:
 # ============================================================
 
 
-$(TRANSFERER_OBJ): $(TRANSFERER_SRC)
+$(TRANSFERER_OBJ): $(TRANSFERER_SRC) $(ROOT)/boot/nebuloader/include/neb_firmware_policy.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 
@@ -285,7 +285,7 @@ $(BUILD_DIR)/BOOTX64.EFI: $(BUILD_DIR)/transferer.so
 # ============================================================
 
 
-$(BOOT_OBJ): $(BOOT_SRC)
+$(BOOT_OBJ): $(BOOT_SRC) $(ROOT)/boot/nebuloader/include/neb_firmware_policy.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(NBT_OBJ): $(NBT_WRAP_SRC)
