@@ -304,23 +304,27 @@ frames and `nba sign -keygen`'s 0600 private-key mode.
   and nothing links it. It is kept for reference and reported as
   unused; do not wire it in without a format decision.
 
-## Source asset and metadata layout
+## Source asset and legacy archive layout
 
-Source media and extracted frame sequences are kept in the legacy asset area, separate from distributable `.nba` animation files:
+Historical `.nba` assets and source media are archived under `boot/.nba/`, separate from the active module. The checked-in historical animations are:
+
+- `boot/.nba/splash_60.nba`
+- `boot/.nba/splash_v2.nba`
+- `boot/.nba/splash_v2_60.nba`
+
+The active `boot/nba/files/` directory is reserved for generated build output. The checked-in historical `.nba` files are not duplicated there.
+
+The source archive reserves this structure even before a new source video is added:
 
 ```
 boot/.nba/
-├── images/
-│   └── a.jpg
+├── sources/
+│   └── frames/
 └── videos/
     └── video/
         ├── video.mp4
         ├── metadata.ini
         └── frames/
-            ├── frame_0001.png
-            └── ...
 ```
 
-Each video has its own directory under `boot/.nba/videos/`. Its `metadata.ini` is stored beside that video's source file and its `frames/` directory. The metadata is local to that video and defines the extracted sequence's `frame_count` and `fps`; never share one video's metadata with another video's frames. When adding another video, create another sibling directory (for example `boot/.nba/videos/intro/`) containing its own source video, `metadata.ini`, and `frames/` directory.
-
-The active NBA asset directory, `boot/nba/files/`, contains generated or checked-in `.nba` animation files only. Raw source media and extracted PNG frames do not belong there. The legacy source directory is retained for build-time asset inputs; it is not a runtime dependency of the bootloader. The NBA Makefile reads the default source sequence from `boot/.nba/videos/video/` and writes its generated splash to `boot/nba/files/.
+Each source video has its own directory and its own `metadata.ini` beside the source file. Its extracted frames stay in that video's `frames/` directory. The empty `sources/frames/` directory is intentionally present as the standard future source-frame location; it must not be omitted merely because no new video has been supplied yet. See `boot/.nba/SOURCES.md` for the archive convention.

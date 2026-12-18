@@ -1,13 +1,19 @@
-# Legacy NBA source assets
+# Legacy NBA assets
 
-This directory retains source media and extracted frames used to build Nebulon Boot Animation (.nba) files. It is not the runtime animation directory.
+This directory is the non-runtime archive for NBA source material and previously generated `.nba` files. The active implementation and single `nba` executable remain under `boot/nba/`.
 
 ## Layout
 
 ```
 boot/.nba/
+├── splash_60.nba
+├── splash_v2.nba
+├── splash_v2_60.nba
 ├── images/
 │   └── a.jpg
+├── sources/
+│   └── frames/
+│       └── .gitkeep
 └── videos/
     └── video/
         ├── video.mp4
@@ -16,13 +22,12 @@ boot/.nba/
             └── frame_0001.png ... frame_0600.png
 ```
 
-## Per-video rule
+## Source layout rule
 
-Every directory directly under `videos/` represents one source video. Each such directory MUST contain:
-- the source video file;
-- its own `metadata.ini`;
-- its own `frames/` directory containing only frames extracted from that video.
+- `sources/` is reserved for source inputs.
+- `sources/frames/` exists now, even when no source video has been added yet.
+- When a source video is introduced, give it its own directory and its own `metadata.ini`; never share metadata between videos.
+- Extracted frames belong to that video's frame directory.
+- Finished or historical `.nba` files are kept at this legacy root, not in the active `boot/nba/files/` output directory.
 
-The `metadata.ini` belongs beside the source video, not in a shared parent. It defines at least `frame_count` and `fps`. Do not combine frames from different videos or reuse another video's metadata.
-
-The active format directory `boot/nba/files/` is reserved for finished `.nba` files. Raw video, image and frame inputs stay here.
+The active Makefile may regenerate a splash into `boot/nba/files/` during a build. That generated output is build output; the checked-in historical assets remain archived here.
