@@ -13,7 +13,7 @@
 #
 # The loader side of NBA (decode + play from a buffer) is compiled by
 # boot/nebuloader's Makefile directly - nebuloader/src/nba.c - which
-# LINKS libnba.a built here (the same arrangement boot/.nba had).
+# LINKS libnba.a built here; legacy archive is not part of this build.
 # The library therefore stays host-compiled but freestanding-safe:
 # no printf, no allocation in nba_validate/nba_error.
 #
@@ -400,14 +400,15 @@ NBA_KEY ?= $(KEYSEC_NBA_DIR)/keys/signing.priv.pem
 # Same recipe as deploy.sh: full-resolution frames, 60-frame
 # keyframes, 32px tiles, structural self-check after writing.
 
-SPLASH_DIR := $(ROOT)/boot/.nba/videos
-SPLASH     := $(BUILD_DIR)/splash.nba
+SPLASH_INPUT ?=
+SPLASH       := $(BUILD_DIR)/splash.nba
 
 splash: $(UNIFIED_TOOL) $(LIB)
-	$(MKNBA) build $(SPLASH_DIR)/video.mp4 $(SPLASH) \
-	--keyframe-interval 60 \
-	--tile-size 32 \
-	--verify
+	@test -n "$(SPLASH_INPUT)" -a -f "$(SPLASH_INPUT)" || { echo "Usage: make -C boot/nba splash SPLASH_INPUT=/path/to/video.mp4"; exit 2; }
+	$(UNIFIED_TOOL) build "$(SPLASH_INPUT)" "$(SPLASH)" \
+		--keyframe-interval 60 \
+		--tile-size 32 \
+		--verify
 
 
 
