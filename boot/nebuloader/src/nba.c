@@ -63,81 +63,6 @@ ctz32(uint32_t v)
 
 
 /* ================================================================
- * RLE DECODE
- *
- * Decodes RLE-compressed BGRA pixel data into a destination buffer.
- * Supports writing at an arbitrary position within the destination.
- *
- * Control byte:
- *   0x00-0x7F: literal run, count = (ctrl + 1), 1-128 pixels
- *   0x80-0xFF: repeat run, count = (ctrl - 0x80 + 1), 1-128 pixels
- *
- * Returns 0 on success, -1 on error.
- * ================================================================ */
-
-static int
-rle_decode_rect(
-    const uint8_t *data,
-    uint32_t data_size,
-    uint8_t *dst,
-    uint32_t dst_pitch,
-    uint32_t dst_bpp,
-    uint16_t x,
-    uint16_t y,
-    uint16_t w,
-    uint16_t h
-)
-{
-    uint32_t src_pos = 0;
-
-    for(uint16_t row = 0; row < h; row++)
-    {
-        uint8_t *row_dst = dst + ((uint32_t)(y + row) * dst_pitch + (uint32_t)x * dst_bpp);
-        uint32_t pixels_written = 0;
-
-        while(pixels_written < w && src_pos < data_size)
-        {
-            uint8_t ctrl = data[src_pos++];
-            uint32_t count = (ctrl & 0x7F) + 1;
-
-            if(pixels_written + count > w)
-                count = w - pixels_written;
-
-            if(ctrl & 0x80)
-            {
-                /* Repeat run: 4 bytes = one pixel repeated */
-                if(src_pos + 4 > data_size)
-                    return -1;
-
-                uint32_t pixel;
-                memcpy(&pixel, data + src_pos, 4);
-                src_pos += 4;
-
-                for(uint32_t i = 0; i < count; i++)
-                {
-                    memcpy(row_dst + (pixels_written + i) * 4, &pixel, 4);
-                }
-            }
-            else
-            {
-                /* Literal run: count * 4 bytes of pixel data */
-                uint32_t bytes_needed = count * 4;
-                if(src_pos + bytes_needed > data_size)
-                    return -1;
-
-                memcpy(row_dst + pixels_written * 4, data + src_pos, bytes_needed);
-                src_pos += bytes_needed;
-            }
-
-            pixels_written += count;
-        }
-    }
-
-    return 0;
-}
-
-
-/* ================================================================
  * SCALE + PIXEL FORMAT CONVERSION
  * ================================================================ */
 
@@ -600,58 +525,6 @@ obfuscate_apply(uint8_t *data, uint32_t size)
 
 
 /* ================================================================
- * VALIDATE NBA HEADER
- * ================================================================ */
-
-static EFI_STATUS
-validate_header(const NBA_HEADER *hdr, uint32_t available_size)
-{
-    if(available_size < NBA_HEADER_SIZE)
-    {
-        return EFI_UNSUPPORTED;
-    }
-
-    if(hdr->magic != NBA_MAGIC)
-    {
-        return EFI_UNSUPPORTED;
-    }
-
-    if(hdr->version_major != NBA_VERSION_MAJOR)
-    {
-        return EFI_UNSUPPORTED;
-    }
-
-    if(hdr->width == 0 || hdr->height == 0 ||
-       hdr->width > NBA_MAX_WIDTH || hdr->height > NBA_MAX_HEIGHT)
-    {
-        return EFI_UNSUPPORTED;
-    }
-
-    if(hdr->frame_count == 0)
-    {
-        return EFI_UNSUPPORTED;
-    }
-
-    if(hdr->total_size > available_size)
-    {
-        return EFI_UNSUPPORTED;
-    }
-
-    if(hdr->index_offset < NBA_HEADER_SIZE)
-    {
-        return EFI_UNSUPPORTED;
-    }
-
-    if(hdr->data_offset <= hdr->index_offset)
-    {
-        return EFI_UNSUPPORTED;
-    }
-
-    return EFI_SUCCESS;
-}
-
-
-/* ================================================================
  * NBA CORE PLAYBACK ENGINE
  * ================================================================ */
 
@@ -660,9 +533,11 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 {
     const NBA_HEADER *hdr = (const NBA_HEADER *)blob;
 
-    EFI_STATUS Status = validate_header(hdr, blob_size);
-    if(EFI_ERROR(Status))
-        return Status;
+    const char *validation_reason = NULL;
+    if(nba_validate(blob, (size_t)blob_size, &validation_reason) != NBA_SUCCESS)
+        return EFI_LOAD_ERROR;
+
+    EFI_STATUS Status;
 
     uint32_t img_w = hdr->width;
     uint32_t img_h = hdr->height;
@@ -888,9 +763,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             else
             {
                 /* RLE decode directly into animation buffer at correct position */
-                int ret = rle_decode_rect(
+                int ret = nba_decode_rle_rect(
                     src_data, rh->data_size,
-                    anim_buf, img_w * 4, 4,
+                    anim_buf, raw_frame_size, img_w * 4,
                     rh->x, rh->y, rh->width, rh->height
                 );
 
