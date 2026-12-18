@@ -418,7 +418,9 @@ efi_main(
 
     Status = neb_require_firmware_secure_boot(SystemTable);
     if (EFI_ERROR(Status)) {
-        neb_serial_puts("[NBLD] Firmware Secure Boot disabled or SetupMode active; refusing boot\n");
+        neb_serial_puts("[NBLD] Firmware Secure Boot policy rejected; status ");
+        neb_serial_puthex64((uint64_t)Status);
+        neb_serial_puts("\\n");
         return EFI_SECURITY_VIOLATION;
     }
     neb_serial_puts("[NBLD] Firmware Secure Boot policy accepted\n");
