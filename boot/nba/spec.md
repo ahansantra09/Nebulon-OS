@@ -273,7 +273,7 @@ No per-command executables are built or installed.
 make          # libnba.a + the single nba executable
 make test     # master test suite using nba subcommands
 make tools    # install only <root>/tools/nba
-make splash   # encode files/ -> build/splash.nba
+make splash   # encode boot/.nba/videos/video.mp4 -> build/splash.nba
 make sign INPUT=<file.nba> [NBA_KEY=<private-key>]
 make verify INPUT=<file.nba>
 make clean
@@ -282,7 +282,7 @@ make clean
 ## Tests
 
 `boot/nba/tests/test_nba.c` is the single master suite (root
-`tests/test_nba` holds the binary only), 216 checks. Part A exercises
+`tests/test_nba` holds the binary only), updated checks. Part A exercises
 the library in-process — format constants and every field offset, the
 error strings, a hand-built 352-byte fixture image mutated field by
 field through `nba_validate()`, and the signing contract (anchor
