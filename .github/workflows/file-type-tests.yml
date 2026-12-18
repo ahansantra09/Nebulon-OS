@@ -1,7 +1,9 @@
 name: Nebulon File-Type Tests
 
-# Matrix tests are intentionally manual-only; pushes run the deployment workflow.
+# Run the complete make-test matrix automatically for every update to main.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
