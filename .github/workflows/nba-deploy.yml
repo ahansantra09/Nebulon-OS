@@ -44,8 +44,8 @@ jobs:
         with:
           name: Nebulon-NBA-Animation
           path: |
-            boot/nba/build/splash.nba
+            boot/nba/files/logo_animation.nba
             boot/build/mnt_efi/EFI/NEBULON/display
-            boot/nba/files/sources/frames/
+            boot/nba/files/frames/
           if-no-files-found: error
           retention-days: 7
