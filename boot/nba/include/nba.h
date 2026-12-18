@@ -236,4 +236,9 @@ nba_decode_rle_rect(const uint8_t *data, size_t data_size,
                     uint8_t *dst, size_t dst_size, size_t dst_pitch,
                     uint16_t x, uint16_t y, uint16_t width, uint16_t height);
 
+/* Raw DEFLATE decoder used by NBA_COMP_DEFLATE frames. */
+extern int nba_deflate_error_code;
+int nba_decode_deflate(const uint8_t *in, uint32_t in_len,
+                       uint8_t *out, uint32_t out_len);
+
 #endif /* NEBULON_NBA_H */
