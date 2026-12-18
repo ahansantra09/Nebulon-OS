@@ -93,6 +93,7 @@ check_external_boot(const uint8_t *data, size_t size, int verbose)
 {
     NEB_VERIFY_RESULT result;
 
+    neb_verify_set_time((uint64_t)time(NULL));
     result = neb_verify_ncfg(data, size);
 
     printf("  [external/boot ] neb_verify_ncfg       : %s\n",
