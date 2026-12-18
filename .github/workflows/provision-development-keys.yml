@@ -80,4 +80,7 @@ jobs:
             exit 0
           fi
           git commit -m "Provision public development signing keys"
+          # Other main-only maintenance commits may land while keys are generated.
+          git fetch origin main
+          git rebase origin/main
           git push origin HEAD:main
