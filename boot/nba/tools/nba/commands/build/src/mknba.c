@@ -837,6 +837,7 @@ build_nba(
     NBA_METADATA meta;
     FRAME_INFO *frames = NULL;
     uint32_t frame_count = 0;
+    int build_success = 0;
 
     snprintf(meta_path, sizeof(meta_path), "%s/metadata.ini", input_dir);
     snprintf(frame_dir, sizeof(frame_dir), "%s", input_dir);
@@ -934,7 +935,7 @@ build_nba(
     printf("Encoding frames...\n");
 
     uint32_t *frame_sizes = (uint32_t *)malloc(frame_count * sizeof(uint32_t));
-    uint8_t **frame_data = (uint8_t **)malloc(frame_count * sizeof(uint8_t *));
+    uint8_t **frame_data = (uint8_t **)calloc(frame_count, sizeof(uint8_t *));
     uint16_t *frame_rect_counts = (uint16_t *)malloc(frame_count * sizeof(uint16_t));
     uint8_t *frame_types = (uint8_t *)malloc(frame_count);
 
@@ -1313,9 +1314,13 @@ build_nba(
         void *vbuf = read_file(output_path, &vsize);
         if(vbuf)
         {
-            validate_nba((const uint8_t *)vbuf, (uint32_t)vsize);
+            build_success = validate_nba((const uint8_t *)vbuf, (uint32_t)vsize);
             free(vbuf);
         }
+    }
+    else
+    {
+        build_success = 1;
     }
 
 cleanup:
@@ -1334,7 +1339,7 @@ cleanup:
     free_frames(frames, frame_count);
     cache_free(&cache);
 
-    return 1;
+    return build_success;
 }
 
 
