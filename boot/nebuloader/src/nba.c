@@ -629,11 +629,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     /* Rational frame selection avoids uneven integer-FPS truncation.
      * All frames are still decoded so dirty-rectangle deltas remain valid. */
     uint32_t render_accumulator = 0;
-    uint32_t rendered_frames = 0;
 
     /* ===== PLAYBACK LOOP ===== */
-    uint64_t play_start = timer_read();
-    uint64_t next_deadline = play_start;
+    uint64_t next_deadline = timer_read();
 
     for(uint32_t fi = 0; fi < hdr->frame_count; fi++)
     {
@@ -810,7 +808,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             Gop, dst_bgra, EfiBltBufferToVideo,
             src_x, src_y, dst_x, dst_y, blt_w, blt_h, dst_w * 4
         );
-        rendered_frames++;
 
         /*
          * Freeze after rendering the requested frame. The library owns
@@ -853,12 +850,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             (void)0;
     }
 
-    uint64_t play_end = timer_read();
-    uint64_t play_ticks = play_end - play_start;
-    uint64_t play_us = (timer_ticks_per_us > 0) ? (play_ticks / timer_ticks_per_us) : 0;
-    uint32_t actual_fps = (play_us > 0) ? (uint32_t)((uint64_t)rendered_frames * 1000000 / play_us) : 0;
-    Print(L"[NBA] Done: %u frames, %lu us elapsed, ~%u fps\n",
-          hdr->frame_count, play_us, actual_fps);
+    /* Keep the UEFI console clear: the boot display is animation-only. */
 
     FreePool(rect_buf);
     FreePool(dst_bgra);
