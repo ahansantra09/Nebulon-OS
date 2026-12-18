@@ -1,8 +1,14 @@
 name: Nebulon File-Type Tests
 
-# Run the complete make-test matrix automatically for every update to main.
+# Test main pushes and run again after development-key provisioning completes.
 on:
   push:
+    branches: [main]
+    paths-ignore:
+      - .github/workflows/provision-development-keys.yml
+  workflow_run:
+    workflows: ["Provision Nebulon Development Signing Keys"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -15,6 +21,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     name: "make test — ${{ matrix.label }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -45,7 +52,7 @@ jobs:
             directory: log
 
     steps:
-      - name: Checkout main
+      - name: Checkout current main
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: main
@@ -58,20 +65,19 @@ jobs:
             libssl-dev zlib1g-dev libpng-dev uuid-dev ffmpeg \
             dosfstools gdisk
 
-      - name: Provision disposable signing identities for format tests
+      - name: Verify checked-in development signing identities
         if: matrix.directory == 'boot/nba' || matrix.directory == 'boot/nbm' || matrix.directory == 'boot/nbt' || matrix.directory == 'boot/ncfg'
         run: |
           set -euo pipefail
-          KEY_DIR="$RUNNER_TEMP/nebulon-test-signing"
-          make -C crypto/key-management all
-          bash crypto/key-management/tools/prepare-ci-keys.sh "$KEY_DIR"
           for role in nba nbm nbt ncfg; do
-            install -d -m 0700 "crypto/key-management/security/$role/keys"
-            install -m 0600 "$KEY_DIR/$role.priv.pem" \\
-              "crypto/key-management/security/$role/keys/signing.priv.pem"
+            key="crypto/key-management/security/$role/keys/signing.priv.pem"
+            pub="crypto/key-management/security/$role/keys/signing.pub.pem"
+            test -s "$key"
+            test -s "$pub"
+            openssl pkey -in "$key" -pubout -out /tmp/"$role".pub.pem
+            cmp /tmp/"$role".pub.pem "$pub"
           done
-          # These are disposable test identities, never release keys. Rebuild
-          # the verifier with the matching per-run public trust anchors.
+          # Compile against the matching checked-in development trust anchors.
           make -C crypto clean all
 
       - name: Run the format's own test target
