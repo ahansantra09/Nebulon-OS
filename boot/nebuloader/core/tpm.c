@@ -32,6 +32,8 @@
 #define NEB_TPM_ROLLBACK_NBT_NV_INDEX    0x01800004U
 #define NEB_TPM_ROLLBACK_NCFG_NV_INDEX   0x01800005U
 #define NEB_TPM_ROLLBACK_NBA_NV_INDEX    0x01800006U
+#define NEB_TPM_ROLLBACK_NKRN_NV_INDEX   0x0180000AU
+#define NEB_TPM_ROLLBACK_NBDRV_NV_INDEX  0x0180000BU
 #define NEB_TPM_BOOT_ATTEMPTS_NV_INDEX    0x01800008U
 #define NEB_TPM_BOOT_SUCCESSES_NV_INDEX   0x01800009U
 
@@ -729,6 +731,8 @@ NebTpmEnforceSecurityVersion(NEB_TPM_ARTIFACT artifact, uint16_t security_versio
         case NEB_TPM_ARTIFACT_NBT:    counter_index = NEB_TPM_ROLLBACK_NBT_NV_INDEX; break;
         case NEB_TPM_ARTIFACT_NCFG:   counter_index = NEB_TPM_ROLLBACK_NCFG_NV_INDEX; break;
         case NEB_TPM_ARTIFACT_NBA:    counter_index = NEB_TPM_ROLLBACK_NBA_NV_INDEX; break;
+        case NEB_TPM_ARTIFACT_NKRN:   counter_index = NEB_TPM_ROLLBACK_NKRN_NV_INDEX; break;
+        case NEB_TPM_ARTIFACT_NBDRV:  counter_index = NEB_TPM_ROLLBACK_NBDRV_NV_INDEX; break;
         default: return EFI_INVALID_PARAMETER;
     }
 
