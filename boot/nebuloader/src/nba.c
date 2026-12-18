@@ -798,6 +798,20 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             src_x, src_y, dst_x, dst_y, blt_w, blt_h, dst_w * 4
         );
 
+        /*
+         * Freeze after rendering the requested frame. The library owns
+         * pause state; Nebuloader owns the UEFI wait. nba_play() can be
+         * invoked by a Nebuloader event/callback while this loop waits.
+         */
+        if(nba_pause_checkpoint(fi))
+        {
+            while(nba_is_paused())
+                timer_sleep_us(10000);
+
+            /* Exclude paused time from frame pacing. */
+            next_deadline = timer_read();
+        }
+
         /* Frame pacing - absolute deadline */
         if(timer_ticks_per_us > 0)
         {
