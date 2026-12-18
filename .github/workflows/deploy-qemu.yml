@@ -104,7 +104,7 @@ jobs:
           cp "$RUNNER_TEMP/nbkrnl-verify.nkrn" "$RUNNER_TEMP/nbkrnl-tampered.nkrn"
           nkrn_size="$(stat -c '%s' "$RUNNER_TEMP/nbkrnl-tampered.nkrn")"
           test "$nkrn_size" -gt 160
-          printf '\\001' | dd of="$RUNNER_TEMP/nbkrnl-tampered.nkrn" \\
+          printf '\001' | dd of="$RUNNER_TEMP/nbkrnl-tampered.nkrn" \
             bs=1 seek="$((nkrn_size - 1))" conv=notrunc status=none
           if kernel/nkrn/build/bin/nkrn verify "$RUNNER_TEMP/nbkrnl-tampered.nkrn"; then
             echo "Tampered NKRN signature trailer unexpectedly verified" >&2
