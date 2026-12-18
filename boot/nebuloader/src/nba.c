@@ -157,79 +157,6 @@ scale_and_convert(
 }
 
 
-static void
-render_dirty_rects_bgra(
-    uint8_t *framebuffer,
-    uint32_t framebuffer_stride,
-    const uint8_t *source,
-    uint32_t image_width,
-    uint32_t image_height,
-    uint32_t scaled_width,
-    uint32_t scaled_height,
-    uint32_t source_x,
-    uint32_t source_y,
-    uint32_t destination_x,
-    uint32_t destination_y,
-    uint32_t visible_width,
-    uint32_t visible_height,
-    const NBA_RECT_HEADER *rectangles,
-    uint32_t rectangle_count
-)
-{
-    for(uint32_t r = 0; r < rectangle_count; r++)
-    {
-        const NBA_RECT_HEADER *rect = &rectangles[r];
-        uint32_t right = (uint32_t)rect->x + rect->width;
-        uint32_t bottom = (uint32_t)rect->y + rect->height;
-        uint32_t x0 = ((uint32_t)rect->x * scaled_width
-                     + image_width - 1) / image_width;
-        uint32_t x1 = (right * scaled_width + image_width - 1)
-                    / image_width;
-        uint32_t y0 = ((uint32_t)rect->y * scaled_height
-                     + image_height - 1) / image_height;
-        uint32_t y1 = (bottom * scaled_height + image_height - 1)
-                    / image_height;
-
-        if(x0 < source_x) x0 = source_x;
-        else x0 -= source_x;
-        if(x1 < source_x) continue;
-        else x1 -= source_x;
-        if(y0 < source_y) y0 = source_y;
-        else y0 -= source_y;
-        if(y1 < source_y) continue;
-        else y1 -= source_y;
-
-        if(x0 > visible_width) x0 = visible_width;
-        if(x1 > visible_width) x1 = visible_width;
-        if(y0 > visible_height) y0 = visible_height;
-        if(y1 > visible_height) y1 = visible_height;
-        if(x0 >= x1 || y0 >= y1) continue;
-
-        for(uint32_t dy = y0; dy < y1; dy++)
-        {
-            uint32_t sy = ((source_y + dy) * image_height)
-                        / scaled_height;
-            if(sy < rect->y || sy >= bottom) continue;
-
-            const uint32_t *src_row =
-                (const uint32_t *)(source + (UINTN)sy * image_width * 4);
-            uint32_t *dst_row =
-                (uint32_t *)(framebuffer
-                    + (UINTN)(destination_y + dy) * framebuffer_stride
-                    + (UINTN)destination_x * 4);
-
-            for(uint32_t dx = x0; dx < x1; dx++)
-            {
-                uint32_t sx = ((source_x + dx) * image_width)
-                            / scaled_width;
-                if(sx >= rect->x && sx < right)
-                    dst_row[dx] = src_row[sx];
-            }
-        }
-    }
-}
-
-
 /* ================================================================
  * FRAME PACING - Multi-timer with fallback chain
  *
@@ -688,21 +615,10 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         return EFI_OUT_OF_RESOURCES;
     }
 
-    NBA_RECT_HEADER *dirty_rects =
-        AllocatePool((UINTN)NBA_MAX_RECTS * sizeof(NBA_RECT_HEADER));
-    if(dirty_rects == NULL)
-    {
-        FreePool(rect_buf);
-        FreePool(anim_buf);
-        FreePool(dst_bgra);
-        return EFI_OUT_OF_RESOURCES;
-    }
-
     /* Validate index bounds */
     uint32_t index_size = hdr->frame_count * NBA_INDEX_ENTRY_SIZE;
     if(hdr->index_offset + index_size > blob_size)
     {
-        FreePool(dirty_rects);
         FreePool(anim_buf);
         FreePool(dst_bgra);
         FreePool(rect_buf);
@@ -772,7 +688,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
         /* Decode each rectangle */
         uint32_t data_pos = 2;
-        uint32_t frame_dirty_pixels = 0;
         int decode_ok = 1;
 
         for(uint16_t r = 0; r < rect_count; r++)
@@ -872,8 +787,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 }
             }
 
-            dirty_rects[r] = *rh;
-            frame_dirty_pixels += (uint32_t)rh->width * rh->height;
             dirty_pixels_total += (uint64_t)rh->width * rh->height;
             decoded_rectangles_total++;
             data_pos = rect_data_offset + rh->data_size;
@@ -894,31 +807,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
         uint64_t render_start_ticks = timer_read();
 
-        int direct_bgra_framebuffer =
-            Gop->Mode->FrameBufferBase != 0 &&
-            Gop->Mode->Info->PixelFormat ==
-                PixelBlueGreenRedReserved8BitPerColor &&
-            Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
-            Gop->Mode->FrameBufferSize >=
-                (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4;
-
-        int use_dirty_render =
-            direct_bgra_framebuffer &&
-            entry->frame_type != NBA_FRAME_KEYFRAME &&
-            frame_dirty_pixels < (raw_frame_size / 4);
-
-        if(use_dirty_render)
-        {
-            render_dirty_rects_bgra(
-                (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase,
-                Gop->Mode->Info->PixelsPerScanLine * 4,
-                anim_buf, img_w, img_h, dst_w, dst_h,
-                src_x, src_y, dst_x, dst_y, blt_w, blt_h,
-                dirty_rects, rect_count
-            );
-        }
-        else
-        {
         /*
          * Fast path for a native-size BGRA animation: the decoded frame is
          * already in the GOP's native pixel layout. Copy scanlines directly
@@ -992,7 +880,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 );
             }
         }
-        }
 
         render_ticks_total += timer_read() - render_start_ticks;
         rendered_frames++;
@@ -1056,7 +943,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
-    FreePool(dirty_rects);
     FreePool(rect_buf);
     FreePool(dst_bgra);
     FreePool(anim_buf);
