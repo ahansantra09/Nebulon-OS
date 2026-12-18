@@ -40,6 +40,9 @@ typedef enum {
 #define NEB_VERIFY_ALG_ED25519       3
 #define NEB_VERIFY_ALG_ECDSA_P384    4
 
+/* Bump only with a signed trust-anchor/revocation-policy transition. */
+#define NEB_VERIFY_TRUST_POLICY_VERSION 1U
+
 #pragma pack(push, 1)
 typedef struct {
     uint32_t algorithm;
