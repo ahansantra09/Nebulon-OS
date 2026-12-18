@@ -400,7 +400,7 @@ NBA_KEY ?= $(KEYSEC_NBA_DIR)/keys/signing.priv.pem
 # Same recipe as deploy.sh: full-resolution frames, 60-frame
 # keyframes, 32px tiles, structural self-check after writing.
 
-SPLASH_DIR := $(ROOT)/boot/.nba/videos/video
+SPLASH_DIR := $(ROOT)/boot/.nba/videos
 SPLASH     := $(BUILD_DIR)/splash.nba
 
 splash: $(UNIFIED_TOOL) $(LIB)
