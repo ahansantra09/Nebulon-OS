@@ -75,11 +75,21 @@ After TPM key release and AES-GCM authentication, it verifies the external NEB E
 | TPM item | Purpose |
 |---|---|
 | NV `0x01800001` | 32-byte AES master key + 32-byte HKDF salt |
-| NV `0x01800002` | 8-byte monotonic security-version counter |
+| NV `0x01800002` | NBM security-version counter |
+| NV `0x01800003` | Stage-2 security-version counter |
+| NV `0x01800004` | NBT security-version counter |
+| NV `0x01800005` | NCFG security-version counter |
+| NV `0x01800006` | NBA security-version counter |
+| NV `0x0180000A` | NKRN security-version counter |
+| NV `0x0180000B` | NBDRV security-version counter |
+| NV `0x01800008/09` | Monotonic boot attempts / successes |
 | SHA-256 PCR7 | NV key-release and rollback policy |
 | PCR4 | UEFI/Nebulon verified-image measurement |
 
-The rollback counter is currently global across signed artifact types. Independent per-component rollback channels are not implemented.
+Each signed artifact family has an independent TPM NV monotonic counter. The
+NBM callback identifies NKRN and NBDRV explicitly, so kernel and driver versions
+no longer share the NBM counter. Counters are provisioned per device and are
+not reset during ordinary updates.
 
 ## 6. Build and package
 
