@@ -1143,6 +1143,7 @@ build_nba(
             memcpy(payload, &rc, 2);
             uint32_t pos = 2;
 
+            int encode_ok = 1;
             for(uint32_t r = 0; r < rect_count; r++)
             {
                 uint32_t raw_size = dirty_rects[r].pixel_count * 4;
@@ -1166,10 +1167,7 @@ build_nba(
                 if(rle_size == 0)
                 {
                     printf("Error: RLE encode failed on rect %u of frame %u\n", r, f);
-                    free(payload);
-                    free(bgra_frame->bgra);
-                    free(bgra_frame);
-                    decode_failed = 1;
+                    encode_ok = 0;
                     break;
                 }
 
@@ -1186,6 +1184,14 @@ build_nba(
                 pos += rle_size;
 
                 total_rle_size += rle_size;
+            }
+
+            if(!encode_ok)
+            {
+                free(payload);
+                free(bgra_frame->bgra);
+                free(bgra_frame);
+                continue;
             }
 
             frame_data[f] = payload;
