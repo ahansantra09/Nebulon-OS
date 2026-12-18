@@ -867,10 +867,10 @@ efi_main(
 
     EFI_STATUS Status = neb_require_firmware_secure_boot(SystemTable);
     if (EFI_ERROR(Status)) {
-        DBG_PUTS("[NBLD] Firmware Secure Boot disabled or SetupMode active; refusing Stage-2\\n");
+        DBG_PUTS("[NBLD] Firmware Secure Boot disabled or SetupMode active; refusing Stage-2\n");
         return EFI_SECURITY_VIOLATION;
     }
-    DBG_PUTS("[NBLD] Firmware Secure Boot policy accepted\\n");
+    DBG_PUTS("[NBLD] Firmware Secure Boot policy accepted\n");
 
     EFI_LOADED_IMAGE *LoadedImage = NULL;
     EFI_LOADED_IMAGE *ParentLoadedImage = NULL;
