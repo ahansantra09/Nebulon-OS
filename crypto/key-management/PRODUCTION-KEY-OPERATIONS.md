@@ -2,7 +2,7 @@
 
 ## Security boundary
 
-This document defines production key custody and operating procedures. It does not claim the current repository has completed the migration. The former development private signing keys have been removed from the current main working tree, but remain recoverable from Git history and prior clones. They are compromised and must not be promoted to production.
+This document defines production key custody and operating procedures. It does not claim the current repository has completed the migration. The former development private signing keys have been removed from the current main working tree, their embedded public trust anchors are disabled placeholders, and the keys remain recoverable from Git history and prior clones. Treat them as compromised and do not promote them to production.
 
 **Never put production private keys in Git, GitHub Actions artifacts, release archives, EFI/NXFS images, or ordinary CI variables.** A private repository is not a key vault. Removing a key from the current tree does not remove historical Git objects or existing clones.
 
