@@ -23,6 +23,7 @@
 #include "nba_wrapper.h"
 #include "neb_verify.h"
 #include "neb_tpm.h"
+#include "debug.h"
 
 
 #define NBA_MAX_FILE_SIZE (256U * 1024U * 1024U)
@@ -630,6 +631,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
      * All frames are still decoded so dirty-rectangle deltas remain valid. */
     uint32_t render_accumulator = 0;
 
+    DBG_PUTS("[NBA] playback loop started\n");
     /* ===== PLAYBACK LOOP ===== */
     uint64_t next_deadline = timer_read();
 
@@ -868,6 +870,7 @@ NbaDisplayShow(
 )
 {
     EFI_STATUS Status;
+    DBG_PUTS("[NBA] animation loading started\n");
     EFI_FILE_PROTOCOL *File = NULL;
     UINTN ReadSize;
 
@@ -992,11 +995,15 @@ NbaDisplayShow(
         return EFI_SECURITY_VIOLATION;
     }
 
+    DBG_PUTS("[NBA] signature and TPM checks passed\n");
+
     /* Detect refresh rate and play */
     detect_refresh_rate();
+    DBG_PUTS("[NBA] animation playback starting\n");
 
 
     Status = play_nba_core(blob, hdr->total_size, 60);
+    DBG_PUTS("[NBA] animation playback finished\n");
 
     FreePool(blob);
     return Status;
