@@ -652,6 +652,39 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     const uint8_t *idx = blob + hdr->index_offset;
 
+    /*
+     * Horizontal bilinear coordinates depend only on image geometry. Build
+     * this map once and reuse it for every rendered frame instead of
+     * allocating and rebuilding it hundreds of times during playback.
+     */
+    typedef struct { uint32_t x0, x1, weight; } NBA_BILINEAR_X;
+    NBA_BILINEAR_X *x_map = NULL;
+    int use_bilinear_3to2 =
+        (img_w & 1u) == 0 && (img_h & 1u) == 0 &&
+        (uint64_t)dst_w * 2 == (uint64_t)img_w * 3 &&
+        (uint64_t)dst_h * 2 == (uint64_t)img_h * 3 &&
+        src_x == 0 && src_y == 0 &&
+        blt_w == dst_w && blt_h == dst_h;
+    if(use_bilinear_3to2)
+    {
+        x_map = AllocatePool((UINTN)blt_w * sizeof(NBA_BILINEAR_X));
+        if(x_map != NULL)
+        {
+            const uint32_t map_step = (uint32_t)(((uint64_t)img_w << 16) / dst_w);
+            const int64_t map_max = (int64_t)(img_w - 1u) << 16;
+            int64_t map_fp = (int64_t)(((uint64_t)img_w << 15) / dst_w) - 32768;
+            for(uint32_t col = 0; col < blt_w; col++, map_fp += map_step)
+            {
+                int64_t sx = map_fp;
+                if(sx < 0) sx = 0;
+                if(sx > map_max) sx = map_max;
+                x_map[col].x0 = (uint32_t)(sx >> 16);
+                x_map[col].x1 = (x_map[col].x0 + 1u < img_w) ? x_map[col].x0 + 1u : x_map[col].x0;
+                x_map[col].weight = (uint32_t)sx & 0xffffu;
+            }
+        }
+    }
+
     /* Rational frame selection avoids uneven integer-FPS truncation.
      * All frames are still decoded so dirty-rectangle deltas remain valid. */
     uint32_t render_accumulator = 0;
@@ -887,28 +920,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 );
                 const int64_t x_max_fp = (int64_t)(img_w - 1u) << 16;
                 const int64_t y_max_fp = (int64_t)(img_h - 1u) << 16;
-                typedef struct {
-                    uint32_t x0, x1, weight;
-                } NBA_BILINEAR_X;
-                NBA_BILINEAR_X *x_map = AllocatePool(
-                    (UINTN)blt_w * sizeof(NBA_BILINEAR_X)
-                );
-                if(x_map != NULL)
-                {
-                    int64_t map_x_fp = (int64_t)(
-                        ((uint64_t)img_w << 15) / dst_w
-                    ) - 32768;
-                    for(uint32_t col = 0; col < blt_w; col++, map_x_fp += x_step_fp)
-                    {
-                        int64_t sx = map_x_fp;
-                        if(sx < 0) sx = 0;
-                        if(sx > x_max_fp) sx = x_max_fp;
-                        x_map[col].x0 = (uint32_t)(sx >> 16);
-                        x_map[col].x1 = (x_map[col].x0 + 1u < img_w)
-                            ? x_map[col].x0 + 1u : x_map[col].x0;
-                        x_map[col].weight = (uint32_t)sx & 0xffffu;
-                    }
-                }
                 int64_t y_fp = (int64_t)(
                     ((uint64_t)img_h << 15) / dst_h
                 ) - 32768;
@@ -975,8 +986,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                         dst_row[col] = out;
                     }
                 }
-                if(x_map != NULL)
-                    FreePool(x_map);
             }
             /*
              * Native-size frames need no scaling or per-pixel coordinate
@@ -1134,6 +1143,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
+    if(x_map != NULL)
+        FreePool(x_map);
     FreePool(rect_buf);
     FreePool(dst_bgra);
     FreePool(anim_buf);
