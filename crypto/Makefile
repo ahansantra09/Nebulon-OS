@@ -23,6 +23,18 @@ dirs:
 $(TARGET): $(OBJECTS) | dirs
 	$(AR) rcs $@ $(OBJECTS)
 
+# AES-GCM is on the boot-critical path: the freestanding implementation
+# processes every 16-byte block while authenticating/decrypting an NBM.
+# Optimize only these two hot primitives; leave the rest of the debug build
+# and all Nebuloader compilation flags unchanged.
+$(OBJ_DIR)/encryption/src/aes256.o: $(ENC_DIR)/src/aes256.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -O2 -c $< -o $@
+
+$(OBJ_DIR)/encryption/src/gcm.o: $(ENC_DIR)/src/gcm.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -O2 -c $< -o $@
+
 $(OBJ_DIR)/%.o: $(ROOT)/crypto/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -45,7 +57,7 @@ test: $(CRYPTO_TEST) $(CRYPTO_OPENSSL_TEST)
 	$(CRYPTO_OPENSSL_TEST)
 
 list:
-	@printf '%s\n' '$(SOURCES)' '$(TARGET)' '$(CRYPTO_TEST)' '$(CRYPTO_OPENSSL_TEST)'
+	@printf '%s\\n' '$(SOURCES)' '$(TARGET)' '$(CRYPTO_TEST)' '$(CRYPTO_OPENSSL_TEST)'
 
 clean:
 	rm -rf $(BUILD_DIR)
