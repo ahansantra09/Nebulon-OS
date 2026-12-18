@@ -225,4 +225,15 @@ nba_error_string(NBA_ERROR_CODE code);
 NBA_ERROR_CODE
 nba_validate(const uint8_t *data, size_t size, const char **reason);
 
+/*
+ * Decode one BGRA8888 RLE rectangle into a caller-owned frame buffer.
+ * dst_size is the complete destination capacity; dst_pitch is bytes
+ * per row. Returns NBA_SUCCESS or a bounds/data error.
+ * Freestanding-safe: no allocation and no platform dependencies.
+ */
+NBA_ERROR_CODE
+nba_decode_rle_rect(const uint8_t *data, size_t data_size,
+                    uint8_t *dst, size_t dst_size, size_t dst_pitch,
+                    uint16_t x, uint16_t y, uint16_t width, uint16_t height);
+
 #endif /* NEBULON_NBA_H */
