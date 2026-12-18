@@ -416,6 +416,14 @@ efi_main(
 
     InitializeLib(ImageHandle, SystemTable);
 
+    neb_serial_puts("[NBLD] SystemTable ");
+    neb_serial_puthex64((uint64_t)(UINTN)SystemTable);
+    neb_serial_puts(" RuntimeServices ");
+    neb_serial_puthex64((uint64_t)(UINTN)(SystemTable ? SystemTable->RuntimeServices : NULL));
+    neb_serial_puts(" GetVariable ");
+    neb_serial_puthex64((uint64_t)(UINTN)(SystemTable && SystemTable->RuntimeServices ? SystemTable->RuntimeServices->GetVariable : NULL));
+    neb_serial_puts("\\n");
+
     Status = neb_require_firmware_secure_boot(SystemTable);
     if (EFI_ERROR(Status)) {
         neb_serial_puts("[NBLD] Firmware Secure Boot policy rejected; status ");
