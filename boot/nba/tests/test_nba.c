@@ -1059,11 +1059,11 @@ test_mknba_tool(void)
         run_expect(a,0,"Created","missing metadata is regenerated from MP4");
     }
     {
-        static const char bad_ini[]="frame_count = 5\nfps = 30\n";
+        static const char bad_ini[]="source = video.mp4\nframe_count = 5\nfps = 30\n";
         write_bytes(metadata,bad_ini,sizeof(bad_ini)-1);
         char *a[12]={0}; a[0]=tool; a[1]=video; a[2]=mismatch;
         run_expect(a,1,"metadata/video mismatch","metadata frame count mismatch is rejected");
-        static const char good_ini[]="frame_count = 4\nfps = 30\n";
+        static const char good_ini[]="source = video.mp4\nframe_count = 4\nfps = 30\n";
         write_bytes(metadata,good_ini,sizeof(good_ini)-1);
     }
 
