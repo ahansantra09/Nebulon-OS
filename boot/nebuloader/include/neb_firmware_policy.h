@@ -33,8 +33,9 @@ neb_require_firmware_secure_boot(EFI_SYSTEM_TABLE *system_table)
         system_table->RuntimeServices->GetVariable, 5,
         L"SecureBoot", &global_variable_guid, NULL,
         &data_size, &secure_boot);
-    if (EFI_ERROR(status) || data_size != sizeof(secure_boot) ||
-        secure_boot != 1)
+    if (EFI_ERROR(status))
+        return status;
+    if (data_size != sizeof(secure_boot) || secure_boot != 1)
         return EFI_SECURITY_VIOLATION;
 
     data_size = sizeof(setup_mode);
@@ -42,9 +43,10 @@ neb_require_firmware_secure_boot(EFI_SYSTEM_TABLE *system_table)
         system_table->RuntimeServices->GetVariable, 5,
         L"SetupMode", &global_variable_guid, NULL,
         &data_size, &setup_mode);
-    if (EFI_ERROR(status) || data_size != sizeof(setup_mode) ||
-        setup_mode != 0)
-        return EFI_SECURITY_VIOLATION;
+    if (EFI_ERROR(status))
+        return status;
+    if (data_size != sizeof(setup_mode) || setup_mode != 0)
+        return EFI_ACCESS_DENIED;
 
     return EFI_SUCCESS;
 }
