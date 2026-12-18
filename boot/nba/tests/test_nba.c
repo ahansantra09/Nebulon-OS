@@ -29,7 +29,7 @@
  *       file
  *
  *   Part B - the real tool binaries as child processes:
- *     - nba-gen: synthetic fixture + argument validation + help
+ *     - nba build: MP4 fixture, frame extraction, metadata creation and consistency checks
  *     - mknba: encode real PNG frames with --verify, file-mode
  *       --verify, --info, usage and error paths
  *     - nba-sign: sign, idempotent re-sign, -out, refuse-after-
