@@ -41,9 +41,11 @@ key. QEMU `swtpm` provides the same device-unique lifecycle for CI.
 The development private PEM files have been removed from the current main
 working tree. Their historical Git objects and any prior clones remain
 recoverable, so treat every former development identity as compromised.
-QEMU CI now generates fresh role-separated Ed25519 keys in the runner's
-private temporary directory and rewrites only that disposable build's embedded
-trust anchors. Those keys are discarded after the run and are not consumer
+The checked-in Ed25519 anchors are disabled zero placeholders, so an ordinary
+build fails closed instead of trusting the exposed historical identities. QEMU
+CI generates fresh role-separated Ed25519 keys in the runner's private
+ temporary directory and rewrites only that disposable build's embedded trust
+anchors. Those keys are discarded after the run and are not consumer
 release credentials. This is test-key rotation, not a production key ceremony.
 
 Production releases still require persistent public trust anchors backed by
