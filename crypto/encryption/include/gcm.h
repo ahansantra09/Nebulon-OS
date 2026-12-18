@@ -10,6 +10,8 @@
 #define GCM_MAX_PLAINTEXT (64U * 1024U * 1024U)
 typedef struct {
  uint8_t expanded_key[AES256_EXP_KEY_SIZE], H[16], J0[16], ghash_acc[16], buf[16];
+ /* 4-bit position-specific GHASH table: 32 nibbles x 16 values x 16 bytes. */
+ uint8_t ghash_table[32][16][16];
  uint32_t buf_len;
  uint64_t aad_len, ct_len;
 } GCM_CTX;
