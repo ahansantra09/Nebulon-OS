@@ -23,7 +23,7 @@
 #include "nba_wrapper.h"
 #include "neb_verify.h"
 #include "neb_tpm.h"
-#include "inflate.h"
+
 
 #define NBA_MAX_FILE_SIZE (64U * 1024U * 1024U)
 #define NBA_FILE_INFO_MAX_SIZE 4096U
@@ -728,7 +728,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 if(rh->x == 0 && rh->width == img_w)
                 {
                     uint32_t rect_off = (uint32_t)rh->y * img_w * 4;
-                    decomp_len = inflate_deflate(
+                    decomp_len = nba_decode_deflate(
                         src_data, rh->data_size,
                         anim_buf + rect_off, raw_frame_size - rect_off
                     );
@@ -755,7 +755,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 if(decomp_len < 0 || (uint32_t)decomp_len != raw_pixel_size)
                 {
                     Print(L"[NBA] Frame %u rect %u: DEFLATE decompress failed (err=%d, got %d, need %u)\n",
-                          fi, r, inflate_err_code, decomp_len, raw_pixel_size);
+                          fi, r, nba_deflate_error_code, decomp_len, raw_pixel_size);
                     decode_ok = 0;
                     break;
                 }
