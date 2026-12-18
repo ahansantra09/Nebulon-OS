@@ -79,6 +79,13 @@ static const uint8_t NBDRV_TRUSTED_PUBKEY[32] = {0};
  * API Implementation
  * ============================================================ */
 
+static uint64_t g_neb_verify_unix_time;
+
+void neb_verify_set_time(uint64_t unix_time)
+{
+    g_neb_verify_unix_time = unix_time;
+}
+
 void
 neb_verify_init(void)
 {
@@ -138,6 +145,15 @@ verify_sig_block(
 
     if(sig->security_version == 0)
         return NEB_VERIFY_ROLLBACK;
+
+    /* Require a valid signed lifetime. The caller must set firmware RTC time.
+     * Allow five minutes of forward clock skew for firmware/host differences. */
+    if (g_neb_verify_unix_time == 0 || sig->timestamp == 0 ||
+        sig->expiration <= sig->timestamp ||
+        g_neb_verify_unix_time >= sig->expiration ||
+        (sig->timestamp > g_neb_verify_unix_time &&
+         sig->timestamp - g_neb_verify_unix_time > 300U))
+        return NEB_VERIFY_SIG_EXPIRED;
 
     /* Only the defined, currently-unused flags are accepted as zero. */
     if(sig->flags != 0 || sig->reserved != 0)
