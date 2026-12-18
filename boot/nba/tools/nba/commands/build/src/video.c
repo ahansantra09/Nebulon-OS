@@ -35,15 +35,21 @@ static int capture(char *const av[],char *out,size_t cap)
 }
 static int probe(const char *v,unsigned *fc,unsigned *fps)
 {
-    char c[64],r[64],*end,*slash; unsigned long n,a,b;
+    char c[64],r[64],nominal[64],duration[64],*end,*slash; unsigned long n,a,b;
     char *ca[]={"ffprobe","-v","error","-select_streams","v:0","-count_frames","-show_entries","stream=nb_read_frames","-of","default=nw=1:nk=1",(char*)v,NULL};
-    char *ra[]={"ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=r_frame_rate","-of","default=nw=1:nk=1",(char*)v,NULL};
-    if(!capture(ca,c,sizeof c)||!capture(ra,r,sizeof r)) return 0;
+    char *ra[]={"ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=avg_frame_rate","-of","default=nw=1:nk=1",(char*)v,NULL};
+    char *na[]={"ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=r_frame_rate","-of","default=nw=1:nk=1",(char*)v,NULL};
+    char *da[]={"ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",(char*)v,NULL};
+    if(!capture(ca,c,sizeof c)||!capture(ra,r,sizeof r)||
+       !capture(na,nominal,sizeof nominal)||!capture(da,duration,sizeof duration)) return 0;
     errno=0;n=strtoul(c,&end,10);if(errno||end==c||n==0||n>UINT32_MAX)return 0;
     slash=strchr(r,'/');if(!slash)return 0;*slash=0;
     errno=0;a=strtoul(r,&end,10);if(errno||end==r)return 0;
     errno=0;b=strtoul(slash+1,&end,10);if(errno||end==slash+1||b==0)return 0;
-    *fc=(unsigned)n;*fps=(unsigned)((a+b/2)/b);return *fps>0&&*fps<=65535;
+    *fc=(unsigned)n;*fps=(unsigned)((a+b/2)/b);
+    printf("Source timing: %u decoded frames, avg_frame_rate=%s, r_frame_rate=%s, duration=%s seconds.\\n",
+           *fc,r,nominal,duration);
+    return *fps>0&&*fps<=65535;
 }
 static unsigned pngs(const char *p)
 {
