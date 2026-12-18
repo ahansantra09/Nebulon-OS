@@ -55,7 +55,7 @@ tpm2_nvwrite -C o -i "$WORK/device-id.bin" 0x01800007
 
 # Provision monotonic anti-rollback and boot-attempt counters expected by tpm.c.
 # NV counter is a TPMA_NV type (nt=counter), not a standalone attribute.
-for index in 0x01800002 0x01800003 0x01800004 0x01800005 0x01800006 0x01800008 0x01800009 0x0180000A 0x0180000B; do
+for index in 0x01800002 0x01800003 0x01800004 0x01800005 0x01800006 0x01800008 0x01800009 0x0180000A 0x0180000B 0x0180000C; do
   tpm2_nvdefine -C o -g sha256 -s 8 \
     -a "nt=counter|policyread|policywrite" -L "$POLICY" "$index"
 
