@@ -19,7 +19,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      NEB_QEMU_DISPLAY: vnc=127.0.0.1:1
+      DISPLAY: :99
+      NEB_QEMU_DISPLAY: gtk,full-screen=on
+      NEB_QEMU_VIDEO_MODE: 1080p
       NEB_QEMU_MEMORY: 2G
       NEB_QEMU_CPUS: 2
       NEB_SERIAL_PORT: 4444
@@ -37,8 +39,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential gcc g++ binutils make nasm pkg-config \
             libssl-dev libfuse3-dev dosfstools gdisk mtools ffmpeg zlib1g-dev libpng-dev \
-            qemu-system-x86 ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
+            qemu-system-x86 qemu-system-gui xvfb ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd sbsigntool
+
+      - name: Start 1080p virtual display for QEMU
+        run: |
+          set -euo pipefail
+          Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp > xvfb.log 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/nebulon-xvfb.pid"
+          sleep 2
+          kill -0 "$(cat "$RUNNER_TEMP/nebulon-xvfb.pid")"
 
       - name: Build shared cryptography library
         run: |
@@ -426,6 +436,29 @@ jobs:
           export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-debugcon.log"
           export NEB_QEMU_DEBUG_LOG="$GITHUB_WORKSPACE/qemu-debug.log"
           rm -f "$NEB_DEBUG_FILE"
+          # Record the actual QEMU display from before firmware starts. Xvfb
+          # and the EDID-backed VGA device are both fixed at 1920x1080.
+          VIDEO_PID=""
+          stop_video_capture() {
+            if [[ -n "$VIDEO_PID" ]] && kill -0 "$VIDEO_PID" 2>/dev/null; then
+              kill -INT "$VIDEO_PID" 2>/dev/null || true
+              wait "$VIDEO_PID" 2>/dev/null || true
+            fi
+          }
+          trap stop_video_capture EXIT
+          ffmpeg -hide_banner -loglevel warning -y \
+            -thread_queue_size 1024 -f x11grab -framerate 60 \
+            -video_size 1920x1080 -draw_mouse 0 -i "${DISPLAY}.0" \
+            -an -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p \
+            -r 60 -fps_mode cfr -movflags +faststart \
+            qemu-boot-1080p60.mp4 > qemu-video-encode.log 2>&1 &
+          VIDEO_PID=$!
+          sleep 1
+          kill -0 "$VIDEO_PID" 2>/dev/null || {
+            cat qemu-video-encode.log
+            echo "QEMU video capture failed to start"
+            exit 1
+          }
           # Run vmctl directly: GNU make converts QEMU's intentional SIGTERM
           # (143) into make status 2, hiding the actual signal.
           bash vm/tools/vmctl/vmctl.sh start > qemu.log 2>&1 &
@@ -670,6 +703,20 @@ jobs:
           # still-live TPM's volatile PCR state through swtpm's control socket,
           # exactly as in the first measured firmware pass.
           NEB_QEMU_FORCE_STOP=1 make -C vm stop
+          # Finalize MP4 only after QEMU has been stopped so the recording
+          # covers the complete firmware -> Nebuloader -> kernel boot session.
+          stop_video_capture
+          VIDEO_PID=""
+          trap - EXIT
+          test -s qemu-boot-1080p60.mp4
+          VIDEO_META="$(ffprobe -v error -select_streams v:0 \
+            -show_entries stream=width,height,avg_frame_rate -of csv=p=0 \
+            qemu-boot-1080p60.mp4)"
+          echo "QEMU video: $VIDEO_META"
+          [[ "$VIDEO_META" == "1920,1080,60/1" ]] || {
+            echo "Expected a 1920x1080 60 FPS QEMU recording" >&2
+            exit 1
+          }
           set +e
           wait "$VM_JOB"
           VM_STATUS=$?
@@ -700,6 +747,18 @@ jobs:
           grep -q "QEMU PID" qemu.log || {
             echo "QEMU did not report a successful launch"; exit 1;
           }
+
+      - name: Upload 1080p60 QEMU boot video
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nebulon-QEMU-Boot-Video-1080p60
+          path: |
+            qemu-boot-1080p60.mp4
+            qemu-video-encode.log
+            xvfb.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Stop QEMU and vTPM after installation test
         if: always()
