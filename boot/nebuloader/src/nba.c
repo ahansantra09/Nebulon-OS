@@ -181,14 +181,15 @@ static uint64_t timer_ticks_per_us = 0;
 static inline uint64_t rdtsc(void)
 {
     uint32_t lo, hi;
-    __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi));
+    /* The memory clobber keeps TSC reads ordered around firmware Stall calls. */
+    __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi) : : "memory");
     return ((uint64_t)hi << 32) | lo;
 }
 
 static inline uint64_t rdtscp(void)
 {
     uint32_t lo, hi, aux;
-    __asm__ __volatile__("rdtscp" : "=a"(lo), "=d"(hi), "=c"(aux));
+    __asm__ __volatile__("rdtscp" : "=a"(lo), "=d"(hi), "=c"(aux) : : "memory");
     return ((uint64_t)hi << 32) | lo;
 }
 
@@ -587,6 +588,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     if (pace_fps == 0 || pace_fps > target_fps)
         pace_fps = target_fps;
     uint64_t frame_interval = ticks_per_frame(pace_fps);
+    Print(L"[NBA] timer: type=%u ticks/us=%u frame_ticks=%u\\n",
+          (UINT32)timer_type, (UINT32)timer_ticks_per_us,
+          (UINT32)frame_interval);
 
     /* Allocate intermediate buffer (animation resolution) */
     uint8_t *anim_buf = AllocatePool(raw_frame_size);
@@ -988,7 +992,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             {
                 uint64_t slack = next_deadline - now;
                 uint64_t slack_us = slack / timer_ticks_per_us;
-                if(slack_us > 0 && slack_us < 200000)
+                /* A bad timer calibration must never turn a 16.7 ms
+                 * frame deadline into the 200 ms generic Stall cap. */
+                uint64_t max_frame_sleep_us = 1000000ULL / pace_fps;
+                if(slack_us > max_frame_sleep_us)
+                    slack_us = max_frame_sleep_us;
+                if(slack_us > 0)
                     timer_sleep_us(slack_us);
             }
             next_deadline += frame_interval;
