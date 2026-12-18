@@ -121,6 +121,8 @@ nbm_main(
     EFI_SYSTEM_TABLE *ST = Context->SystemTable;
     EFI_TIME firmware_time;
     UINT64 firmware_unix_time = 0;
+    if (ST->RuntimeServices == NULL || ST->RuntimeServices->GetTime == NULL)
+        return EFI_SECURITY_VIOLATION;
     EFI_STATUS time_status = (EFI_STATUS)nebuloader_call_efi(
         (void *)ST->RuntimeServices->GetTime, 2, &firmware_time, NULL);
     if (!EFI_ERROR(time_status))
