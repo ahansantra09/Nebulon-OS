@@ -114,6 +114,7 @@ NBM_MODULE_CFLAGS := \
 -fcf-protection=none \
 -fPIC \
 -I$(ROOT)/boot/nbm/include \
+-I$(ROOT)/boot/nebuloader/include \
 -I$(ROOT)/boot/gnu-efi/inc \
 -I$(ROOT)/crypto/verification/include \
 -I$(ROOT)/boot/crypto/verification/include \
