@@ -637,6 +637,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint32_t rendered_frames = 0;
     uint64_t decode_ticks_total = 0;
     uint64_t render_ticks_total = 0;
+    uint64_t dirty_pixels_total = 0;
+    uint64_t decoded_rectangles_total = 0;
     uint64_t next_deadline = playback_start_ticks;
 
     for(uint32_t fi = 0; fi < hdr->frame_count; fi++)
@@ -785,6 +787,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 }
             }
 
+            dirty_pixels_total += (uint64_t)rh->width * rh->height;
+            decoded_rectangles_total++;
             data_pos = rect_data_offset + rh->data_size;
         }
 
@@ -931,6 +935,10 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
               (UINT32)((decode_ticks_total / timer_ticks_per_us) / hdr->frame_count));
         Print(L"[NBA] average render us: %u\n",
               (UINT32)((render_ticks_total / timer_ticks_per_us) / rendered_frames));
+        Print(L"[NBA] average dirty pixels per frame: %u\n",
+              (UINT32)(dirty_pixels_total / rendered_frames));
+        Print(L"[NBA] average rectangles per frame: %u\n",
+              (UINT32)(decoded_rectangles_total / hdr->frame_count));
     }
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
