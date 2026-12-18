@@ -9,9 +9,9 @@
  *   3. Enforce encrypted-only booting — reject unencrypted files
  *
  * The transferer itself is not signed by Nebulon. It is trusted only
- * when the platform firmware authenticates BOOTX64.EFI through UEFI
- * Secure Boot. Nebulon does not yet provision/enroll its own Secure Boot
- * keys; with Secure Boot disabled, this chain has no authenticated root.
+ * when platform firmware authenticates BOOTX64.EFI through UEFI Secure Boot.
+ * QEMU CI enrolls an ephemeral test certificate; consumer firmware enrollment
+ * and production signing-key custody remain release provisioning requirements.
  */
 
 #include <efi.h>
