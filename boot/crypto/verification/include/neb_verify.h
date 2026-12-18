@@ -41,7 +41,7 @@ typedef enum {
 #define NEB_VERIFY_ALG_ECDSA_P384    4
 
 /* Bump only with a signed trust-anchor/revocation-policy transition. */
-#define NEB_VERIFY_TRUST_POLICY_VERSION 1U
+#define NEB_VERIFY_TRUST_POLICY_VERSION 2U
 
 #pragma pack(push, 1)
 typedef struct {
