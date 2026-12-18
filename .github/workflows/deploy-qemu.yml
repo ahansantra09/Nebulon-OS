@@ -1,0 +1,744 @@
+name: Nebulon Deploy and QEMU Boot
+
+# Build/package, provision a real swtpm-backed device identity, install, then boot.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nebulon-deploy-qemu
+  cancel-in-progress: true
+
+jobs:
+  deploy-and-boot:
+    name: Install Nebulon and boot with provisioned vTPM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NEB_QEMU_DISPLAY: vnc=127.0.0.1:1
+      NEB_QEMU_MEMORY: 2G
+      NEB_QEMU_CPUS: 2
+      NEB_SERIAL_PORT: 4444
+      NEB_TPM_SOCKET: ${{ github.workspace }}/vm/runtime/swtpm.sock
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+
+      - name: Install build, filesystem, virtualization and TPM dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gcc g++ binutils make nasm pkg-config \
+            libssl-dev libfuse3-dev dosfstools gdisk mtools \
+            qemu-system-x86 ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
+            libtss2-tcti-swtpm0t64 netcat-openbsd xxd sbsigntool
+
+      - name: Build shared cryptography library
+        run: |
+          set -euo pipefail
+          make -C crypto clean
+          make -C crypto all
+
+      - name: Create and verify sparse 10 GiB VM disk
+        run: |
+          set -euo pipefail
+          make -C vm image
+          test -s vm/Nebulon.img
+          make -C vm verify
+          ls -lh vm/Nebulon.img
+          du -h vm/Nebulon.img
+
+      - name: Development packaging - clean-build, sign and encrypt NBM payloads
+        run: |
+          set -euo pipefail
+          # Checked-in build outputs may share checkout timestamps with sources.
+          # Clean the host tools so CI never deploys stale binaries.
+          make -C boot/nbt clean
+          make -C boot/nbm clean
+          make -C crypto/key-management clean
+          bash -n crypto/key-management/tools/prepare-ci-keys.sh
+          make -C crypto/key-management all
+          KEY_DIR="$RUNNER_TEMP/nebulon-ci-signing"
+          bash crypto/key-management/tools/prepare-ci-keys.sh "$KEY_DIR"
+          echo "NEB_KEY_DIR=$KEY_DIR" >> "$GITHUB_ENV"
+          echo "NBT_SIGNING_KEY=$KEY_DIR/nbt.priv.pem" >> "$GITHUB_ENV"
+          echo "NBM_SIGNING_KEY=$KEY_DIR/nbm.priv.pem" >> "$GITHUB_ENV"
+          echo "NCFG_SIGNING_KEY=$KEY_DIR/ncfg.priv.pem" >> "$GITHUB_ENV"
+          echo "NEB_STAGE2_SIGNING_KEY=$KEY_DIR/stage2.priv.pem" >> "$GITHUB_ENV"
+          echo "NEB_NKRN_SIGNING_KEY=$KEY_DIR/nkrn.priv.pem" >> "$GITHUB_ENV"
+          echo "NEB_NBDRV_SIGNING_KEY=$KEY_DIR/nbdrv.priv.pem" >> "$GITHUB_ENV"
+          export NBT_SIGNING_KEY="$KEY_DIR/nbt.priv.pem"
+          export NBM_SIGNING_KEY="$KEY_DIR/nbm.priv.pem"
+          export NCFG_SIGNING_KEY="$KEY_DIR/ncfg.priv.pem"
+          export NEB_STAGE2_SIGNING_KEY="$KEY_DIR/stage2.priv.pem"
+          export NEB_NKRN_SIGNING_KEY="$KEY_DIR/nkrn.priv.pem"
+          export NEB_NBDRV_SIGNING_KEY="$KEY_DIR/nbdrv.priv.pem"
+          bash boot/nbt/deploy.sh
+          # NBT is the root of Nebulon's boot-entry metadata. Prove its
+          # embedded boot verifier rejects a modified signature trailer.
+          cp boot/nbt/files/nebulon.nbt "$RUNNER_TEMP/nebulon-tampered.nbt"
+          nbt_size="$(stat -c '%s' "$RUNNER_TEMP/nebulon-tampered.nbt")"
+          test "$nbt_size" -gt 160
+          printf '\001' | dd of="$RUNNER_TEMP/nebulon-tampered.nbt" \
+            bs=1 seek="$((nbt_size - 1))" conv=notrunc status=none
+          if tools/nbt verify "$RUNNER_TEMP/nebulon-tampered.nbt"; then
+            echo "Tampered NBT signature trailer unexpectedly verified" >&2
+            exit 1
+          fi
+          echo "Tampered NBT signature trailer correctly rejected"
+          NBM_PREPARE_ONLY=1 bash boot/nbm/deploy.sh
+          test -s boot/build/nbm-prepared/Nebulon_OS.nben
+          test -s boot/build/nbm-prepared/Nebulon_OS.nbkm
+          test -s boot/build/nbm-prepared/Recovery.nben
+          test -s boot/build/nbm-prepared/Recovery.nbkm
+          # Verify the NBM's own Ed25519 trailer independently of the
+          # encrypted container, then prove a modified signature is rejected.
+          tools/nbm verify boot/nbm/files/Nebulon_OS.nbm
+          cp boot/nbm/files/Nebulon_OS.nbm "$RUNNER_TEMP/nbm-signature-tampered.nbm"
+          nbm_signed_size="$(stat -c '%s' "$RUNNER_TEMP/nbm-signature-tampered.nbm")"
+          test "$nbm_signed_size" -gt 160
+          printf '\001' | dd of="$RUNNER_TEMP/nbm-signature-tampered.nbm" \
+            bs=1 seek="$((nbm_signed_size - 1))" conv=notrunc status=none
+          if tools/nbm verify "$RUNNER_TEMP/nbm-signature-tampered.nbm"; then
+            echo "Tampered NBM signature trailer unexpectedly verified" >&2
+            exit 1
+          fi
+          echo "Tampered NBM signature trailer correctly rejected"
+          # The encrypted NBM is authenticated with AES-256-GCM. Flip a
+          # ciphertext/tag byte and require decryption to fail before output.
+          cp boot/build/nbm-prepared/Nebulon_OS.nben "$RUNNER_TEMP/nbm-gcm-tampered.nbm"
+          nbm_encrypted_size="$(stat -c '%s' "$RUNNER_TEMP/nbm-gcm-tampered.nbm")"
+          test "$nbm_encrypted_size" -gt 128
+          printf '\001' | dd of="$RUNNER_TEMP/nbm-gcm-tampered.nbm" \
+            bs=1 seek="$((nbm_encrypted_size - 1))" conv=notrunc status=none
+          if tools/nbm decrypt -key boot/build/nbm-prepared/Nebulon_OS.nbkm \
+              "$RUNNER_TEMP/nbm-gcm-tampered.nbm"; then
+            echo "Tampered NBM GCM payload unexpectedly decrypted" >&2
+            exit 1
+          fi
+          echo "Tampered NBM AES-256-GCM payload correctly rejected"
+          # Rebuild the kernel from the current source tree. The checked-in
+          # signed payload is not authoritative for CI boot testing.
+          make -C kernel/nkrn clean
+          make -C kernel/file/nbkrnl clean
+          make -C kernel/file/nbkrnl all
+          kernel/nkrn/build/bin/nkrn sign \
+            --input kernel/file/nbkrnl/nbkrnl.nkrn \
+            --output kernel/file/nbkrnl/nbkrnl.nkrn.signed \
+            --key "$NEB_NKRN_SIGNING_KEY"
+          cp kernel/file/nbkrnl/nbkrnl.nkrn.signed "$RUNNER_TEMP/nbkrnl-verify.nkrn"
+          kernel/nkrn/build/bin/nkrn verify "$RUNNER_TEMP/nbkrnl-verify.nkrn"
+          # A valid signature must fail closed after even one authenticated
+          # trailer byte is changed. Keep the positive artifact untouched.
+          cp "$RUNNER_TEMP/nbkrnl-verify.nkrn" "$RUNNER_TEMP/nbkrnl-tampered.nkrn"
+          nkrn_size="$(stat -c '%s' "$RUNNER_TEMP/nbkrnl-tampered.nkrn")"
+          test "$nkrn_size" -gt 160
+          printf '\001' | dd of="$RUNNER_TEMP/nbkrnl-tampered.nkrn" \
+            bs=1 seek="$((nkrn_size - 1))" conv=notrunc status=none
+          if kernel/nkrn/build/bin/nkrn verify "$RUNNER_TEMP/nbkrnl-tampered.nkrn"; then
+            echo "Tampered NKRN signature trailer unexpectedly verified" >&2
+            exit 1
+          fi
+          echo "Tampered NKRN signature trailer correctly rejected"
+          # Drivers are separate signed boot payloads. Rebuild from source,
+          # append the NBDRV signature trailer, and verify every output against
+          # the exact public trust anchor embedded in Nebuloader.
+          make -C drivers clean
+          make -C drivers all
+          NBDRV_TOOL="$GITHUB_WORKSPACE/drivers/nbdrv/build/bin/nbdrv"
+          NBDRV_SIGNING_KEY="$NEB_NBDRV_SIGNING_KEY"
+          test -x "$NBDRV_TOOL"
+          test -s "$NBDRV_SIGNING_KEY"
+          driver_count=0
+          for driver in "$GITHUB_WORKSPACE"/drivers/output/*.nbdrv; do
+            [[ -f "$driver" ]] || continue
+            "$NBDRV_TOOL" sign --input "$driver" --output "$driver" --key "$NBDRV_SIGNING_KEY"
+            "$NBDRV_TOOL" verify "$driver"
+            driver_count=$((driver_count + 1))
+          done
+          [[ "$driver_count" -gt 0 ]] || { echo "No NBDRV payloads were built"; exit 1; }
+          echo "Built and verified $driver_count signed NBDRV payloads"
+          # Rebuild both UEFI stages from source; checked-in EFI staging
+          # binaries may be stale and must never be used for this boot run.
+          make -C boot/nba clean libs
+          make -C boot/nebuloader clean
+          make -C boot/nebuloader BUILD_MODE=debug all
+          # Record the PE/COFF header so we can confirm the Stage-1 image is
+          # an x86-64 EFI application with a usable entry point and relocations.
+          file boot/nebuloader/build/BOOTX64.EFI | tee bootx64-file.log
+          objdump -p boot/nebuloader/build/BOOTX64.EFI | tee bootx64-pe.log
+          STAGE2_DIR="$RUNNER_TEMP/nebuloader-prepared"
+          SECURE_BOOT_DIR="$RUNNER_TEMP/nebulon-secureboot"
+          install -d -m 0700 "$STAGE2_DIR" "$SECURE_BOOT_DIR"
+          make_test_cert() {
+            local role="$1"
+            openssl req -new -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 \
+              -subj "/CN=Nebulon CI Secure Boot $role/" \
+              -addext "extendedKeyUsage=codeSigning" \
+              -keyout "$SECURE_BOOT_DIR/$role.key" \
+              -out "$SECURE_BOOT_DIR/$role.crt"
+            chmod 0600 "$SECURE_BOOT_DIR/$role.key"
+          }
+          # Distinct platform, key-exchange and image-database identities.
+          make_test_cert PK
+          make_test_cert KEK
+          make_test_cert db
+          SECURE_BOOT_GUID="00112233-4455-6677-8899-aabbccddeeff"
+          # The firmware verifies Stage-1; LoadImage later verifies Stage-2.
+          sbsign --key "$SECURE_BOOT_DIR/db.key" --cert "$SECURE_BOOT_DIR/db.crt" \
+            --output "$SECURE_BOOT_DIR/BOOTX64.EFI" \
+            boot/nebuloader/build/BOOTX64.EFI
+          sbverify --cert "$SECURE_BOOT_DIR/db.crt" "$SECURE_BOOT_DIR/BOOTX64.EFI"
+          if sbverify --cert "$SECURE_BOOT_DIR/db.crt" boot/nebuloader/build/BOOTX64.EFI >/dev/null 2>&1; then
+            echo "Unsigned BOOTX64.EFI unexpectedly passed Authenticode verification" >&2
+            exit 1
+          fi
+          cp "$SECURE_BOOT_DIR/BOOTX64.EFI" "$SECURE_BOOT_DIR/BOOTX64.tampered.EFI"
+          printf 'X' | dd of="$SECURE_BOOT_DIR/BOOTX64.tampered.EFI" bs=1 seek=0 conv=notrunc status=none
+          if sbverify --cert "$SECURE_BOOT_DIR/db.crt" "$SECURE_BOOT_DIR/BOOTX64.tampered.EFI" >/dev/null 2>&1; then
+            echo "Tampered BOOTX64.EFI unexpectedly passed Authenticode verification" >&2
+            exit 1
+          fi
+          echo "NEB_SECUREBOOT_DIR=$SECURE_BOOT_DIR" >> "$GITHUB_ENV"
+          echo "NEB_SECUREBOOT_CERT=$SECURE_BOOT_DIR/db.crt" >> "$GITHUB_ENV"
+          echo "NEB_SECURE_BOOT_GUID=$SECURE_BOOT_GUID" >> "$GITHUB_ENV"
+          # Stage-2 must retain its Authenticode PE signature after the Nebulon
+          # detached Ed25519 trailer is appended and then encrypted.
+          sbsign --key "$SECURE_BOOT_DIR/db.key" --cert "$SECURE_BOOT_DIR/db.crt" \
+            --output "$STAGE2_DIR/nebuloader.authenticode.efi" \
+            boot/nebuloader/build/nebuloader.efi
+          sbverify --cert "$SECURE_BOOT_DIR/db.crt" "$STAGE2_DIR/nebuloader.authenticode.efi"
+          tools/nebuloader sign \
+            "$STAGE2_DIR/nebuloader.authenticode.efi" \
+            "$STAGE2_DIR/nebuloader.signed.efi" \
+            "$NEB_STAGE2_SIGNING_KEY"
+          file boot/nebuloader/build/nebuloader.efi | tee stage2-file.log
+          objdump -f -h -p boot/nebuloader/build/nebuloader.efi | tee stage2-pe.log
+          file "$STAGE2_DIR/nebuloader.signed.efi" | tee stage2-signed-file.log
+          objdump -f -h -p "$STAGE2_DIR/nebuloader.signed.efi" | tee stage2-signed-pe.log
+          crypto/key-management/build/bin/nebkey encryption nbkm-generate \
+            "$STAGE2_DIR/nebuloader.nbkm"
+          tools/nebuloader encrypt \
+            "$STAGE2_DIR/nebuloader.signed.efi" \
+            "$STAGE2_DIR/nebuloader.payload" \
+            "$STAGE2_DIR/nebuloader.nbkm"
+          echo "NEB_STAGE2_DIR=$STAGE2_DIR" >> "$GITHUB_ENV"
+
+      - name: Prepare OVMF and vTPM
+        run: |
+          set -euo pipefail
+          OVMF_CODE=""
+          OVMF_VARS=""
+          for p in /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/OVMF/OVMF_CODE.secboot.fd /usr/share/edk2/ovmf/OVMF_CODE_4M.secboot.fd; do
+            if [[ -s "$p" ]]; then OVMF_CODE="$p"; break; fi
+          done
+          for p in /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd; do
+            if [[ -s "$p" ]]; then OVMF_VARS="$p"; break; fi
+          done
+          [[ -n "$OVMF_CODE" && -n "$OVMF_VARS" ]] || {
+            echo "Secure-Boot-capable OVMF firmware files not found"; exit 1;
+          }
+          echo "NEB_OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
+          echo "NEB_OVMF_VARS_TEMPLATE=$OVMF_VARS" >> "$GITHUB_ENV"
+          export NEB_OVMF_CODE="$OVMF_CODE"
+          export NEB_OVMF_VARS_TEMPLATE="$OVMF_VARS"
+          make -C vm prepare
+          # Enroll the per-run test signer as PK/KEK/db and enable firmware
+          # Secure Boot. These throwaway keys are never used for production.
+          virt-fw-vars --input vm/firmware/OVMF_VARS.fd \
+            --output "$RUNNER_TEMP/OVMF_VARS.secboot.fd" \
+            --set-pk "$NEB_SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/PK.crt" \
+            --add-kek "$NEB_SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/KEK.crt" \
+            --add-db "$NEB_SECURE_BOOT_GUID" "$NEB_SECUREBOOT_DIR/db.crt" \
+            --secure-boot
+          install -m 0600 "$RUNNER_TEMP/OVMF_VARS.secboot.fd" vm/firmware/OVMF_VARS.fd
+          virt-fw-vars --input vm/firmware/OVMF_VARS.fd --print \
+            | tee qemu-secureboot-vars.log
+          grep -Ei 'SecureBootEnable.*(ON|true|1)' qemu-secureboot-vars.log
+          # Create an explicit UEFI BootOrder entry for the removable-media
+          # fallback path; the first firmware pass must see Stage-1 on disk.
+          virt-fw-vars --inplace vm/firmware/OVMF_VARS.fd \
+            --append-boot-filepath '\EFI\BOOT\BOOTX64.EFI'
+          virt-fw-vars --input vm/firmware/OVMF_VARS.fd --print \
+            > qemu-firmware-vars.log
+          virt-fw-vars --input vm/firmware/OVMF_VARS.fd \
+            --output-json qemu-firmware-vars.json
+          grep -Ei 'SecureBoot|SetupMode|BootOrder|Boot0000' \
+            qemu-firmware-vars.json || true
+          # Keep swtpm alive independently so TPM tools can connect after QEMU exits.
+          NEB_TPM_QEMU_MODE=1 make -C vm tpm-start
+
+      - name: Start first firmware pass and capture PCR 7
+        run: |
+          set -euo pipefail
+          # Put the fresh Stage-1 EFI application on the ESP before the
+          # firmware's first disk scan. Stage-2 remains absent until its
+          # DEK is wrapped to this run's TPM identity.
+          EFI_STAGE="$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI"
+          install -D -m 0644 "$NEB_SECUREBOOT_DIR/BOOTX64.EFI" \
+            "$EFI_STAGE/BOOT/BOOTX64.EFI"
+          rm -f "$EFI_STAGE/NEBULON/nebuloader.efi"
+          export NEB_SERIAL_STDIO=1
+          unset NEB_SERIAL_FILE
+          export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-provision-debugcon.log"
+          export NEB_QEMU_DEBUG_LOG="$GITHUB_WORKSPACE/qemu-provision-debug.log"
+          rm -f "$NEB_DEBUG_FILE"
+          make -C vm deploy-efi-bootstrap
+          make -C vm start > qemu-provision.log 2>&1 &
+          VM_JOB=$!
+          echo "$VM_JOB" > "$RUNNER_TEMP/qemu-provision.pid"
+          for _ in $(seq 1 120); do
+            if [[ -s vm/runtime/qemu.pid ]]; then break; fi
+            if ! kill -0 "$VM_JOB" 2>/dev/null; then
+              wait "$VM_JOB" || true
+              cat qemu-provision.log
+              echo "QEMU failed to start"; exit 1
+            fi
+            sleep 1
+          done
+          [[ -s vm/runtime/qemu.pid ]] || {
+            cat qemu-provision.log
+            echo "QEMU did not publish its PID"; exit 1;
+          }
+          # Let OVMF complete its measured firmware path. Save swtpm's
+          # volatile PCR state before QEMU sends CMD_SHUTDOWN and closes it.
+          sleep 20
+          # Release QEMU's control-channel connection without sending
+          # CMD_SHUTDOWN; the TPM remains live for the host state-save command.
+          NEB_QEMU_FORCE_STOP=1 make -C vm stop
+          wait "$VM_JOB" || true
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -v
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -s
+          make -C vm tpm-stop
+          test ! -s vm/runtime/qemu.pid || {
+            cat qemu-provision.log
+            echo "QEMU did not release its PID file"; exit 1;
+          }
+          # QEMU's TPM backend sends CMD_SHUTDOWN on orderly exit; swtpm
+          # therefore closes its control socket. The persistent TPM state
+          # remains on disk and is reopened in host-tools mode for provisioning.
+          echo "TPM state files after measured firmware shutdown:"
+          find vm/tpm/state -maxdepth 1 -type f -printf '%f (%s bytes)\\n' | sort
+          test -s vm/tpm/state/tpm2-00.permall || {
+            cat qemu-provision.log
+            echo "Persistent TPM permanent state is missing"; exit 1;
+          }
+          cat qemu-provision.log
+          cp qemu-provision.log qemu-provision-serial.log
+          cat qemu-provision.log
+          cat "$NEB_DEBUG_FILE" 2>/dev/null || true
+
+      - name: Provision TPM-resident device key and PCR 7 policy
+        run: |
+          set -euo pipefail
+          # Switch from QEMU's control-only socket mode to the command-server
+          # mode required by tpm2-tools. Persistent TPM state is unchanged.
+          make -C vm tpm-stop
+          NEB_TPM_STARTUP=state make -C vm tpm-start
+          # Load the saved volatile state, then resume it without clearing PCRs.
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -i
+          TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET" tpm2_startup
+          bash vm/tools/tpm/provision-swtpm.sh
+          export TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET"
+          for index in 0x01800002 0x01800003 0x01800004 0x01800005 0x01800006 0x0180000A 0x0180000B 0x0180000C 0x01800008 0x01800009; do
+            tpm2_nvreadpublic "$index" >/dev/null
+            echo "Verified provisioned TPM monotonic counter $index"
+          done
+          test -s "$RUNNER_TEMP/device-public.pem"
+          echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/device-public.pem" >> "$GITHUB_ENV"
+          echo "NEB_TPM_POLICY_DIGEST=$RUNNER_TEMP/device-pcr7.policy" >> "$GITHUB_ENV"
+
+      - name: Restart vTPM to reset volatile PCRs while preserving TPM objects
+        run: |
+          set -euo pipefail
+          make -C vm tpm-stop
+          make -C vm tpm-start
+
+      - name: Bind prepared DEKs to the vTPM public key and stage boot formats
+        run: |
+          set -euo pipefail
+          test -s "$DEVICE_PUBLIC_KEY"
+          EFI_STAGE="$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI"
+          NEB_DEVICE_PUBLIC_KEY="$DEVICE_PUBLIC_KEY" EFI_STAGE="$EFI_STAGE" bash boot/deploy.sh
+          # Verify the signed configuration using the bootloader verifier,
+          # then flip one signature-trailer byte and require rejection.
+          NCFG_FILE="$(find "$EFI_STAGE/NEBULON/Configuration" -type f -name '*.ncfg' -print -quit)"
+          test -n "$NCFG_FILE" && test -s "$NCFG_FILE"
+          cp "$NCFG_FILE" "$RUNNER_TEMP/ncfg-tampered.ncfg"
+          ncfg_size="$(stat -c '%s' "$RUNNER_TEMP/ncfg-tampered.ncfg")"
+          test "$ncfg_size" -gt 160
+          printf '\001' | dd of="$RUNNER_TEMP/ncfg-tampered.ncfg" \
+            bs=1 seek="$((ncfg_size - 1))" conv=notrunc status=none
+          if tools/ncfg verify "$RUNNER_TEMP/ncfg-tampered.ncfg"; then
+            echo "Tampered NCFG signature trailer unexpectedly verified" >&2
+            exit 1
+          fi
+          echo "Tampered NCFG signature trailer correctly rejected"
+          # Stage the freshly built unsigned transferer and the newly
+          # device-bound encrypted Stage-2 under their stable ESP paths.
+          install -D -m 0644 "$NEB_SECUREBOOT_DIR/BOOTX64.EFI" \
+            "$EFI_STAGE/BOOT/BOOTX64.EFI"
+          tools/nebuloader package \
+            --payload "$NEB_STAGE2_DIR/nebuloader.payload" \
+            --keyfile "$NEB_STAGE2_DIR/nebuloader.nbkm" \
+            --device-public-key "$DEVICE_PUBLIC_KEY" \
+            --output "$EFI_STAGE/NEBULON/nebuloader.efi"
+          rm -rf "$NEB_STAGE2_DIR"
+          test -s "$EFI_STAGE/BOOT/BOOTX64.EFI"
+          test -s "$EFI_STAGE/NEBULON/nebuloader.efi"
+          test ! -e boot/build/nbm-prepared
+
+      - name: Install staged EFI and OS payloads into the VM disk
+        run: |
+          set -euxo pipefail
+          exec > >(tee -a install.log) 2>&1
+          echo "EFI staging contents:"
+          find boot/build/mnt_efi/EFI -maxdepth 5 -type f -printf '%p (%s bytes)\\n' | sort
+          echo "Signed kernel payload:"
+          ls -l kernel/file/nbkrnl/nbkrnl.nkrn.signed
+          find drivers/output -maxdepth 1 -type f -name '*.nbdrv' -printf '%p (%s bytes)\\n' | sort
+          make -C vm deploy
+          make -C vm verify
+
+      - name: Boot the installed image with the same vTPM identity
+        run: |
+          set -euo pipefail
+          # Switch the persistent vTPM back to QEMU's control-only mode.
+          make -C vm tpm-stop
+          NEB_TPM_QEMU_MODE=1 make -C vm tpm-start
+          # Capture serial output directly to a file. This avoids a TCP serial
+          # client race and ensures the boot log is available even on failure.
+          export NEB_SERIAL_STDIO=1
+          unset NEB_SERIAL_FILE
+          # Keep the guest memory ceiling explicit in this step. The hosted
+          # runner must not reserve QEMU's 4 GiB default while doing TCG boot.
+          export NEB_QEMU_MEMORY=2G
+          export NEB_QEMU_CPUS=2
+          export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-debugcon.log"
+          export NEB_QEMU_DEBUG_LOG="$GITHUB_WORKSPACE/qemu-debug.log"
+          rm -f "$NEB_DEBUG_FILE"
+          # Run vmctl directly: GNU make converts QEMU's intentional SIGTERM
+          # (143) into make status 2, hiding the actual signal.
+          bash vm/tools/vmctl/vmctl.sh start > qemu.log 2>&1 &
+          VM_JOB=$!
+          for _ in $(seq 1 30); do
+            if [[ -s vm/runtime/qemu.pid ]]; then
+              QEMU_PID="$(cat vm/runtime/qemu.pid)"
+              if kill -0 "$QEMU_PID" 2>/dev/null; then break; fi
+            fi
+            if ! kill -0 "$VM_JOB" 2>/dev/null; then
+              wait "$VM_JOB" || true
+              cat qemu.log
+              echo "QEMU exited before publishing a live process"
+              exit 1
+            fi
+            sleep 1
+          done
+          [[ -n "${QEMU_PID:-}" ]] && kill -0 "$QEMU_PID" 2>/dev/null || {
+            cat qemu.log
+            echo "QEMU did not remain running after launch"
+            exit 1
+          }
+
+          # Kernel entry is the acceptance criterion for this boot test.
+          # QEMU TCG can be slow while decrypting and verifying NBM/drivers;
+          # retain a two-minute window, then fail rather than report a false pass.
+          kernel_entry_seen=0
+          for second in $(seq 1 120); do
+            if grep -Fq "[BOOT] Nebulon NKRN entry reached" qemu.log; then
+              echo "Observed: [BOOT] Nebulon NKRN entry reached after ${second}s"
+              kernel_entry_seen=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$kernel_entry_seen" -ne 1 ]]; then
+            echo "::error::Kernel-entry marker not observed within 120 seconds."
+            cat qemu.log
+            exit 1
+          fi
+          # Snapshot QEMU while it is live. Empty serial output alone cannot
+          # distinguish a guest that never started from a stalled QEMU main loop.
+          {
+            echo "=== QEMU process ==="
+            date -u
+            ps -ww -p "$QEMU_PID" -o pid,ppid,stat,etime,pcpu,pmem,wchan:32,comm,args
+            echo "=== status ==="
+            cat "/proc/$QEMU_PID/status" 2>&1 || true
+            echo "=== wait channel ==="
+            cat "/proc/$QEMU_PID/wchan" 2>&1 || true
+            echo "=== file descriptors ==="
+            ls -l "/proc/$QEMU_PID/fd" 2>&1 || true
+            echo "=== threads ==="
+            ps -L -ww -p "$QEMU_PID" -o pid,tid,stat,pcpu,wchan:32,comm 2>&1 || true
+            echo "=== kernel stack ==="
+            sudo cat "/proc/$QEMU_PID/stack" 2>&1 || true
+            echo "=== Unix socket table ==="
+            cat /proc/net/unix 2>&1 || true
+            echo "=== Unix socket owners ==="
+            ss -xap 2>&1 || true
+            echo "=== vTPM process ==="
+            if [[ -s vm/runtime/swtpm.pid ]]; then
+              TPM_PID="$(cat vm/runtime/swtpm.pid)"
+              ps -ww -p "$TPM_PID" -o pid,ppid,stat,etime,pcpu,pmem,wchan:32,comm,args 2>&1 || true
+              cat "/proc/$TPM_PID/status" 2>&1 || true
+              ls -l "/proc/$TPM_PID/fd" 2>&1 || true
+            else
+              echo "swtpm PID file is missing"
+            fi
+          } > qemu-process.log
+          # Query QEMU's monitor and attempt a screen dump for diagnosis.
+          # These diagnostics are best-effort and must never gate the boot run.
+          python3 - <<'PY'
+          import os, socket, time, json, struct
+          root = os.environ["GITHUB_WORKSPACE"]
+          sock_path = os.path.join(root, "vm/runtime/qemu-monitor.sock")
+          output = os.path.join(root, "qemu-screen.ppm")
+          log_path = os.path.join(root, "qemu-monitor.log")
+          lines = []
+          s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          s.settimeout(1)
+          try:
+              s.connect(sock_path)
+              try:
+                  lines.append(s.recv(8192).decode("utf-8", "replace"))
+              except socket.timeout:
+                  pass
+              for command in ("info status", "info block", "info pci", "info qtree",
+                              "screendump " + output):
+                  s.sendall((command + "\r\n").encode())
+                  time.sleep(0.5)
+                  chunks = []
+                  while True:
+                      try:
+                          data = s.recv(8192)
+                          if not data:
+                              break
+                          chunks.append(data.decode("utf-8", "replace"))
+                      except socket.timeout:
+                          break
+                  lines.append("$ " + command + "\n" + "".join(chunks))
+          except OSError as exc:
+              lines.append("QEMU monitor unavailable: " + str(exc))
+          finally:
+              s.close()
+          # QMP is used as a second, machine-readable diagnostic channel.
+          qmp_path = os.path.join(root, "vm/runtime/qemu-qmp.sock")
+          qmp_log = os.path.join(root, "qemu-qmp.log")
+          qmp_lines = []
+          q = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          q.settimeout(5)
+          pending = bytearray()
+          def receive_qmp():
+              while True:
+                  while b"\n" not in pending:
+                      chunk = q.recv(65536)
+                      if not chunk:
+                          raise RuntimeError("QMP closed before a complete response")
+                      pending.extend(chunk)
+                  end = pending.index(b"\n")
+                  line = bytes(pending[:end]).rstrip(b"\r")
+                  del pending[:end + 1]
+                  message = json.loads(line.decode("utf-8", "replace"))
+                  if "return" in message or "error" in message or "QMP" in message:
+                      return message
+                  qmp_lines.append(json.dumps({"event": message}))
+          try:
+              q.connect(os.path.join(root, "vm/runtime/qemu-qmp.sock"))
+              qmp_lines.append("QMP socket connected; waiting for greeting")
+              greeting = receive_qmp()
+              qmp_lines.append(json.dumps({"greeting": greeting}))
+              def qmp_command(command, arguments=None):
+                  request = {"execute": command}
+                  if arguments is not None:
+                      request["arguments"] = arguments
+                  q.sendall((json.dumps(request) + "\r\n").encode())
+                  response = receive_qmp()
+                  qmp_lines.append(json.dumps({"command": request, "response": response}))
+              qmp_lines.append("Connecting QMP commands")
+              qmp_command("qmp_capabilities")
+              qmp_lines.append("Querying QEMU status")
+              qmp_command("query-status")
+              qmp_lines.append("Querying block devices")
+              qmp_command("query-block")
+              qmp_lines.append("Querying PCI devices")
+              qmp_command("query-pci")
+              qmp_lines.append("Querying character devices")
+              qmp_command("query-chardev")
+              qmp_lines.append("Capturing firmware screen")
+              qmp_command("human-monitor-command",
+                          {"command-line": "screendump " + output})
+          except Exception as exc:
+              qmp_lines.append("QMP diagnostic unavailable: " + repr(exc))
+              qmp_lines.append("QMP unread bytes: " + repr(bytes(pending)))
+          finally:
+              q.close()
+          with open(qmp_log, "w", encoding="utf-8") as f:
+              f.write("\n".join(qmp_lines))
+          # Capture the guest display over RFB as a fallback independent of QMP/HMP.
+          vnc_output = os.path.join(root, "qemu-vnc.ppm")
+          vnc_log = os.path.join(root, "qemu-vnc.log")
+          vnc_lines = []
+          v = None
+          def vnc_recv_exact(sock, count):
+              data = bytearray()
+              while len(data) < count:
+                  chunk = sock.recv(count - len(data))
+                  if not chunk:
+                      raise RuntimeError("VNC server closed the connection")
+                  data.extend(chunk)
+              return bytes(data)
+          try:
+              v = socket.create_connection(("127.0.0.1", 5901), timeout=8)
+              v.settimeout(8)
+              version = vnc_recv_exact(v, 12)
+              if not version.startswith(b"RFB "):
+                  raise RuntimeError("invalid RFB server greeting: " + repr(version))
+              v.sendall(version)
+              security_count = vnc_recv_exact(v, 1)[0]
+              security_types = vnc_recv_exact(v, security_count)
+              if 1 not in security_types:
+                  raise RuntimeError("VNC None security is unavailable: " + repr(security_types))
+              v.sendall(b"\x01")
+              security_result = vnc_recv_exact(v, 4)
+              if security_result != b"\x00\x00\x00\x00":
+                  raise RuntimeError("VNC security negotiation failed: " + repr(security_result))
+              v.sendall(b"\x01")
+              server_init = vnc_recv_exact(v, 24)
+              width, height = struct.unpack(">HH", server_init[:4])
+              name_size = struct.unpack(">I", server_init[20:24])[0]
+              vnc_recv_exact(v, name_size)
+              pixel_format = struct.pack(">BBBBHHHBBB3x", 32, 24, 0, 1,
+                                          255, 255, 255, 16, 8, 0)
+              v.sendall(b"\x00\x00\x00\x00" + pixel_format)
+              v.sendall(struct.pack(">BBH", 2, 0, 1) + struct.pack(">i", 0))
+              v.sendall(struct.pack(">BBHHHH", 3, 0, 0, 0, width, height))
+              update = vnc_recv_exact(v, 4)
+              if update[0] != 0:
+                  raise RuntimeError("expected VNC framebuffer update, got " + repr(update))
+              rect_count = struct.unpack(">H", update[2:4])[0]
+              frame = bytearray(width * height * 3)
+              for _ in range(rect_count):
+                  rect = vnc_recv_exact(v, 12)
+                  x, y, rw, rh, encoding = struct.unpack(">HHHHi", rect)
+                  if encoding != 0:
+                      raise RuntimeError("unsupported VNC rectangle encoding " + str(encoding))
+                  pixels = vnc_recv_exact(v, rw * rh * 4)
+                  for row in range(rh):
+                      for col in range(rw):
+                          src = (row * rw + col) * 4
+                          dst = ((y + row) * width + (x + col)) * 3
+                          frame[dst:dst + 3] = bytes((pixels[src + 2],
+                                                     pixels[src + 1],
+                                                     pixels[src]))
+              with open(vnc_output, "wb") as image:
+                  image.write(("P6\n%d %d\n255\n" % (width, height)).encode("ascii"))
+                  image.write(frame)
+              vnc_lines.append("Captured VNC framebuffer %dx%d (%d rectangles)" %
+                               (width, height, rect_count))
+          except Exception as exc:
+              vnc_lines.append("VNC capture unavailable: " + repr(exc))
+          finally:
+              if v is not None:
+                  v.close()
+          with open(vnc_log, "w", encoding="utf-8") as f:
+              f.write("\n".join(vnc_lines))
+          with open(log_path, "w", encoding="utf-8") as f:
+              f.write("\n".join(lines))
+          if os.path.isfile(output) and os.path.getsize(output) > 0:
+              print("Captured QEMU screen:", output)
+          else:
+              print("QEMU screen dump unavailable; monitor diagnostics saved.")
+          PY
+          if ! kill -0 "$QEMU_PID" 2>/dev/null; then
+            cat qemu.log
+            cat qemu.log 2>/dev/null || true
+            echo "QEMU exited during the boot window"
+            exit 1
+          fi
+
+          # Force-close QEMU without sending TPM2_Shutdown. Save the
+          # still-live TPM's volatile PCR state through swtpm's control socket,
+          # exactly as in the first measured firmware pass.
+          NEB_QEMU_FORCE_STOP=1 make -C vm stop
+          set +e
+          wait "$VM_JOB"
+          VM_STATUS=$?
+          set -e
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -v
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -s
+          cat qemu.log
+          cp qemu.log qemu-serial.log
+          cat qemu.log
+          cat "$NEB_DEBUG_FILE" 2>/dev/null || true
+          # The VM was deliberately stopped after its observation window.
+          # Its wrapper's signal-derived exit status is diagnostic only; boot
+          # output and QEMU liveness were captured above and remain artifacts.
+          echo "QEMU launcher exit status after requested stop: $VM_STATUS (diagnostic only)"
+
+          # QEMU mode exposes only swtpm's control socket. Switch the same
+          # persistent TPM state to host-tools mode so tpm2-tools can inspect
+          # PCR 7 and unwrap the installed NBKM DEKs. Restore volatile state
+          # before TPM2_Startup(STATE); do not clear PCRs or reset the TPM.
+          make -C vm tpm-stop
+          NEB_TPM_STARTUP=state make -C vm tpm-start
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -i
+          TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET" tpm2_startup
+          bash vm/tools/tpm/verify-nbde-package.sh \
+            "$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI/NEBULON/manifest" \
+            "$NEB_TPM_POLICY_DIGEST"
+
+          grep -q "QEMU PID" qemu.log || {
+            echo "QEMU did not report a successful launch"; exit 1;
+          }
+
+      - name: Stop QEMU and vTPM after installation test
+        if: always()
+        run: |
+          set +e
+          make -C vm stop
+          make -C vm tpm-stop
+          cat qemu-provision.log 2>/dev/null || true
+          cat qemu.log 2>/dev/null || true
+
+      - name: Upload installation, TPM and QEMU diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nebulon-Install-vTPM-QEMU-Logs
+          path: |
+            install.log
+            bootx64-file.log
+            bootx64-pe.log
+            stage2-file.log
+            stage2-pe.log
+            stage2-signed-file.log
+            stage2-signed-pe.log
+            qemu-provision.log
+            qemu-provision-serial.log
+            qemu-provision-debugcon.log
+            qemu-provision-debug.log
+            qemu-firmware-vars.log
+            qemu-firmware-vars.json
+            qemu.log
+            qemu-serial.log
+            qemu-debugcon.log
+            qemu-debug.log
+            qemu-process.log
+            qemu-screen.ppm
+            qemu-vnc.ppm
+            qemu-vnc.log
+            qemu-monitor.log
+            qemu-qmp.log
+            vm/firmware/OVMF_VARS.fd
+            ${{ runner.temp }}/device-pcr7.policy
+            ${{ runner.temp }}/device-public.pem
+          if-no-files-found: warn
+          retention-days: 7

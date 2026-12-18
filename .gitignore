@@ -1,0 +1,23 @@
+# Generated host tools (one unified executable per format).
+/boot/nbm/build/bin/*
+/boot/nbt/build/bin/*
+/boot/ncfg/build/bin/*
+/boot/nba/build/bin/*
+/kernel/nkrn/build/bin/*
+/drivers/nbdrv/build/bin/*
+
+# Generated build products are never source-controlled.
+/boot/nbm/build/
+/boot/nbt/build/
+/boot/ncfg/build/
+/boot/nba/build/
+/boot/.nba/build/
+/kernel/nkrn/build/
+/drivers/nbdrv/build/
+
+# Persistent Nebulon VM data; never commit machine identity or disk contents
+/vm/Nebulon.img
+/vm/tpm/state/
+/vm/firmware/OVMF_VARS.fd
+/vm/runtime/
+/vm/build/

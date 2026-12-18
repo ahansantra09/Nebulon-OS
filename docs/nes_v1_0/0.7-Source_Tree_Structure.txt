@@ -1,0 +1,659 @@
+=================================================================
+NEBULON ENGINEERING STANDARD
+PHASE 0.7: SOURCE TREE STRUCTURE
+Version: 1.0
+Status: Approved
+================
+
+Title:
+Nebulon OS Source Tree Structure Standard
+
+Version:
+1.0
+
+Status:
+Approved
+
+Author:
+Ahan Santra
+
+Description:
+This document defines the official repository structure used
+throughout Nebulon OS development. It establishes where source
+code, documentation, tests, specifications, tools, assets, and
+build outputs are stored.
+
+Dependencies:
+0.6 Coding Standard
+
+Revision History:
+
+v1.0
+Initial approved source tree structure.
+
+=================================================================
+PURPOSE
+=======
+
+The purpose of this standard is to provide a consistent and
+scalable repository organization that can support long-term
+operating system development.
+
+The structure must remain understandable, maintainable, and
+expandable as Nebulon grows.
+
+=================================================================
+ROOT DIRECTORY STRUCTURE
+========================
+
+Official repository structure:
+
+/
+
+boot
+
+kernel
+
+drivers
+
+filesystems
+
+libraries
+
+services
+
+applications
+
+sdk
+
+tools
+
+tests
+
+docs
+
+assets
+
+build
+
+scripts
+
+third_party
+
+README
+
+LICENSE
+
+.gitignore
+
+=================================================================
+DIRECTORY RESPONSIBILITIES
+==========================
+
+/boot
+
+Contains:
+
+Boot Manager
+
+Boot Loader
+
+Early Startup Code
+
+Boot Specifications
+
+Boot Utilities
+
+Examples:
+
+Nebulon Boot Manager
+
+Boot Configuration Logic
+
+Firmware Interfaces
+
+---
+
+/kernel
+
+Contains:
+
+Kernel Source Code
+
+Kernel Specifications
+
+Kernel Subsystems
+
+Kernel Internal Documentation
+
+Examples:
+
+Scheduler
+
+Memory Manager
+
+Process Manager
+
+IPC
+
+Security Manager
+
+Object Manager
+
+---
+
+/drivers
+
+Contains:
+
+Device Drivers
+
+Driver Framework
+
+Driver Documentation
+
+Hardware Interfaces
+
+Examples:
+
+Storage Drivers
+
+Display Drivers
+
+Network Drivers
+
+USB Drivers
+
+Audio Drivers
+
+---
+
+/filesystems
+
+Contains:
+
+Filesystem Implementations
+
+Filesystem Specifications
+
+Filesystem Tests
+
+Examples:
+
+NXFS
+
+Future Filesystems
+
+Filesystem Utilities
+
+---
+
+/libraries
+
+Contains:
+
+Shared Libraries
+
+Runtime Libraries
+
+System Libraries
+
+Examples:
+
+Runtime Library
+
+Graphics Library
+
+Security Library
+
+Compression Library
+
+---
+
+/services
+
+Contains:
+
+System Services
+
+Background Services
+
+Core Infrastructure Services
+
+Examples:
+
+Configuration Service
+
+Package Service
+
+Update Service
+
+AI Service
+
+Logging Service
+
+---
+
+/applications
+
+Contains:
+
+User Applications
+
+System Applications
+
+Administrative Applications
+
+Examples:
+
+Explorer
+
+Terminal
+
+Settings
+
+Calculator
+
+Package Manager
+
+Text Editor
+
+---
+
+/sdk
+
+Contains:
+
+Headers
+
+SDK Libraries
+
+Developer Documentation
+
+Examples
+
+Templates
+
+Reference Material
+
+---
+
+/tools
+
+Contains:
+
+Development Utilities
+
+Build Utilities
+
+Packaging Tools
+
+Maintenance Utilities
+
+Examples:
+
+Image Builder
+
+Package Builder
+
+Debug Utilities
+
+Migration Tools
+
+---
+
+/tests
+
+Contains:
+
+Unit Tests
+
+Integration Tests
+
+Regression Tests
+
+Performance Tests
+
+Security Tests
+
+Examples:
+
+Kernel Tests
+
+NXFS Tests
+
+Driver Tests
+
+NCONFIG Tests
+
+---
+
+/docs
+
+Contains:
+
+Project-Wide Documentation
+
+Governance Documents
+
+Engineering Standards
+
+Architecture Summaries
+
+Examples:
+
+Nebulon Engineering Standard
+
+Roadmaps
+
+Release Documentation
+
+Contributor Guides
+
+---
+
+/assets
+
+Contains:
+
+Icons
+
+Themes
+
+Fonts
+
+Images
+
+UI Resources
+
+Examples:
+
+Default Theme
+
+System Icons
+
+Wallpapers
+
+Branding Resources
+
+---
+
+/build
+
+Contains:
+
+Generated Build Output
+
+Packages
+
+Images
+
+Artifacts
+
+Examples:
+
+Installation Images
+
+Packages
+
+Release Artifacts
+
+Temporary Build Files
+
+Source files should never be stored here.
+
+---
+
+/scripts
+
+Contains:
+
+Build Scripts
+
+Automation Scripts
+
+Maintenance Scripts
+
+Examples:
+
+Build Automation
+
+Packaging Automation
+
+Testing Automation
+
+Deployment Automation
+
+---
+
+/third_party
+
+Contains:
+
+External Components
+
+Imported Libraries
+
+Third-Party Dependencies
+
+Requirements:
+
+Original Licenses
+
+Attribution
+
+Version Information
+
+=================================================================
+COMPONENT STRUCTURE STANDARD
+============================
+
+Each major component should follow a similar internal layout.
+
+Example:
+
+Component Root
+
+Source Files
+
+Header Files
+
+Specification
+
+Architecture Notes
+
+Tests
+
+Documentation
+
+Changelog
+
+=================================================================
+EXAMPLE FILESYSTEM STRUCTURE
+============================
+
+/filesystems
+
+nxfs
+
+nxfs.c
+
+nxfs.h
+
+nxfs_spec_v1_0_0_0.txt
+
+architecture.txt
+
+changelog.txt
+
+tests
+
+=================================================================
+EXAMPLE KERNEL STRUCTURE
+========================
+
+/kernel
+
+scheduler
+
+memory_manager
+
+process_manager
+
+security_manager
+
+object_manager
+
+kernel_spec_v1_0_0_0.txt
+
+=================================================================
+SPECIFICATION STORAGE RULE
+==========================
+
+Specifications are stored beside the component they describe.
+
+Examples:
+
+/kernel/kernel_spec_v1_0_0_0.txt
+
+/filesystems/nxfs/nxfs_spec_v1_0_0_0.txt
+
+/services/nconfig/nconfig_spec_v1_0_0_0.txt
+
+Dedicated specification repositories are not used.
+
+=================================================================
+DOCUMENTATION STORAGE RULE
+==========================
+
+Component-specific documentation remains inside the component.
+
+Project-wide documentation remains inside:
+
+/docs
+
+=================================================================
+TEST STORAGE RULE
+=================
+
+Tests should remain close to the component they validate whenever
+practical.
+
+Centralized test infrastructure may exist inside:
+
+/tests
+
+=================================================================
+BUILD OUTPUT RULE
+=================
+
+Generated files belong inside:
+
+/build
+
+Examples:
+
+Installation Images
+
+Packages
+
+Compiled Binaries
+
+Temporary Build Data
+
+Generated files should not be committed unless explicitly
+required.
+
+=================================================================
+NAMING RULES
+============
+
+Directories use:
+
+lowercase
+
+or
+
+lowercase_with_underscores
+
+Examples:
+
+memory_manager
+
+package_service
+
+device_manager
+
+Avoid:
+
+Spaces
+
+Special Characters
+
+Mixed Naming Styles
+
+=================================================================
+FUTURE EXPANSION
+================
+
+Additional directories may be added when required.
+
+Examples:
+
+virtualization
+
+networking
+
+cloud
+
+containers
+
+ai
+
+Future additions must follow established naming and organization
+principles.
+
+=================================================================
+LONG-TERM PRINCIPLE
+===================
+
+Repository organization should remain stable across major
+versions.
+
+Frequent structural reorganizations should be avoided.
+
+A developer familiar with one Nebulon release should be able to
+navigate future releases with minimal retraining.
+
+=================================================================
+SUCCESS CRITERIA
+================
+
+This standard is considered successful when:
+
+Developers can quickly locate components.
+
+Specifications remain discoverable.
+
+Tests remain organized.
+
+Repository growth remains manageable.
+
+Long-term maintenance remains practical.
+
+=================================================================
+APPROVAL
+========
+
+Reviewed:
+Yes
+
+Approved:
+Yes
+
+Completed:
+Yes
+
+=================================================================
+END OF DOCUMENT
+===============

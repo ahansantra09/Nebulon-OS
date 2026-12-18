@@ -1,0 +1,517 @@
+=================================================================
+NEBULON ENGINEERING STANDARD
+PHASE 0.9: ABI POLICY
+Version: 1.0
+Status: Approved
+================
+
+Title:
+Nebulon OS Application Binary Interface Policy
+
+Version:
+1.0
+
+Status:
+Approved
+
+Author:
+Ahan Santra
+
+Description:
+This document defines the binary compatibility requirements,
+stability guarantees, versioning rules, and evolution strategy
+for Nebulon OS Application Binary Interfaces (ABIs).
+
+Dependencies:
+0.8 Build System Standard
+
+Revision History:
+
+v1.0
+Initial approved ABI policy.
+
+=================================================================
+PURPOSE
+=======
+
+The purpose of this policy is to ensure that compiled binaries
+remain compatible across Nebulon releases whenever practical.
+
+ABI stability reduces:
+
+Application Breakage
+
+Driver Breakage
+
+Library Compatibility Issues
+
+Maintenance Costs
+
+Upgrade Risks
+
+=================================================================
+ABI DEFINITION
+==============
+
+An ABI defines the binary-level contract between software
+components.
+
+Examples include:
+
+Function Calling Conventions
+
+Binary Data Layouts
+
+Structure Layouts
+
+Handle Formats
+
+Object Layouts
+
+System Call Interfaces
+
+Shared Library Interfaces
+
+Driver Interfaces
+
+Any change affecting compiled binary compatibility is considered
+an ABI change.
+
+=================================================================
+ABI PHILOSOPHY
+==============
+
+ABI-1
+
+Compatibility is preferred over breakage.
+
+---
+
+ABI-2
+
+ABI changes should occur only when necessary.
+
+---
+
+ABI-3
+
+Breaking ABI compatibility requires justification.
+
+---
+
+ABI-4
+
+ABI stability is a long-term platform goal.
+
+=================================================================
+ABI CATEGORIES
+==============
+
+Category 1
+
+Internal ABI
+
+Used only inside a subsystem.
+
+No compatibility guarantees required.
+
+Examples:
+
+Private Kernel Interfaces
+
+Private Service Interfaces
+
+Internal Utilities
+
+---
+
+Category 2
+
+Component ABI
+
+Used between official Nebulon components.
+
+Compatibility should be maintained whenever practical.
+
+Examples:
+
+Kernel Services
+
+System Libraries
+
+Core Runtime Interfaces
+
+---
+
+Category 3
+
+Public ABI
+
+Used by external software developers.
+
+Strong compatibility guarantees apply.
+
+Examples:
+
+SDK Interfaces
+
+Application Interfaces
+
+System Libraries
+
+Official Runtime APIs
+
+=================================================================
+SYSTEM CALL ABI
+===============
+
+System call interfaces are considered critical public ABI.
+
+Rules:
+
+Stable Function Numbers
+
+Stable Calling Conventions
+
+Stable Parameter Layouts
+
+Stable Return Conventions
+
+Breaking changes require a major version increment.
+
+=================================================================
+CALLING CONVENTION POLICY
+=========================
+
+Official calling conventions shall remain stable within a major
+version.
+
+Future architectures may define architecture-specific
+implementations while preserving logical behavior.
+
+=================================================================
+STRUCTURE LAYOUT POLICY
+=======================
+
+Public structures should avoid unnecessary layout changes.
+
+Recommendations:
+
+Reserved Fields
+
+Version Fields
+
+Explicit Sizes
+
+Documented Alignment
+
+Structure layout changes may break ABI compatibility.
+
+=================================================================
+HANDLE POLICY
+=============
+
+Public handles should be opaque whenever practical.
+
+Applications should not depend on internal handle layouts.
+
+Example:
+
+FileHandle
+
+ProcessHandle
+
+ThreadHandle
+
+Opaque handles improve future compatibility.
+
+=================================================================
+LIBRARY ABI POLICY
+==================
+
+Official libraries should preserve binary compatibility within a
+major version.
+
+Examples:
+
+Runtime Library
+
+Graphics Library
+
+Networking Library
+
+Security Library
+
+Applications compiled for one release should continue operating
+on later releases within the same major version whenever
+practical.
+
+=================================================================
+DRIVER ABI POLICY
+=================
+
+Driver interfaces require special consideration.
+
+Driver ABI changes should be minimized.
+
+Examples of protected interfaces:
+
+Driver Entry Points
+
+Driver Registration Interfaces
+
+Device Interfaces
+
+I/O Structures
+
+Breaking changes require formal review.
+
+=================================================================
+NMO MODULE ABI POLICY
+=====================
+
+NMO modules should maintain compatibility within a major
+version.
+
+Exported interfaces should:
+
+Remain Stable
+
+Remain Documented
+
+Avoid Unnecessary Changes
+
+Module version information should be embedded into binaries.
+
+=================================================================
+DATA TYPE POLICY
+================
+
+Public interfaces should use explicitly sized types.
+
+Examples:
+
+uint8_t
+
+uint16_t
+
+uint32_t
+
+uint64_t
+
+Avoid:
+
+int
+
+long
+
+compiler-dependent sizes
+
+in public ABI definitions.
+
+=================================================================
+VERSIONING RULES
+================
+
+ABI-compatible changes:
+
+Minor Version Increase
+
+Build Version Increase
+
+Revision Increase
+
+---
+
+ABI-breaking changes:
+
+Major Version Increase
+
+Example:
+
+1.8.5.0
+
+↓
+
+2.0.0.0
+
+=================================================================
+DEPRECATION POLICY
+==================
+
+Preferred process:
+
+Supported
+
+↓
+
+Deprecated
+
+↓
+
+Warning Period
+
+↓
+
+Removal
+
+Removal should generally occur only during a major version
+transition.
+
+=================================================================
+FORWARD COMPATIBILITY
+=====================
+
+Interfaces should reserve room for future expansion.
+
+Examples:
+
+Reserved Fields
+
+Version Fields
+
+Capability Flags
+
+Future compatibility should be considered during design.
+
+=================================================================
+BACKWARD COMPATIBILITY
+======================
+
+Applications built for an earlier release should continue
+functioning whenever practical.
+
+Compatibility layers may be used when necessary.
+
+=================================================================
+KERNEL ABI POLICY
+=================
+
+Kernel internal interfaces are not guaranteed stable.
+
+Public kernel-facing interfaces are subject to ABI rules.
+
+Internal implementation freedom should be preserved.
+
+=================================================================
+APPLICATION ABI POLICY
+======================
+
+Applications using documented Nebulon SDK interfaces should
+expect compatibility throughout a major release family whenever
+practical.
+
+Example:
+
+1.0.x.x
+
+↓
+
+1.9.x.x
+
+Compatibility should generally be preserved.
+
+=================================================================
+ABI VALIDATION
+==============
+
+Before release:
+
+Public Interfaces Reviewed
+
+Structure Layouts Verified
+
+System Calls Verified
+
+Export Tables Verified
+
+Compatibility Tests Passed
+
+=================================================================
+TESTING REQUIREMENTS
+====================
+
+ABI validation should include:
+
+Compatibility Testing
+
+Binary Loading Tests
+
+Module Loading Tests
+
+Application Execution Tests
+
+Regression Testing
+
+=================================================================
+DOCUMENTATION REQUIREMENTS
+==========================
+
+Public ABI interfaces must be documented.
+
+Documentation should include:
+
+Version
+
+Structure Definitions
+
+Calling Conventions
+
+Compatibility Notes
+
+Known Limitations
+
+=================================================================
+SECURITY CONSIDERATIONS
+=======================
+
+ABI stability must not prevent security improvements.
+
+When security requires ABI changes:
+
+Security takes precedence.
+
+Changes must be documented and justified.
+
+=================================================================
+LONG-TERM PRINCIPLE
+===================
+
+Nebulon OS should provide a predictable binary platform that
+allows software, modules, and drivers to remain functional
+across releases whenever practical.
+
+ABI stability is a strategic platform objective.
+
+=================================================================
+SUCCESS CRITERIA
+================
+
+This policy is considered successful when:
+
+Applications remain compatible.
+
+Drivers remain functional.
+
+Module compatibility remains predictable.
+
+Platform evolution remains manageable.
+
+Compatibility expectations remain clear.
+
+=================================================================
+APPROVAL
+========
+
+Reviewed:
+Yes
+
+Approved:
+Yes
+
+Completed:
+Yes
+
+=================================================================
+END OF DOCUMENT
+===============

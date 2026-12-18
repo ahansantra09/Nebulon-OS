@@ -1,0 +1,689 @@
+# ============================================================
+# Nebulon Engineering Standard Build System
+#
+# Module:
+# NBM
+#
+# Output:
+# build/
+#
+# Version:
+# 2.3.1.2
+# ============================================================
+
+
+# Repository root, derived from this Makefile's location so the
+# build works from any checkout path.
+#
+#   <root>/boot/nbm/Makefile  ->  <root>
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
+
+
+# Build mode: debug or release (default: release)
+BUILD_MODE ?= release
+
+
+MODULE_NAME := nbm
+
+
+CC := gcc
+AR := ar
+
+
+
+# ============================================================
+# EFI Runtime Build Flags
+# Used by libnbm.a
+# ============================================================
+
+EFI_CFLAGS := \
+-std=c17 \
+-Wall \
+-Wextra \
+-g \
+-MMD \
+-MP \
+-fpic \
+-fshort-wchar \
+-mno-red-zone \
+-fno-stack-protector \
+-fno-stack-check \
+-I$(ROOT)/boot/nbm/include \
+-I$(ROOT)/boot/nebuloader/include \
+-I$(ROOT)/boot/gnu-efi/inc \
+-I$(ROOT)/crypto/verification/include \
+-I$(ROOT)/boot/crypto/verification/include \
+-I$(ROOT)/boot/crypto/encryption/include \
+-I$(ROOT)/crypto/encryption/include \
+-I$(ROOT)/boot/crypto/verification/include \
+-I$(ROOT)/boot/crypto/encryption/include
+
+
+
+# ============================================================
+# Host Tool Build Flags
+# Used by mknbm and the NBM host tools
+# (nbm-sign / nbm-verify / nbm-encrypt / nbm-decrypt)
+# ============================================================
+
+HOST_CFLAGS := \
+-std=c17 \
+-Wall \
+-Wextra \
+-g \
+-MMD \
+-MP \
+-I$(ROOT)/boot/nbm/include \
+-I$(ROOT)/boot/nbm/tools/include \
+-I$(ROOT)/boot/gnu-efi/inc \
+-I$(ROOT)/crypto/verification/include \
+-I$(ROOT)/crypto/encryption/include \
+-I$(ROOT)/boot/crypto/verification/include \
+-I$(ROOT)/boot/crypto/encryption/include \
+-I$(ROOT)/crypto/security/host/include/security \
+-I$(ROOT)/crypto/encryption/host/include/encryption \
+-I$(ROOT)/crypto/security/host/include/host
+
+
+
+# ============================================================
+# NBM Module Build Flags
+# Used by Nebulon_OS.c and Recovery.c
+# ============================================================
+
+# NBM files are loaded at arbitrary physical addresses. Link them as
+# self-contained shared ELF images so the builder retains SHT_RELA
+# records and the runtime loader can rebase absolute data/function
+# pointers. A fixed-address ET_EXEC silently loses these relocations.
+NBM_LINK_FLAGS := -shared -Bsymbolic --no-undefined -z separate-code -z max-page-size=0x1000 -z noexecstack -Ttext=0x100000 -e nbm_main
+
+NBM_MODULE_CFLAGS := \
+-ffreestanding \
+-fno-stack-protector \
+-fshort-wchar \
+-nostdlib \
+-mno-red-zone \
+-mno-mmx \
+-mno-sse \
+-mno-sse2 \
+-maccumulate-outgoing-args \
+-fno-asynchronous-unwind-tables \
+-fno-unwind-tables \
+-fno-exceptions \
+-fno-plt \
+-fcf-protection=none \
+-fPIC \
+-I$(ROOT)/boot/nbm/include \
+-I$(ROOT)/boot/nebuloader/include \
+-I$(ROOT)/boot/gnu-efi/inc \
+-I$(ROOT)/crypto/verification/include \
+-I$(ROOT)/boot/crypto/verification/include \
+-I$(ROOT)/boot/crypto/encryption/include \
+-I$(ROOT)/drivers/nbdrv/include
+
+ifeq ($(BUILD_MODE),debug)
+  NBM_MODULE_CFLAGS += -DNEBULON_DEBUG=1
+endif
+
+
+
+# ============================================================
+# Directories
+# ============================================================
+
+SRC_DIR   := $(ROOT)/boot/nbm/src
+TOOLS_DIR := $(ROOT)/boot/nbm/tools
+HOST_COMMON_DIR := $(ROOT)/crypto/security/host
+
+BUILD_DIR := $(ROOT)/boot/nbm/build
+
+OBJ_DIR := $(BUILD_DIR)/obj
+BIN_DIR := $(BUILD_DIR)/bin
+LIB_DIR := $(BUILD_DIR)/lib
+
+INSTALL_TOOLS := $(ROOT)/tools
+INSTALL_TESTS := $(ROOT)/tests
+
+
+
+# ============================================================
+# Runtime Library Sources
+# ============================================================
+
+SRC := $(shell find $(SRC_DIR) -type f -name "*.c")
+
+OBJ := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/src/%.o,$(SRC))
+
+
+
+# ============================================================
+# Shared boot crypto is owned by crypto.
+# ============================================================
+
+CRYPTO_SRC_DIR := $(ROOT)/crypto
+SEC_DIR := $(CRYPTO_SRC_DIR)/verification
+ENC_DIR := $(CRYPTO_SRC_DIR)/encryption
+CRYPTO_LIB := $(CRYPTO_SRC_DIR)/build/lib/libnebcrypto.a
+BOOTSEC_SRC_DIR := $(ROOT)/boot/crypto
+BOOTSEC_LIB := $(BOOTSEC_SRC_DIR)/build/lib/libnebbootsec.a
+BOOTSEC_DEPS := $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/verification/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/verification/include/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.c) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/src/*.h) $(wildcard $(BOOTSEC_SRC_DIR)/encryption/include/*.h) $(BOOTSEC_SRC_DIR)/Makefile
+$(BOOTSEC_LIB): $(BOOTSEC_DEPS) $(CRYPTO_LIB)
+	$(MAKE) -C $(BOOTSEC_SRC_DIR) all
+CRYPTO_DEPS := $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.c) \
+               $(wildcard $(CRYPTO_SRC_DIR)/verification/src/*.h) \
+               $(wildcard $(CRYPTO_SRC_DIR)/verification/include/*.h) \
+               $(wildcard $(CRYPTO_SRC_DIR)/encryption/src/*.c) \
+               $(wildcard $(CRYPTO_SRC_DIR)/encryption/src/*.h) \
+               $(wildcard $(CRYPTO_SRC_DIR)/encryption/include/*.h) \
+               $(CRYPTO_SRC_DIR)/Makefile
+$(CRYPTO_LIB): $(CRYPTO_DEPS)
+	$(MAKE) -C $(CRYPTO_SRC_DIR) all
+
+# Legacy internal-signature code is retained only for compatibility tests.
+# It is deliberately excluded from the production universal nbm executable.
+SIGN_SRC := \
+$(TOOLS_DIR)/common/src/security/ed25519_sign.c \
+$(TOOLS_DIR)/common/src/security/nbm_sign.c
+SIGN_OBJ := $(patsubst $(TOOLS_DIR)/common/src/security/%.c,$(OBJ_DIR)/crypto/sign/%.o,$(SIGN_SRC))
+SIGN_CFLAGS := $(HOST_CFLAGS) -ffreestanding -I$(SEC_DIR)/include -I$(SEC_DIR)/src -I$(TOOLS_DIR)/common/include/security -I$(TOOLS_DIR)/common/src/security
+
+
+
+# ============================================================
+
+# ============================================================
+# mknbm Sources
+# ============================================================
+
+MKNBM_SRC := $(shell find $(TOOLS_DIR)/mknbm -type f -name "*.c")
+
+MKNBM_OBJ := $(patsubst $(TOOLS_DIR)/mknbm/%.c,$(OBJ_DIR)/tools/mknbm/%.o,$(MKNBM_SRC))
+
+
+
+# ============================================================
+# NBM host tools (boot/nbm/tools/<tool>)
+# ============================================================
+#
+# Each tool is a real, multi-file folder under boot/nbm/tools/
+# split into include/ (its private headers) + src/:
+#
+#   nbm-sign    sign a .nbm    (Ed25519, appends NEB_SIG_BLOCK)
+#   nbm-verify  verify a .nbm  (boot trust anchor, or explicit key)
+#   nbm-encrypt encrypt a .nbm (AES-256-GCM master key)
+#   nbm-decrypt decrypt a .nbm.enc
+#
+# Shared host code (Ed25519 signing, PEM keys, AES-256-GCM, file and
+# key helpers) lives in tools/common and is compiled directly into
+# each binary - no intermediate archives anywhere in the link.
+
+NBM_TOOL_NAMES := nbm-sign nbm-verify nbm-encrypt nbm-decrypt
+
+NBM_SIGN_SRC   := $(wildcard $(TOOLS_DIR)/nbm-sign/src/*.c)
+NBM_VERIFY_SRC := $(wildcard $(TOOLS_DIR)/nbm-verify/src/*.c)
+NBM_ENC_SRC    := $(wildcard $(TOOLS_DIR)/nbm-encrypt/src/*.c)
+NBM_DEC_SRC    := $(wildcard $(TOOLS_DIR)/nbm-decrypt/src/*.c)
+
+NBM_SIGN_OBJ   := $(patsubst $(TOOLS_DIR)/nbm-sign/src/%.c,$(OBJ_DIR)/tools/nbm-sign/src/%.o,$(NBM_SIGN_SRC))
+NBM_VERIFY_OBJ := $(patsubst $(TOOLS_DIR)/nbm-verify/src/%.c,$(OBJ_DIR)/tools/nbm-verify/src/%.o,$(NBM_VERIFY_SRC))
+NBM_ENC_OBJ    := $(patsubst $(TOOLS_DIR)/nbm-encrypt/src/%.c,$(OBJ_DIR)/tools/nbm-encrypt/src/%.o,$(NBM_ENC_SRC))
+NBM_DEC_OBJ    := $(patsubst $(TOOLS_DIR)/nbm-decrypt/src/%.c,$(OBJ_DIR)/tools/nbm-decrypt/src/%.o,$(NBM_DEC_SRC))
+NBM_TOOL_OBJ := $(NBM_SIGN_OBJ) $(NBM_VERIFY_OBJ) $(NBM_ENC_OBJ) $(NBM_DEC_OBJ)
+
+
+
+# ============================================================
+# Shared host tool support objects (tools/common)
+# ============================================================
+
+TOOL_COMMON_SRC := \
+$(HOST_COMMON_DIR)/src/security/neb_sign.c \
+$(HOST_COMMON_DIR)/src/security/pemkey.c \
+$(ROOT)/crypto/encryption/host/src/encryption/neb_encryption.c \
+$(HOST_COMMON_DIR)/src/host/hostfile.c \
+$(HOST_COMMON_DIR)/src/host/keyfile.c
+
+TOOL_COMMON_OBJ := $(patsubst $(HOST_COMMON_DIR)/src/%.c,$(OBJ_DIR)/tools/common/%.o,$(filter $(HOST_COMMON_DIR)/src/%.c,$(TOOL_COMMON_SRC))) \
+                   $(OBJ_DIR)/tools/common/encryption/neb_encryption.o \
+                   $(OBJ_DIR)/tools/common/encryption/nbde_host.o
+
+# The exact subset each tool links - nothing unused in any binary.
+NBMSIGN_COMMON := \
+$(OBJ_DIR)/tools/common/security/neb_sign.o \
+$(OBJ_DIR)/tools/common/security/pemkey.o \
+$(OBJ_DIR)/tools/common/host/hostfile.o
+
+NBMVERIFY_COMMON := \
+$(OBJ_DIR)/tools/common/security/neb_sign.o \
+$(OBJ_DIR)/tools/common/security/pemkey.o \
+$(OBJ_DIR)/tools/common/host/hostfile.o
+
+NBMENC_COMMON := \
+$(OBJ_DIR)/tools/common/encryption/neb_encryption.o \
+$(OBJ_DIR)/tools/common/host/hostfile.o \
+$(OBJ_DIR)/tools/common/host/keyfile.o
+
+NBMDEC_COMMON := \
+$(OBJ_DIR)/tools/common/encryption/neb_encryption.o \
+$(OBJ_DIR)/tools/common/host/hostfile.o \
+$(OBJ_DIR)/tools/common/host/keyfile.o
+
+
+
+# ============================================================
+# Key management (crypto/key-management)
+# ============================================================
+#
+# Publisher trust identities are separate by role, but the generator is
+# universal. All format signers call the one shared PEM writer; nebkey is
+# the canonical operator interface.
+KEYMGMT_DIR       := $(ROOT)/crypto/key-management
+KEYMGMT_BIN       := $(KEYMGMT_DIR)/build/bin/nebkey
+KEYSEC_COMMON_DIR := $(KEYMGMT_DIR)/security/common
+KEYSEC_NBM_DIR    := $(KEYMGMT_DIR)/security/nbm
+KEYENC_NBM_DIR    := $(KEYMGMT_DIR)/encryption/nbm
+
+KEYSEC_NBM_SRC := $(wildcard $(KEYSEC_COMMON_DIR)/tools/*.c)
+KEYSEC_NBM_OBJ := $(patsubst $(KEYSEC_COMMON_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/security/common/%.o,$(KEYSEC_NBM_SRC))
+
+# Canonical NBM encryption-key generator lives in crypto/key-management.
+# The source-list assignment was missing, so KEYENC_NBM_OBJ expanded empty
+# and the unified CLI failed to link nbmencrypt_keygen.
+KEYENC_NBM_SRC := $(wildcard $(KEYENC_NBM_DIR)/tools/*.c)
+KEYENC_NBM_OBJ := $(patsubst $(KEYENC_NBM_DIR)/tools/%.c,$(OBJ_DIR)/keymgmt/encryption/nbm/%.o,$(KEYENC_NBM_SRC))
+
+
+
+# ============================================================
+# NBM Module Sources
+# ============================================================
+
+FILES_DIR := $(ROOT)/boot/nbm/files
+NBM_MODULES := Nebulon_OS Recovery
+
+NBM_ELF := $(patsubst %,$(OBJ_DIR)/%.elf,$(NBM_MODULES))
+NBM_BIN := $(patsubst %,$(FILES_DIR)/%.nbm,$(NBM_MODULES))
+
+
+
+# ============================================================
+# Output
+# ============================================================
+
+LIB    := $(LIB_DIR)/lib$(MODULE_NAME).a
+UNIFIED_TOOL := $(BIN_DIR)/nbm
+MKNBM  := $(UNIFIED_TOOL)
+
+NBM_TOOL_BINS := $(UNIFIED_TOOL)
+NBM_SIGN      := $(UNIFIED_TOOL)
+NBM_VERIFY    := $(UNIFIED_TOOL)
+NBM_SIGN_KEY  := $(ROOT)/crypto/key-management/security/nbm/keys/signing.priv.pem
+
+
+
+# ============================================================
+# Targets
+# ============================================================
+
+.PHONY: all dirs clean test
+
+# Build outputs (.elf chain) are real artifacts - never let make
+# delete them as intermediates after a build.
+.SECONDARY:
+
+all: dirs libs tools files
+
+-include $(OBJ:.o=.d)
+-include $(MKNBM_OBJ:.o=.d)
+-include $(SIGN_OBJ:.o=.d)
+-include $(NBM_TOOL_OBJ:.o=.d)
+-include $(TOOL_COMMON_OBJ:.o=.d)
+-include $(KEYSEC_NBM_OBJ:.o=.d)
+-include $(KEYENC_NBM_OBJ:.o=.d)
+-include $(NBM_MAIN_OBJ:.o=.d) $(NBM_PACKAGE_OBJ:.o=.d)
+
+
+
+# ============================================================
+# Create directories
+# ============================================================
+
+dirs:
+	mkdir -p $(OBJ_DIR)
+	mkdir -p $(BIN_DIR)
+	mkdir -p $(LIB_DIR)
+	mkdir -p $(INSTALL_TOOLS)
+	mkdir -p $(INSTALL_TESTS)
+
+
+
+# ============================================================
+# Compile EFI runtime objects
+# ============================================================
+
+$(OBJ_DIR)/src/%.o: $(SRC_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(EFI_CFLAGS) \
+	-c $< \
+	-o $@
+
+
+
+$(OBJ_DIR)/crypto/sign/%.o: $(TOOLS_DIR)/common/src/security/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(SIGN_CFLAGS) \
+	-c $< \
+	-o $@
+
+# ============================================================
+# Compile mknbm host objects
+# ============================================================
+
+$(OBJ_DIR)/tools/mknbm/src/%.o: $(TOOLS_DIR)/mknbm/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/mknbm/include \
+	-c $< \
+	-o $@
+
+
+
+# ============================================================
+# Build libnbm.a
+# ============================================================
+
+$(LIB): $(OBJ)
+	$(AR) rcs \
+	$@ \
+	$(OBJ)
+
+
+
+# ============================================================
+# Compile shared host tool objects (tools/common)
+# ============================================================
+
+$(OBJ_DIR)/tools/common/%.o: $(HOST_COMMON_DIR)/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/tools/common/encryption/neb_encryption.o: $(ROOT)/crypto/encryption/host/src/encryption/neb_encryption.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/tools/common/encryption/nbde_host.o: $(ROOT)/crypto/encryption/host/src/encryption/nbde_host.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+
+
+
+
+# ============================================================
+# Compile NBM host tool objects
+# ============================================================
+#
+# One rule per tool, each adding ONLY that tool's private include
+# directory (plus the crypto/key-management keygen header for the two
+# tools that can generate keys).  Every tool has its own cli.h, so a
+# shared include path on HOST_CFLAGS would cross-wire them silently.
+
+$(OBJ_DIR)/tools/nbm-sign/src/%.o: $(TOOLS_DIR)/nbm-sign/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/nbm-sign/include \
+	-I$(KEYSEC_NBM_DIR)/tools \
+	-I$(KEYSEC_COMMON_DIR)/tools \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/tools/nbm-verify/src/%.o: $(TOOLS_DIR)/nbm-verify/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/nbm-verify/include \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/tools/nbm-encrypt/src/%.o: $(TOOLS_DIR)/nbm-encrypt/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/nbm-encrypt/include \
+	-I$(KEYENC_NBM_DIR)/tools \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/tools/nbm-decrypt/src/%.o: $(TOOLS_DIR)/nbm-decrypt/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(TOOLS_DIR)/nbm-decrypt/include \
+	-c $< \
+	-o $@
+
+
+
+
+
+# ============================================================
+# Compile key-management objects (crypto/key-management)
+# ============================================================
+#
+# The keygen objects live under crypto/key-management/<side>/<fmt>/tools
+# and are compiled straight into the tool that exposes them - no
+# archive, no copy into boot/nbm.
+
+$(OBJ_DIR)/keymgmt/security/nbm/%.o: $(KEYSEC_NBM_DIR)/tools/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(KEYSEC_NBM_DIR)/tools \
+	-I$(KEYSEC_COMMON_DIR)/tools \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/keymgmt/security/common/%.o: $(KEYSEC_COMMON_DIR)/tools/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(KEYSEC_COMMON_DIR)/tools \
+	-c $< \
+	-o $@
+
+$(OBJ_DIR)/keymgmt/encryption/nbm/%.o: $(KEYENC_NBM_DIR)/tools/%.c
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(HOST_CFLAGS) \
+	-I$(KEYENC_NBM_DIR)/tools \
+	-c $< \
+	-o $@
+
+
+
+# ============================================================
+# Unified NBM command-line executable
+# ============================================================
+# All public NBM operations are subcommands of one file-type tool:
+#   nbm build | sign | verify | encrypt | decrypt | package
+# The per-operation source files expose nbm_cmd_* entry points; they
+# do not define separate executables.
+
+NBM_MAIN_OBJ := $(OBJ_DIR)/tools/nbm/main.o
+NBM_PACKAGE_OBJ := $(OBJ_DIR)/tools/nbm-package.o
+
+$(NBM_MAIN_OBJ): $(TOOLS_DIR)/nbm/main.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(NBM_PACKAGE_OBJ): $(TOOLS_DIR)/nbm-package.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -c $< -o $@
+
+$(UNIFIED_TOOL): $(NBM_MAIN_OBJ) $(NBM_PACKAGE_OBJ) $(MKNBM_OBJ) $(NBM_TOOL_OBJ) $(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) -o $@ \
+		$(NBM_MAIN_OBJ) $(NBM_PACKAGE_OBJ) \
+		$(MKNBM_OBJ) $(NBM_TOOL_OBJ) \
+		$(TOOL_COMMON_OBJ) $(KEYSEC_NBM_OBJ) $(KEYENC_NBM_OBJ) \
+		$(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB) -lcrypto
+
+# ============================================================
+# Master test suite (single compiled C binary)
+# ============================================================
+#
+# boot/nbm/tests/test_nbm.c is the one NBM test entry point. It runs the
+# libnbm/libnebcrypto unit checks in-process and then exercises the
+# real tool binaries in boot/nbm/build/bin (mknbm, nbm-sign,
+# nbm-verify, nbm-encrypt, nbm-decrypt) as child processes, with
+# positive and negative cases for each. It replaces the old
+# test_nbm / test_signing / test_encryption binaries.
+
+MASTER_TEST_SRC := $(ROOT)/boot/nbm/tests/test_nbm.c
+MASTER_TEST_BIN := $(INSTALL_TESTS)/test_nbm
+
+$(MASTER_TEST_BIN): $(MASTER_TEST_SRC) $(SIGN_OBJ) $(TOOL_COMMON_OBJ) $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) \
+	$(filter-out -MMD -MP,$(HOST_CFLAGS)) \
+	-DNBM_BINDIR=\"$(BIN_DIR)\" \
+	-DNBM_SECKEYDIR=\"$(KEYSEC_NBM_DIR)/keys\" \
+	-DNBM_ENCKEYDIR=\"$(KEYENC_NBM_DIR)/keys\" \
+	-DNBM_ELFPATH=\"$(OBJ_DIR)/Recovery.elf\" \
+	-DNBM_MODULEDIR=\"$(FILES_DIR)\" \
+	$< \
+	$(SIGN_OBJ) \
+	$(TOOL_COMMON_OBJ) \
+	$(LIB) \
+	$(BOOTSEC_LIB) $(CRYPTO_LIB) \
+	-lcrypto \
+	-o $@
+
+$(KEYMGMT_BIN):
+	$(MAKE) -C $(KEYMGMT_DIR) all
+
+test: dirs $(MKNBM) $(NBM_TOOL_BINS) files $(MASTER_TEST_BIN) $(KEYMGMT_BIN)
+	@if [ ! -s "$(KEYENC_NBM_DIR)/keys/encryption.key" ]; then \
+		mkdir -p "$(KEYENC_NBM_DIR)/keys"; \
+		$(KEYMGMT_BIN) encryption nbkm-generate "$(KEYENC_NBM_DIR)/keys/encryption.key"; \
+	fi
+	TMPDIR=/tmp $(MASTER_TEST_BIN)
+
+
+
+# ============================================================
+# Build NBM files (Nebulon_OS, Recovery)
+# ============================================================
+
+artifacts: files
+	@mkdir -p "$(FILES_DIR)"
+
+
+# mknbm creates unsigned images. Sign each deployable NBM so the
+# Nebuloader's boot-time NEB_SIG_BLOCK verification can accept it.
+# nbm-sign replaces an existing signature block, so this is repeatable.
+$(OBJ_DIR)/uefi_wrap.o: $(FILES_DIR)/uefi_wrap.S
+	@mkdir -p $(dir $@)
+	gcc -ffreestanding -fno-stack-protector -nostdlib -mno-red-zone \
+		-c $< -o $@
+
+$(OBJ_DIR)/%.o: $(FILES_DIR)/%.c
+	@mkdir -p $(dir $@)
+	gcc $(NBM_MODULE_CFLAGS) -c $< -o $@
+
+$(OBJ_DIR)/%.elf: $(OBJ_DIR)/%.o $(OBJ_DIR)/uefi_wrap.o
+	$(LD) $(NBM_LINK_FLAGS) $^ -o $@
+
+# Explicit rule (mirroring Recovery.elf below) so Nebulon_OS.elf is never
+# an implicit-chain intermediate: make must rebuild it when it is missing
+# (e.g. `make deploy` removes the .elf/.o files afterwards) instead of
+# skipping the whole chain and shipping a stale .nbm. The link inputs are
+# identical to the generic pattern rule above.
+$(OBJ_DIR)/Nebulon_OS.elf: $(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(BOOTSEC_LIB) $(CRYPTO_LIB)
+	$(LD) $(NBM_LINK_FLAGS) \
+		$(OBJ_DIR)/Nebulon_OS.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(BOOTSEC_LIB) $(CRYPTO_LIB) \
+		-o $@
+
+$(OBJ_DIR)/libc_shim.o: $(FILES_DIR)/libc_shim.c
+	@mkdir -p $(dir $@)
+	gcc -ffreestanding -fno-stack-protector -mno-red-zone -mno-sse -mno-mmx -c $< -o $@
+
+# Recovery.elf used to borrow crypto objects out of boot/nebuloader's
+# build directory. That forced a specific module build order, and a
+# recovery image could silently link against a stale neb_verify.o —
+# i.e. verify files with the wrong trust anchor. It now links the
+# shared libnebcrypto.a built by crypto, so there is no cross-module
+# ordering constraint and no staleness window.
+$(OBJ_DIR)/Recovery.elf: $(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o $(BOOTSEC_LIB) $(CRYPTO_LIB)
+	$(LD) $(NBM_LINK_FLAGS) \
+		$(OBJ_DIR)/Recovery.o $(OBJ_DIR)/uefi_wrap.o $(OBJ_DIR)/libc_shim.o \
+		$(BOOTSEC_LIB) $(CRYPTO_LIB) \
+		-o $@
+
+$(FILES_DIR)/%.nbm: $(OBJ_DIR)/%.elf $(MKNBM)
+	@mkdir -p $(FILES_DIR)
+	$(MKNBM) build $< $@
+
+
+
+# ============================================================
+# Clean
+# ============================================================
+
+clean:
+	rm -rf $(OBJ_DIR)
+	rm -rf $(BIN_DIR)
+	rm -rf $(LIB_DIR)
+
+
+
+
+# ------------------------------------------------------------
+# Standard targets
+# ------------------------------------------------------------
+.PHONY: libs tools files artifacts sign encrypt verify list help
+
+libs: $(LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+
+# Build one format executable and atomically replace the root tools/ copy.
+tools: $(UNIFIED_TOOL)
+	@set -eu; mkdir -p "$(ROOT)/tools"; tmp="$(ROOT)/tools/.nbm.tmp.$$$$"; \
+	  trap 'rm -f "$$tmp"' EXIT; install -m 0755 "$(UNIFIED_TOOL)" "$$tmp"; \
+	  mv -f "$$tmp" "$(ROOT)/tools/nbm"; \
+	  rm -f "$(ROOT)/tools/mknbm" "$(ROOT)/tools/nbm-sign" "$(ROOT)/tools/nbm-verify" "$(ROOT)/tools/nbm-encrypt" "$(ROOT)/tools/nbm-decrypt"
+
+files: $(NBM_BIN)
+
+# Each security target accepts exactly one explicit input and operates in-place.
+INPUT ?=
+KEY ?= $(NBM_SIGN_KEY)
+ENCRYPTION_KEY ?=
+
+sign: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make sign INPUT=<one .nbm file> [KEY=<private-key>]"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "sign accepts exactly one input"; exit 2; }
+	"$(ROOT)/tools/nbm" sign -in "$(INPUT)" -key "$(KEY)"
+
+encrypt: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make encrypt INPUT=<one .nbm file> ENCRYPTION_KEY=<keyfile>"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "encrypt accepts exactly one input"; exit 2; }
+	@test -n "$(ENCRYPTION_KEY)" -a -s "$(ENCRYPTION_KEY)" || { echo "Set ENCRYPTION_KEY to one existing NBM encryption key file."; exit 2; }
+	"$(ROOT)/tools/nbm" encrypt -key "$(ENCRYPTION_KEY)" "$(INPUT)"
+
+verify: tools
+	@test -n "$(INPUT)" -a -f "$(INPUT)" || { echo "Usage: make verify INPUT=<one .nbm file>"; exit 2; }
+	@test "$(words $(INPUT))" -eq 1 || { echo "verify accepts exactly one input"; exit 2; }
+	@if "$(ROOT)/tools/nbm" verify "$(INPUT)" >/dev/null 2>&1; then echo YES; else echo NO; exit 1; fi
+
+list:
+	@printf '%s\n' 'all dirs libs tools files test sign encrypt verify clean list help'
+
+help: list
+	@echo 'sign/encrypt/verify require INPUT=<one file>; sign/encrypt modify that file in place.'

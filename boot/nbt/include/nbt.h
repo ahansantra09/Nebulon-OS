@@ -1,0 +1,192 @@
+#ifndef NEBULON_NBT_H
+#define NEBULON_NBT_H
+
+
+#include <stdint.h>
+#include <stddef.h>
+
+
+#include "nbt_types.h"
+#include "nbt_error.h"
+#include "string_table.h"
+
+
+
+/*
+ * Nebulon Boot Table API
+ *
+ * File:
+ * .nbt
+ *
+ * Specification:
+ * Phase 1.58 Boot Architecture
+ *
+ * API Version:
+ * 1.0
+ */
+
+
+
+/*
+ * NBT Handle
+ *
+ * Represents an opened
+ * NBT instance.
+ */
+typedef struct
+{
+
+    /*
+     * Loaded table
+     */
+    NBT_TABLE *table;
+
+
+
+    /*
+     * Buffer size
+     */
+    size_t size;
+
+
+
+    /*
+     * Read-only state
+     */
+    uint8_t readonly;
+
+
+
+    /*
+     * String table
+     */
+    STRING_TABLE strings;
+
+
+
+} NBT_HANDLE;
+
+
+
+
+/*
+ * Open existing NBT data
+ */
+NBT_ERROR_CODE
+nbt_open(
+    NBT_HANDLE *handle,
+    void *buffer,
+    size_t size
+);
+
+
+
+
+/*
+ * Parse NBT structure
+ */
+NBT_ERROR_CODE
+nbt_parse(
+    NBT_HANDLE *handle
+);
+
+
+
+
+/*
+ * Validate complete NBT table
+ */
+NBT_ERROR_CODE
+nbt_validate(
+    NBT_HANDLE *handle
+);
+
+
+
+
+/*
+ * Retrieve boot entry
+ */
+NBT_ERROR_CODE
+nbt_get_entry(
+    NBT_HANDLE *handle,
+    uint32_t index,
+    NBT_ENTRY *entry
+);
+
+
+
+
+/*
+ * Add boot entry
+ */
+NBT_ERROR_CODE
+nbt_add_entry(
+    NBT_HANDLE *handle,
+    NBT_ENTRY *entry
+);
+
+
+
+
+/*
+ * Remove boot entry
+ */
+NBT_ERROR_CODE
+nbt_remove_entry(
+    NBT_HANDLE *handle,
+    uint32_t index
+);
+
+
+
+
+/*
+ * Calculate serialized size
+ */
+size_t
+nbt_calculate_size(
+    uint32_t entries
+);
+
+
+
+
+/*
+ * Serialize NBT table
+ */
+NBT_ERROR_CODE
+nbt_write(
+    NBT_HANDLE *handle,
+    void *buffer,
+    size_t size
+);
+
+
+
+
+/*
+ * Change Edit
+ */
+NBT_ERROR_CODE
+nbt_update_entry(
+    NBT_HANDLE *handle,
+    uint32_t index,
+    const NBT_ENTRY *entry
+);
+
+/*
+ * Open existing NBT data
+ * for read/write access.
+ */
+NBT_ERROR_CODE
+nbt_open_rw(
+    NBT_HANDLE *handle,
+    void *buffer,
+    size_t size
+);
+
+
+
+
+#endif

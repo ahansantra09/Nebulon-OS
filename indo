@@ -1,0 +1,2 @@
+opencode -s ses_ecb640a30ffe6CDYu14QpFXgWo
+push it to git and update the git ingnore as needed and then install the x86_64 gcc  elf and that binutils and gcc thogurh yay

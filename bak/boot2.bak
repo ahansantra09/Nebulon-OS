@@ -1,0 +1,238 @@
+#include <efi.h>
+#include <efilib.h>
+#include <string.h>
+
+#pragma pack(push, 1)
+
+#define NXFS_MAGIC 0x4E584653
+#define NXFS_DIRECT_BLOCKS 10
+#define BLOCK_SIZE 4096
+
+typedef struct {
+    UINT32 magic;
+    UINT32 block_size;
+    UINT32 inode_count;
+    UINT32 block_count;
+    UINT32 free_inodes;
+    UINT32 free_blocks;
+    UINT64 journal_block;
+    UINT64 inode_table_block;
+    UINT64 inode_bitmap_block;
+    UINT64 data_bitmap_block;
+    UINT64 data_start_block;
+} NXFS_SUPER_BLOCK;
+
+typedef struct {
+    UINT32 ino;
+    UINT32 mode;
+    UINT32 uid;
+    UINT32 gid;
+    UINT64 size;
+    UINT32 blocks;
+    UINT32 nlink;
+    UINT64 atime;
+    UINT64 mtime;
+    UINT64 ctime;
+    UINT64 direct_blocks[NXFS_DIRECT_BLOCKS];
+    UINT64 indirect_block;
+    UINT32 padding[8];
+} NXFS_INODE;
+
+typedef struct {
+    UINT32 ino;
+    UINT16 rec_len;
+    UINT8  name_len;
+    UINT8  file_type;
+    CHAR8  name[56];
+} NXFS_DIR_ENTRY;
+
+typedef struct {
+    char magic[4];
+    UINT16 version;
+    UINT16 arch;
+    UINT32 type;
+    UINT32 flags;
+    UINT64 entry;
+    UINT64 image_base;
+    UINT64 image_size;
+    UINT64 stack_size;
+    UINT64 heap_size;
+    UINT64 phoff;
+    UINT16 phnum;
+} NXE_HEADER;
+
+typedef struct {
+    UINT32 type;
+    UINT32 flags;
+    UINT64 offset;
+    UINT64 vaddr;
+    UINT64 paddr;
+    UINT64 filesz;
+    UINT64 memsz;
+    UINT64 align;
+} NXE_PHDR;
+
+typedef struct {
+    UINT64 memory_map;
+    UINT64 memory_map_size;
+    UINT64 descriptor_size;
+    UINT64 framebuffer;
+    UINT32 fb_width;
+    UINT32 fb_height;
+    UINT32 fb_pitch;
+} NXE_BOOT_INFO;
+
+#pragma pack(pop)
+
+typedef void (EFIAPI *KernelEntry)(NXE_BOOT_INFO*);
+
+static inline UINT8 inb(UINT16 port) {
+    UINT8 val;
+    __asm__ volatile ("inb %1, %0" : "=a"(val) : "Nd"(port));
+    return val;
+}
+
+static inline void outb(UINT16 port, UINT8 val) {
+    __asm__ volatile ("outb %0, %1" : : "a"(val), "Nd"(port));
+}
+
+void serial_out(CHAR8 c) {
+    while ((inb(0x3F8 + 5) & 0x20) == 0);
+    outb(0x3F8, c);
+}
+
+void print_serial(const char* s) {
+    while (*s) serial_out(*s++);
+}
+
+EFI_STATUS nxfs_read_inode(EFI_BLOCK_IO_PROTOCOL *bio, NXFS_SUPER_BLOCK *sb, UINT32 ino, NXFS_INODE *inode) {
+    UINT64 block = sb->inode_table_block + ((ino - 1) * sizeof(NXFS_INODE)) / BLOCK_SIZE;
+    UINT32 offset = ((ino - 1) * sizeof(NXFS_INODE)) % BLOCK_SIZE;
+
+    UINT8 buf[BLOCK_SIZE];
+    bio->ReadBlocks(bio, bio->Media->MediaId, block * (BLOCK_SIZE / bio->Media->BlockSize), BLOCK_SIZE, buf);
+    memcpy(inode, buf + offset, sizeof(NXFS_INODE));
+    return EFI_SUCCESS;
+}
+
+EFI_STATUS nxfs_read_file(EFI_BLOCK_IO_PROTOCOL *bio, NXFS_INODE *inode, void** buffer, EFI_BOOT_SERVICES *BS) {
+    UINT64 size = inode->size;
+    BS->AllocatePool(EfiLoaderData, (size + BLOCK_SIZE - 1) & ~(BLOCK_SIZE - 1), buffer);
+    UINT8* dst = (UINT8*)*buffer;
+
+    for (int i = 0; i < NXFS_DIRECT_BLOCKS && inode->direct_blocks[i] != 0; i++) {
+        UINT64 blocks_to_read = BLOCK_SIZE;
+        if (size < BLOCK_SIZE) blocks_to_read = size;
+        
+        bio->ReadBlocks(bio, bio->Media->MediaId, inode->direct_blocks[i] * (BLOCK_SIZE / bio->Media->BlockSize), BLOCK_SIZE, dst);
+        dst += BLOCK_SIZE;
+        if (size <= BLOCK_SIZE) break;
+        size -= BLOCK_SIZE;
+    }
+    return EFI_SUCCESS;
+}
+
+EFI_STATUS EFIAPI efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable) {
+    EFI_BOOT_SERVICES *BS = SystemTable->BootServices;
+    print_serial("Nebuloader starting (NXFS)...\r\n");
+
+    EFI_GUID BlockIoGuid = BLOCK_IO_PROTOCOL;
+    UINTN handle_size = 0;
+    EFI_HANDLE *handles = NULL;
+    if (BS->LocateHandle(ByProtocol, &BlockIoGuid, NULL, &handle_size, NULL) == EFI_BUFFER_TOO_SMALL) {
+        BS->AllocatePool(EfiLoaderData, handle_size, (void**)&handles);
+        BS->LocateHandle(ByProtocol, &BlockIoGuid, NULL, &handle_size, handles);
+    }
+
+    EFI_BLOCK_IO_PROTOCOL *bio = NULL;
+    NXFS_SUPER_BLOCK sb;
+    UINT8 sector_buf[BLOCK_SIZE];
+
+    for (UINTN i = 0; i < handle_size / sizeof(EFI_HANDLE); i++) {
+        EFI_BLOCK_IO_PROTOCOL *test_bio;
+        if (BS->HandleProtocol(handles[i], &BlockIoGuid, (void**)&test_bio) != EFI_SUCCESS) continue;
+        if (test_bio->Media->BlockSize > BLOCK_SIZE) continue;
+        
+        // Debug: print device info
+        Print(L"Checking device %d: BlockSize=%d, MediaId=%d\n", i, test_bio->Media->BlockSize, test_bio->Media->MediaId);
+
+        if (test_bio->ReadBlocks(test_bio, test_bio->Media->MediaId, 0, BLOCK_SIZE, sector_buf) != EFI_SUCCESS) {
+            Print(L"  ReadBlocks failed\n");
+            continue;
+        }
+
+        NXFS_SUPER_BLOCK *tsb = (NXFS_SUPER_BLOCK*)sector_buf;
+        Print(L"  Magic: 0x%08x (Expected: 0x%08x)\n", tsb->magic, NXFS_MAGIC);
+
+        if (tsb->magic == NXFS_MAGIC) {
+            bio = test_bio;
+            memcpy(&sb, sector_buf, sizeof(sb));
+            Print(L"  NXFS Found!\n");
+            break;
+        }
+    }
+
+    if (!bio) { print_serial("No NXFS partition found\r\n"); while(1); }
+
+    NXFS_INODE root_inode;
+    nxfs_read_inode(bio, &sb, 1, &root_inode);
+
+    void* root_data = NULL;
+    nxfs_read_file(bio, &root_inode, &root_data, BS);
+
+    UINT32 kernel_ino = 0;
+    NXFS_DIR_ENTRY *de = (NXFS_DIR_ENTRY*)root_data;
+    for (UINTN i = 0; i < root_inode.size / sizeof(NXFS_DIR_ENTRY); i++) {
+        if (de[i].ino && strcmp((char*)de[i].name, "nbkrnl.nxe") == 0) {
+            kernel_ino = de[i].ino;
+            break;
+        }
+    }
+
+    if (!kernel_ino) { print_serial("Kernel nbkrnl.nxe not found\r\n"); while(1); }
+
+    NXFS_INODE kernel_inode;
+    nxfs_read_inode(bio, &sb, kernel_ino, &kernel_inode);
+
+    void* kernel_buffer = NULL;
+    nxfs_read_file(bio, &kernel_inode, &kernel_buffer, BS);
+
+    NXE_HEADER* hdr = (NXE_HEADER*)kernel_buffer;
+    NXE_PHDR* phdrs = (NXE_PHDR*)((UINT8*)kernel_buffer + hdr->phoff);
+    for (UINTN i = 0; i < hdr->phnum; i++) {
+        NXE_PHDR* ph = &phdrs[i];
+        EFI_PHYSICAL_ADDRESS addr = ph->paddr;
+        BS->AllocatePages(AllocateAddress, EfiLoaderCode, (ph->memsz + 4095) / 4096, &addr);
+        memcpy((void*)addr, (UINT8*)kernel_buffer + ph->offset, ph->filesz);
+        memset((void*)(addr + ph->filesz), 0, ph->memsz - ph->filesz);
+    }
+
+    NXE_BOOT_INFO bi = {0};
+    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop;
+    EFI_GUID gopGuid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
+    if (BS->LocateProtocol(&gopGuid, NULL, (void**)&gop) == EFI_SUCCESS) {
+        // gop->SetMode(gop, 0); // Optional: reset mode
+        bi.framebuffer = gop->Mode->FrameBufferBase;
+        bi.fb_width = gop->Mode->Info->HorizontalResolution;
+        bi.fb_height = gop->Mode->Info->VerticalResolution;
+        bi.fb_pitch = gop->Mode->Info->PixelsPerScanLine * 4;
+    }
+
+    UINTN mmap_size = 0, mmap_key, desc_size;
+    UINT32 desc_ver;
+    BS->GetMemoryMap(&mmap_size, NULL, &mmap_key, &desc_size, &desc_ver);
+    mmap_size += 4096;
+    void* mmap_buf;
+    BS->AllocatePool(EfiLoaderData, mmap_size, &mmap_buf);
+    BS->GetMemoryMap(&mmap_size, mmap_buf, &mmap_key, &desc_size, &desc_ver);
+    BS->ExitBootServices(ImageHandle, mmap_key);
+
+    bi.memory_map = (UINT64)mmap_buf;
+    bi.memory_map_size = mmap_size;
+    bi.descriptor_size = desc_size;
+
+    ((KernelEntry)hdr->entry)(&bi);
+    while(1);
+    return EFI_SUCCESS;
+}
+
