@@ -10,6 +10,7 @@
 #ifndef MKNBA_H
 #define MKNBA_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* Dispatch codes returned by mknba_parse() */
