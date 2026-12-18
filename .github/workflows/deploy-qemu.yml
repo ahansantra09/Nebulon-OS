@@ -234,6 +234,15 @@ jobs:
           # firmware's first disk scan. Stage-2 remains absent until its
           # DEK is wrapped to this run's TPM identity.
           EFI_STAGE="$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI"
+          # The NVTX HMAC key is independent from the NBDE payload keys.
+          # Wrap it to the same PCR-7-bound TPM device identity and stage only
+          # the RSA-OAEP envelope on the EFI System Partition.
+          make -C crypto/key-management all
+          DEVICE_ID_HEX="$RUNNER_TEMP/device-id.hex"
+          openssl pkey -pubin -in "$DEVICE_PUBLIC_KEY" -outform DER | sha256sum | cut -c1-32 > "$DEVICE_ID_HEX"
+          mkdir -p "$EFI_STAGE/NEBULON/crypto"
+          bash crypto/key-management/encryption/provision-nvtx-integrity-key.sh "$DEVICE_PUBLIC_KEY" "$DEVICE_ID_HEX" "$EFI_STAGE/NEBULON/crypto/nvtx-integrity.nvk"
+          test -s "$EFI_STAGE/NEBULON/crypto/nvtx-integrity.nvk"
           install -D -m 0644 "$NEB_SECUREBOOT_DIR/BOOTX64.EFI" \
             "$EFI_STAGE/BOOT/BOOTX64.EFI"
           rm -f "$EFI_STAGE/NEBULON/nebuloader.efi"
