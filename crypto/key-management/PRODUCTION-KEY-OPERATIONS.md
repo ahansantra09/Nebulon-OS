@@ -2,7 +2,7 @@
 
 ## Security boundary
 
-This document defines production key custody and operating procedures. It does not claim the current repository has completed the migration. The checked-in development signing/encryption material is legacy material and must not be promoted to production.
+This document defines production key custody and operating procedures. It does not claim the current repository has completed the migration. The former development private signing keys have been removed from the current main working tree, but remain recoverable from Git history and prior clones. They are compromised and must not be promoted to production.
 
 **Never put production private keys in Git, GitHub Actions artifacts, release archives, EFI/NXFS images, or ordinary CI variables.** A private repository is not a key vault. Removing a key from the current tree does not remove historical Git objects or existing clones.
 
@@ -35,7 +35,7 @@ A managed signing service is acceptable only if it provides non-exportable asymm
 
 ### Development and CI
 
-- Use throwaway test identities for QEMU/OVMF/swtpm. They must never be trusted by production devices.
+- QEMU/OVMF/swtpm CI generates throwaway role-separated Ed25519 identities and a throwaway UEFI Authenticode certificate per run. They must never be trusted by production devices.
 - For production releases, use a protected release workflow that requests signatures from the HSM service. Never check out or inject a production private PEM into a general-purpose CI runner.
 - If temporary secret-based integration is unavoidable, use a dedicated environment with required reviewers, short-lived credentials, restricted workflow permissions and no secret values in artifacts/logs. Prefer a remote signing API over a PEM secret.
 - Do not store production encryption DEKs as GitHub secrets. Generate a DEK per installation/package and wrap it to that installation's TPM public key.
@@ -87,9 +87,9 @@ The current implementation has separate TPM NV monotonic counters for Stage-2, N
 - NBDE v1 wraps NBEN v2 payloads for both Stage-2 (artifact type 2) and NBM (artifact type 1).
 - Each boot artifact receives a fresh NBKM key file. The device TPM holds a unique RSA-3072 decrypt-only private object at handle 0x81010002; only its public key is exported.
 - The device key ID is stored in PCR 7-protected TPM NV index 0x01800007. The TPM RSA object itself also requires the PCR 7 policy.
-- The current transferer and NBM loader reject NBEN-only and plaintext artifacts. The old shared NBKM development key file remains in the repository for archival/transition purposes but is not consumed by the current boot path.
+- The current transferer and NBM loader reject NBEN-only and plaintext artifacts. The former role-specific private PEMs have been removed from the current tree; their Git-history copies remain compromised. The old shared NBKM development key file remains as a legacy artifact and is not consumed by the current boot path.
 - TPM NV indices 0x01800002 through 0x01800006 hold per-artifact rollback counters. Indices 0x01800008 and 0x01800009 hold monotonic boot-attempt and boot-success counters; NCFG Boot.fail is only a mutable mirror.
 - QEMU/swtpm has exercised Stage-2 NBDE, normal NBM NBDE, recovery NBM NBDE, and TPM-authoritative recovery. This does not validate physical TPM provisioning, production HSM custody, or fleet revocation.
 - Device wrapping-key rotation is not yet an automated dual-slot migration. The current provisioner refuses to overwrite existing persistent handles or the device-ID NV index; production rotation needs an authenticated overlap/recovery ceremony and a tested repackaging rollout.
 
-These items remain production gates. Do not delete/retire old signing identities or the archived development key until replacement trust metadata, physical TPM validation, rollback behavior, key rotation and recovery have passed the migration gates in BOOT-KEY-MIGRATION.md.
+These items remain production gates. Do not claim production key rotation or revoke consumer trust until persistent replacement trust metadata, physical TPM validation, rollback behavior, key rotation and recovery have passed the migration gates in BOOT-KEY-MIGRATION.md. The former private PEMs are absent from the current tree but their historical copies must still be treated as compromised.
