@@ -52,7 +52,17 @@ $(LIB): $(LIB_OBJ) | dirs
 	$(AR) rcs $@ $^
 $(CRYPTO_LIB):
 	$(MAKE) -C $(CRYPTO_DIR) all
-$(BOOTSEC_LIB): $(CRYPTO_LIB)
+
+# The boot verification library embeds CI-injected public trust anchors.
+# Track its source/header inputs here as well as in the sub-Makefile: without
+# these outer prerequisites, an already-existing .a can be reused by the
+# host nkrn signing tool after prepare-ci-keys.sh has replaced those anchors.
+BOOTSEC_INPUTS := \
+	$(BOOTSEC_DIR)/verification/src/neb_verify.c \
+	$(BOOTSEC_DIR)/verification/include/neb_verify.h \
+	$(BOOTSEC_DIR)/encryption/src/neb_enc_boot.c \
+	$(BOOTSEC_DIR)/encryption/include/neb_enc_boot.h
+$(BOOTSEC_LIB): $(CRYPTO_LIB) $(BOOTSEC_INPUTS)
 	$(MAKE) -C $(BOOTSEC_DIR) all
 
 # One canonical host executable: nkrn.
