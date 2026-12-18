@@ -23,7 +23,7 @@ $(TEST): $(ROOT)/boot/nbs/tests/test_nbs.c $(LIB)
 libs: $(LIB)
 tools: $(TOOL)
 files:
-test: $(TEST)
+test: all $(TEST)
 	$(TEST)
 clean:
 	rm -rf $(ROOT)/boot/nbs/build
