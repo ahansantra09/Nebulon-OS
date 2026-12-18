@@ -57,8 +57,8 @@ static int probe(const char *v,unsigned *fc,unsigned *fps)
     char *line=timestamps;
     while(*line && delta_count+1<count)
     {
-        char *next=strchr(line,'\\n');
-        if(next) *next='\\0';
+        char *next=strchr(line,'\n');
+        if(next) *next='\0';
         while(isspace((unsigned char)*line)) line++;
         if(*line)
         {
