@@ -29,7 +29,6 @@
 #include <limits.h>
 
 #include <png.h>
-#include <zlib.h>
 
 #include "mknba.h"
 #include "nba.h"
@@ -423,41 +422,78 @@ decode_png_to_bgra(const char *path)
 
 
 /* ================================================================
- * DEFLATE ENCODING (raw DEFLATE, no zlib header)
+ * ROW-BASED PIXEL RLE
  *
- * Uses zlib's deflate with windowBits=-15 for raw DEFLATE output
- * compatible with the nebuloader's inflate_deflate() function.
- * Falls back to raw storage if compressed is larger.
+ * Each row is encoded independently. Control bit 7 selects a repeated
+ * pixel run; otherwise the control byte precedes literal BGRA pixels.
+ * The shared freestanding decoder consumes this exact representation.
  * ================================================================ */
 
 static uint32_t
-deflate_encode(
+rle_encode(
     const uint8_t *pixels,
-    uint32_t num_bytes,
+    uint32_t width,
+    uint32_t height,
     uint8_t *out,
     uint32_t out_capacity
 )
 {
-    z_stream strm;
-    memset(&strm, 0, sizeof(strm));
+    uint32_t out_pos = 0;
 
-    int zret = deflateInit2(&strm, Z_DEFAULT_COMPRESSION, Z_DEFLATED,
-                            -15, 8, Z_DEFAULT_STRATEGY);
-    if(zret != Z_OK)
-        return 0;
+    for(uint32_t y = 0; y < height; y++)
+    {
+        uint32_t x = 0;
+        const uint8_t *row = pixels + (size_t)y * width * 4;
 
-    strm.next_in = (Bytef *)pixels;
-    strm.avail_in = num_bytes;
-    strm.next_out = out;
-    strm.avail_out = out_capacity;
+        while(x < width)
+        {
+            uint32_t run = 1;
+            while(x + run < width && run < 128 &&
+                  memcmp(row + (size_t)x * 4,
+                         row + (size_t)(x + run) * 4, 4) == 0)
+                run++;
 
-    zret = deflate(&strm, Z_FINISH);
-    deflateEnd(&strm);
+            if(run >= 3)
+            {
+                if(out_capacity - out_pos < 5)
+                    return 0;
+                out[out_pos++] = (uint8_t)(0x80U | (run - 1U));
+                memcpy(out + out_pos, row + (size_t)x * 4, 4);
+                out_pos += 4;
+                x += run;
+                continue;
+            }
 
-    if(zret != Z_STREAM_END)
-        return 0;
+            uint32_t literal_start = x;
+            uint32_t literal_count = 0;
+            while(x < width && literal_count < 128)
+            {
+                run = 1;
+                while(x + run < width && run < 128 &&
+                      memcmp(row + (size_t)x * 4,
+                             row + (size_t)(x + run) * 4, 4) == 0)
+                    run++;
+                if(run >= 3)
+                    break;
 
-    return (uint32_t)strm.total_out;
+                uint32_t take = run;
+                if(take > 128U - literal_count)
+                    take = 128U - literal_count;
+                x += take;
+                literal_count += take;
+            }
+
+            uint32_t literal_bytes = literal_count * 4U;
+            if(literal_count == 0 || out_capacity - out_pos < 1U + literal_bytes)
+                return 0;
+            out[out_pos++] = (uint8_t)(literal_count - 1U);
+            memcpy(out + out_pos, row + (size_t)literal_start * 4,
+                   literal_bytes);
+            out_pos += literal_bytes;
+        }
+    }
+
+    return out_pos;
 }
 
 
@@ -911,7 +947,9 @@ build_nba(
     /* Allocate working buffers */
     uint8_t *prev_bgra = (uint8_t *)malloc(raw_frame_size);
     uint8_t *curr_bgra = (uint8_t *)malloc(raw_frame_size);
-    uint8_t *rle_buf = (uint8_t *)malloc(raw_frame_size + 64);
+    uint32_t rle_capacity = raw_frame_size +
+        ((img_w + 127U) / 128U) * img_h + 64U;
+    uint8_t *rle_buf = (uint8_t *)malloc(rle_capacity);
     uint8_t *rect_extract = (uint8_t *)malloc(raw_frame_size);
     DIRTY_RECT *dirty_rects = (DIRTY_RECT *)malloc(NBA_MAX_RECTS * sizeof(DIRTY_RECT));
 
@@ -1011,8 +1049,8 @@ build_nba(
         if(is_keyframe)
         {
             /* Keyframe: single rectangle covering the entire frame */
-            uint32_t rle_size = deflate_encode(curr_bgra, img_w * img_h * 4,
-                                               rle_buf, raw_frame_size + 64);
+            uint32_t rle_size = rle_encode(curr_bgra, img_w, img_h,
+                                           rle_buf, rle_capacity);
             if(rle_size == 0)
             {
                 printf("Error: RLE encode failed on keyframe %u\n", f);
@@ -1085,7 +1123,13 @@ build_nba(
             /* Encode all rectangles */
             uint32_t payload_size = 2; /* rect_count */
             for(uint32_t r = 0; r < rect_count; r++)
-                payload_size += NBA_RECT_HEADER_SIZE + dirty_rects[r].pixel_count * 4;
+            {
+                uint32_t row_controls =
+                    ((uint32_t)dirty_rects[r].w + 127U) / 128U;
+                payload_size += NBA_RECT_HEADER_SIZE
+                    + dirty_rects[r].pixel_count * 4
+                    + row_controls * dirty_rects[r].h;
+            }
 
             uint8_t *payload = (uint8_t *)malloc(payload_size);
             if(payload == NULL)
@@ -1117,20 +1161,16 @@ build_nba(
                     memcpy(rect_extract + (uint32_t)row * rw * 4, src_row, (uint32_t)rw * 4);
                 }
 
-                uint32_t rle_size = deflate_encode(rect_extract, raw_size,
-                                                    rle_buf, raw_frame_size + 64);
+                uint32_t rle_size = rle_encode(rect_extract, rw, rh_h,
+                                               rle_buf, rle_capacity);
                 if(rle_size == 0)
                 {
-                    printf("Error: Deflate encode failed on rect %u of frame %u\n", r, f);
-                    rle_size = raw_size;
-                    memcpy(rle_buf, rect_extract, raw_size);
-                }
-
-                /* Check if compressed is larger than raw */
-                if(rle_size >= raw_size)
-                {
-                    rle_size = raw_size;
-                    memcpy(rle_buf, rect_extract, raw_size);
+                    printf("Error: RLE encode failed on rect %u of frame %u\n", r, f);
+                    free(payload);
+                    free(bgra_frame->bgra);
+                    free(bgra_frame);
+                    decode_failed = 1;
+                    break;
                 }
 
                 NBA_RECT_HEADER rh;
@@ -1224,7 +1264,7 @@ build_nba(
     header.frame_count = frame_count;
     header.fps = (target_fps > 0 && target_fps < meta.fps) ? (uint16_t)target_fps : (uint16_t)meta.fps;
     header.pixel_format = NBA_PIXFMT_BGRA8888;
-    header.compression = NBA_COMP_DEFLATE;
+    header.compression = NBA_COMP_RLE;
     header.keyframe_interval = (uint16_t)keyframe_interval;
     header.index_offset = NBA_HEADER_SIZE;
     header.data_offset = data_offset;
