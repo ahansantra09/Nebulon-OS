@@ -468,6 +468,9 @@ neb_tpm_nv_read_device_id(
 {
     uint8_t command[35] __attribute__((aligned(16)));
     uint8_t response[3968] __attribute__((aligned(16)));
+    uint8_t probe_command[22], probe_response[64];
+    UINTN probe_offset = 0;
+    uint32_t probe_response_size = sizeof(probe_response);
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
     uint32_t parameter_size;
@@ -479,6 +482,23 @@ neb_tpm_nv_read_device_id(
     TPM_DBG_PUTS(" response-capacity ");
     TPM_DBG_HEX(response_size);
     TPM_DBG_PUTS("\\n");
+    /* Diagnostic only: prove the transport can return the expected denial
+     * for an unauthenticated read before exercising the PCR7 policy session.
+     * No data is accepted from this probe and the authenticated read remains
+     * mandatory below. */
+    neb_put16(probe_command, &probe_offset, TPM_ST_NO_SESSIONS);
+    neb_put32(probe_command, &probe_offset, sizeof(probe_command));
+    neb_put32(probe_command, &probe_offset, TPM_CC_NV_READ);
+    neb_put32(probe_command, &probe_offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+    neb_put32(probe_command, &probe_offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+    neb_put16(probe_command, &probe_offset, 16);
+    neb_put16(probe_command, &probe_offset, 0);
+    status = neb_tpm_submit(tcg2, probe_command, (uint32_t)probe_offset,
+                            probe_response, &probe_response_size);
+    if (status != EFI_SECURITY_VIOLATION)
+        return EFI_ERROR(status) ? status : EFI_SECURITY_VIOLATION;
+    TPM_DBG_PUTS("[TPM] unauthenticated NV_Read correctly denied\\n");
+
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
     neb_put32(command, &offset, TPM_CC_NV_READ);
