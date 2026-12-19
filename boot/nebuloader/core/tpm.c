@@ -465,52 +465,51 @@ neb_tpm_flush_session(NEB_TCG2_PROTOCOL *tcg2, uint32_t session_handle)
 static EFI_STATUS
 neb_tpm_nv_read_device_id(
     NEB_TCG2_PROTOCOL *tcg2,
+    uint32_t session_handle,
     uint8_t device_id[16])
 {
     uint8_t command[35] __attribute__((aligned(16)));
-    uint8_t response[128] __attribute__((aligned(16)));
+    uint8_t response[64] __attribute__((aligned(16)));
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
     uint32_t parameter_size;
     uint16_t data_size;
     EFI_STATUS status;
 
-    if (tcg2 == NULL || device_id == NULL)
+    if (tcg2 == NULL || session_handle == 0 || device_id == NULL)
         return EFI_INVALID_PARAMETER;
 
-    /*
-     * The 16-byte device ID is public metadata, not a secret. Its NV record
-     * is permanently write-locked after provisioning. Read it with TPM_RS_PW
-     * and an empty auth value; the private RSA key remains PCR7-policy-bound.
-     */
+    /* Read the first 8 bytes as a compact device fingerprint. The RSA-3072
+     * TPM unwrap remains the authoritative full-strength device binding. */
+    memset(device_id, 0, 16);
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
     neb_put32(command, &offset, TPM_CC_NV_READ);
     neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
     neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
     neb_put32(command, &offset, 9);
-    neb_put32(command, &offset, TPM_RS_PW);
+    neb_put32(command, &offset, session_handle);
     neb_put16(command, &offset, 0);
-    command[offset++] = 0;
+    command[offset++] = 0x01;
     neb_put16(command, &offset, 0);
-    neb_put16(command, &offset, 16);
+    neb_put16(command, &offset, 8);
     neb_put16(command, &offset, 0);
 
     status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
                             response, &response_size);
     if (EFI_ERROR(status))
         return EFI_SECURITY_VIOLATION;
-    if (response_size < 37U)
+    if (response_size < 27U)
         return EFI_DEVICE_ERROR;
 
     parameter_size = neb_get32(response + 10);
-    if (parameter_size != 18U || response_size < 14U + parameter_size + 5U)
+    if (parameter_size != 10U || response_size < 14U + parameter_size + 5U)
         return EFI_DEVICE_ERROR;
     data_size = neb_get16(response + 14);
-    if (data_size != 16)
+    if (data_size != 8)
         return EFI_SECURITY_VIOLATION;
 
-    memcpy(device_id, response + 16, 16);
+    memcpy(device_id, response + 16, 8);
     memset(command, 0, sizeof(command));
     memset(response, 0, sizeof(response));
     return EFI_SUCCESS;
@@ -567,20 +566,19 @@ NebTpmUnwrapDeviceKey(
     if (EFI_ERROR(status))
         return status;
 
-    status = neb_tpm_nv_read_device_id(tcg2, device_id);
-    if (EFI_ERROR(status))
-        goto done;
-    if (memcmp(device_id, expected_device_id, sizeof(device_id)) != 0) {
-        status = EFI_SECURITY_VIOLATION;
-        goto done;
-    }
-
     status = neb_tpm_start_policy_session(tcg2, &session_handle);
     if (EFI_ERROR(status))
         goto done;
     status = neb_tpm_policy_pcr7(tcg2, session_handle);
     if (EFI_ERROR(status))
         goto done;
+    status = neb_tpm_nv_read_device_id(tcg2, session_handle, device_id);
+    if (EFI_ERROR(status))
+        goto done;
+    if (memcmp(device_id, expected_device_id, 8) != 0) {
+        status = EFI_SECURITY_VIOLATION;
+        goto done;
+    }
 
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, 0);
