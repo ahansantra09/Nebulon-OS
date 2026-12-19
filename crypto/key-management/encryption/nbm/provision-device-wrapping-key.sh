@@ -73,9 +73,9 @@ openssl dgst -sha256 -binary "$TMP/device-public.der" |
 od -An -tx1 "$TMP/device-key-id.bin" | tr -d ' \n' > "$OUT_DIR/device-key-id"
 printf '\n' >> "$OUT_DIR/device-key-id"
 
-# Persist the public-key identifier under the same PCR7 read policy.
-tpm2_nvdefine -C o -s 16 -L "$TMP/pcr7-policy.digest" \
-  -a "policyread|ownerwrite|no_da" "$DEVICE_ID_INDEX" >/dev/null
+# Persist the public-key identifier as public-readable metadata.
+tpm2_nvdefine -C o -s 16 \
+  -a "authread|ownerwrite|no_da" "$DEVICE_ID_INDEX" >/dev/null
 tpm2_nvwrite -C o -i "$TMP/device-key-id.bin" "$DEVICE_ID_INDEX" >/dev/null
 tpm2_nvreadpublic "$DEVICE_ID_INDEX" >/dev/null
 
