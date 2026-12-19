@@ -47,16 +47,15 @@ openssl pkey -pubin -in "$PUBLIC_KEY" -outform DER \
   echo "invalid TPM device ID length"; exit 1;
 }
 
-# Persist the public-key identifier under the same PCR7 read policy.
-tpm2_nvdefine -C o -g sha256 -s 16 -a "ownerwrite|policyread" \
-  -L "$POLICY" 0x01800007
+# Persist the public-key identifier as public-readable metadata.
+tpm2_nvdefine -C o -g sha256 -s 16 -a "ownerwrite|authread" 0x01800007
 tpm2_nvwrite -C o -i "$WORK/device-id.bin" 0x01800007
 
 # Verify the public 16-byte ID using its empty index auth value.
 tpm2_nvread -C 0x01800007 -P "" 0x01800007 -s 16 \
   -o "$WORK/device-id-read.bin"
 cmp -s "$WORK/device-id.bin" "$WORK/device-id-read.bin" || {
-  echo "PCR7-authorized device-ID NV readback mismatch" >&2
+  echo "public device-ID NV readback mismatch" >&2
   exit 1
 }
 
