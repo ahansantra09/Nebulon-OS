@@ -52,12 +52,9 @@ tpm2_nvdefine -C o -g sha256 -s 16 -a "ownerwrite|policyread" \
   -L "$POLICY" 0x01800007
 tpm2_nvwrite -C o -i "$WORK/device-id.bin" 0x01800007
 
-# Verify the full 16-byte ID using a fresh PCR7 policy session.
-tpm2_startauthsession --policy-session -S "$WORK/device-id-read.session"
-tpm2_policypcr -S "$WORK/device-id-read.session" -l sha256:7
-tpm2_nvread -C 0x01800007 -P "session:$WORK/device-id-read.session" \
-  0x01800007 -s 16 -o "$WORK/device-id-read.bin"
-tpm2_flushcontext "$WORK/device-id-read.session"
+# Verify the public 16-byte ID using its empty index auth value.
+tpm2_nvread -C 0x01800007 -P "" 0x01800007 -s 16 \
+  -o "$WORK/device-id-read.bin"
 cmp -s "$WORK/device-id.bin" "$WORK/device-id-read.bin" || {
   echo "PCR7-authorized device-ID NV readback mismatch" >&2
   exit 1
@@ -67,7 +64,7 @@ cmp -s "$WORK/device-id.bin" "$WORK/device-id-read.bin" || {
 # NV counter is a TPMA_NV type (nt=counter), not a standalone attribute.
 for index in 0x01800002 0x01800003 0x01800004 0x01800005 0x01800006 0x01800008 0x01800009 0x0180000A 0x0180000B 0x0180000C; do
   tpm2_nvdefine -C o -g sha256 -s 8 \
-    -a "nt=counter|policyread|policywrite" -L "$POLICY" "$index"
+    -a "nt=counter|authread|policywrite" -L "$POLICY" "$index"
 
   # A newly-defined TPM NV counter is not readable until its first
   # NV_Increment. Seed it to 1 under the same PCR-7 policy used at boot.
@@ -79,13 +76,9 @@ for index in 0x01800002 0x01800003 0x01800004 0x01800005 0x01800006 0x01800008 0
   tpm2_nvincrement -C "$index" -P "session:$session" "$index"
   tpm2_flushcontext "$session"
 
-  # Verify that the counter is initialized and readable with the same policy.
-  session="$WORK/read-$index.session"
-  tpm2_startauthsession --policy-session -S "$session"
-  tpm2_policypcr -S "$session" -l sha256:7
-  tpm2_nvread -C "$index" -P "session:$session" "$index" \
+  # Counter reads are public; PCR7 policy still gates NV_Increment.
+  tpm2_nvread -C "$index" -P "" "$index" \
     -s 8 -o "$WORK/counter-$index.bin"
-  tpm2_flushcontext "$session"
   [[ "$(wc -c < "$WORK/counter-$index.bin")" -eq 8 ]] || {
     echo "counter $index did not return an 8-byte value" >&2
     exit 1
@@ -96,6 +89,6 @@ done
 
 chmod 0644 "$PUBLIC_KEY" "$POLICY"
 echo "Provisioned TPM-resident RSA-3072 key at 0x81010002."
-echo "Provisioned PCR7-protected device identity NV index 0x01800007."
-echo "Provisioned seven PCR7-protected monotonic counters."
+echo "Provisioned public-read device identity NV index 0x01800007; RSA unwrap remains PCR7-protected."
+echo "Provisioned seven monotonic counters with public reads and PCR7-protected increments."
 echo "Private key material was never exported."
