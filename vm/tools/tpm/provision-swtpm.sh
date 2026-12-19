@@ -18,7 +18,7 @@ export TPM2TOOLS_TCTI="swtpm:path=$SOCKET"
 for tool in tpm2_pcrread tpm2_startauthsession tpm2_policypcr \
             tpm2_getpolicydigest tpm2_flushcontext tpm2_createprimary \
             tpm2_create tpm2_load tpm2_evictcontrol tpm2_readpublic \
-            tpm2_nvdefine tpm2_nvwrite tpm2_nvwritelock tpm2_nvincrement tpm2_nvread openssl sha256sum xxd; do
+            tpm2_nvdefine tpm2_nvwrite tpm2_nvincrement tpm2_nvread openssl sha256sum xxd; do
   command -v "$tool" >/dev/null || { echo "missing TPM tool: $tool" >&2; exit 2; }
 done
 
@@ -47,19 +47,19 @@ openssl pkey -pubin -in "$PUBLIC_KEY" -outform DER \
   echo "invalid TPM device ID length"; exit 1;
 }
 
-# The device ID is public metadata. Permit empty-password reads, then
-# permanently lock writes so the value cannot be altered after provisioning.
-tpm2_nvdefine -C o -g sha256 -s 16 \
-  -a "authread|ownerwrite|writedefine" 0x01800007
+# Persist the public-key identifier under the same PCR7 read policy.
+tpm2_nvdefine -C o -g sha256 -s 16 -a "ownerwrite|policyread" \
+  -L "$POLICY" 0x01800007
 tpm2_nvwrite -C o -i "$WORK/device-id.bin" 0x01800007
-tpm2_nvwritelock -C o 0x01800007
 
-# Verify the locked public identity using the same empty-auth read path.
-tpm2_nvreadpublic 0x01800007
-tpm2_nvread -C 0x01800007 0x01800007 -s 16 \
-  -o "$WORK/device-id-read.bin"
+# Verify the full 16-byte ID using a fresh PCR7 policy session.
+tpm2_startauthsession --policy-session -S "$WORK/device-id-read.session"
+tpm2_policypcr -S "$WORK/device-id-read.session" -l sha256:7
+tpm2_nvread -C 0x01800007 -P "session:$WORK/device-id-read.session" \
+  0x01800007 -s 16 -o "$WORK/device-id-read.bin"
+tpm2_flushcontext "$WORK/device-id-read.session"
 cmp -s "$WORK/device-id.bin" "$WORK/device-id-read.bin" || {
-  echo "write-locked device-ID NV readback mismatch" >&2
+  echo "PCR7-authorized device-ID NV readback mismatch" >&2
   exit 1
 }
 
