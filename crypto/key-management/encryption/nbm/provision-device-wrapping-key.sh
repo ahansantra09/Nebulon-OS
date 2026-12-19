@@ -54,7 +54,7 @@ tpm2_flushcontext "$TMP/pcr7-policy.ctx"
 
 tpm2_create -C "$PARENT_HANDLE" -G rsa3072 -g sha256 \
   -L "$TMP/pcr7-policy.digest" \
-  -a "fixedtpm|fixedparent|sensitivedataorigin|decrypt|noda" \
+  -a "fixedtpm|fixedparent|sensitivedataorigin|userwithpolicy|adminwithpolicy|decrypt|noda" \
   -u "$TMP/wrapping.pub" -r "$TMP/wrapping.priv" >/dev/null
 
 tpm2_load -C "$PARENT_HANDLE" -u "$TMP/wrapping.pub" \
