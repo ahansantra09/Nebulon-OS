@@ -179,7 +179,13 @@ jobs:
           echo "Built and verified $driver_count signed NBDRV payloads"
           # Rebuild both UEFI stages from source; checked-in EFI staging
           # binaries may be stale and must never be used for this boot run.
-          make -C boot/nba clean all
+          # Use the NBA module's canonical deployment entry point. It selects
+          # the canonical 120 FPS MP4, downsamples to 60 FPS, signs and verifies
+          # the .nba payload, then stages it into the EFI tree consumed by Stage 1.
+          make -C boot/nba clean
+          EFI_STAGE="$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI" \
+            NBA_SIGNING_KEY="$NBA_SIGNING_KEY" \
+            bash boot/nba/deploy.sh
           make -C boot/nebuloader clean
           make -C boot/nebuloader BUILD_MODE=debug all
           # Record the PE/COFF header so we can confirm the Stage-1 image is
