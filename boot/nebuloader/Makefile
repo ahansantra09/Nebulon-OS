@@ -137,7 +137,7 @@ TRANSFERER_OBJ := $(OBJ_DIR)/transferer.o
 NBA_SRC_DIR := $(ROOT)/boot/nba/src
 NBA_UEFI_SRC := $(ROOT)/boot/nba/uefi/src/nba_display.c
 NBA_DISPLAY_OBJ := $(OBJ_DIR)/nba_display.o
-NBA_DECODER_SRC := $(NBA_SRC_DIR)/nba_decode.c $(NBA_SRC_DIR)/nba_deflate.c \\
+NBA_DECODER_SRC := $(NBA_SRC_DIR)/nba_decode.c $(NBA_SRC_DIR)/nba_deflate.c \
                    $(NBA_SRC_DIR)/nba_validate.c $(NBA_SRC_DIR)/nba_error.c
 NBA_DECODER_OBJ := $(patsubst $(NBA_SRC_DIR)/%.c,$(OBJ_DIR)/nba/%.o,$(NBA_DECODER_SRC))
 NBA_SPLASH_FILE := $(ROOT)/boot/nba/build/splash.nba
@@ -285,7 +285,7 @@ $(OBJ_DIR)/nba/%.o: $(NBA_SRC_DIR)/%.c $(ROOT)/boot/nba/include/nba.h
 	$(CC) $(CFLAGS) -I$(ROOT)/boot/nba/include -c $< -o $@
 
 $(NBA_SPLASH_OBJ): $(NBA_SPLASH_FILE)
-	cd $(dir $(NBA_SPLASH_FILE)) && $(OBJCOPY) -I binary -O elf64-x86-64 -B i386:x86-64 \\
+	cd $(dir $(NBA_SPLASH_FILE)) && $(OBJCOPY) -I binary -O elf64-x86-64 -B i386:x86-64 \
 		--rename-section .data=.rodata,alloc,load,readonly,data,contents splash.nba $(NBA_SPLASH_OBJ)
 
 
