@@ -78,7 +78,6 @@ NBT_INC    := $(ROOT)/boot/nbt/include
 NBM_INC    := $(ROOT)/boot/nbm/include
 NCFG_INC   := $(ROOT)/boot/ncfg/include
 NVTX_INC   := $(ROOT)/log/include
-NBA_INC    := $(ROOT)/boot/nba/include
 SECURITY_INC := $(ROOT)/boot/crypto/verification/include
 BOOT_ENC_INC := $(ROOT)/boot/crypto/encryption/include
 
@@ -89,7 +88,6 @@ CFLAGS := \
     -I$(NCFG_INC) \
     -I$(ROOT)/boot/nebuloader/include \
     -I$(NVTX_INC) \
-    -I$(NBA_INC) \
     -I$(ROOT)/crypto/verification/include \
     -I$(ROOT)/crypto/encryption/include \
     -I$(SECURITY_INC) \
@@ -148,7 +146,6 @@ NBT_WRAP_SRC := $(WRAPPER_SRC)/nbt.c
 NBM_WRAP_SRC := $(WRAPPER_SRC)/nbm.c
 NCFG_WRAP_SRC := $(WRAPPER_SRC)/ncfg.c
 NVTX_WRAP_SRC := $(WRAPPER_SRC)/nvtx_wrapper.c
-NBA_SRC      := $(WRAPPER_SRC)/nba.c
 
 BOOT_OBJ     := $(OBJ_DIR)/boot.o
 NBT_OBJ      := $(OBJ_DIR)/nbt.o
@@ -158,7 +155,6 @@ TPM_SRC      := $(SRC_DIR)/tpm.c
 NCFG_OBJ     := $(OBJ_DIR)/ncfg.o
 NCFG_LDR_OBJ := $(OBJ_DIR)/ncfg_loader.o
 NVTX_OBJ     := $(OBJ_DIR)/nvtx_wrapper.o
-NBA_OBJ      := $(OBJ_DIR)/nba.o
 
 
 # ============================================================
@@ -305,9 +301,6 @@ $(NCFG_LDR_OBJ): $(NCFG_LOADER_SRC)
 $(NVTX_OBJ): $(NVTX_WRAP_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(NBA_OBJ): $(NBA_SRC)
-	$(CC) $(CFLAGS) -c $< -o $@
-
 
 
 # Build the NVTX runtime with the same freestanding x86_64/UEFI
@@ -319,7 +312,6 @@ NVTX_RUNTIME_OBJ := $(OBJ_DIR)/nvtx_runtime.o
 NVTX_LIB    := $(BUILD_DIR)/lib/libnvtx_uefi.a
 NBT_LIB     := $(ROOT)/boot/nbt/build/lib/libnbt.a
 NBM_LIB     := $(ROOT)/boot/nbm/build/lib/libnbm.a
-NBA_LINK    := $(ROOT)/boot/nba/build/lib/libnba.a
 
 $(NVTX_RUNTIME_OBJ): $(NVTX_SRC) $(ROOT)/log/include/nvtx.h $(ROOT)/log/include/nvtx_format.h
 	mkdir -p $(dir $@)
@@ -336,19 +328,19 @@ $(NVTX_LIB): $(NVTX_RUNTIME_OBJ)
 
 
 NEBULOADER_OBJS := $(BOOT_OBJ) $(NBT_OBJ) $(NBM_OBJ) $(TPM_OBJ) $(NCFG_OBJ) \
-                   $(NCFG_LDR_OBJ) $(NVTX_OBJ) $(NBA_OBJ)
+                   $(NCFG_LDR_OBJ) $(NVTX_OBJ)
 
 # $(BOOTSEC_LIB) $(CRYPTO_LIB) is listed last on purpose: libnbm.a references the
 # ed25519/SHA symbols, so an archive providing them must be scanned
 # after libnbm.a or those members will not be pulled in.
-$(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+$(BUILD_DIR)/nebuloader.so: $(NEBULOADER_OBJS) $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
 		-T$(GNU_EFI_DIR)/gnuefi/elf_x86_64_efi.lds \
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
 		$(NEBULOADER_OBJS) \
-		$(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(NBA_LINK) \
+		$(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) \
 		$(BOOTSEC_LIB) $(CRYPTO_LIB) \
 		-o $@ -lgnuefi -lefi
 
@@ -388,7 +380,7 @@ clean:
 
 # Standard host-tool publication. This is the single Nebuloader packaging utility.
 .PHONY: libs tools files help
-libs: $(NBT_LIB) $(NBM_LIB) $(NBA_LINK) $(NVTX_LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+libs: $(NBT_LIB) $(NBM_LIB) $(NVTX_LIB) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 tools: $(NEBULOADER_TOOL)
 	@set -eu; mkdir -p "$(ROOT)/tools"; tmp="$(ROOT)/tools/.nebuloader.tmp.$$$$"; \
 	  trap 'rm -f "$$tmp"' EXIT; install -m 0755 "$(NEBULOADER_TOOL)" "$$tmp"; \
