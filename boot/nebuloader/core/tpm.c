@@ -563,8 +563,6 @@ NebTpmUnwrapDeviceKey(
     status = neb_tpm_policy_pcr7(tcg2, session_handle);
     if (!EFI_ERROR(status))
         status = neb_tpm_nv_read_device_id(tcg2, session_handle, device_id);
-    neb_tpm_flush_session(tcg2, session_handle);
-    session_handle = 0;
     if (EFI_ERROR(status))
         goto done;
     if (memcmp(device_id, expected_device_id, sizeof(device_id)) != 0) {
@@ -572,13 +570,11 @@ NebTpmUnwrapDeviceKey(
         goto done;
     }
 
-    /* The TPM RSA object itself also requires the same PCR7 policy. */
-    status = neb_tpm_start_policy_session(tcg2, &session_handle);
-    if (EFI_ERROR(status))
-        goto done;
-    status = neb_tpm_policy_pcr7(tcg2, session_handle);
-    if (EFI_ERROR(status))
-        goto done;
+    /*
+     * Keep the same PCR7-bound policy session for RSA_Decrypt. NV_Read uses
+     * continueSession=1, so the session remains valid and need not be flushed
+     * and recreated before unwrapping the device-bound DEK.
+     */
 
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, 0);
