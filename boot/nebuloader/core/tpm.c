@@ -28,6 +28,7 @@
 #define NEB_TPM_RSA3072_SIZE 384U
 #define NEB_TPM_NONCE_SIZE 32U
 #define TPM_RH_NULL        0x40000007U
+#define TPM_RS_PW           0x40000009U
 #define NEB_TPM_ROLLBACK_NBM_NV_INDEX 0x01800002U
 #define NEB_TPM_ROLLBACK_STAGE2_NV_INDEX 0x01800003U
 #define NEB_TPM_ROLLBACK_NBT_NV_INDEX    0x01800004U
@@ -471,6 +472,9 @@ neb_tpm_nv_read_device_id(
     uint8_t probe_command[22], probe_response[64];
     UINTN probe_offset = 0;
     uint32_t probe_response_size = sizeof(probe_response);
+    uint8_t password_probe_command[35], password_probe_response[64];
+    UINTN password_probe_offset = 0;
+    uint32_t password_probe_response_size = sizeof(password_probe_response);
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
     uint32_t parameter_size;
@@ -498,6 +502,26 @@ neb_tpm_nv_read_device_id(
     if (status != EFI_SECURITY_VIOLATION)
         return EFI_ERROR(status) ? status : EFI_SECURITY_VIOLATION;
     TPM_DBG_PUTS("[TPM] unauthenticated NV_Read correctly denied\\n");
+
+    /* A password-session read must also be denied: the index requires PCR7. */
+    neb_put16(password_probe_command, &password_probe_offset, TPM_ST_SESSIONS);
+    neb_put32(password_probe_command, &password_probe_offset, sizeof(password_probe_command));
+    neb_put32(password_probe_command, &password_probe_offset, TPM_CC_NV_READ);
+    neb_put32(password_probe_command, &password_probe_offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+    neb_put32(password_probe_command, &password_probe_offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+    neb_put32(password_probe_command, &password_probe_offset, 9);
+    neb_put32(password_probe_command, &password_probe_offset, TPM_RS_PW);
+    neb_put16(password_probe_command, &password_probe_offset, 0);
+    password_probe_command[password_probe_offset++] = 0;
+    neb_put16(password_probe_command, &password_probe_offset, 0);
+    neb_put16(password_probe_command, &password_probe_offset, 16);
+    neb_put16(password_probe_command, &password_probe_offset, 0);
+    status = neb_tpm_submit(tcg2, password_probe_command,
+                            (uint32_t)password_probe_offset,
+                            password_probe_response, &password_probe_response_size);
+    if (status != EFI_SECURITY_VIOLATION)
+        return EFI_ERROR(status) ? status : EFI_SECURITY_VIOLATION;
+    TPM_DBG_PUTS("[TPM] password-session NV_Read correctly denied\\n");
 
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
