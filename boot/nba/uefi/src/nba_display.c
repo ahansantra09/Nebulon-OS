@@ -456,19 +456,18 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     EFI_GRAPHICS_PIXEL_FORMAT pixel_fmt = Gop->Mode->Info->PixelFormat;
 
     /*
-     * Fill the active GOP display. For the 1280x720 NBA source on a 1920x1080
-     * GOP this is an exact 3:2 enlargement, handled by the high-quality
-     * bilinear path below. No letterboxing or centered native-size window.
-     * The 16:9 source/display geometry preserves aspect ratio.
+     * Native-resolution presentation only: never resample NBA frames.
+     * Center smaller sources; center-crop only when the GOP is smaller.
+     * A 2560x1440 GOP therefore displays a 2K source pixel-for-pixel.
      */
-    uint32_t dst_w = scr_w;
-    uint32_t dst_h = scr_h;
-    uint32_t dst_x = 0;
-    uint32_t dst_y = 0;
-    uint32_t src_x = 0;
-    uint32_t src_y = 0;
-    uint32_t blt_w = scr_w;
-    uint32_t blt_h = scr_h;
+    uint32_t dst_w = img_w;
+    uint32_t dst_h = img_h;
+    uint32_t dst_x = scr_w > img_w ? (scr_w - img_w) / 2u : 0u;
+    uint32_t dst_y = scr_h > img_h ? (scr_h - img_h) / 2u : 0u;
+    uint32_t src_x = img_w > scr_w ? (img_w - scr_w) / 2u : 0u;
+    uint32_t src_y = img_h > scr_h ? (img_h - scr_h) / 2u : 0u;
+    uint32_t blt_w = img_w < scr_w ? img_w : scr_w;
+    uint32_t blt_h = img_h < scr_h ? img_h : scr_h;
 
     /* Start from a known black frame before decoding/presenting NBA. */
     if (Gop->Mode->FrameBufferBase != 0 &&
@@ -538,41 +537,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     const uint8_t *idx = blob + hdr->index_offset;
 
-    /*
-     * Horizontal bilinear coordinates depend only on image geometry. Build
-     * this map once and reuse it for every rendered frame instead of
-     * allocating and rebuilding it hundreds of times during playback.
-     */
-    typedef struct { uint32_t x0, x1, weight; } NBA_BILINEAR_X;
-    NBA_BILINEAR_X *x_map = NULL;
-    int use_bilinear_3to2 =
-        (img_w & 1u) == 0 && (img_h & 1u) == 0 &&
-        (uint64_t)dst_w * 2 == (uint64_t)img_w * 3 &&
-        (uint64_t)dst_h * 2 == (uint64_t)img_h * 3 &&
-        src_x == 0 && src_y == 0 &&
-        blt_w == dst_w && blt_h == dst_h;
-    if(use_bilinear_3to2)
-    {
-        x_map = AllocatePool((UINTN)blt_w * sizeof(NBA_BILINEAR_X));
-        if(x_map != NULL)
-        {
-            const uint32_t map_step = (uint32_t)(((uint64_t)img_w << 16) / dst_w);
-            const int64_t map_max = (int64_t)(img_w - 1u) << 16;
-            int64_t map_fp = (int64_t)(((uint64_t)img_w << 15) / dst_w) - 32768;
-            for(uint32_t col = 0; col < blt_w; col++, map_fp += map_step)
-            {
-                int64_t sx = map_fp;
-                if(sx < 0) sx = 0;
-                if(sx > map_max) sx = map_max;
-                x_map[col].x0 = (uint32_t)(sx >> 16);
-                x_map[col].x1 = (x_map[col].x0 + 1u < img_w) ? x_map[col].x0 + 1u : x_map[col].x0;
-                x_map[col].weight = (uint32_t)sx & 0xffffu;
-            }
-        }
-    }
+    /* Scaling maps removed: frames are presented at native resolution. */
 
-    /* Rational frame selection avoids uneven integer-FPS truncation.
-     * All frames are still decoded so dirty-rectangle deltas remain valid. */
     uint32_t render_accumulator = 0;
 
     /* ===== PLAYBACK LOOP ===== */
@@ -775,7 +741,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
              * Native-size playback below remains a byte-for-byte scanline
              * copy. This path prioritizes visual fidelity for user review.
              */
-            if(use_bilinear_3to2)
+            if(0) /* Scaling disabled: native-resolution path only. */
             {
                 /*
                  * Pixel-center bilinear coordinates advance by a constant
@@ -1006,8 +972,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
-    if(x_map != NULL)
-        FreePool(x_map);
     FreePool(rect_buf);
     FreePool(dst_bgra);
     FreePool(anim_buf);
