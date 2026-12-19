@@ -369,7 +369,8 @@ neb_tpm_nv_read_rollback_counter(
     uint64_t *counter)
 {
     uint8_t command[35];
-    uint8_t response[64];
+    /* Session-authorized NV_Read responses include nonce and HMAC fields. */
+    uint8_t response[256];
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
     uint32_t parameter_size;
@@ -469,7 +470,8 @@ neb_tpm_nv_read_device_id(
     uint8_t device_id[16])
 {
     uint8_t command[35] __attribute__((aligned(16)));
-    uint8_t response[64] __attribute__((aligned(16)));
+    /* TCG2 returns the parameter block plus policy-session nonce and HMAC. */
+    uint8_t response[256] __attribute__((aligned(16)));
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
     uint32_t parameter_size;
