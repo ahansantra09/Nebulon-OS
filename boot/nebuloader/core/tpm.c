@@ -474,6 +474,11 @@ neb_tpm_nv_read_device_id(
     uint16_t data_size;
     EFI_STATUS status;
 
+    TPM_DBG_PUTS("[TPM] device-id NV_Read session ");
+    TPM_DBG_HEX(session_handle);
+    TPM_DBG_PUTS(" response-capacity ");
+    TPM_DBG_HEX(response_size);
+    TPM_DBG_PUTS("\\n");
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
     neb_put32(command, &offset, TPM_CC_NV_READ);
