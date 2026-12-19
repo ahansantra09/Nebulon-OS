@@ -408,11 +408,26 @@ efi_main(
     EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *FileSystem = NULL;
     EFI_FILE_PROTOCOL *Root = NULL;
 
-    /* Serial I/O is direct port access, so it can mark entry before
-     * GNU-EFI globals are initialized. This separates a firmware handoff
-     * failure from a later library/protocol initialization failure. */
+    /* Capture the raw UEFI table before GNU-EFI initialization. This
+     * distinguishes an ABI/entry-point mismatch from library corruption. */
     neb_serial_init();
-    neb_serial_puts("[NBLD] Transferer entry\n");
+    neb_serial_puts("[NBLD] Transferer entry\\n");
+    neb_serial_puts("[NBLD] ImageHandle ");
+    neb_serial_puthex64((uint64_t)(UINTN)ImageHandle);
+    neb_serial_puts(" SystemTable ");
+    neb_serial_puthex64((uint64_t)(UINTN)SystemTable);
+    if (SystemTable != NULL) {
+        UINT64 *raw_table = (UINT64 *)(UINTN)SystemTable;
+        neb_serial_puts(" HdrSignature ");
+        neb_serial_puthex64(raw_table[0]);
+        neb_serial_puts(" raw+0x58 ");
+        neb_serial_puthex64(raw_table[11]);
+        neb_serial_puts(" raw+0x60 ");
+        neb_serial_puthex64(raw_table[12]);
+        neb_serial_puts(" raw+0x68 ");
+        neb_serial_puthex64(raw_table[13]);
+    }
+    neb_serial_puts("\\n");
 
     InitializeLib(ImageHandle, SystemTable);
 
