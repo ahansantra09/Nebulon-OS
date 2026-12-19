@@ -405,7 +405,7 @@ jobs:
            tpm2_startauthsession --policy-session \
              -S "$RUNNER_TEMP/nebde-rsa-test.session"
            tpm2_policypcr -S "$RUNNER_TEMP/nebde-rsa-test.session" -l sha256:7
-           tpm2_rsadecrypt -c 0x81010002 -s oaep-sha256 \
+           tpm2_rsadecrypt -c 0x81010002 -s oaep \
              -p "session:$RUNNER_TEMP/nebde-rsa-test.session" \
              -o "$RUNNER_TEMP/nebuloader-unwrapped.nbkm" \
              "$RUNNER_TEMP/nebuloader-wrapped-key.bin"
