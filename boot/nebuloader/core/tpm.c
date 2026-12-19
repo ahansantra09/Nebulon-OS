@@ -512,8 +512,15 @@ neb_tpm_nv_read_device_id(
     neb_put16(command, &offset, 16);
     neb_put16(command, &offset, 0);
 
+    /* Diagnostic: request only the TPM response header. TCG2 must report
+     * EFI_BUFFER_TOO_SMALL for the 69-byte authorized NV_Read response. */
+    response_size = 10;
     status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
                             response, &response_size);
+    if (status == EFI_BUFFER_TOO_SMALL) {
+        TPM_DBG_PUTS("[TPM] authorized NV_Read header probe returned BUFFER_TOO_SMALL\\n");
+        return status;
+    }
     if (EFI_ERROR(status))
         return EFI_SECURITY_VIOLATION;
     if (response_size < 16)
