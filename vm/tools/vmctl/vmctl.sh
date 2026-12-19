@@ -119,14 +119,13 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
   serial_arg="tcp:127.0.0.1:${NEB_SERIAL_PORT:-4444},server=on,wait=off"
  fi
  rm -f "$MONITOR" "$QMP"
- # Optional EDID-backed 1080p mode for visual boot capture. Normal local
- # runs retain standard VGA unless explicitly requested.
+ # Optional EDID-backed capture modes. Normal local runs retain standard VGA.
  local -a video_args
- if [[ "${NEB_QEMU_VIDEO_MODE:-}" == "1080p" ]]; then
-  video_args=(-device VGA,edid=on,xres=1920,yres=1080)
- else
-  video_args=(-vga std)
- fi
+ case "${NEB_QEMU_VIDEO_MODE:-}" in
+  1080p) video_args=(-device VGA,edid=on,xres=1920,yres=1080) ;;
+  1440p) video_args=(-device VGA,edid=on,xres=2560,yres=1440) ;;
+  *) video_args=(-vga std) ;;
+ esac
  # Use bootindex on the disk; do not combine it with legacy -boot order.
  qemu-system-x86_64 -name Nebulon-OS -machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on -accel "${NEB_QEMU_ACCEL:-tcg,thread=multi}" -cpu max -smp "${NEB_QEMU_CPUS:-4}" -m "${NEB_QEMU_MEMORY:-4G}" \
   -drive "if=pflash,unit=0,format=raw,readonly=on,file=$(code)" -drive "if=pflash,unit=1,format=raw,file=$VARS" \
