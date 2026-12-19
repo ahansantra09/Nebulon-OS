@@ -42,40 +42,6 @@ jobs:
             qemu-system-x86 qemu-system-gui xvfb ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd sbsigntool
 
-      - name: Replace canonical NBA MP4 with uploaded 120 FPS source
-        run: |
-          set -euo pipefail
-          source="VID-20261219-WA0001(1).mp4"
-          target="boot/nba/files/sources/logo_animation.mp4"
-          test -s "$source"
-          echo "Uploaded source metadata:"
-          ffprobe -v error -select_streams v:0 \
-            -show_entries stream=codec_name,width,height,avg_frame_rate,r_frame_rate \
-            -show_entries format=duration,size -of default=noprint_wrappers=1 "$source"
-          source_fps="$(ffprobe -v error -select_streams v:0 \
-            -show_entries stream=avg_frame_rate -of default=noprint_wrappers=1:nokey=1 "$source")"
-          awk -F/ -v rate="$source_fps" 'BEGIN {
-            n=split(rate, a, "/"); fps=(n==2 && a[2]!=0) ? a[1]/a[2] : (n==1 ? a[1] : 0);
-            if (fps < 119.9 || fps > 120.1) {
-              printf "Expected a genuine 120 FPS source; ffprobe reported %s (%.6f FPS)\\n", rate, fps > "/dev/stderr";
-              exit 1;
-            }
-          }'
-          echo "Verified source cadence: $source_fps (120 FPS)"
-          # The source basename is unchanged, so discard any cached PNGs and
-          # metadata generated from the previous video before extracting 120 FPS.
-          rm -rf boot/nba/files/sources/frames/logo_animation
-          install -m 0644 "$source" "$target"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$target"
-          if ! git diff --cached --quiet; then
-            git commit -m "Replace NBA source with uploaded 2K animation"
-            git push origin HEAD:main
-          else
-            echo "Canonical NBA source already matches uploaded 2K video."
-          fi
-
       - name: Start native 2K virtual display for QEMU
         run: |
           set -euo pipefail
