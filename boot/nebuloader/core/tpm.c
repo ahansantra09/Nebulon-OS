@@ -650,7 +650,10 @@ NebTpmUnwrapDeviceKey(
     TPM_DBG_PUTS("[TPM] RSA wrapped key copied\n");
     neb_put16(command, &offset, TPM_ALG_OAEP);
     neb_put16(command, &offset, TPM_ALG_SHA256);
-    neb_put16(command, &offset, 0); /* empty label */
+    /* TPM2_RSA_Decrypt requires the OAEP label to be NUL-terminated.
+     * tpm2-tools appends this terminator even for an empty label. */
+    neb_put16(command, &offset, 1);
+    command[offset++] = 0;
     TPM_DBG_PUTS("[TPM] RSA command encoded size ");
     TPM_DBG_HEX(offset);
     TPM_DBG_PUTS("\n");
