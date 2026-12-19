@@ -27,7 +27,6 @@
 #include "nbt_wrapper.h"
 #include "nbm_wrapper.h"
 #include "ncfg_wrapper.h"
-#include "nba_wrapper.h"
 #include "nvtx_wrapper.h"
 #include "neb_verify.h"
 #include "neb_firmware_policy.h"
@@ -977,13 +976,10 @@ efi_main(
     }
     DBG_PUTS("[NBLD] Volume opened\n");
 
-    /* Initialize the trusted key table before accepting any signed boot
-     * asset. NVTX is diagnostic, so its disk work is deferred until the
-     * signed animation has completed its first playback. */
+    /* Initialize trust and firmware policy before accepting boot metadata. */
     neb_verify_init();
     DBG_PUTS("[NBLD] Trust table initialized\\n");
 
-    /* The trust-anchor/revocation policy itself is monotonic per device. */
     Status = NebTpmEnforceSecurityVersion(
         NEB_TPM_ARTIFACT_TRUST_POLICY, NEB_VERIFY_TRUST_POLICY_VERSION);
     if (EFI_ERROR(Status)) {
@@ -991,28 +987,10 @@ efi_main(
         return EFI_SECURITY_VIOLATION;
     }
 
-    /*
-     * Start the signed boot animation before reading NBT/NCFG or selecting
-     * an NBM. The trust table, firmware time and TPM policy are ready here.
-     * Animation failure is non-fatal: recovery and text boot paths remain
-     * available if the display asset is absent or the GOP cannot render it.
-     */
-    Status = NbaDisplayShow(Root);
-    EFI_STATUS nba_status = Status;
-
-    /* Diagnostic logging is not on the pre-animation critical path. */
+    /* No pre-kernel animation: initialize diagnostics and proceed to NBT. */
     Status = NvtxInit(Root);
     if (EFI_ERROR(Status)) {
         DBG_PUTS("[NBLD] NVTX unavailable; continuing without file logging\\n");
-    }
-
-    if (EFI_ERROR(nba_status)) {
-        NvtxLog("BOOT0028", NVTX_SEVERITY_WARN, "NBA_", "boot",
-                "animation", "NBA animation unavailable; continuing boot");
-        DBG_PUTS("[NBA] Animation unavailable; continuing boot\\n");
-    } else {
-        NvtxLog("BOOT0029", NVTX_SEVERITY_INFO, "NBA_", "boot",
-                "animation", "NBA animation completed");
     }
 
     NvtxLog("BOOT0001", NVTX_SEVERITY_INFO, "NBLD", "boot", "init_start",
