@@ -58,14 +58,20 @@ done
 tpm2_nvwrite -C o -i "$WORK/device-id-low.bin" 0x01800007
 tpm2_nvwrite -C o -i "$WORK/device-id-high.bin" 0x0180000D
 
-# Verify both halves with the exact PCR7 policy used by Nebuloader.
-tpm2_startauthsession --policy-session -S "$WORK/device-id-read.session"
-tpm2_policypcr -S "$WORK/device-id-read.session" -l sha256:7
-tpm2_nvread -C 0x01800007 -P "session:$WORK/device-id-read.session" \
-  0x01800007 -s 8 -o "$WORK/device-id-low-read.bin"
-tpm2_nvread -C 0x0180000D -P "session:$WORK/device-id-read.session" \
-  0x0180000D -s 8 -o "$WORK/device-id-high-read.bin"
-tpm2_flushcontext "$WORK/device-id-read.session"
+# Verify each half with a fresh PCR7 policy session.
+for index in 0x01800007 0x0180000D; do
+  session="$WORK/device-id-read-$index.session"
+  tpm2_startauthsession --policy-session -S "$session"
+  tpm2_policypcr -S "$session" -l sha256:7
+  if [[ "$index" == "0x01800007" ]]; then
+    tpm2_nvread -C "$index" -P "session:$session" "$index" \
+      -s 8 -o "$WORK/device-id-low-read.bin"
+  else
+    tpm2_nvread -C "$index" -P "session:$session" "$index" \
+      -s 8 -o "$WORK/device-id-high-read.bin"
+  fi
+  tpm2_flushcontext "$session"
+done
 cmp -s "$WORK/device-id-low.bin" "$WORK/device-id-low-read.bin" &&
 cmp -s "$WORK/device-id-high.bin" "$WORK/device-id-high-read.bin" || {
   echo "PCR7-authorized device-ID NV readback mismatch" >&2
