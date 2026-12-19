@@ -57,6 +57,11 @@ for index in 0x01800007 0x0180000D; do
 done
 tpm2_nvwrite -C o -i "$WORK/device-id-low.bin" 0x01800007
 tpm2_nvwrite -C o -i "$WORK/device-id-high.bin" 0x0180000D
+# Record the exact public areas and PCR value used by the independent
+# readback sessions so a policy mismatch is diagnosable from CI logs.
+tpm2_nvreadpublic 0x01800007
+tpm2_nvreadpublic 0x0180000D
+tpm2_pcrread sha256:7
 
 # Verify each half with a fresh PCR7 policy session.
 for index in 0x01800007 0x0180000D; do
