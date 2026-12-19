@@ -30,6 +30,10 @@
 #define NEB_TPM_MAX_RESPONSE_SIZE 3968U
 #define TPM_RH_NULL        0x40000007U
 #define TPM_RS_PW           0x40000009U
+#define TPM_RC_YIELDED      0x00000908U
+#define TPM_RC_TESTING      0x0000090AU
+#define TPM_RC_NV_RATE      0x00000920U
+#define TPM_RC_RETRY        0x00000922U
 #define NEB_TPM_ROLLBACK_NBM_NV_INDEX 0x01800002U
 #define NEB_TPM_ROLLBACK_STAGE2_NV_INDEX 0x01800003U
 #define NEB_TPM_ROLLBACK_NBT_NV_INDEX    0x01800004U
@@ -185,13 +189,15 @@ neb_tpm_submit(
 {
     EFI_STATUS status;
     uint32_t actual_size;
+    uint32_t response_capacity;
+    uint32_t response_code;
 
     if (tcg2 == NULL || tcg2->SubmitCommand == NULL ||
         command == NULL || response == NULL || response_size == NULL)
         return EFI_INVALID_PARAMETER;
 
-    actual_size = *response_size;
-    if (actual_size < 10)
+    response_capacity = *response_size;
+    if (response_capacity < 10)
         return EFI_INVALID_PARAMETER;
 
     TPM_DBG_PUTS("[TPM] protocol ");
@@ -201,36 +207,57 @@ neb_tpm_submit(
     TPM_DBG_PUTS(" command ");
     TPM_DBG_HEX(neb_get32(command + 6));
     TPM_DBG_PUTS("\n");
-    status = uefi_call_wrapper(
-        tcg2->SubmitCommand, 5,
-        tcg2, command_size, (VOID *)command, actual_size, response
-    );
 
-    if (EFI_ERROR(status)) {
-        TPM_DBG_PUTS("[TPM] SubmitCommand EFI error ");
-        TPM_DBG_HEX(status);
-        TPM_DBG_PUTS("\n");
-        return status;
+    for (uint32_t attempt = 0; attempt < 8; ++attempt) {
+        memset(response, 0, response_capacity);
+        status = uefi_call_wrapper(
+            tcg2->SubmitCommand, 5,
+            tcg2, command_size, (VOID *)command, response_capacity, response
+        );
+
+        if (EFI_ERROR(status)) {
+            TPM_DBG_PUTS("[TPM] SubmitCommand EFI error ");
+            TPM_DBG_HEX(status);
+            TPM_DBG_PUTS("\n");
+            return status;
+        }
+
+        /* EFI_TCG2_PROTOCOL.SubmitCommand takes OutputParameterBlockSize by
+         * value. The TPM response header carries the actual returned size. */
+        actual_size = neb_get32(response + 2);
+        if (actual_size < 10 || actual_size > response_capacity) {
+            TPM_DBG_PUTS("[TPM] malformed response size ");
+            TPM_DBG_HEX(actual_size);
+            TPM_DBG_PUTS("\n");
+            return EFI_DEVICE_ERROR;
+        }
+
+        response_code = neb_get32(response + 6);
+        if (response_code == TPM_RC_RETRY ||
+            response_code == TPM_RC_TESTING ||
+            response_code == TPM_RC_YIELDED ||
+            response_code == TPM_RC_NV_RATE) {
+            if (attempt + 1U < 8U) {
+                TPM_DBG_PUTS("[TPM] transient response; retry ");
+                TPM_DBG_HEX(attempt + 1U);
+                TPM_DBG_PUTS("\n");
+                (void)uefi_call_wrapper(BS->Stall, 1, 50000U);
+                continue;
+            }
+        }
+
+        if (response_code != 0) {
+            TPM_DBG_PUTS("[TPM] response code ");
+            TPM_DBG_HEX(response_code);
+            TPM_DBG_PUTS("\n");
+            return EFI_SECURITY_VIOLATION;
+        }
+
+        *response_size = actual_size;
+        return EFI_SUCCESS;
     }
 
-    /* EFI_TCG2_PROTOCOL.SubmitCommand takes OutputParameterBlockSize by value.
-     * The TPM response header carries the actual returned byte count. */
-    actual_size = neb_get32(response + 2);
-    if (actual_size < 10 || actual_size > *response_size) {
-        TPM_DBG_PUTS("[TPM] malformed response size ");
-        TPM_DBG_HEX(actual_size);
-        TPM_DBG_PUTS("\n");
-        return EFI_DEVICE_ERROR;
-    }
-    *response_size = actual_size;
-    if (neb_get32(response + 6) != 0) {
-        TPM_DBG_PUTS("[TPM] response code ");
-        TPM_DBG_HEX(neb_get32(response + 6));
-        TPM_DBG_PUTS("\n");
-        return EFI_SECURITY_VIOLATION;
-    }
-
-    return EFI_SUCCESS;
+    return EFI_DEVICE_ERROR;
 }
 
 static EFI_STATUS
@@ -610,11 +637,11 @@ NebTpmUnwrapDeviceKey(
     neb_put32(command, &offset, 0);
     neb_put32(command, &offset, TPM_CC_RSA_DECRYPT);
     neb_put32(command, &offset, NEB_TPM_DEVICE_WRAP_HANDLE);
-    neb_put32(command, &offset, 9); /* authorizationSize */
-    neb_put32(command, &offset, session_handle);
-    neb_put16(command, &offset, 0); /* nonce */
-    command[offset++] = 0x01;       /* continueSession */
-    neb_put16(command, &offset, 0); /* hmac */
+    neb_put32(command, &offset, 41); /* session handle + caller nonce + attrs + HMAC */
+    status = neb_tpm_write_session_authorization(
+        tcg2, command, &offset, session_handle);
+    if (EFI_ERROR(status))
+        goto done;
     neb_put16(command, &offset, wrapped_size);
     memcpy(command + offset, wrapped_key, wrapped_size);
     offset += wrapped_size;
