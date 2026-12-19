@@ -278,7 +278,7 @@ neb_tpm_get_random(
      */
     while (collected < NEB_TPM_NONCE_SIZE) {
         uint8_t command[12];
-        uint8_t response[3968];
+        uint8_t response[64];
         UINTN offset = 0;
         uint32_t response_size = sizeof(response);
         uint16_t requested = (uint16_t)(NEB_TPM_NONCE_SIZE - collected);
@@ -420,7 +420,7 @@ neb_tpm_nv_read_rollback_counter(
     uint64_t *counter)
 {
     uint8_t command[35];
-    uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE];
+    uint8_t response[128];
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
     uint32_t parameter_size;
@@ -521,7 +521,7 @@ neb_tpm_nv_read_device_id(
     uint8_t device_id[16])
 {
     uint8_t command[35] __attribute__((aligned(16)));
-    uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE] __attribute__((aligned(16)));
+    uint8_t response[64] __attribute__((aligned(16)));
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
     uint32_t parameter_size;
