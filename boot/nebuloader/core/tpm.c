@@ -318,31 +318,6 @@ neb_tpm_get_random(
 }
 
 static EFI_STATUS
-neb_tpm_write_session_authorization(
-    NEB_TCG2_PROTOCOL *tcg2,
-    uint8_t *command,
-    UINTN *offset,
-    uint32_t session_handle)
-{
-    uint8_t nonce_caller[NEB_TPM_NONCE_SIZE];
-    EFI_STATUS status;
-
-    status = neb_tpm_get_random(tcg2, nonce_caller);
-    if (EFI_ERROR(status))
-        return status;
-
-    neb_put32(command, offset, session_handle);
-    neb_put16(command, offset, sizeof(nonce_caller));
-    memcpy(command + *offset, nonce_caller, sizeof(nonce_caller));
-    *offset += sizeof(nonce_caller);
-    command[(*offset)++] = 0x01; /* continueSession */
-    neb_put16(command, offset, 0); /* empty policy-session HMAC */
-
-    memset(nonce_caller, 0, sizeof(nonce_caller));
-    return EFI_SUCCESS;
-}
-
-static EFI_STATUS
 neb_tpm_start_policy_session(
     NEB_TCG2_PROTOCOL *tcg2,
     uint32_t *session_handle)
@@ -488,11 +463,11 @@ neb_tpm_nv_increment_rollback_counter(
     neb_put32(command, &offset, TPM_CC_NV_INCREMENT);
     neb_put32(command, &offset, nv_index);
     neb_put32(command, &offset, nv_index);
-    neb_put32(command, &offset, 41);
-    EFI_STATUS status = neb_tpm_write_session_authorization(
-        tcg2, command, &offset, session_handle);
-    if (EFI_ERROR(status))
-        return status;
+    neb_put32(command, &offset, 9);
+    neb_put32(command, &offset, session_handle);
+    neb_put16(command, &offset, 0); /* empty nonceCaller */
+    command[offset++] = 0x01;       /* continueSession */
+    neb_put16(command, &offset, 0); /* empty policy-session HMAC */
 
     return neb_tpm_submit(tcg2, command, (uint32_t)offset,
                           response, &response_size);
@@ -637,11 +612,11 @@ NebTpmUnwrapDeviceKey(
     neb_put32(command, &offset, 0);
     neb_put32(command, &offset, TPM_CC_RSA_DECRYPT);
     neb_put32(command, &offset, NEB_TPM_DEVICE_WRAP_HANDLE);
-    neb_put32(command, &offset, 41); /* session handle + caller nonce + attrs + HMAC */
-    status = neb_tpm_write_session_authorization(
-        tcg2, command, &offset, session_handle);
-    if (EFI_ERROR(status))
-        goto done;
+    neb_put32(command, &offset, 9); /* stable policy-session authorization */
+    neb_put32(command, &offset, session_handle);
+    neb_put16(command, &offset, 0); /* empty nonceCaller */
+    command[offset++] = 0x01;       /* continueSession */
+    neb_put16(command, &offset, 0); /* empty policy-session HMAC */
     TPM_DBG_PUTS("[TPM] RSA authorization prepared\n");
     neb_put16(command, &offset, wrapped_size);
     TPM_DBG_PUTS("[TPM] RSA wrapped size stored\n");
@@ -650,10 +625,7 @@ NebTpmUnwrapDeviceKey(
     TPM_DBG_PUTS("[TPM] RSA wrapped key copied\n");
     neb_put16(command, &offset, TPM_ALG_OAEP);
     neb_put16(command, &offset, TPM_ALG_SHA256);
-    /* TPM2_RSA_Decrypt requires the OAEP label to be NUL-terminated.
-     * tpm2-tools appends this terminator even for an empty label. */
-    neb_put16(command, &offset, 1);
-    command[offset++] = 0;
+    neb_put16(command, &offset, 0); /* empty OAEP label */
     TPM_DBG_PUTS("[TPM] RSA command encoded size ");
     TPM_DBG_HEX(offset);
     TPM_DBG_PUTS("\n");
