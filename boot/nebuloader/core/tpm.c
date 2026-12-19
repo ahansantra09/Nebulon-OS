@@ -487,6 +487,13 @@ neb_tpm_nv_read_device_id(
         uint32_t parameter_size;
         uint16_t data_size;
 
+        /* A policy authorization is re-established for each NV_Read. */
+        if (chunk != 0) {
+            status = neb_tpm_policy_pcr7(tcg2, session_handle);
+            if (EFI_ERROR(status))
+                goto cleanup;
+        }
+
         neb_put16(command, &offset, TPM_ST_SESSIONS);
         neb_put32(command, &offset, sizeof(command));
         neb_put32(command, &offset, TPM_CC_NV_READ);
