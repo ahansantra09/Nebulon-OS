@@ -62,6 +62,9 @@ jobs:
             }
           }'
           echo "Verified source cadence: $source_fps (120 FPS)"
+          # The source basename is unchanged, so discard any cached PNGs and
+          # metadata generated from the previous video before extracting 120 FPS.
+          rm -rf boot/nba/files/sources/frames/logo_animation
           install -m 0644 "$source" "$target"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
