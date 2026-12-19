@@ -367,12 +367,6 @@ jobs:
           echo "DEVICE_PUBLIC_KEY=$RUNNER_TEMP/device-public.pem" >> "$GITHUB_ENV"
           echo "NEB_TPM_POLICY_DIGEST=$RUNNER_TEMP/device-pcr7.policy" >> "$GITHUB_ENV"
 
-      - name: Restart vTPM to reset volatile PCRs while preserving TPM objects
-        run: |
-          set -euo pipefail
-          make -C vm tpm-stop
-          make -C vm tpm-start
-
       - name: Bind prepared DEKs to the vTPM public key and stage boot formats
         run: |
           set -euo pipefail
@@ -402,10 +396,33 @@ jobs:
             --keyfile "$NEB_STAGE2_DIR/nebuloader.nbkm" \
             --device-public-key "$DEVICE_PUBLIC_KEY" \
             --output "$EFI_STAGE/NEBULON/nebuloader.efi"
+           # Validate TPM RSA-OAEP decryption with tpm2-tools while PCR 7
+           # still matches the policy captured during the measured first pass.
+           export TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET"
+           dd if="$EFI_STAGE/NEBULON/nebuloader.efi" \
+             of="$RUNNER_TEMP/nebuloader-wrapped-key.bin" \
+             bs=1 skip=64 count=384 status=none
+           tpm2_startauthsession --policy-session \
+             -S "$RUNNER_TEMP/nebde-rsa-test.session"
+           tpm2_policypcr -S "$RUNNER_TEMP/nebde-rsa-test.session" -l sha256:7
+           tpm2_rsadecrypt -c 0x81010002 -s oaep -g sha256 \
+             -p "session:$RUNNER_TEMP/nebde-rsa-test.session" \
+             -o "$RUNNER_TEMP/nebuloader-unwrapped.nbkm" \
+             "$RUNNER_TEMP/nebuloader-wrapped-key.bin"
+           tpm2_flushcontext "$RUNNER_TEMP/nebde-rsa-test.session"
+           cmp -s "$RUNNER_TEMP/nebuloader-unwrapped.nbkm" \
+             "$NEB_STAGE2_DIR/nebuloader.nbkm"
+           echo "TPM RSA-OAEP-SHA256 round-trip verified against the staged NBKM key."
           rm -rf "$NEB_STAGE2_DIR"
           test -s "$EFI_STAGE/BOOT/BOOTX64.EFI"
           test -s "$EFI_STAGE/NEBULON/nebuloader.efi"
           test ! -e boot/build/nbm-prepared
+
+      - name: Restart vTPM to reset volatile PCRs while preserving TPM objects
+        run: |
+          set -euo pipefail
+          make -C vm tpm-stop
+          make -C vm tpm-start
 
       - name: Install staged EFI and OS payloads into the VM disk
         run: |
@@ -483,9 +500,8 @@ jobs:
           }
 
           # Kernel entry is the acceptance criterion for this boot test.
-          # QEMU TCG is deliberately allowed extra time for the lossless
-          # high-quality splash renderer. Do not treat a slow visual-fidelity
-          # run as a boot failure before the full animation has completed.
+          # No pre-kernel animation is part of the Nebuloader path.
+           # The acceptance marker must be reached within the bounded boot window.
           kernel_entry_seen=0
           for second in $(seq 1 150); do
             if grep -Fq "[BOOT] Nebulon NKRN entry reached" qemu.log; then
