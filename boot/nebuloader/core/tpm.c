@@ -28,6 +28,11 @@
 #define NEB_TPM_RSA3072_SIZE 384U
 #define NEB_TPM_NONCE_SIZE 32U
 #define NEB_TPM_MAX_RESPONSE_SIZE 0x0F80U /* OVMF TCG2 reports MaxResponseSize=3968 */
+
+/* One shared scratch buffer: TPM calls are serialized in the UEFI boot path.
+ * Keeping the firmware-sized response area off the small UEFI stack prevents
+ * nested GetRandom/StartAuthSession/NV_Read calls from exhausting it. */
+static uint8_t g_neb_tpm_response[NEB_TPM_MAX_RESPONSE_SIZE];
 #define TPM_RH_NULL        0x40000007U
 #define NEB_TPM_ROLLBACK_NBM_NV_INDEX 0x01800002U
 #define NEB_TPM_ROLLBACK_STAGE2_NV_INDEX 0x01800003U
@@ -250,9 +255,9 @@ neb_tpm_get_random(
      */
     while (collected < NEB_TPM_NONCE_SIZE) {
         uint8_t command[12];
-        uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE];
+        uint8_t *response = g_neb_tpm_response;
         UINTN offset = 0;
-        uint32_t response_size = sizeof(response);
+        uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
         uint16_t requested = (uint16_t)(NEB_TPM_NONCE_SIZE - collected);
         uint16_t received;
         EFI_STATUS status;
@@ -283,7 +288,7 @@ neb_tpm_get_random(
 
         memcpy(random_bytes + collected, response + 12, received);
         collected += received;
-        memset(response, 0, sizeof(response));
+        memset(response, 0, NEB_TPM_MAX_RESPONSE_SIZE);
     }
 
     return EFI_SUCCESS;
@@ -295,10 +300,10 @@ neb_tpm_start_policy_session(
     uint32_t *session_handle)
 {
     uint8_t command[64];
-    uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE];
+    uint8_t *response = g_neb_tpm_response;
     uint8_t nonce[NEB_TPM_NONCE_SIZE];
     UINTN offset = 0;
-    uint32_t response_size = sizeof(response);
+    uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
     EFI_STATUS status;
 
     status = neb_tpm_get_random(tcg2, nonce);
@@ -340,9 +345,9 @@ neb_tpm_policy_pcr7(
     uint32_t session_handle)
 {
     uint8_t command[32];
-    uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE];
+    uint8_t *response = g_neb_tpm_response;
     UINTN offset = 0;
-    uint32_t response_size = sizeof(response);
+    uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
 
     neb_put16(command, &offset, TPM_ST_NO_SESSIONS);
     neb_put32(command, &offset, 26);
@@ -368,9 +373,9 @@ neb_tpm_nv_read_rollback_counter(
     uint64_t *counter)
 {
     uint8_t command[35];
-    uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE];
+    uint8_t *response = g_neb_tpm_response;
     UINTN offset = 0;
-    uint32_t response_size = sizeof(response);
+    uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
     uint32_t parameter_size;
     uint16_t data_size;
     EFI_STATUS status;
@@ -425,9 +430,9 @@ neb_tpm_nv_increment_rollback_counter(
      * larger than the 10-byte no-session header. Some TCG2 firmware
      * reports EFI_BUFFER_TOO_SMALL when this buffer is only 32 bytes.
      */
-    uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE];
+    uint8_t *response = g_neb_tpm_response;
     UINTN offset = 0;
-    uint32_t response_size = sizeof(response);
+    uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
 
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
@@ -448,9 +453,9 @@ static void
 neb_tpm_flush_session(NEB_TCG2_PROTOCOL *tcg2, uint32_t session_handle)
 {
     uint8_t command[14];
-    uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE];
+    uint8_t *response = g_neb_tpm_response;
     UINTN offset = 0;
-    uint32_t response_size = sizeof(response);
+    uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
 
     neb_put16(command, &offset, TPM_ST_NO_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
@@ -467,9 +472,10 @@ neb_tpm_nv_read_device_id(
     uint32_t session_handle,
     uint8_t device_id[16])
 {
-    uint8_t command[35], response[NEB_TPM_MAX_RESPONSE_SIZE];
+    uint8_t command[35];
+    uint8_t *response = g_neb_tpm_response;
     UINTN offset = 0;
-    uint32_t response_size = sizeof(response);
+    uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
     uint32_t parameter_size;
     uint16_t data_size;
     EFI_STATUS status;
@@ -502,7 +508,7 @@ neb_tpm_nv_read_device_id(
         return EFI_SECURITY_VIOLATION;
 
     memcpy(device_id, response + 16, 16);
-    memset(response, 0, sizeof(response));
+    memset(response, 0, NEB_TPM_MAX_RESPONSE_SIZE);
     return EFI_SUCCESS;
 }
 
@@ -517,9 +523,10 @@ NebTpmUnwrapDeviceKey(
     NEB_TCG2_PROTOCOL *tcg2 = NULL;
     uint8_t device_id[16];
     NEB_TCG2_BOOT_SERVICE_CAPABILITY capability;
-    uint8_t command[512], response[NEB_TPM_MAX_RESPONSE_SIZE];
+    uint8_t command[512];
+    uint8_t *response = g_neb_tpm_response;
     UINTN offset = 0;
-    uint32_t response_size = sizeof(response);
+    uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
     uint32_t parameter_size;
     uint32_t session_handle = 0;
     uint16_t plaintext_size;
@@ -628,7 +635,7 @@ done:
         ((volatile uint8_t *)device_id)[i] = 0;
     for (i = 0; i < sizeof(command); ++i)
         ((volatile uint8_t *)command)[i] = 0;
-    for (i = 0; i < sizeof(response); ++i)
+    for (i = 0; i < NEB_TPM_MAX_RESPONSE_SIZE; ++i)
         ((volatile uint8_t *)response)[i] = 0;
     return status;
 }
