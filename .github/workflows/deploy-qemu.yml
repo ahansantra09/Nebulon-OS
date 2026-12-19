@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: nebulon-deploy-qemu
@@ -21,7 +21,7 @@ jobs:
     env:
       DISPLAY: :99
       NEB_QEMU_DISPLAY: gtk,full-screen=on
-      NEB_QEMU_VIDEO_MODE: 1080p
+      NEB_QEMU_VIDEO_MODE: 1440p
       NEB_QEMU_MEMORY: 2G
       NEB_QEMU_CPUS: 2
       NEB_SERIAL_PORT: 4444
@@ -32,6 +32,27 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: main
+      
+      - name: Replace canonical NBA MP4 with uploaded 2K source
+        run: |
+          set -euo pipefail
+          source="928998444_1797437099092845-overlay_2K_upscaled.mp4"
+          target="boot/nba/files/sources/logo_animation.mp4"
+          test -s "$source"
+          echo "Uploaded source metadata:"
+          ffprobe -v error -select_streams v:0 \
+            -show_entries stream=codec_name,width,height,avg_frame_rate,r_frame_rate \
+            -show_entries format=duration,size -of default=noprint_wrappers=1 "$source"
+          install -m 0644 "$source" "$target"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$target"
+          if ! git diff --cached --quiet; then
+            git commit -m "Replace NBA source with uploaded 2K animation"
+            git push origin HEAD:main
+          else
+            echo "Canonical NBA source already matches uploaded 2K video."
+          fi
 
       - name: Install build, filesystem, virtualization and TPM dependencies
         run: |
@@ -42,10 +63,10 @@ jobs:
             qemu-system-x86 qemu-system-gui xvfb ovmf swtpm swtpm-tools python3-virt-firmware tpm2-tools \
             libtss2-tcti-swtpm0t64 netcat-openbsd xxd sbsigntool
 
-      - name: Start 1080p virtual display for QEMU
+      - name: Start native 2K virtual display for QEMU
         run: |
           set -euo pipefail
-          Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp > xvfb.log 2>&1 &
+          Xvfb :99 -screen 0 2560x1440x24 -nolisten tcp > xvfb.log 2>&1 &
           echo "$!" > "$RUNNER_TEMP/nebulon-xvfb.pid"
           sleep 2
           kill -0 "$(cat "$RUNNER_TEMP/nebulon-xvfb.pid")"
@@ -454,7 +475,7 @@ jobs:
           export NEB_QEMU_DEBUG_LOG="$GITHUB_WORKSPACE/qemu-debug.log"
           rm -f "$NEB_DEBUG_FILE"
           # Record the actual QEMU display from before firmware starts. Xvfb
-          # and the EDID-backed VGA device are both fixed at 1920x1080.
+          # and the EDID-backed VGA device are both fixed at 2560x1440.
           VIDEO_PID=""
           stop_video_capture() {
             if [[ -n "$VIDEO_PID" ]] && kill -0 "$VIDEO_PID" 2>/dev/null; then
@@ -468,7 +489,7 @@ jobs:
             -video_size 1920x1080 -draw_mouse 0 -i "${DISPLAY}.0" \
             -an -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p \
             -r 60 -fps_mode cfr -movflags +faststart \
-            qemu-boot-1080p60.mp4 > qemu-video-encode.log 2>&1 &
+            qemu-boot-1440p60.mp4 > qemu-video-encode.log 2>&1 &
           VIDEO_PID=$!
           sleep 1
           kill -0 "$VIDEO_PID" 2>/dev/null || {
@@ -740,8 +761,8 @@ jobs:
             -show_entries stream=width,height,avg_frame_rate -of csv=p=0 \
             qemu-boot-1080p60.mp4)"
           echo "QEMU video: $VIDEO_META"
-          [[ "$VIDEO_META" == "1920,1080,60/1" ]] || {
-            echo "Expected a 1920x1080 60 FPS QEMU recording" >&2
+          [[ "$VIDEO_META" == "2560,1440,60/1" ]] || {
+            echo "Expected a 2560x1440 60 FPS QEMU recording" >&2
             exit 1
           }
           set +e
@@ -805,11 +826,11 @@ jobs:
             echo "FINAL_BOOT_TPM_RSA_DECRYPT=FAILED rc=$rc"
           fi
 
-      - name: Upload 1080p60 QEMU boot video
+      - name: Upload native 2K60 QEMU boot video
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Nebulon-QEMU-Boot-Video-1080p60
+          name: Nebulon-QEMU-Boot-Video-2K60
           path: |
             qemu-boot-1080p60.mp4
             qemu-video-encode.log
