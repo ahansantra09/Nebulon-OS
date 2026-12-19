@@ -642,12 +642,18 @@ NebTpmUnwrapDeviceKey(
         tcg2, command, &offset, session_handle);
     if (EFI_ERROR(status))
         goto done;
+    TPM_DBG_PUTS("[TPM] RSA authorization prepared\n");
     neb_put16(command, &offset, wrapped_size);
+    TPM_DBG_PUTS("[TPM] RSA wrapped size stored\n");
     memcpy(command + offset, wrapped_key, wrapped_size);
     offset += wrapped_size;
+    TPM_DBG_PUTS("[TPM] RSA wrapped key copied\n");
     neb_put16(command, &offset, TPM_ALG_OAEP);
     neb_put16(command, &offset, TPM_ALG_SHA256);
     neb_put16(command, &offset, 0); /* empty label */
+    TPM_DBG_PUTS("[TPM] RSA command encoded size ");
+    TPM_DBG_HEX(offset);
+    TPM_DBG_PUTS("\n");
     command[2] = (uint8_t)(offset >> 24);
     command[3] = (uint8_t)(offset >> 16);
     command[4] = (uint8_t)(offset >> 8);
