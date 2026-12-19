@@ -25,6 +25,18 @@ echo "[3/4] NCFG deployment"
 bash "$ROOT/boot/ncfg/deploy.sh"
 
 echo "[4/4] NBA deployment"
+# Prefer a newly uploaded root-level 2K MP4 when present. Explicit NBA_SOURCE
+# supplied by a caller always takes precedence; signing/verification remains
+# inside boot/nba/deploy.sh.
+if [[ -z "${NBA_SOURCE:-}" && -s "$ROOT/928998444_1797437099092845-overlay_2K_upscaled.mp4" ]]; then
+  export NBA_SOURCE="$ROOT/928998444_1797437099092845-overlay_2K_upscaled.mp4"
+fi
+if [[ -n "${NBA_SOURCE:-}" ]]; then
+  echo "NBA source selected: $NBA_SOURCE"
+  ffprobe -v error -select_streams v:0 \
+    -show_entries stream=codec_name,width,height,avg_frame_rate,r_frame_rate \
+    -show_entries format=duration,size -of default=noprint_wrappers=1 "$NBA_SOURCE"
+fi
 bash "$ROOT/boot/nba/deploy.sh"
 
 # Provision the NVTX HMAC key only after the device-bound TPM public key exists.
