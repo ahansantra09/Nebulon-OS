@@ -468,60 +468,20 @@ neb_tpm_nv_read_device_id(
     uint8_t device_id[16])
 {
     uint8_t command[35] __attribute__((aligned(16)));
-    uint8_t response[3968] __attribute__((aligned(16)));
-    uint8_t probe_command[22], probe_response[64];
-    UINTN probe_offset = 0;
-    uint32_t probe_response_size = sizeof(probe_response);
-    uint8_t password_probe_command[35], password_probe_response[64];
-    UINTN password_probe_offset = 0;
-    uint32_t password_probe_response_size = sizeof(password_probe_response);
+    uint8_t *response;
     UINTN offset = 0;
-    uint32_t response_size = sizeof(response);
+    uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
     uint32_t parameter_size;
     uint16_t data_size;
     EFI_STATUS status;
 
-    TPM_DBG_PUTS("[TPM] device-id NV_Read session ");
-    TPM_DBG_HEX(session_handle);
-    TPM_DBG_PUTS(" response-capacity ");
-    TPM_DBG_HEX(response_size);
-    TPM_DBG_PUTS("\\n");
-    /* Diagnostic only: prove the transport can return the expected denial
-     * for an unauthenticated read before exercising the PCR7 policy session.
-     * No data is accepted from this probe and the authenticated read remains
-     * mandatory below. */
-    neb_put16(probe_command, &probe_offset, TPM_ST_NO_SESSIONS);
-    neb_put32(probe_command, &probe_offset, sizeof(probe_command));
-    neb_put32(probe_command, &probe_offset, TPM_CC_NV_READ);
-    neb_put32(probe_command, &probe_offset, NEB_TPM_DEVICE_ID_NV_INDEX);
-    neb_put32(probe_command, &probe_offset, NEB_TPM_DEVICE_ID_NV_INDEX);
-    neb_put16(probe_command, &probe_offset, 16);
-    neb_put16(probe_command, &probe_offset, 0);
-    status = neb_tpm_submit(tcg2, probe_command, (uint32_t)probe_offset,
-                            probe_response, &probe_response_size);
-    if (status != EFI_SECURITY_VIOLATION)
-        return EFI_ERROR(status) ? status : EFI_SECURITY_VIOLATION;
-    TPM_DBG_PUTS("[TPM] unauthenticated NV_Read correctly denied\\n");
+    if (device_id == NULL)
+        return EFI_INVALID_PARAMETER;
 
-    /* A password-session read must also be denied: the index requires PCR7. */
-    neb_put16(password_probe_command, &password_probe_offset, TPM_ST_SESSIONS);
-    neb_put32(password_probe_command, &password_probe_offset, sizeof(password_probe_command));
-    neb_put32(password_probe_command, &password_probe_offset, TPM_CC_NV_READ);
-    neb_put32(password_probe_command, &password_probe_offset, NEB_TPM_DEVICE_ID_NV_INDEX);
-    neb_put32(password_probe_command, &password_probe_offset, NEB_TPM_DEVICE_ID_NV_INDEX);
-    neb_put32(password_probe_command, &password_probe_offset, 9);
-    neb_put32(password_probe_command, &password_probe_offset, TPM_RS_PW);
-    neb_put16(password_probe_command, &password_probe_offset, 0);
-    password_probe_command[password_probe_offset++] = 0;
-    neb_put16(password_probe_command, &password_probe_offset, 0);
-    neb_put16(password_probe_command, &password_probe_offset, 16);
-    neb_put16(password_probe_command, &password_probe_offset, 0);
-    status = neb_tpm_submit(tcg2, password_probe_command,
-                            (uint32_t)password_probe_offset,
-                            password_probe_response, &password_probe_response_size);
-    if (status != EFI_SECURITY_VIOLATION)
-        return EFI_ERROR(status) ? status : EFI_SECURITY_VIOLATION;
-    TPM_DBG_PUTS("[TPM] password-session NV_Read correctly denied\\n");
+    /* Use UEFI pool memory for the complete authorized NV_Read response. */
+    response = AllocateZeroPool(NEB_TPM_MAX_RESPONSE_SIZE);
+    if (response == NULL)
+        return EFI_OUT_OF_RESOURCES;
 
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
@@ -536,30 +496,36 @@ neb_tpm_nv_read_device_id(
     neb_put16(command, &offset, 16);
     neb_put16(command, &offset, 0);
 
-    /* Diagnostic: request only the TPM response header. TCG2 must report
-     * EFI_BUFFER_TOO_SMALL for the 69-byte authorized NV_Read response. */
-    response_size = 10;
     status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
                             response, &response_size);
-    if (status == EFI_BUFFER_TOO_SMALL) {
-        TPM_DBG_PUTS("[TPM] authorized NV_Read header probe returned BUFFER_TOO_SMALL\\n");
-        return status;
+    if (EFI_ERROR(status)) {
+        status = EFI_SECURITY_VIOLATION;
+        goto cleanup;
     }
-    if (EFI_ERROR(status))
-        return EFI_SECURITY_VIOLATION;
-    if (response_size < 16)
-        return EFI_DEVICE_ERROR;
+    if (response_size < 16) {
+        status = EFI_DEVICE_ERROR;
+        goto cleanup;
+    }
 
     parameter_size = neb_get32(response + 10);
-    if (parameter_size < 18U || response_size < 14U + parameter_size)
-        return EFI_DEVICE_ERROR;
+    if (parameter_size < 18U || response_size < 14U + parameter_size) {
+        status = EFI_DEVICE_ERROR;
+        goto cleanup;
+    }
     data_size = neb_get16(response + 14);
-    if (data_size != 16)
-        return EFI_SECURITY_VIOLATION;
+    if (data_size != 16) {
+        status = EFI_SECURITY_VIOLATION;
+        goto cleanup;
+    }
 
     memcpy(device_id, response + 16, 16);
-    memset(response, 0, sizeof(response));
-    return EFI_SUCCESS;
+    status = EFI_SUCCESS;
+
+cleanup:
+    memset(response, 0, NEB_TPM_MAX_RESPONSE_SIZE);
+    FreePool(response);
+    memset(command, 0, sizeof(command));
+    return status;
 }
 
 EFI_STATUS
