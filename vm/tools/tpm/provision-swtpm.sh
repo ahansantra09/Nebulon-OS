@@ -18,7 +18,7 @@ export TPM2TOOLS_TCTI="swtpm:path=$SOCKET"
 for tool in tpm2_pcrread tpm2_startauthsession tpm2_policypcr \
             tpm2_getpolicydigest tpm2_flushcontext tpm2_createprimary \
             tpm2_create tpm2_load tpm2_evictcontrol tpm2_readpublic \
-            tpm2_nvdefine tpm2_nvwrite tpm2_nvincrement tpm2_nvread openssl sha256sum xxd; do
+            tpm2_nvdefine tpm2_nvwrite tpm2_nvwritelock tpm2_nvincrement tpm2_nvread openssl sha256sum xxd; do
   command -v "$tool" >/dev/null || { echo "missing TPM tool: $tool" >&2; exit 2; }
 done
 
@@ -47,39 +47,19 @@ openssl pkey -pubin -in "$PUBLIC_KEY" -outform DER \
   echo "invalid TPM device ID length"; exit 1;
 }
 
-# The 16-byte public-key ID is split across two PCR7-protected NV
-# indices. OVMF's TCG2 path handles 8-byte NV_Read responses reliably.
-dd if="$WORK/device-id.bin" of="$WORK/device-id-low.bin" bs=1 count=8 status=none
-dd if="$WORK/device-id.bin" of="$WORK/device-id-high.bin" bs=1 skip=8 count=8 status=none
-for index in 0x01800007 0x0180000D; do
-  tpm2_nvdefine -C o -g sha256 -s 8 -a "ownerwrite|policyread" \
-    -L "$POLICY" "$index"
-done
-tpm2_nvwrite -C o -i "$WORK/device-id-low.bin" 0x01800007
-tpm2_nvwrite -C o -i "$WORK/device-id-high.bin" 0x0180000D
-# Record the exact public areas and PCR value used by the independent
-# readback sessions so a policy mismatch is diagnosable from CI logs.
-tpm2_nvreadpublic 0x01800007
-tpm2_nvreadpublic 0x0180000D
-tpm2_pcrread sha256:7
+# The device ID is public metadata. Permit empty-password reads, then
+# permanently lock writes so the value cannot be altered after provisioning.
+tpm2_nvdefine -C o -g sha256 -s 16 \
+  -a "authread|ownerwrite|writedefine" 0x01800007
+tpm2_nvwrite -C o -i "$WORK/device-id.bin" 0x01800007
+tpm2_nvwritelock -C o 0x01800007
 
-# Verify each half with a fresh PCR7 policy session.
-for index in 0x01800007 0x0180000D; do
-  session="$WORK/device-id-read-$index.session"
-  tpm2_startauthsession --policy-session -S "$session"
-  tpm2_policypcr -S "$session" -l sha256:7
-  if [[ "$index" == "0x01800007" ]]; then
-    tpm2_nvread -C "$index" -P "session:$session" "$index" \
-      -s 8 -o "$WORK/device-id-low-read.bin"
-  else
-    tpm2_nvread -C "$index" -P "session:$session" "$index" \
-      -s 8 -o "$WORK/device-id-high-read.bin"
-  fi
-  tpm2_flushcontext "$session"
-done
-cmp -s "$WORK/device-id-low.bin" "$WORK/device-id-low-read.bin" &&
-cmp -s "$WORK/device-id-high.bin" "$WORK/device-id-high-read.bin" || {
-  echo "PCR7-authorized device-ID NV readback mismatch" >&2
+# Verify the locked public identity using the same empty-auth read path.
+tpm2_nvreadpublic 0x01800007
+tpm2_nvread -C 0x01800007 0x01800007 -s 16 \
+  -o "$WORK/device-id-read.bin"
+cmp -s "$WORK/device-id.bin" "$WORK/device-id-read.bin" || {
+  echo "write-locked device-ID NV readback mismatch" >&2
   exit 1
 }
 
