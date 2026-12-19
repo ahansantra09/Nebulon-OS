@@ -24,6 +24,7 @@
 #define TPM_ALG_SHA256 0x000BU
 #define NEB_TPM_DEVICE_WRAP_HANDLE 0x81010002U
 #define NEB_TPM_DEVICE_ID_NV_INDEX 0x01800007U
+#define NEB_TPM_DEVICE_ID_NV_INDEX_HIGH 0x0180000DU
 #define NEB_TPM_NBKM_SIZE 114U
 #define NEB_TPM_RSA3072_SIZE 384U
 #define NEB_TPM_NONCE_SIZE 32U
@@ -499,15 +500,18 @@ neb_tpm_nv_read_device_id(
         neb_put16(command, &offset, TPM_ST_SESSIONS);
         neb_put32(command, &offset, sizeof(command));
         neb_put32(command, &offset, TPM_CC_NV_READ);
-        neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
-        neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+        uint32_t nv_index = chunk == 0
+            ? NEB_TPM_DEVICE_ID_NV_INDEX
+            : NEB_TPM_DEVICE_ID_NV_INDEX_HIGH;
+        neb_put32(command, &offset, nv_index);
+        neb_put32(command, &offset, nv_index);
         neb_put32(command, &offset, 9);
         neb_put32(command, &offset, chunk_session);
         neb_put16(command, &offset, 0);
         command[offset++] = 0x01;
         neb_put16(command, &offset, 0);
         neb_put16(command, &offset, 8);
-        neb_put16(command, &offset, chunk);
+        neb_put16(command, &offset, 0);
 
         status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
                                 response, &response_size);
