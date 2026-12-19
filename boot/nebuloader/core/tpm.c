@@ -603,7 +603,8 @@ NebTpmUnwrapDeviceKey(
     TPM_DBG_PUTS("[TPM] RSA authorization prepared\n");
     neb_put16(command, &offset, wrapped_size);
     TPM_DBG_PUTS("[TPM] RSA wrapped size stored\n");
-    memcpy(command + offset, wrapped_key, wrapped_size);
+    for (i = 0; i < wrapped_size; ++i)
+        command[offset + i] = wrapped_key[i];
     offset += wrapped_size;
     TPM_DBG_PUTS("[TPM] RSA wrapped key copied\n");
     neb_put16(command, &offset, TPM_ALG_OAEP);
@@ -636,7 +637,8 @@ NebTpmUnwrapDeviceKey(
         status = EFI_SECURITY_VIOLATION;
         goto done;
     }
-    memcpy(nbkm_keyfile, response + 16, NEB_TPM_NBKM_SIZE);
+    for (i = 0; i < NEB_TPM_NBKM_SIZE; ++i)
+        nbkm_keyfile[i] = response[16 + i];
     status = EFI_SUCCESS;
 
 done:
