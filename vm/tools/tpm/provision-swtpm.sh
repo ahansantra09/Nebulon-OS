@@ -33,7 +33,7 @@ tpm2_flushcontext "$WORK/pcr7.session"
 # Create the RSA-3072 device key directly as a policy-bound primary.
 # This avoids allocating a second transient object for TPM2_Load.
 tpm2_createprimary -C o -G rsa3072 -g sha256 \
-  -a "fixedtpm|fixedparent|sensitivedataorigin|adminwithpolicy|userwithpolicy|decrypt|noda" \
+  -a "fixedtpm|fixedparent|sensitivedataorigin|adminwithpolicy|decrypt|noda" \
   -L "$POLICY" -c "$WORK/device.ctx"
 # EvictControl consumes the transient context while making the object
 # persistent. Do not pass the now-stale context file to FlushContext.
