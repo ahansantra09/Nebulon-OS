@@ -24,7 +24,6 @@
 #define TPM_ALG_SHA256 0x000BU
 #define NEB_TPM_DEVICE_WRAP_HANDLE 0x81010002U
 #define NEB_TPM_DEVICE_ID_NV_INDEX 0x01800007U
-#define NEB_TPM_DEVICE_ID_NV_INDEX_HIGH 0x0180000DU
 #define NEB_TPM_NBKM_SIZE 114U
 #define NEB_TPM_RSA3072_SIZE 384U
 #define NEB_TPM_NONCE_SIZE 32U
@@ -466,101 +465,55 @@ neb_tpm_flush_session(NEB_TCG2_PROTOCOL *tcg2, uint32_t session_handle)
 static EFI_STATUS
 neb_tpm_nv_read_device_id(
     NEB_TCG2_PROTOCOL *tcg2,
-    uint8_t device_id[16],
-    uint32_t *session_handle_out)
+    uint8_t device_id[16])
 {
     uint8_t command[35] __attribute__((aligned(16)));
-    uint8_t *response;
-    EFI_STATUS status = EFI_SUCCESS;
-    uint32_t chunk_session = 0;
+    uint8_t response[128] __attribute__((aligned(16)));
+    UINTN offset = 0;
+    uint32_t response_size = sizeof(response);
+    uint32_t parameter_size;
+    uint16_t data_size;
+    EFI_STATUS status;
 
-    if (tcg2 == NULL || device_id == NULL || session_handle_out == NULL)
+    if (tcg2 == NULL || device_id == NULL)
         return EFI_INVALID_PARAMETER;
-    *session_handle_out = 0;
 
-    response = AllocateZeroPool(NEB_TPM_MAX_RESPONSE_SIZE);
-    if (response == NULL)
-        return EFI_OUT_OF_RESOURCES;
+    /*
+     * The 16-byte device ID is public metadata, not a secret. Its NV record
+     * is permanently write-locked after provisioning. Read it with TPM_RS_PW
+     * and an empty auth value; the private RSA key remains PCR7-policy-bound.
+     */
+    neb_put16(command, &offset, TPM_ST_SESSIONS);
+    neb_put32(command, &offset, sizeof(command));
+    neb_put32(command, &offset, TPM_CC_NV_READ);
+    neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+    neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+    neb_put32(command, &offset, 9);
+    neb_put32(command, &offset, TPM_RS_PW);
+    neb_put16(command, &offset, 0);
+    command[offset++] = 0;
+    neb_put16(command, &offset, 0);
+    neb_put16(command, &offset, 16);
+    neb_put16(command, &offset, 0);
 
-    /* Each 8-byte NV_Read uses its own fresh PCR7 policy session. Keep the
-     * second session alive for the following RSA_Decrypt command. */
-    for (uint16_t chunk = 0; chunk < 16; chunk += 8) {
-        UINTN offset = 0;
-        uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
-        uint32_t parameter_size;
-        uint16_t data_size;
+    status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
+                            response, &response_size);
+    if (EFI_ERROR(status))
+        return EFI_SECURITY_VIOLATION;
+    if (response_size < 37U)
+        return EFI_DEVICE_ERROR;
 
-        status = neb_tpm_start_policy_session(tcg2, &chunk_session);
-        if (EFI_ERROR(status))
-            goto cleanup;
-        status = neb_tpm_policy_pcr7(tcg2, chunk_session);
-        if (EFI_ERROR(status))
-            goto cleanup;
+    parameter_size = neb_get32(response + 10);
+    if (parameter_size != 18U || response_size < 14U + parameter_size + 5U)
+        return EFI_DEVICE_ERROR;
+    data_size = neb_get16(response + 14);
+    if (data_size != 16)
+        return EFI_SECURITY_VIOLATION;
 
-        neb_put16(command, &offset, TPM_ST_SESSIONS);
-        neb_put32(command, &offset, sizeof(command));
-        neb_put32(command, &offset, TPM_CC_NV_READ);
-        uint32_t nv_index = chunk == 0
-            ? NEB_TPM_DEVICE_ID_NV_INDEX
-            : NEB_TPM_DEVICE_ID_NV_INDEX_HIGH;
-        neb_put32(command, &offset, nv_index);
-        neb_put32(command, &offset, nv_index);
-        neb_put32(command, &offset, 9);
-        neb_put32(command, &offset, chunk_session);
-        neb_put16(command, &offset, 0);
-        command[offset++] = 0x01;
-        neb_put16(command, &offset, 0);
-        neb_put16(command, &offset, 8);
-        neb_put16(command, &offset, 0);
-
-        status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
-                                response, &response_size);
-        if (EFI_ERROR(status)) {
-            status = EFI_SECURITY_VIOLATION;
-            goto cleanup;
-        }
-        if (response_size < 16) {
-            status = EFI_DEVICE_ERROR;
-            goto cleanup;
-        }
-
-        parameter_size = neb_get32(response + 10);
-        if (parameter_size != 10U || response_size < 14U + parameter_size) {
-            status = EFI_DEVICE_ERROR;
-            goto cleanup;
-        }
-        data_size = neb_get16(response + 14);
-        if (data_size != 8) {
-            status = EFI_SECURITY_VIOLATION;
-            goto cleanup;
-        }
-
-        memcpy(device_id + chunk, response + 16, 8);
-        memset(response, 0, NEB_TPM_MAX_RESPONSE_SIZE);
-
-        if (chunk == 0) {
-            neb_tpm_flush_session(tcg2, chunk_session);
-            chunk_session = 0;
-        } else {
-            *session_handle_out = chunk_session;
-            chunk_session = 0;
-        }
-    }
-
-cleanup:
-    if (chunk_session != 0)
-        neb_tpm_flush_session(tcg2, chunk_session);
-    memset(response, 0, NEB_TPM_MAX_RESPONSE_SIZE);
-    FreePool(response);
+    memcpy(device_id, response + 16, 16);
     memset(command, 0, sizeof(command));
-    if (EFI_ERROR(status)) {
-        memset(device_id, 0, 16);
-        if (*session_handle_out != 0) {
-            neb_tpm_flush_session(tcg2, *session_handle_out);
-            *session_handle_out = 0;
-        }
-    }
-    return status;
+    memset(response, 0, sizeof(response));
+    return EFI_SUCCESS;
 }
 
 EFI_STATUS
@@ -614,7 +567,7 @@ NebTpmUnwrapDeviceKey(
     if (EFI_ERROR(status))
         return status;
 
-    status = neb_tpm_nv_read_device_id(tcg2, device_id, &session_handle);
+    status = neb_tpm_nv_read_device_id(tcg2, device_id);
     if (EFI_ERROR(status))
         goto done;
     if (memcmp(device_id, expected_device_id, sizeof(device_id)) != 0) {
@@ -622,7 +575,12 @@ NebTpmUnwrapDeviceKey(
         goto done;
     }
 
-    /* The live PCR7 session from the second NV_Read authorizes RSA_Decrypt. */
+    status = neb_tpm_start_policy_session(tcg2, &session_handle);
+    if (EFI_ERROR(status))
+        goto done;
+    status = neb_tpm_policy_pcr7(tcg2, session_handle);
+    if (EFI_ERROR(status))
+        goto done;
 
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, 0);
