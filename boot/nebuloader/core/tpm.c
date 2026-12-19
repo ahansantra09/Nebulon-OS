@@ -69,11 +69,6 @@ typedef EFI_STATUS (EFIAPI *NEB_TCG2_SUBMIT_COMMAND)(
     VOID *, uint32_t, VOID *, uint32_t, VOID *);
 
 typedef struct {
-    NEB_EFI_RNG_GET_INFO GetInfo;
-    NEB_EFI_RNG_GET_RNG GetRNG;
-} NEB_EFI_RNG_PROTOCOL;
-
-typedef struct {
     NEB_TCG2_GET_CAPABILITY GetCapability;
     NEB_TCG2_GET_EVENT_LOG GetEventLog;
     NEB_TCG2_HASH_LOG_EXTEND_EVENT HashLogExtendEvent;
