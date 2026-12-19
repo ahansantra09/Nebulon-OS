@@ -86,7 +86,7 @@ Parent persistent handle: $PARENT_HANDLE
 Wrapping persistent handle: $WRAP_HANDLE
 Algorithm: RSA-3072 / OAEP-SHA-256 (consumer must enforce OAEP-SHA-256)
 Private key: generated and retained by TPM; never exported
-Authorization: SHA-256 PCR 7 policy (authPolicy; no authValue bypass)
+RSA private-key authorization: SHA-256 PCR 7 policy; public device-ID NV read
 Public key: device-wrapping-public.pem
 Device key ID: $(cat "$OUT_DIR/device-key-id")
 EOF
@@ -96,5 +96,5 @@ echo "Device wrapping identity provisioned."
 echo "Public key: $OUT_DIR/device-wrapping-public.pem"
 echo "Device key ID: $(cat "$OUT_DIR/device-key-id")"
 echo "Persistent TPM handles: $PARENT_HANDLE / $WRAP_HANDLE"
-echo "Device key ID stored in PCR7-protected NV index $DEVICE_ID_INDEX."
+echo "Device key ID stored in public-read NV index $DEVICE_ID_INDEX; RSA unwrap remains PCR7-protected."
 echo "No NBKM shared key was copied or modified."
