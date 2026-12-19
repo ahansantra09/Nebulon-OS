@@ -465,33 +465,36 @@ neb_tpm_flush_session(NEB_TCG2_PROTOCOL *tcg2, uint32_t session_handle)
 static EFI_STATUS
 neb_tpm_nv_read_device_id(
     NEB_TCG2_PROTOCOL *tcg2,
-    uint32_t session_handle,
-    uint8_t device_id[16])
+    uint8_t device_id[16],
+    uint32_t *session_handle_out)
 {
     uint8_t command[35] __attribute__((aligned(16)));
     uint8_t *response;
     EFI_STATUS status = EFI_SUCCESS;
 
-    if (tcg2 == NULL || session_handle == 0 || device_id == NULL)
+    if (tcg2 == NULL || device_id == NULL || session_handle_out == NULL)
         return EFI_INVALID_PARAMETER;
+    *session_handle_out = 0;
 
     response = AllocateZeroPool(NEB_TPM_MAX_RESPONSE_SIZE);
     if (response == NULL)
         return EFI_OUT_OF_RESOURCES;
 
-    /* Split the 16-byte ID into two 8-byte reads to keep responses bounded. */
+    /* Each 8-byte NV_Read uses its own fresh PCR7 policy session. Keep the
+     * second session alive for the following RSA_Decrypt command. */
     for (uint16_t chunk = 0; chunk < 16; chunk += 8) {
         UINTN offset = 0;
         uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
         uint32_t parameter_size;
         uint16_t data_size;
+        uint32_t chunk_session = 0;
 
-        /* Reassert the PCR7 policy before each NV authorization. */
-        if (chunk != 0) {
-            status = neb_tpm_policy_pcr7(tcg2, session_handle);
-            if (EFI_ERROR(status))
-                goto cleanup;
-        }
+        status = neb_tpm_start_policy_session(tcg2, &chunk_session);
+        if (EFI_ERROR(status))
+            goto cleanup;
+        status = neb_tpm_policy_pcr7(tcg2, chunk_session);
+        if (EFI_ERROR(status))
+            goto cleanup;
 
         neb_put16(command, &offset, TPM_ST_SESSIONS);
         neb_put32(command, &offset, sizeof(command));
@@ -499,7 +502,7 @@ neb_tpm_nv_read_device_id(
         neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
         neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
         neb_put32(command, &offset, 9);
-        neb_put32(command, &offset, session_handle);
+        neb_put32(command, &offset, chunk_session);
         neb_put16(command, &offset, 0);
         command[offset++] = 0x01;
         neb_put16(command, &offset, 0);
@@ -530,14 +533,29 @@ neb_tpm_nv_read_device_id(
 
         memcpy(device_id + chunk, response + 16, 8);
         memset(response, 0, NEB_TPM_MAX_RESPONSE_SIZE);
+
+        if (chunk == 0) {
+            neb_tpm_flush_session(tcg2, chunk_session);
+            chunk_session = 0;
+        } else {
+            *session_handle_out = chunk_session;
+            chunk_session = 0;
+        }
     }
 
 cleanup:
+    if (chunk_session != 0)
+        neb_tpm_flush_session(tcg2, chunk_session);
     memset(response, 0, NEB_TPM_MAX_RESPONSE_SIZE);
     FreePool(response);
     memset(command, 0, sizeof(command));
-    if (EFI_ERROR(status))
+    if (EFI_ERROR(status)) {
         memset(device_id, 0, 16);
+        if (*session_handle_out != 0) {
+            neb_tpm_flush_session(tcg2, *session_handle_out);
+            *session_handle_out = 0;
+        }
+    }
     return status;
 }
 
@@ -592,13 +610,7 @@ NebTpmUnwrapDeviceKey(
     if (EFI_ERROR(status))
         return status;
 
-    status = neb_tpm_start_policy_session(tcg2, &session_handle);
-    if (EFI_ERROR(status))
-        goto done;
-    status = neb_tpm_policy_pcr7(tcg2, session_handle);
-    if (EFI_ERROR(status))
-        goto done;
-    status = neb_tpm_nv_read_device_id(tcg2, session_handle, device_id);
+    status = neb_tpm_nv_read_device_id(tcg2, device_id, &session_handle);
     if (EFI_ERROR(status))
         goto done;
     if (memcmp(device_id, expected_device_id, sizeof(device_id)) != 0) {
@@ -606,7 +618,7 @@ NebTpmUnwrapDeviceKey(
         goto done;
     }
 
-    /* Keep the same PCR7 policy session for the RSA_Decrypt operation. */
+    /* The live PCR7 session from the second NV_Read authorizes RSA_Decrypt. */
 
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, 0);
