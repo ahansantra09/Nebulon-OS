@@ -455,25 +455,22 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint32_t scr_h = Gop->Mode->Info->VerticalResolution;
     EFI_GRAPHICS_PIXEL_FORMAT pixel_fmt = Gop->Mode->Info->PixelFormat;
 
-    /* Compute cover scale */
-    uint32_t scale_x = ((uint32_t)scr_w << 16) / img_w;
-    uint32_t scale_y = ((uint32_t)scr_h << 16) / img_h;
-    uint32_t scale = (scale_x > scale_y) ? scale_x : scale_y;
-    uint32_t dst_w = (img_w * scale) >> 16;
-    uint32_t dst_h = (img_h * scale) >> 16;
-    if(dst_w == 0) dst_w = 1;
-    if(dst_h == 0) dst_h = 1;
-
-    uint32_t dst_x = 0, dst_y = 0;
-    if(dst_w <= scr_w) dst_x = (scr_w - dst_w) / 2;
-    if(dst_h <= scr_h) dst_y = (scr_h - dst_h) / 2;
-
-    uint32_t src_x = 0, src_y = 0;
-    if(dst_w > scr_w) src_x = (dst_w - scr_w) / 2;
-    if(dst_h > scr_h) src_y = (dst_h - scr_h) / 2;
-
-    uint32_t blt_w = (dst_w > scr_w) ? scr_w : dst_w;
-    uint32_t blt_h = (dst_h > scr_h) ? scr_h : dst_h;
+    /*
+     * Preserve the source pixels exactly. NBA is currently 1280x720 at
+     * 60 FPS; scaling it to a 1080p GOP made the software bilinear renderer
+     * the dominant cost (about 82 ms/frame under the CI TCG renderer).
+     * Display at native resolution, centered on larger GOP modes. If the
+     * firmware mode is smaller than the asset, crop symmetrically rather
+     * than resampling or discarding source detail through interpolation.
+     */
+    uint32_t dst_w = img_w;
+    uint32_t dst_h = img_h;
+    uint32_t dst_x = (scr_w > dst_w) ? (scr_w - dst_w) / 2 : 0;
+    uint32_t dst_y = (scr_h > dst_h) ? (scr_h - dst_h) / 2 : 0;
+    uint32_t src_x = (img_w > scr_w) ? (img_w - scr_w) / 2 : 0;
+    uint32_t src_y = (img_h > scr_h) ? (img_h - scr_h) / 2 : 0;
+    uint32_t blt_w = (img_w > scr_w) ? scr_w : img_w;
+    uint32_t blt_h = (img_h > scr_h) ? scr_h : img_h;
 
     /* Calibrate timer (TSC → HPET → PIT fallback). Pace according to
      * the source FPS when it is below the display target; faster sources
