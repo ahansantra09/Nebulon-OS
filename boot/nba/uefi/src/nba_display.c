@@ -718,54 +718,39 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             uint32_t framebuffer_stride =
                 Gop->Mode->Info->PixelsPerScanLine * 4;
             /*
-             * High-quality 3:2 bilinear enlargement for 1280x720 source
-             * frames on a 1920x1080 GOP. The old fast path duplicated
-             * source pixels (2x horizontally and vertically), producing
-             * visible jagged edges and broken-looking diagonal lines.
-             *
-             * NBA frames are lossless; preserve that decoded source and
-             * interpolate only when the display is larger than the source.
-             * Native-size playback below remains a byte-for-byte scanline
-             * copy. This path prioritizes visual fidelity for user review.
+             * Dirty-rectangle presentation: the decoder has already applied
+             * every rectangle to anim_buf. Copy only the changed rectangle
+             * spans into the linear framebuffer. A full 2560x1440 BGRA frame
+             * is 14.7 MiB; copying it for every frame was the dominant QEMU
+             * render cost. The NBA keyframes repaint the complete image, so
+             * the retained framebuffer remains correct between deltas.
              */
-            if(img_w == dst_w && img_h == dst_h &&
-                    src_x == 0 && src_y == 0 &&
-                    blt_w == dst_w && blt_h == dst_h)
-            {
-                for(uint32_t row = 0; row < blt_h; row++)
-                {
-                    const void *src_row =
-                        anim_buf + (UINTN)row * img_w * 4;
-                    void *dst_row =
+            uint32_t rect_pos = 2;
+            for (uint16_t ri = 0; ri < rect_count; ++ri) {
+                const NBA_RECT_HEADER *rh =
+                    (const NBA_RECT_HEADER *)(frame_data + rect_pos);
+                uint32_t rx0 = rh->x;
+                uint32_t ry0 = rh->y;
+                uint32_t rx1 = rx0 + rh->width;
+                uint32_t ry1 = ry0 + rh->height;
+                rect_pos += NBA_RECT_HEADER_SIZE + rh->data_size;
+
+                uint32_t cx0 = rx0 > src_x ? rx0 : src_x;
+                uint32_t cy0 = ry0 > src_y ? ry0 : src_y;
+                uint32_t cx1 = rx1 < src_x + blt_w ? rx1 : src_x + blt_w;
+                uint32_t cy1 = ry1 < src_y + blt_h ? ry1 : src_y + blt_h;
+                if (cx0 >= cx1 || cy0 >= cy1)
+                    continue;
+
+                uint32_t copy_bytes = (cx1 - cx0) * 4u;
+                for (uint32_t sy = cy0; sy < cy1; ++sy) {
+                    const uint8_t *src_row =
+                        anim_buf + ((UINTN)sy * img_w + cx0) * 4u;
+                    uint8_t *dst_row =
                         framebuffer
-                        + (UINTN)(dst_y + row) * framebuffer_stride
-                        + (UINTN)dst_x * 4;
-                    CopyMem(dst_row, src_row, (UINTN)blt_w * 4);
-                }
-            }
-            else
-            {
-                uint32_t x_step = (img_w << 16) / dst_w;
-                uint32_t y_step = (img_h << 16) / dst_h;
-                uint32_t fy = src_y << 16;
-
-                for(uint32_t row = 0; row < blt_h; row++)
-                {
-                    uint32_t sy = fy >> 16;
-                    fy += y_step;
-                    const uint32_t *src_row =
-                        (const uint32_t *)(anim_buf + (UINTN)sy * img_w * 4);
-                    uint32_t *dst_row =
-                        (uint32_t *)(framebuffer
-                            + (UINTN)(dst_y + row) * framebuffer_stride
-                            + (UINTN)dst_x * 4);
-                    uint32_t fx = src_x << 16;
-
-                    for(uint32_t col = 0; col < blt_w; col++)
-                    {
-                        dst_row[col] = src_row[fx >> 16];
-                        fx += x_step;
-                    }
+                        + (UINTN)(dst_y + sy - src_y) * framebuffer_stride
+                        + (UINTN)(dst_x + cx0 - src_x) * 4u;
+                    CopyMem(dst_row, src_row, copy_bytes);
                 }
             }
         }
