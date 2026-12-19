@@ -33,19 +33,6 @@ ctz32(uint32_t v)
     return n;
 }
 
-/*
- * Exact fixed-point interpolation for 8-bit channels.
- * The difference form uses one multiply instead of two weighted
- * multiplies while producing the same floor-rounded 16.16 result.
- */
-static inline uint32_t
-nba_lerp_u8(uint32_t a, uint32_t b, uint32_t weight)
-{
-    return (uint32_t)((int32_t)a +
-        (((int32_t)b - (int32_t)a) * (int32_t)weight >> 16));
-}
-
-
 /* ================================================================
  * SCALE + PIXEL FORMAT CONVERSION
  * ================================================================ */
