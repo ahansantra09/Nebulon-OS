@@ -497,8 +497,21 @@ neb_tpm_nv_read_device_id(
     neb_put16(command, &offset, 16);
     neb_put16(command, &offset, 0);
 
+    /* Read only the TPM response header first to capture its declared size. */
+    response_size = 10;
     status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
                             response, &response_size);
+    if (status == EFI_BUFFER_TOO_SMALL) {
+        TPM_DBG_PUTS("[TPM] authorized NV_Read response tag ");
+        TPM_DBG_HEX(neb_get16(response));
+        TPM_DBG_PUTS(" size ");
+        TPM_DBG_HEX(neb_get32(response + 2));
+        TPM_DBG_PUTS(" rc ");
+        TPM_DBG_HEX(neb_get32(response + 6));
+        TPM_DBG_PUTS("\\n");
+        status = EFI_DEVICE_ERROR;
+        goto cleanup;
+    }
     if (EFI_ERROR(status)) {
         status = EFI_SECURITY_VIOLATION;
         goto cleanup;
