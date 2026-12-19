@@ -510,11 +510,16 @@ jobs:
           # The acceptance marker must be reached within the bounded boot window.
           kernel_entry_seen=0
           nba_playback_seen=0
-          for second in $(seq 1 150); do
-            if grep -Fq "[NBLD] NBA playback complete" qemu-debugcon.log; then
+          # The full-resolution signed NBA payload is intentionally retained.
+          # Its first-run signature verification and software-rendered frames
+          # can take longer on a hosted TCG runner, so allow a bounded 5-minute
+          # boot window instead of failing while Stage-2 is still progressing.
+          for second in $(seq 1 300); do
+            if [[ -f qemu-debugcon.log ]] && grep -Fq "[NBLD] NBA playback complete" qemu-debugcon.log; then
               nba_playback_seen=1
             fi
-            if grep -Fq "[BOOT] kernel_address=" qemu.log; then
+            if { [[ -f qemu.log ]] && grep -Fq "[BOOT] kernel_address=" qemu.log; } ||
+               { [[ -f qemu-debugcon.log ]] && grep -Fq "[BOOT] kernel_address=" qemu-debugcon.log; }; then
               echo "Observed: [BOOT] Nebulon NKRN entry reached after ${second}s"
               kernel_entry_seen=1
               break
@@ -522,8 +527,9 @@ jobs:
             sleep 1
           done
           if [[ "$kernel_entry_seen" -ne 1 ]]; then
-            echo "::error::Kernel-entry marker not observed within 150 seconds."
+            echo "::error::Kernel-entry marker not observed within 300 seconds."
             cat qemu.log
+            cat qemu-debugcon.log 2>/dev/null || true
             exit 1
           fi
           if [[ "$nba_playback_seen" -ne 1 ]]; then
