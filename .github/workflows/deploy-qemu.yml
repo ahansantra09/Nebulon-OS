@@ -781,7 +781,7 @@ jobs:
           dd if="$EFI_STAGE/NEBULON/nebuloader.efi" \
             of="$RUNNER_TEMP/final-boot-wrapped-key.bin" \
             bs=1 skip=64 count=384 status=none
-          tpm2_rsadecrypt -c 0x81010002 -s oaep-sha256 \
+          tpm2_rsadecrypt -c 0x81010002 -s oaep \
             -p "session:$RUNNER_TEMP/final-boot-rsa.session" \
             -o "$RUNNER_TEMP/final-boot-unwrapped.nbkm" \
             "$RUNNER_TEMP/final-boot-wrapped-key.bin"
