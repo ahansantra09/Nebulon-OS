@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include "sha256.h"
 #include "neb_tpm.h"
 
 
@@ -496,6 +497,7 @@ NebTpmUnwrapDeviceKey(
     EFI_STATUS status;
     NEB_TCG2_PROTOCOL *tcg2 = NULL;
     uint8_t device_id[16];
+    uint8_t capability[64];
     uint8_t command[512], response[256];
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
@@ -512,8 +514,24 @@ NebTpmUnwrapDeviceKey(
 
     status = uefi_call_wrapper(BS->LocateProtocol, 3,
         &gNebTcg2ProtocolGuid, NULL, (VOID **)&tcg2);
-    if (EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL)
+    if (EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL ||
+        tcg2->GetCapability == NULL)
         return EFI_NOT_FOUND;
+
+    /*
+     * Probe the protocol method separately before issuing raw TPM commands.
+     * This distinguishes a broken TCG2 interface from a command/transport
+     * failure and validates the firmware capability structure is readable.
+     */
+    memset(capability, 0, sizeof(capability));
+    status = uefi_call_wrapper(tcg2->GetCapability, 2, tcg2, capability);
+    TPM_DBG_PUTS("[TPM] GetCapability status ");
+    TPM_DBG_HEX(status);
+    TPM_DBG_PUTS(" size ");
+    TPM_DBG_HEX(capability[0]);
+    TPM_DBG_PUTS("\\n");
+    if (EFI_ERROR(status))
+        return status;
 
     /* Read the public-key ID from PCR7-protected TPM NV, not from the package. */
     status = neb_tpm_start_policy_session(tcg2, &session_handle);
@@ -867,7 +885,7 @@ NebTpmMeasureVerifiedImage(
         5,
         tcg2,
         0,
-        image_digest,
+        (uint64_t)(uintptr_t)image_digest,
         sizeof(image_digest),
         event
     );
