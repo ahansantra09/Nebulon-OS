@@ -470,70 +470,61 @@ neb_tpm_nv_read_device_id(
 {
     uint8_t command[35] __attribute__((aligned(16)));
     uint8_t *response;
-    UINTN offset = 0;
-    uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
-    uint32_t parameter_size;
-    uint16_t data_size;
-    EFI_STATUS status;
+    EFI_STATUS status = EFI_SUCCESS;
 
     if (device_id == NULL)
         return EFI_INVALID_PARAMETER;
 
-    /* Use UEFI pool memory for the complete authorized NV_Read response. */
     response = AllocateZeroPool(NEB_TPM_MAX_RESPONSE_SIZE);
     if (response == NULL)
         return EFI_OUT_OF_RESOURCES;
 
-    neb_put16(command, &offset, TPM_ST_SESSIONS);
-    neb_put32(command, &offset, sizeof(command));
-    neb_put32(command, &offset, TPM_CC_NV_READ);
-    neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
-    neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
-    neb_put32(command, &offset, 9);
-    neb_put32(command, &offset, session_handle);
-    neb_put16(command, &offset, 0);
-    command[offset++] = 0x01; /* continueSession */
-    neb_put16(command, &offset, 0);
-    neb_put16(command, &offset, 16);
-    neb_put16(command, &offset, 0);
+    /* Read two 8-byte halves. This keeps each authenticated TPM response
+     * below 64 bytes while preserving the same PCR7 policy session. */
+    for (uint16_t chunk = 0; chunk < 16; chunk += 8) {
+        UINTN offset = 0;
+        uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
+        uint32_t parameter_size;
+        uint16_t data_size;
 
-    /* Read only the TPM response header first to capture its declared size. */
-    response_size = 10;
-    status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
-                            response, &response_size);
-    if (status == EFI_BUFFER_TOO_SMALL) {
-        TPM_DBG_PUTS("[TPM] authorized NV_Read response tag ");
-        TPM_DBG_HEX(neb_get16(response));
-        TPM_DBG_PUTS(" size ");
-        TPM_DBG_HEX(neb_get32(response + 2));
-        TPM_DBG_PUTS(" rc ");
-        TPM_DBG_HEX(neb_get32(response + 6));
-        TPM_DBG_PUTS("\\n");
-        status = EFI_DEVICE_ERROR;
-        goto cleanup;
-    }
-    if (EFI_ERROR(status)) {
-        status = EFI_SECURITY_VIOLATION;
-        goto cleanup;
-    }
-    if (response_size < 16) {
-        status = EFI_DEVICE_ERROR;
-        goto cleanup;
-    }
+        neb_put16(command, &offset, TPM_ST_SESSIONS);
+        neb_put32(command, &offset, sizeof(command));
+        neb_put32(command, &offset, TPM_CC_NV_READ);
+        neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+        neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
+        neb_put32(command, &offset, 9);
+        neb_put32(command, &offset, session_handle);
+        neb_put16(command, &offset, 0);
+        command[offset++] = 0x01; /* continueSession */
+        neb_put16(command, &offset, 0);
+        neb_put16(command, &offset, 8);
+        neb_put16(command, &offset, chunk);
 
-    parameter_size = neb_get32(response + 10);
-    if (parameter_size < 18U || response_size < 14U + parameter_size) {
-        status = EFI_DEVICE_ERROR;
-        goto cleanup;
-    }
-    data_size = neb_get16(response + 14);
-    if (data_size != 16) {
-        status = EFI_SECURITY_VIOLATION;
-        goto cleanup;
-    }
+        status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
+                                response, &response_size);
+        if (EFI_ERROR(status)) {
+            status = EFI_SECURITY_VIOLATION;
+            goto cleanup;
+        }
+        if (response_size < 16) {
+            status = EFI_DEVICE_ERROR;
+            goto cleanup;
+        }
 
-    memcpy(device_id, response + 16, 16);
-    status = EFI_SUCCESS;
+        parameter_size = neb_get32(response + 10);
+        if (parameter_size < 10U || response_size < 14U + parameter_size) {
+            status = EFI_DEVICE_ERROR;
+            goto cleanup;
+        }
+        data_size = neb_get16(response + 14);
+        if (data_size != 8 || parameter_size != 10U) {
+            status = EFI_SECURITY_VIOLATION;
+            goto cleanup;
+        }
+
+        memcpy(device_id + chunk, response + 16, 8);
+        memset(response, 0, NEB_TPM_MAX_RESPONSE_SIZE);
+    }
 
 cleanup:
     memset(response, 0, NEB_TPM_MAX_RESPONSE_SIZE);
