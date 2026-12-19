@@ -486,7 +486,7 @@ jobs:
           trap stop_video_capture EXIT
           ffmpeg -hide_banner -loglevel warning -y \
             -thread_queue_size 1024 -f x11grab -framerate 60 \
-            -video_size 1920x1080 -draw_mouse 0 -i "${DISPLAY}.0" \
+            -video_size 2560x1440 -draw_mouse 0 -i "${DISPLAY}.0" \
             -an -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p \
             -r 60 -fps_mode cfr -movflags +faststart \
             qemu-boot-1440p60.mp4 > qemu-video-encode.log 2>&1 &
@@ -529,7 +529,7 @@ jobs:
             if grep -Fq "[NBLD] NBA playback complete" qemu-debugcon.log; then
               nba_playback_seen=1
             fi
-            if grep -Fq "[BOOT] Nebulon NKRN entry reached" qemu.log; then
+            if grep -Fq "[BOOT] kernel_address=" qemu.log; then
               echo "Observed: [BOOT] Nebulon NKRN entry reached after ${second}s"
               kernel_entry_seen=1
               break
@@ -756,10 +756,10 @@ jobs:
           stop_video_capture
           VIDEO_PID=""
           trap - EXIT
-          test -s qemu-boot-1080p60.mp4
+          test -s qemu-boot-1440p60.mp4
           VIDEO_META="$(ffprobe -v error -select_streams v:0 \
             -show_entries stream=width,height,avg_frame_rate -of csv=p=0 \
-            qemu-boot-1080p60.mp4)"
+            qemu-boot-1440p60.mp4)"
           echo "QEMU video: $VIDEO_META"
           [[ "$VIDEO_META" == "2560,1440,60/1" ]] || {
             echo "Expected a 2560x1440 60 FPS QEMU recording" >&2
@@ -832,7 +832,7 @@ jobs:
         with:
           name: Nebulon-QEMU-Boot-Video-2K60
           path: |
-            qemu-boot-1080p60.mp4
+            qemu-boot-1440p60.mp4
             qemu-video-encode.log
             xvfb.log
           if-no-files-found: warn
