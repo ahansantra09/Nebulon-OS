@@ -52,6 +52,17 @@ openssl pkey -pubin -in "$PUBLIC_KEY" -outform DER \
 tpm2_nvdefine -C o -g sha256 -s 16 -a "ownerwrite|policyread" \
   -L "$POLICY" 0x01800007
 tpm2_nvwrite -C o -i "$WORK/device-id.bin" 0x01800007
+# Verify that the exact PCR-7 policy used by Nebuloader can read the
+# provisioned device ID before attempting the firmware boot path.
+tpm2_startauthsession --policy-session -S "$WORK/device-id-read.session"
+tpm2_policypcr -S "$WORK/device-id-read.session" -l sha256:7
+tpm2_nvread -C 0x01800007 -P "session:$WORK/device-id-read.session" \
+  0x01800007 -s 16 -o "$WORK/device-id-read.bin"
+tpm2_flushcontext "$WORK/device-id-read.session"
+cmp -s "$WORK/device-id.bin" "$WORK/device-id-read.bin" || {
+  echo "PCR7-authorized device-ID NV readback mismatch" >&2
+  exit 1
+}
 
 # Provision monotonic anti-rollback and boot-attempt counters expected by tpm.c.
 # NV counter is a TPMA_NV type (nt=counter), not a standalone attribute.
