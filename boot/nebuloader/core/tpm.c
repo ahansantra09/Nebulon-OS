@@ -471,6 +471,7 @@ neb_tpm_nv_read_device_id(
     uint8_t command[35] __attribute__((aligned(16)));
     uint8_t *response;
     EFI_STATUS status = EFI_SUCCESS;
+    uint32_t chunk_session = 0;
 
     if (tcg2 == NULL || device_id == NULL || session_handle_out == NULL)
         return EFI_INVALID_PARAMETER;
@@ -487,7 +488,6 @@ neb_tpm_nv_read_device_id(
         uint32_t response_size = NEB_TPM_MAX_RESPONSE_SIZE;
         uint32_t parameter_size;
         uint16_t data_size;
-        uint32_t chunk_session = 0;
 
         status = neb_tpm_start_policy_session(tcg2, &chunk_session);
         if (EFI_ERROR(status))
