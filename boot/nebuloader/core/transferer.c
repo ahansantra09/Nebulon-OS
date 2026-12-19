@@ -27,8 +27,8 @@
 #include "nba_display.h"
 
 /* Forward declarations for the early staging cleanup diagnostics. */
-static void neb_serial_puts(const char *message);
-static void neb_serial_puthex64(uint64_t value);
+void neb_serial_puts(const char *message);
+void neb_serial_puthex64(uint64_t value);
 
 /* Local freestanding zeroization for plaintext staging buffers.
  * This must not depend on a host crypto helper or an unresolved symbol. */
@@ -271,13 +271,13 @@ static void neb_serial_putc_fast(uint8_t ch)
     neb_serial_outb(ch, NEB_SERIAL_PORT);
 }
 
-static void neb_serial_puts(const char *message)
+void neb_serial_puts(const char *message)
 {
     while (*message)
         neb_serial_putc_fast((uint8_t)*message++);
 }
 
-static void neb_serial_puthex64(uint64_t value)
+void neb_serial_puthex64(uint64_t value)
 {
     static const char digits[] = "0123456789ABCDEF";
     for (int shift = 60; shift >= 0; shift -= 4)
@@ -443,7 +443,7 @@ efi_main(
 
     /* First visible Nebulon component: Stage-1 NBA in BOOTX64.EFI. */
     neb_serial_puts("[NBLD] NBA playback starting\n");
-    Status = NbaDisplayEmbedded();
+    Status = NbaDisplayFromFile(ImageHandle);
     if (EFI_ERROR(Status)) {
         neb_serial_puts("[NBLD] NBA verification/playback failed ");
         neb_serial_puthex64((uint64_t)Status);

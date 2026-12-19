@@ -15,7 +15,10 @@
 #include "neb_verify.h"
 #include "neb_tpm.h"
 
-#define NBA_MAX_FILE_SIZE (256U * 1024U * 1024U)
+extern void neb_serial_puts(const char *message);
+extern void neb_serial_puthex64(uint64_t value);
+
+#define NBA_MAX_FILE_SIZE (512U * 1024U * 1024U)
 
 static int
 ctz32(uint32_t v)
@@ -281,9 +284,9 @@ static inline uint64_t timer_read(void)
             uint16_t prev = pit_last_val;
             pit_last_val = val;
             if(prev > val)
-                pit_accumulator += (uint64_t)(prev - val);
+                pit_accumulator += (uint64_t)(prev - val) * 1000ULL;
             else if(val > prev)
-                pit_accumulator += (uint64_t)(prev + (0xFFFF - val + 1));
+                pit_accumulator += (uint64_t)(prev + (0xFFFF - val + 1)) * 1000ULL;
             return pit_accumulator;
         }
         default:
@@ -480,9 +483,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     if (pace_fps == 0 || pace_fps > target_fps)
         pace_fps = target_fps;
     uint64_t frame_interval = ticks_per_frame(pace_fps);
-    Print(L"[NBA] timer: type=%u ticks/us=%u frame_ticks=%u\n",
-          (UINT32)timer_type, (UINT32)timer_ticks_per_us,
-          (UINT32)frame_interval);
 
     /* Allocate intermediate buffer (animation resolution) */
     uint8_t *anim_buf = AllocatePool(raw_frame_size);
@@ -560,7 +560,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
      * All frames are still decoded so dirty-rectangle deltas remain valid. */
     uint32_t render_accumulator = 0;
 
-    Print(L"[NBA] playback loop started\n");
     /* ===== PLAYBACK LOOP ===== */
     uint64_t playback_start_ticks = timer_read();
     uint32_t rendered_frames = 0;
@@ -577,8 +576,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         /* Validate frame entry */
         if(entry->offset + entry->size > blob_size)
         {
-            Print(L"[NBA] Frame %u extends beyond file (off=%u sz=%u)\n",
-                  fi, entry->offset, entry->size);
             continue;
         }
 
@@ -611,8 +608,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         /* Validate rect_count matches index */
         if(rect_count != entry->rect_count)
         {
-            Print(L"[NBA] Frame %u rect_count mismatch: idx=%u frame=%u\n",
-                  fi, entry->rect_count, rect_count);
         }
 
         /* Decode each rectangle */
@@ -633,8 +628,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             /* Validate rectangle */
             if(rh->x + rh->width > img_w || rh->y + rh->height > img_h)
             {
-                Print(L"[NBA] Frame %u rect %u: exceeds image bounds (%u+%u>%u, %u+%u>%u)\n",
-                      fi, r, rh->x, rh->width, img_w, rh->y, rh->height, img_h);
                 decode_ok = 0;
                 break;
             }
@@ -656,8 +649,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
                 if(raw_pixel_size > raw_frame_size)
                 {
-                    Print(L"[NBA] Frame %u rect %u: decompressed size too large (%u)\n",
-                          fi, r, raw_pixel_size);
                     decode_ok = 0;
                     break;
                 }
@@ -694,8 +685,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
                 if(decomp_len < 0 || (uint32_t)decomp_len != raw_pixel_size)
                 {
-                    Print(L"[NBA] Frame %u rect %u: DEFLATE decompress failed (err=%d, got %d, need %u)\n",
-                          fi, r, nba_deflate_error_code, decomp_len, raw_pixel_size);
                     decode_ok = 0;
                     break;
                 }
@@ -773,7 +762,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
              */
             if(use_bilinear_3to2)
             {
-                if(fi == 0) Print(L"[NBA] renderer: high-quality 3:2 bilinear scaler\\n");
                 /*
                  * Pixel-center bilinear coordinates advance by a constant
                  * 16.16 step. Compute each axis increment once; never divide
@@ -862,7 +850,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                     src_x == 0 && src_y == 0 &&
                     blt_w == dst_w && blt_h == dst_h)
             {
-                if(fi == 0) Print(L"[NBA] renderer: native scanline copy\n");
                 for(uint32_t row = 0; row < blt_h; row++)
                 {
                     const void *src_row =
@@ -876,7 +863,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             }
             else
             {
-                if(fi == 0) Print(L"[NBA] renderer: generic direct framebuffer scaler\n");
                 uint32_t x_step = (img_w << 16) / dst_w;
                 uint32_t y_step = (img_h << 16) / dst_h;
                 uint32_t fy = src_y << 16;
@@ -976,22 +962,31 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     }
 
-    /* Report measured render throughput without printing inside the frame loop. */
+    /* Report measured throughput through serial; never draw debug text over NBA. */
+    if (timer_ticks_per_us != 0 && rendered_frames != 0) {
+        uint64_t elapsed_ticks = timer_read() - playback_start_ticks;
+        uint64_t elapsed_us = elapsed_ticks / timer_ticks_per_us;
+        uint64_t measured_fps_x100 = elapsed_us
+            ? ((uint64_t)rendered_frames * 100000000ULL) / elapsed_us : 0;
+        neb_serial_puts("[NBA] rendered frames ");
+        neb_serial_puthex64(rendered_frames);
+        neb_serial_puts("\n[NBA] measured average FPS x100 ");
+        neb_serial_puthex64(measured_fps_x100);
+        neb_serial_puts("\n[NBA] average decode us ");
+        neb_serial_puthex64((decode_ticks_total / timer_ticks_per_us) / hdr->frame_count);
+        neb_serial_puts("\n[NBA] average render us ");
+        neb_serial_puthex64((render_ticks_total / timer_ticks_per_us) / rendered_frames);
+        neb_serial_puts("\n[NBA] average dirty pixels per frame ");
+        neb_serial_puthex64(dirty_pixels_total / rendered_frames);
+        neb_serial_puts("\n[NBA] average rectangles per frame ");
+        neb_serial_puthex64(decoded_rectangles_total / hdr->frame_count);
+        neb_serial_puts("\n");
+    }
     if (timer_ticks_per_us != 0) {
         uint64_t elapsed_ticks = timer_read() - playback_start_ticks;
         uint64_t elapsed_us = elapsed_ticks / timer_ticks_per_us;
         uint64_t measured_fps_x100 = elapsed_us
             ? ((uint64_t)rendered_frames * 100000000ULL) / elapsed_us : 0;
-        Print(L"[NBA] rendered frames: %u\n", (UINT32)rendered_frames);
-        Print(L"[NBA] measured average FPS x100: %u\n", (UINT32)measured_fps_x100);
-        Print(L"[NBA] average decode us: %u\n",
-              (UINT32)((decode_ticks_total / timer_ticks_per_us) / hdr->frame_count));
-        Print(L"[NBA] average render us: %u\n",
-              (UINT32)((render_ticks_total / timer_ticks_per_us) / rendered_frames));
-        Print(L"[NBA] average dirty pixels per frame: %u\n",
-              (UINT32)(dirty_pixels_total / rendered_frames));
-        Print(L"[NBA] average rectangles per frame: %u\n",
-              (UINT32)(decoded_rectangles_total / hdr->frame_count));
     }
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
@@ -1009,45 +1004,184 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
 
 
-/* Embedded NBA is stored as plain signed bytes for this first iteration.
- * Later encryption changes asset loading, not the renderer interface. */
-extern uint8_t _binary_splash_nba_start[];
-extern uint8_t _binary_splash_nba_end[];
+
+/* UEFI protocol identities used to open the signed animation on the boot
+ * volume. Graphics stay external; only renderer and decoder code are in
+ * BOOTX64.EFI. */
+static EFI_GUID gNebLoadedImageGuid = {
+    0x5b1b31a1, 0x9562, 0x11d2,
+    { 0x8e, 0x3f, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b }
+};
+static EFI_GUID gNebSimpleFileSystemGuid = {
+    0x964e5b22, 0x6459, 0x11d2,
+    { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b }
+};
+static EFI_GUID gNebFileInfoGuid = {
+    0x09576e92, 0x6d3f, 0x11d2,
+    { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b }
+};
 
 EFI_STATUS
-NbaDisplayEmbedded(void)
+NbaDisplayFromFile(EFI_HANDLE ImageHandle)
 {
-    const uint8_t *blob = _binary_splash_nba_start;
-    uint32_t blob_size = (uint32_t)(_binary_splash_nba_end - _binary_splash_nba_start);
+    EFI_STATUS status = EFI_SUCCESS;
+    EFI_LOADED_IMAGE *loaded = NULL;
+    EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *fs = NULL;
+    EFI_FILE_PROTOCOL *root = NULL;
+    EFI_FILE_PROTOCOL *file = NULL;
+    void *info = NULL;
+    uint8_t *blob = NULL;
+    uint32_t blob_size = 0;
+    uint64_t file_size = 0;
+    UINTN info_size = 0;
     const NBA_HEADER *hdr;
-    EFI_STATUS status;
+    uint64_t read_start = 0;
+    uint64_t verify_start = 0;
+    uint64_t read_us = 0;
+    uint64_t verify_us = 0;
 
-    if (blob == NULL ||
-        blob_size < NBA_HEADER_SIZE + NEB_VERIFY_SIG_BLOCK_SIZE ||
-        blob_size > NBA_MAX_FILE_SIZE)
-        return EFI_UNSUPPORTED;
+    timer_init();
 
-    /* Authenticate the exact embedded bytes before decoding or display. */
-    if (neb_verify_nba(blob, (size_t)blob_size) != NEB_VERIFY_OK)
-        return EFI_SECURITY_VIOLATION;
+    status = uefi_call_wrapper(
+        BS->HandleProtocol, 3, ImageHandle,
+        &gNebLoadedImageGuid, (VOID **)&loaded);
+    if (EFI_ERROR(status) || loaded == NULL || loaded->DeviceHandle == NULL) {
+        status = EFI_NOT_FOUND;
+        goto cleanup;
+    }
+
+    status = uefi_call_wrapper(
+        BS->HandleProtocol, 3, loaded->DeviceHandle,
+        &gNebSimpleFileSystemGuid, (VOID **)&fs);
+    if (EFI_ERROR(status) || fs == NULL || fs->OpenVolume == NULL) {
+        status = EFI_UNSUPPORTED;
+        goto cleanup;
+    }
+
+    status = uefi_call_wrapper(fs->OpenVolume, 2, fs, &root);
+    if (EFI_ERROR(status) || root == NULL) {
+        status = EFI_NOT_FOUND;
+        goto cleanup;
+    }
+
+    status = uefi_call_wrapper(
+        root->Open, 5, root, &file,
+        L"\\EFI\\NEBULON\\display\\logo_animation.nba",
+        EFI_FILE_MODE_READ, 0);
+    if (EFI_ERROR(status) || file == NULL) {
+        status = EFI_NOT_FOUND;
+        goto cleanup;
+    }
+
+    status = uefi_call_wrapper(
+        file->GetInfo, 4, file, &gNebFileInfoGuid, &info_size, NULL);
+    if (status != EFI_BUFFER_TOO_SMALL || info_size < 16) {
+        status = EFI_LOAD_ERROR;
+        goto cleanup;
+    }
+
+    status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
+                               info_size, &info);
+    if (EFI_ERROR(status) || info == NULL) {
+        status = EFI_OUT_OF_RESOURCES;
+        goto cleanup;
+    }
+
+    status = uefi_call_wrapper(
+        file->GetInfo, 4, file, &gNebFileInfoGuid, &info_size, info);
+    if (EFI_ERROR(status)) {
+        status = EFI_LOAD_ERROR;
+        goto cleanup;
+    }
+
+    /* EFI_FILE_INFO.FileSize is the second UINT64 in the structure. */
+    memcpy(&file_size, (const uint8_t *)info + sizeof(uint64_t),
+           sizeof(file_size));
+    if (file_size < NBA_HEADER_SIZE + NEB_VERIFY_SIG_BLOCK_SIZE ||
+        file_size > NBA_MAX_FILE_SIZE || file_size > UINT32_MAX) {
+        status = EFI_BAD_BUFFER_SIZE;
+        goto cleanup;
+    }
+    blob_size = (uint32_t)file_size;
+
+    status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
+                               (UINTN)file_size, (VOID **)&blob);
+    if (EFI_ERROR(status) || blob == NULL) {
+        status = EFI_OUT_OF_RESOURCES;
+        goto cleanup;
+    }
+
+    neb_serial_puts("[NBA] external asset bytes ");
+    neb_serial_puthex64(file_size);
+    neb_serial_puts("\n[NBA] reading external asset\n");
+    read_start = timer_read();
+
+    UINTN offset = 0;
+    while (offset < (UINTN)file_size) {
+        UINTN chunk = (UINTN)file_size - offset;
+        if (chunk > 1024U * 1024U)
+            chunk = 1024U * 1024U;
+        status = uefi_call_wrapper(file->Read, 3, file, &chunk, blob + offset);
+        if (EFI_ERROR(status) || chunk == 0) {
+            status = EFI_DEVICE_ERROR;
+            goto cleanup;
+        }
+        offset += chunk;
+    }
+
+    if (timer_ticks_per_us != 0)
+        read_us = (timer_read() - read_start) / timer_ticks_per_us;
+    neb_serial_puts("[NBA] external asset read us ");
+    neb_serial_puthex64(read_us);
+    neb_serial_puts("\n");
+
+    status = uefi_call_wrapper(file->Close, 1, file);
+    file = NULL;
+    if (EFI_ERROR(status))
+        goto cleanup;
+    status = uefi_call_wrapper(root->Close, 1, root);
+    root = NULL;
+    if (EFI_ERROR(status))
+        goto cleanup;
+
+    neb_serial_puts("[NBA] verifying signed animation\n");
+    verify_start = timer_read();
+    if (neb_verify_nba(blob, (size_t)blob_size) != NEB_VERIFY_OK) {
+        status = EFI_SECURITY_VIOLATION;
+        goto cleanup;
+    }
+    if (timer_ticks_per_us != 0)
+        verify_us = (timer_read() - verify_start) / timer_ticks_per_us;
+    neb_serial_puts("[NBA] signature verify us ");
+    neb_serial_puthex64(verify_us);
+    neb_serial_puts("\n");
 
     hdr = (const NBA_HEADER *)blob;
     if (hdr->magic != NBA_MAGIC ||
-        hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE)
-        return EFI_LOAD_ERROR;
+        hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE) {
+        status = EFI_LOAD_ERROR;
+        goto cleanup;
+    }
 
-    /* Display immediately after signature validation. The TPM monotonic
-     * version check follows playback so it does not delay the first frame;
-     * Stage-2 remains blocked if that check fails. */
+    neb_serial_puts("[NBA] animation playback starting\n");
     status = play_nba_core(blob, hdr->total_size, 60);
     if (EFI_ERROR(status))
-        return status;
+        goto cleanup;
 
     status = NebTpmEnforceSecurityVersion(
         NEB_TPM_ARTIFACT_NBA,
         neb_verify_security_version(blob, (size_t)blob_size));
     if (EFI_ERROR(status))
-        return EFI_SECURITY_VIOLATION;
+        status = EFI_SECURITY_VIOLATION;
 
-    return EFI_SUCCESS;
+cleanup:
+    if (file != NULL)
+        (void)uefi_call_wrapper(file->Close, 1, file);
+    if (root != NULL)
+        (void)uefi_call_wrapper(root->Close, 1, root);
+    if (info != NULL)
+        (void)uefi_call_wrapper(BS->FreePool, 1, info);
+    if (blob != NULL)
+        (void)uefi_call_wrapper(BS->FreePool, 1, blob);
+    return status;
 }
