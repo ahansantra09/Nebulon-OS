@@ -72,6 +72,24 @@ typedef struct {
     VOID *GetResultOfSetActivePcrBanks;
 } NEB_TCG2_PROTOCOL;
 
+/* Unpacked per the TCG2 protocol; x86-64 size is 36 bytes. */
+typedef struct {
+    uint8_t Size;
+    uint8_t StructureVersion[2];
+    uint8_t ProtocolVersion[2];
+    uint32_t HashAlgorithmBitmap;
+    uint32_t SupportedEventLogs;
+    BOOLEAN TPMPresentFlag;
+    uint16_t MaxCommandSize;
+    uint16_t MaxResponseSize;
+    uint32_t ManufacturerID;
+    uint32_t NumberOfPCRBanks;
+    uint32_t ActivePCRBanks;
+} NEB_TCG2_BOOT_SERVICE_CAPABILITY;
+
+_Static_assert(sizeof(NEB_TCG2_BOOT_SERVICE_CAPABILITY) == 36,
+               "TCG2 capability structure must be 36 bytes on x86-64");
+
 
 #ifdef NEBULON_DEBUG
 #define NEB_TPM_SERIAL_PORT 0x3F8
@@ -497,7 +515,7 @@ NebTpmUnwrapDeviceKey(
     EFI_STATUS status;
     NEB_TCG2_PROTOCOL *tcg2 = NULL;
     uint8_t device_id[16];
-    uint8_t capability[64];
+    NEB_TCG2_BOOT_SERVICE_CAPABILITY capability;
     uint8_t command[512], response[256];
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
@@ -523,12 +541,17 @@ NebTpmUnwrapDeviceKey(
      * This distinguishes a broken TCG2 interface from a command/transport
      * failure and validates the firmware capability structure is readable.
      */
-    memset(capability, 0, sizeof(capability));
-    status = uefi_call_wrapper(tcg2->GetCapability, 2, tcg2, capability);
+    memset(&capability, 0, sizeof(capability));
+    capability.Size = (uint8_t)sizeof(capability);
+    status = uefi_call_wrapper(tcg2->GetCapability, 2, tcg2, &capability);
     TPM_DBG_PUTS("[TPM] GetCapability status ");
     TPM_DBG_HEX(status);
     TPM_DBG_PUTS(" size ");
-    TPM_DBG_HEX(capability[0]);
+    TPM_DBG_HEX(capability.Size);
+    TPM_DBG_PUTS(" max-command ");
+    TPM_DBG_HEX(capability.MaxCommandSize);
+    TPM_DBG_PUTS(" max-response ");
+    TPM_DBG_HEX(capability.MaxResponseSize);
     TPM_DBG_PUTS("\\n");
     if (EFI_ERROR(status))
         return status;
