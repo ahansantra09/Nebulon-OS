@@ -249,7 +249,7 @@ neb_tpm_get_random(
      */
     while (collected < NEB_TPM_NONCE_SIZE) {
         uint8_t command[12];
-        uint8_t response[4096];
+        uint8_t response[3968];
         UINTN offset = 0;
         uint32_t response_size = sizeof(response);
         uint16_t requested = (uint16_t)(NEB_TPM_NONCE_SIZE - collected);
