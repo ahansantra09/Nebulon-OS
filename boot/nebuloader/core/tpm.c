@@ -389,12 +389,10 @@ neb_tpm_policy_pcr7(
 static EFI_STATUS
 neb_tpm_nv_read_rollback_counter(
     NEB_TCG2_PROTOCOL *tcg2,
-    uint32_t session_handle,
     uint32_t nv_index,
     uint64_t *counter)
 {
-    uint8_t command[67];
-    /* Session-authorized NV_Read responses include nonce and HMAC fields. */
+    uint8_t command[35];
     uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE];
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
@@ -402,40 +400,42 @@ neb_tpm_nv_read_rollback_counter(
     uint16_t data_size;
     EFI_STATUS status;
 
-    if(counter == NULL)
+    if (counter == NULL)
         return EFI_INVALID_PARAMETER;
 
+    /* Counter reads are public; only NV_Increment is PCR7-policy gated. */
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
     neb_put32(command, &offset, TPM_CC_NV_READ);
     neb_put32(command, &offset, nv_index);
     neb_put32(command, &offset, nv_index);
-    neb_put32(command, &offset, 41);
-    status = neb_tpm_write_session_authorization(tcg2, command, &offset,
-                                                 session_handle);
-    if (EFI_ERROR(status))
-        return status;
+    neb_put32(command, &offset, 9);
+    neb_put32(command, &offset, TPM_RS_PW);
+    neb_put16(command, &offset, 0);
+    command[offset++] = 0;
+    neb_put16(command, &offset, 0);
     neb_put16(command, &offset, 8);
     neb_put16(command, &offset, 0);
 
     status = neb_tpm_submit(tcg2, command, (uint32_t)offset,
                             response, &response_size);
-    if(EFI_ERROR(status))
+    if (EFI_ERROR(status))
         return EFI_SECURITY_VIOLATION;
-    if(response_size < 16)
+    if (response_size < 16)
         return EFI_DEVICE_ERROR;
 
     parameter_size = neb_get32(response + 10);
-    if(parameter_size < 10U || response_size < 14U + parameter_size)
+    if (parameter_size < 10U || response_size < 14U + parameter_size)
         return EFI_DEVICE_ERROR;
-
     data_size = neb_get16(response + 14);
-    if(data_size != 8)
+    if (data_size != 8)
         return EFI_SECURITY_VIOLATION;
 
     *counter = 0;
-    for(uint32_t i = 0; i < 8; i++)
+    for (uint32_t i = 0; i < 8; i++)
         *counter = (*counter << 8) | response[16 + i];
+    memset(command, 0, sizeof(command));
+    memset(response, 0, sizeof(response));
     return EFI_SUCCESS;
 }
 
@@ -491,11 +491,9 @@ neb_tpm_flush_session(NEB_TCG2_PROTOCOL *tcg2, uint32_t session_handle)
 static EFI_STATUS
 neb_tpm_nv_read_device_id(
     NEB_TCG2_PROTOCOL *tcg2,
-    uint32_t session_handle,
     uint8_t device_id[16])
 {
-    uint8_t command[67] __attribute__((aligned(16)));
-    /* TCG2 returns the parameter block plus policy-session nonce and HMAC. */
+    uint8_t command[35] __attribute__((aligned(16)));
     uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE] __attribute__((aligned(16)));
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
@@ -503,22 +501,21 @@ neb_tpm_nv_read_device_id(
     uint16_t data_size;
     EFI_STATUS status;
 
-    if (tcg2 == NULL || session_handle == 0 || device_id == NULL)
+    if (tcg2 == NULL || device_id == NULL)
         return EFI_INVALID_PARAMETER;
 
-    /* Read the first 8 bytes as a compact device fingerprint. The RSA-3072
-     * TPM unwrap remains the authoritative full-strength device binding. */
+    /* The identifier is public; the TPM's PCR7-bound RSA key is authoritative. */
     memset(device_id, 0, 16);
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, sizeof(command));
     neb_put32(command, &offset, TPM_CC_NV_READ);
     neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
     neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
-    neb_put32(command, &offset, 41);
-    status = neb_tpm_write_session_authorization(tcg2, command, &offset,
-                                                 session_handle);
-    if (EFI_ERROR(status))
-        return status;
+    neb_put32(command, &offset, 9);
+    neb_put32(command, &offset, TPM_RS_PW);
+    neb_put16(command, &offset, 0);
+    command[offset++] = 0;
+    neb_put16(command, &offset, 0);
     neb_put16(command, &offset, 8);
     neb_put16(command, &offset, 0);
 
@@ -530,7 +527,7 @@ neb_tpm_nv_read_device_id(
         return EFI_DEVICE_ERROR;
 
     parameter_size = neb_get32(response + 10);
-    if (parameter_size != 10U || response_size < 14U + parameter_size + 5U)
+    if (parameter_size != 10U || response_size < 14U + parameter_size)
         return EFI_DEVICE_ERROR;
     data_size = neb_get16(response + 14);
     if (data_size != 8)
@@ -593,19 +590,21 @@ NebTpmUnwrapDeviceKey(
     if (EFI_ERROR(status))
         return status;
 
-    status = neb_tpm_start_policy_session(tcg2, &session_handle);
-    if (EFI_ERROR(status))
-        goto done;
-    status = neb_tpm_policy_pcr7(tcg2, session_handle);
-    if (EFI_ERROR(status))
-        goto done;
-    status = neb_tpm_nv_read_device_id(tcg2, session_handle, device_id);
+    status = neb_tpm_nv_read_device_id(tcg2, device_id);
     if (EFI_ERROR(status))
         goto done;
     if (memcmp(device_id, expected_device_id, 8) != 0) {
         status = EFI_SECURITY_VIOLATION;
         goto done;
     }
+
+    /* The private RSA unwrap remains bound to PCR 7. */
+    status = neb_tpm_start_policy_session(tcg2, &session_handle);
+    if (EFI_ERROR(status))
+        goto done;
+    status = neb_tpm_policy_pcr7(tcg2, session_handle);
+    if (EFI_ERROR(status))
+        goto done;
 
     neb_put16(command, &offset, TPM_ST_SESSIONS);
     neb_put32(command, &offset, 0);
@@ -669,18 +668,8 @@ neb_tpm_read_policy_counter(
     uint32_t nv_index,
     uint64_t *value)
 {
-    EFI_STATUS status;
-    uint32_t session_handle = 0;
-
-    status = neb_tpm_start_policy_session(tcg2, &session_handle);
-    if (EFI_ERROR(status))
-        return status;
-    status = neb_tpm_policy_pcr7(tcg2, session_handle);
-    if (!EFI_ERROR(status))
-        status = neb_tpm_nv_read_rollback_counter(tcg2, session_handle,
-                                                  nv_index, value);
-    neb_tpm_flush_session(tcg2, session_handle);
-    return status;
+    /* Public counter reads; PCR7 policy still gates NV_Increment. */
+    return neb_tpm_nv_read_rollback_counter(tcg2, nv_index, value);
 }
 
 static EFI_STATUS
@@ -820,24 +809,9 @@ NebTpmEnforceSecurityVersion(NEB_TPM_ARTIFACT artifact, uint16_t security_versio
     if (EFI_ERROR(status) || tcg2 == NULL || tcg2->SubmitCommand == NULL)
         return EFI_NOT_FOUND;
 
-    /*
-     * Read and write authorization use separate policy sessions. This
-     * avoids carrying a policy session across NV_Read into NV_Increment:
-     * some TPM implementations invalidate/reject that reused session
-     * for a policy-authorized counter write.
-     */
-    status = neb_tpm_start_policy_session(tcg2, &session_handle);
-    if (EFI_ERROR(status))
-        return status;
-
-    status = neb_tpm_policy_pcr7(tcg2, session_handle);
-    if (!EFI_ERROR(status))
-        status = neb_tpm_nv_read_rollback_counter(
-            tcg2, session_handle, counter_index, &current_version
-        );
-    neb_tpm_flush_session(tcg2, session_handle);
-    session_handle = 0;
-
+    /* Counter reads are public; PCR7 authorization is mandatory to increment. */
+    status = neb_tpm_nv_read_rollback_counter(tcg2, counter_index,
+                                             &current_version);
     if (EFI_ERROR(status))
         return status;
 
