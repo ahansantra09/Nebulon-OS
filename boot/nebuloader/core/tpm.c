@@ -430,13 +430,8 @@ neb_tpm_nv_increment_rollback_counter(
     uint32_t session_handle,
     uint32_t nv_index)
 {
-    uint8_t command[63];
-    /*
-     * NV_Increment with an authorization session returns an
-     * authorization response (nonce + attributes + HMAC), which is
-     * larger than the 10-byte no-session header. Some TCG2 firmware
-     * reports EFI_BUFFER_TOO_SMALL when this buffer is only 32 bytes.
-     */
+    /* Header (10) + two handles (8) + authSize (4) + auth area (9). */
+    uint8_t command[31];
     uint8_t response[128];
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
