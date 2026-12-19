@@ -179,7 +179,7 @@ jobs:
           echo "Built and verified $driver_count signed NBDRV payloads"
           # Rebuild both UEFI stages from source; checked-in EFI staging
           # binaries may be stale and must never be used for this boot run.
-          make -C boot/nba clean libs
+          make -C boot/nba clean all
           make -C boot/nebuloader clean
           make -C boot/nebuloader BUILD_MODE=debug all
           # Record the PE/COFF header so we can confirm the Stage-1 image is
@@ -499,11 +499,15 @@ jobs:
             exit 1
           }
 
-          # Kernel entry is the acceptance criterion for this boot test.
-          # No pre-kernel animation is part of the Nebuloader path.
-           # The acceptance marker must be reached within the bounded boot window.
+          # Both Stage-1 animation playback and kernel entry are required.
+          # NBA completes before the authenticated Stage-2 handoff.
+          # The acceptance marker must be reached within the bounded boot window.
           kernel_entry_seen=0
+          nba_playback_seen=0
           for second in $(seq 1 150); do
+            if grep -Fq "[NBLD] NBA playback complete" qemu-debugcon.log; then
+              nba_playback_seen=1
+            fi
             if grep -Fq "[BOOT] Nebulon NKRN entry reached" qemu.log; then
               echo "Observed: [BOOT] Nebulon NKRN entry reached after ${second}s"
               kernel_entry_seen=1
@@ -513,6 +517,12 @@ jobs:
           done
           if [[ "$kernel_entry_seen" -ne 1 ]]; then
             echo "::error::Kernel-entry marker not observed within 150 seconds."
+            cat qemu.log
+            exit 1
+          fi
+          if [[ "$nba_playback_seen" -ne 1 ]]; then
+            echo "::error::Stage-1 NBA playback marker was not observed before kernel entry."
+            cat qemu-debugcon.log 2>/dev/null || true
             cat qemu.log
             exit 1
           fi

@@ -87,6 +87,8 @@ CFLAGS := \
     -I$(NBM_INC) \
     -I$(NCFG_INC) \
     -I$(ROOT)/boot/nebuloader/include \
+    -I$(ROOT)/boot/nba/include \
+    -I$(ROOT)/boot/nba/uefi/include \
     -I$(NVTX_INC) \
     -I$(ROOT)/crypto/verification/include \
     -I$(ROOT)/crypto/encryption/include \
@@ -130,6 +132,18 @@ endif
 
 TRANSFERER_SRC := $(SRC_DIR)/transferer.c
 TRANSFERER_OBJ := $(OBJ_DIR)/transferer.o
+
+# Stage-1 NBA renderer and freestanding decoder objects.
+NBA_SRC_DIR := $(ROOT)/boot/nba/src
+NBA_UEFI_SRC := $(ROOT)/boot/nba/uefi/src/nba_display.c
+NBA_DISPLAY_OBJ := $(OBJ_DIR)/nba_display.o
+NBA_DECODER_SRC := $(NBA_SRC_DIR)/nba_decode.c $(NBA_SRC_DIR)/nba_deflate.c \\
+                   $(NBA_SRC_DIR)/nba_validate.c $(NBA_SRC_DIR)/nba_error.c
+NBA_DECODER_OBJ := $(patsubst $(NBA_SRC_DIR)/%.c,$(OBJ_DIR)/nba/%.o,$(NBA_DECODER_SRC))
+NBA_SPLASH_FILE := $(ROOT)/boot/nba/build/splash.nba
+NBA_SPLASH_OBJ := $(OBJ_DIR)/nba_splash.o
+NBA_SPLASH_INPUT ?= $(ROOT)/boot/nba/files/sources/logo_animation.mp4
+NBA_SIGNING_KEY ?= $(ROOT)/crypto/key-management/security/nba/keys/signing.priv.pem
 
 
 # ============================================================
@@ -213,10 +227,19 @@ NBM_RECOVERY := $(ROOT)/boot/nbm/build/bin/Recovery.nbm
 # ============================================================
 
 
-.PHONY: all clean dirs scan-keys list
-
+.PHONY: all clean dirs scan-keys list nba-asset
 
 all: dirs libs tools $(BUILD_DIR)/BOOTX64.EFI $(BUILD_DIR)/nebuloader.efi
+
+# Rebuild and sign the embedded source video before the binary blob is linked.
+nba-asset:
+	$(MAKE) -C $(ROOT)/boot/nba all
+	$(MAKE) -C $(ROOT)/boot/nba splash SPLASH_INPUT=$(NBA_SPLASH_INPUT)
+	$(MAKE) -C $(ROOT)/boot/nba sign INPUT=$(NBA_SPLASH_FILE) NBA_KEY=$(NBA_SIGNING_KEY)
+	$(MAKE) -C $(ROOT)/boot/nba verify INPUT=$(NBA_SPLASH_FILE)
+
+$(NBA_SPLASH_FILE): nba-asset
+	@test -s "$@"
 
 
 dirs:
@@ -251,17 +274,28 @@ scan-keys:
 # ============================================================
 
 
-$(TRANSFERER_OBJ): $(TRANSFERER_SRC) $(ROOT)/boot/nebuloader/include/neb_firmware_policy.h
+$(TRANSFERER_OBJ): $(TRANSFERER_SRC) $(ROOT)/boot/nebuloader/include/neb_firmware_policy.h $(ROOT)/boot/nba/uefi/include/nba_display.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(NBA_DISPLAY_OBJ): $(NBA_UEFI_SRC) $(ROOT)/boot/nba/include/nba.h $(ROOT)/boot/nba/uefi/include/nba_display.h
+	$(CC) $(CFLAGS) -I$(ROOT)/boot/crypto/verification/include -c $< -o $@
 
-$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+$(OBJ_DIR)/nba/%.o: $(NBA_SRC_DIR)/%.c $(ROOT)/boot/nba/include/nba.h
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -I$(ROOT)/boot/nba/include -c $< -o $@
+
+$(NBA_SPLASH_OBJ): $(NBA_SPLASH_FILE)
+	cd $(dir $(NBA_SPLASH_FILE)) && $(OBJCOPY) -I binary -O elf64-x86-64 -B i386:x86-64 \\
+		--rename-section .data=.rodata,alloc,load,readonly,data,contents splash.nba $(NBA_SPLASH_OBJ)
+
+
+$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(NBA_DISPLAY_OBJ) $(NBA_DECODER_OBJ) $(NBA_SPLASH_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
 		-T$(GNU_EFI_DIR)/gnuefi/elf_x86_64_efi.lds \
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
-		$(TRANSFERER_OBJ) $(TPM_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB) \
+		$(TRANSFERER_OBJ) $(TPM_OBJ) $(NBA_DISPLAY_OBJ) $(NBA_DECODER_OBJ) $(NBA_SPLASH_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB) \
 		-o $@ -lgnuefi -lefi
 
 
@@ -375,7 +409,7 @@ clean:
 
 # Track header dependencies for every UEFI and wrapper object. This prevents
 # incremental builds from silently retaining objects compiled against old ABIs.
--include $(TRANSFERER_OBJ:.o=.d) $(NEBULOADER_OBJS:.o=.d) \
+-include $(TRANSFERER_OBJ:.o=.d) $(NBA_DISPLAY_OBJ:.o=.d) $(NBA_DECODER_OBJ:.o=.d) $(NEBULOADER_OBJS:.o=.d) \
          $(NCFG_LDR_OBJ:.o=.d) $(NVTX_RUNTIME_OBJ:.o=.d)
 
 # Standard host-tool publication. This is the single Nebuloader packaging utility.

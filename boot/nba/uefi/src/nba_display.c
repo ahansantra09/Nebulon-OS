@@ -1,53 +1,21 @@
 /*
- * nba.c - Nebulon Boot Animation Display v2.0
+ * nba_display.c - Stage-1 UEFI boot animation renderer.
  *
- * Loads .nba v2 files, decodes dirty-rectangle RLE frames,
- * and renders to the UEFI GOP framebuffer.
- *
- * Features:
- *   - No PNG decoding (NBA format is self-contained)
- *   - Dirty rectangle RLE decode (only changed pixels)
- *   - Resolution-independent scaling (aspect-ratio preserving)
- *   - Pixel format auto-detection (BGRA, RGBA, BitMask)
- *   - FPS throttling via TSC + Stall
- *   - Periodic keyframe support
- *   - Embedded and disk-based playback modes
- *
- * Nebulon Engineering Standard - Phase 2.0
+ * Linked only into BOOTX64.EFI. The signed, currently-unencrypted NBA
+ * payload is embedded as read-only data and displayed before Stage-2.
  */
-
 #include <efi.h>
 #include <efilib.h>
+#include <stdint.h>
+#include <stddef.h>
 #include <string.h>
 
-#include "nba_wrapper.h"
+#include "nba.h"
+#include "nba_display.h"
 #include "neb_verify.h"
 #include "neb_tpm.h"
-#include "debug.h"
-
 
 #define NBA_MAX_FILE_SIZE (256U * 1024U * 1024U)
-#define NBA_FILE_INFO_MAX_SIZE 4096U
-
-
-/* ================================================================
- * HELPERS
- * ================================================================ */
-
-static EFI_STATUS
-open_file(
-    EFI_FILE_PROTOCOL *Root,
-    CHAR16 *Path,
-    EFI_FILE_PROTOCOL **File
-)
-{
-    return uefi_call_wrapper(
-        Root->Open, 5,
-        Root, File, Path,
-        EFI_FILE_MODE_READ, 0
-    );
-}
-
 
 static int
 ctz32(uint32_t v)
@@ -439,103 +407,6 @@ static uint64_t ticks_per_frame(uint32_t target_fps)
     return (timer_ticks_per_us * 1000000) / target_fps;
 }
 
-
-/* ================================================================
- * EDID REFRESH RATE DETECTION
- * ================================================================ */
-
-static uint32_t
-parse_edidDTD_refresh(const uint8_t *dtd)
-{
-    uint32_t pclk = dtd[0] | ((uint32_t)dtd[1] << 8);
-    if(pclk == 0) return 0;
-
-    uint32_t h_active = dtd[2] | (((uint32_t)dtd[3] & 0x0F) << 8);
-    uint32_t h_blanking = ((uint32_t)(dtd[3] >> 4) & 0x0F)
-                        | (((uint32_t)dtd[9] & 0x0C) << 2);
-    uint32_t v_active = dtd[4] | (((uint32_t)dtd[5] & 0x0F) << 8);
-    uint32_t v_blanking = ((uint32_t)(dtd[5] >> 4) & 0x0F)
-                        | (((uint32_t)dtd[9] & 0x02) << 2);
-
-    uint32_t h_total = h_active + h_blanking + 1;
-    uint32_t v_total = v_active + v_blanking + 1;
-
-    if(h_total == 0 || v_total == 0) return 0;
-    return (pclk * 10000) / (h_total * v_total);
-}
-
-static uint32_t
-detect_refresh_rate(void)
-{
-    uint32_t rate = 0;
-
-    EFI_EDID_ACTIVE_PROTOCOL *EdidActive = NULL;
-    EFI_STATUS Status = uefi_call_wrapper(
-        BS->LocateProtocol, 3,
-        &gEfiEdidActiveProtocolGuid, NULL, (void**)&EdidActive
-    );
-    if(!EFI_ERROR(Status) && EdidActive && EdidActive->Edid && EdidActive->SizeOfEdid >= 128)
-    {
-        const uint8_t *edid = EdidActive->Edid;
-        if(edid[0] == 0x00 && edid[1] == 0xFF)
-        {
-            for(int d = 0; d < 4; d++)
-            {
-                uint32_t off = 54 + d * 18;
-                if(edid[off] == 0 && edid[off + 1] == 0) continue;
-                uint32_t r = parse_edidDTD_refresh(edid + off);
-                if(r > rate && r < 500) rate = r;
-            }
-        }
-    }
-
-    if(rate == 0)
-    {
-        EFI_EDID_DISCOVERED_PROTOCOL *EdidDisc = NULL;
-        Status = uefi_call_wrapper(
-            BS->LocateProtocol, 3,
-            &gEfiEdidDiscoveredProtocolGuid, NULL, (void**)&EdidDisc
-        );
-        if(!EFI_ERROR(Status) && EdidDisc && EdidDisc->Edid && EdidDisc->SizeOfEdid >= 128)
-        {
-            const uint8_t *edid = EdidDisc->Edid;
-            if(edid[0] == 0x00 && edid[1] == 0xFF)
-            {
-                for(int d = 0; d < 4; d++)
-                {
-                    uint32_t off = 54 + d * 18;
-                    if(edid[off] == 0 && edid[off + 1] == 0) continue;
-                    uint32_t r = parse_edidDTD_refresh(edid + off);
-                    if(r > rate && r < 500) rate = r;
-                }
-            }
-        }
-    }
-
-    return rate;
-}
-
-
-/* ================================================================
- * OBFUSCATION (for embedded blobs)
- * ================================================================ */
-
-extern uint8_t _binary_splash_60_start[];
-extern uint8_t _binary_splash_60_end[];
-
-static const uint8_t obfuscation_key[32] = {
-    0x4E, 0x65, 0x62, 0x75, 0x6C, 0x6F, 0x6E, 0x4F,
-    0x53, 0x42, 0x6F, 0x6F, 0x74, 0x41, 0x6E, 0x69,
-    0x6D, 0x4B, 0x65, 0x79, 0x32, 0x30, 0x32, 0x36,
-    0x41, 0x45, 0x53, 0x32, 0x35, 0x36, 0x43, 0x42
-};
-
-static void
-obfuscate_apply(uint8_t *data, uint32_t size)
-{
-    for(uint32_t i = 0; i < size; i++)
-        data[i] ^= obfuscation_key[i & 31] ^ (uint8_t)(i * 0x97);
-}
 
 
 /* ================================================================
@@ -1072,20 +943,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         render_ticks_total += timer_read() - render_start_ticks;
         rendered_frames++;
 
-        /*
-         * Freeze after rendering the requested frame. The library owns
-         * pause state; Nebuloader owns the UEFI wait. nba_play() can be
-         * invoked by a Nebuloader event/callback while this loop waits.
-         */
-        if(nba_pause_checkpoint(fi))
-        {
-            while(nba_is_paused())
-                timer_sleep_us(10000);
-
-            /* Exclude paused time from frame pacing. */
-            next_deadline = timer_read();
-        }
-
         /* Frame pacing - absolute deadline */
         if(timer_ticks_per_us > 0)
         {
@@ -1150,206 +1007,47 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 }
 
 
-/* ================================================================
- * DISK-BASED PLAYBACK
- * ================================================================ */
-
-EFI_STATUS
-NbaDisplayShow(
-    EFI_FILE_PROTOCOL *Root
-)
-{
-    EFI_STATUS Status;
-    Print(L"[NBA] animation loading started\n");
-    EFI_FILE_PROTOCOL *File = NULL;
-    UINTN ReadSize;
-
-    Status = open_file(Root, L"\\EFI\\NEBULON\\display\\logo_animation.nba", &File);
-    if(EFI_ERROR(Status))
-    {
-        return Status;
-    }
-
-    /* Read header */
-    uint8_t header_buf[NBA_HEADER_SIZE];
-    ReadSize = NBA_HEADER_SIZE;
-    Status = uefi_call_wrapper(File->Read, 3, File, &ReadSize, header_buf);
-    if(EFI_ERROR(Status) || ReadSize != NBA_HEADER_SIZE)
-    {
-        uefi_call_wrapper(File->Close, 1, File);
-        return EFI_LOAD_ERROR;
-    }
-
-    const NBA_HEADER *hdr = (const NBA_HEADER *)header_buf;
-
-    /* Validate magic and version */
-    if(hdr->magic != NBA_MAGIC)
-    {
-        uefi_call_wrapper(File->Close, 1, File);
-        return EFI_LOAD_ERROR;
-    }
-
-    if(hdr->version_major != NBA_VERSION_MAJOR)
-    {
-        uefi_call_wrapper(File->Close, 1, File);
-        return EFI_UNSUPPORTED;
-    }
-
-    /*
-     * Cross-check the on-disk file length before trusting total_size.
-     * The signed NBA is exactly payload + trailing signature block.
-     */
-    EFI_GUID FileInfoGuid = EFI_FILE_INFO_ID;
-    UINTN info_size = 0;
-    Status = uefi_call_wrapper(File->GetInfo, 4, File, &FileInfoGuid,
-                               &info_size, NULL);
-    if(Status != EFI_BUFFER_TOO_SMALL ||
-       info_size < sizeof(EFI_FILE_INFO) ||
-       info_size > NBA_FILE_INFO_MAX_SIZE)
-    {
-        uefi_call_wrapper(File->Close, 1, File);
-        return EFI_LOAD_ERROR;
-    }
-
-    EFI_FILE_INFO *file_info = AllocatePool(info_size);
-    if(file_info == NULL)
-    {
-        uefi_call_wrapper(File->Close, 1, File);
-        return EFI_OUT_OF_RESOURCES;
-    }
-
-    Status = uefi_call_wrapper(File->GetInfo, 4, File, &FileInfoGuid,
-                               &info_size, file_info);
-    if(EFI_ERROR(Status))
-    {
-        FreePool(file_info);
-        uefi_call_wrapper(File->Close, 1, File);
-        return Status;
-    }
-
-    UINT64 file_size64 = file_info->FileSize;
-    FreePool(file_info);
-
-    if(file_size64 < NBA_HEADER_SIZE + NEB_VERIFY_SIG_BLOCK_SIZE ||
-       file_size64 > NBA_MAX_FILE_SIZE ||
-       (UINT64)hdr->total_size != file_size64 - NEB_VERIFY_SIG_BLOCK_SIZE)
-    {
-        uefi_call_wrapper(File->Close, 1, File);
-        return EFI_BAD_BUFFER_SIZE;
-    }
-
-    UINTN file_size = (UINTN)file_size64;
-    uint8_t *blob = AllocatePool(file_size);
-    if(blob == NULL)
-    {
-        uefi_call_wrapper(File->Close, 1, File);
-        return EFI_OUT_OF_RESOURCES;
-    }
-
-    /* Copy header we already read */
-    memcpy(blob, header_buf, NBA_HEADER_SIZE);
-
-    /* Read rest of file */
-    uefi_call_wrapper(File->SetPosition, 2, File, 0);
-    ReadSize = file_size;
-    Status = uefi_call_wrapper(File->Read, 3, File, &ReadSize, blob);
-
-    uefi_call_wrapper(File->Close, 1, File);
-
-    if(EFI_ERROR(Status) || ReadSize != file_size)
-    {
-        FreePool(blob);
-        return EFI_LOAD_ERROR;
-    }
-
-    /*
-     * Fail closed: the image must carry a valid NEB_SIG_BLOCK checked
-     * against the embedded NBA_TRUSTED_PUBKEY - the exact check
-     * nba-verify runs by default.  Unsigned, tampered or
-     * foreign-key-signed animations are refused here, before a single
-     * frame is decoded (same contract as .nbt in NbtOpenFromFile and
-     * .ncfg in core/boot.c).
-     */
-    if(neb_verify_nba((const uint8_t *)blob, (size_t)ReadSize)
-       != NEB_VERIFY_OK)
-    {
-        FreePool(blob);
-        return EFI_SECURITY_VIOLATION;
-    }
-
-    Status = NebTpmEnforceSecurityVersion(
-        NEB_TPM_ARTIFACT_NBA,
-        neb_verify_security_version((const uint8_t *)blob, (size_t)ReadSize));
-    if(EFI_ERROR(Status)) {
-        FreePool(blob);
-        return EFI_SECURITY_VIOLATION;
-    }
-
-    Print(L"[NBA] signature and TPM checks passed\n");
-
-    /* Detect refresh rate and play */
-    detect_refresh_rate();
-    Print(L"[NBA] animation playback starting\n");
 
 
-    Status = play_nba_core(blob, hdr->total_size, 60);
-    Print(L"[NBA] animation playback finished\n");
-
-    FreePool(blob);
-    return Status;
-}
-
-
-/* ================================================================
- * EMBEDDED PLAYBACK
- * Weak fallbacks when splash_60.nba blob is absent at build time.
- * ================================================================ */
-
-__attribute__((weak)) uint8_t _binary_splash_60_start[1] = {0};
-__attribute__((weak)) uint8_t _binary_splash_60_end[1]   = {0};
+/* Embedded NBA is stored as plain signed bytes for this first iteration.
+ * Later encryption changes asset loading, not the renderer interface. */
+extern uint8_t _binary_splash_nba_start[];
+extern uint8_t _binary_splash_nba_end[];
 
 EFI_STATUS
 NbaDisplayEmbedded(void)
 {
-    uint8_t *blob = _binary_splash_60_start;
-    uint32_t blob_size = (uint32_t)(_binary_splash_60_end - _binary_splash_60_start);
+    const uint8_t *blob = _binary_splash_nba_start;
+    uint32_t blob_size = (uint32_t)(_binary_splash_nba_end - _binary_splash_nba_start);
     const NBA_HEADER *hdr;
+    EFI_STATUS status;
 
-    if(!blob || blob_size < NBA_HEADER_SIZE + NEB_VERIFY_SIG_BLOCK_SIZE ||
-       blob_size > NBA_MAX_FILE_SIZE)
-    {
+    if (blob == NULL ||
+        blob_size < NBA_HEADER_SIZE + NEB_VERIFY_SIG_BLOCK_SIZE ||
+        blob_size > NBA_MAX_FILE_SIZE)
         return EFI_UNSUPPORTED;
-    }
 
-    /*
-     * Fail closed: verify the embedded BYTES as they sit in the .efi,
-     * BEFORE deobfuscation - the signature covers the final byte
-     * form, so an embedded (obfuscated) splash is signed after
-     * mknba --obfuscate.  Unsigned, tampered or foreign-key-signed
-     * blobs are refused here, before playback (same contract as
-     * NbaDisplayShow and the .nbt/.ncfg paths).
-     */
-    if(neb_verify_nba((const uint8_t *)blob, (size_t)blob_size)
-       != NEB_VERIFY_OK)
-    {
-        return EFI_SECURITY_VIOLATION;
-    }
-
-    EFI_STATUS rollback_status = NebTpmEnforceSecurityVersion(
-        NEB_TPM_ARTIFACT_NBA,
-        neb_verify_security_version((const uint8_t *)blob, (size_t)blob_size));
-    if(EFI_ERROR(rollback_status))
+    /* Authenticate the exact embedded bytes before decoding or display. */
+    if (neb_verify_nba(blob, (size_t)blob_size) != NEB_VERIFY_OK)
         return EFI_SECURITY_VIOLATION;
 
-    /* The embedded header is obfuscated; verify bytes first, then decode it. */
-    obfuscate_apply(blob, blob_size);
     hdr = (const NBA_HEADER *)blob;
-    if(hdr->magic != NBA_MAGIC ||
-       hdr->total_size < NBA_HEADER_SIZE ||
-       hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE)
-    {
+    if (hdr->magic != NBA_MAGIC ||
+        hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE)
         return EFI_LOAD_ERROR;
-    }
 
-    return play_nba_core(blob, hdr->total_size, 60);
+    /* Display immediately after signature validation. The TPM monotonic
+     * version check follows playback so it does not delay the first frame;
+     * Stage-2 remains blocked if that check fails. */
+    status = play_nba_core(blob, hdr->total_size, 60);
+    if (EFI_ERROR(status))
+        return status;
+
+    status = NebTpmEnforceSecurityVersion(
+        NEB_TPM_ARTIFACT_NBA,
+        neb_verify_security_version(blob, (size_t)blob_size));
+    if (EFI_ERROR(status))
+        return EFI_SECURITY_VIOLATION;
+
+    return EFI_SUCCESS;
 }

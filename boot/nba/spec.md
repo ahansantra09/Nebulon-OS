@@ -8,7 +8,7 @@
 Nebulon Boot Animation (NBA) defines the binary `.nba` file format for
 boot-splash playback: a versioned frame animation with
 dirty-rectangle updates, RLE/DEFLATE compression and fail-closed
-signature verification. `nebuloader.efi` displays it during boot and
+signature verification. `BOOTX64.EFI` displays it before loading `nebuloader.efi` and
 refuses to play an animation it cannot authenticate.
 
 `.nba` files are **signed, not encrypted**: a detached 160-byte
@@ -149,16 +149,19 @@ edited image must be rebuilt with `nba build`, not re-signed.
 
 ### Boot-time verification (fail-closed)
 
-`NbaDisplayShow()` reads `EFI/NEBULON/display`, verifies the trailer
-with `neb_verify_nba()` and only then decodes frames; any failure
-returns `EFI_SECURITY_VIOLATION` and display halts.
-`NbaDisplayEmbedded()` verifies the raw embedded byte form **before**
-deobfuscating, then decodes; a missing embedded blob stays soft
-(`EFI_UNSUPPORTED`) so systems without a splash still boot.
+Stage-1 `NbaDisplayEmbedded()` in `boot/nba/uefi/src/nba_display.c`
+verifies the exact embedded bytes with `neb_verify_nba()` before
+decoding or displaying any frame. The renderer and decoder objects are
+linked only into `BOOTX64.EFI`; `nebuloader.efi` contains no NBA
+rendering code or animation asset.
 
-If the splash is embedded via `nba build --obfuscate`, sign **after**
-obfuscating: the loader verifies the embedded bytes, so the
-signature must cover the obfuscated form.
+The current NBA payload is **unencrypted but signed**. It is embedded
+as read-only data in `BOOTX64.EFI`. Encryption is deliberately deferred;
+the renderer interface remains separate so encrypted asset loading can
+be added later without moving playback back into Stage-2.
+
+The TPM monotonic-version check runs after playback so it does not delay
+the first visible frame. A failed check still blocks the Stage-2 handoff.
 
 ### Re-signing rules
 
@@ -223,10 +226,10 @@ and `nba verify` run this validator on every file they touch.
 | `nba_error_string(code)` | Human-readable string for any `NBA_ERROR_CODE` |
 
 Encoding lives in `nba build` (libpng + dirty-rectangle + RLE/DEFLATE);
-frame decoding lives in the loader (`boot/nebuloader/src/nba.c` +
-`src/inflate.c`) — `libnba.a` carries only the format definition,
-validation and error strings, and is linked into both the host tools
-and `nebuloader.efi`.
+UEFI frame decoding lives in `boot/nba/uefi/src/nba_display.c` and
+shared freestanding decoder sources under `boot/nba/src/`. These objects
+are linked only into `BOOTX64.EFI`; `libnba.a` remains the host-side
+format/validation library for the single `nba` tool and tests.
 
 ## Error Codes
 

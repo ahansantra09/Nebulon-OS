@@ -24,6 +24,7 @@
 #include "neb_enc_boot.h"
 #include "neb_tpm.h"
 #include "sha256.h"
+#include "nba_display.h"
 
 /* Forward declarations for the early staging cleanup diagnostics. */
 static void neb_serial_puts(const char *message);
@@ -439,6 +440,17 @@ efi_main(
     }
     neb_verify_set_time(firmware_unix_time);
     neb_serial_puts("[NBLD] Firmware signature time policy initialized\n");
+
+    /* First visible Nebulon component: Stage-1 NBA in BOOTX64.EFI. */
+    neb_serial_puts("[NBLD] NBA playback starting\n");
+    Status = NbaDisplayEmbedded();
+    if (EFI_ERROR(Status)) {
+        neb_serial_puts("[NBLD] NBA verification/playback failed ");
+        neb_serial_puthex64((uint64_t)Status);
+        neb_serial_puts("\n");
+        return EFI_SECURITY_VIOLATION;
+    }
+    neb_serial_puts("[NBLD] NBA playback complete\n");
     neb_serial_puts("[NBLD] Transferer started\n");
 
     Status = uefi_call_wrapper(
