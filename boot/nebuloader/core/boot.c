@@ -863,7 +863,9 @@ boot_nbm:
  * ============================================================
  */
 
-EFI_STATUS EFIAPI
+/* GNU-EFI's crt0 trampoline invokes efi_main with the SysV ABI.
+ * EFIAPI is reserved for firmware service function pointers. */
+EFI_STATUS
 efi_main(
     EFI_HANDLE ImageHandle,
     EFI_SYSTEM_TABLE *SystemTable
