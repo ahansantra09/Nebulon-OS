@@ -32,7 +32,7 @@
 /* One shared scratch buffer: TPM calls are serialized in the UEFI boot path.
  * Keeping the firmware-sized response area off the small UEFI stack prevents
  * nested GetRandom/StartAuthSession/NV_Read calls from exhausting it. */
-static uint8_t g_neb_tpm_response[NEB_TPM_MAX_RESPONSE_SIZE];
+static uint8_t g_neb_tpm_response[NEB_TPM_MAX_RESPONSE_SIZE] __attribute__((aligned(16)));
 #define TPM_RH_NULL        0x40000007U
 #define NEB_TPM_ROLLBACK_NBM_NV_INDEX 0x01800002U
 #define NEB_TPM_ROLLBACK_STAGE2_NV_INDEX 0x01800003U
