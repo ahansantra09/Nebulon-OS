@@ -456,21 +456,39 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     EFI_GRAPHICS_PIXEL_FORMAT pixel_fmt = Gop->Mode->Info->PixelFormat;
 
     /*
-     * Preserve the source pixels exactly. NBA is currently 1280x720 at
-     * 60 FPS; scaling it to a 1080p GOP made the software bilinear renderer
-     * the dominant cost (about 82 ms/frame under the CI TCG renderer).
-     * Display at native resolution, centered on larger GOP modes. If the
-     * firmware mode is smaller than the asset, crop symmetrically rather
-     * than resampling or discarding source detail through interpolation.
+     * Fill the active GOP display. For the 1280x720 NBA source on a 1920x1080
+     * GOP this is an exact 3:2 enlargement, handled by the high-quality
+     * bilinear path below. No letterboxing or centered native-size window.
+     * The 16:9 source/display geometry preserves aspect ratio.
      */
-    uint32_t dst_w = img_w;
-    uint32_t dst_h = img_h;
-    uint32_t dst_x = (scr_w > dst_w) ? (scr_w - dst_w) / 2 : 0;
-    uint32_t dst_y = (scr_h > dst_h) ? (scr_h - dst_h) / 2 : 0;
-    uint32_t src_x = (img_w > scr_w) ? (img_w - scr_w) / 2 : 0;
-    uint32_t src_y = (img_h > scr_h) ? (img_h - scr_h) / 2 : 0;
-    uint32_t blt_w = (img_w > scr_w) ? scr_w : img_w;
-    uint32_t blt_h = (img_h > scr_h) ? scr_h : img_h;
+    uint32_t dst_w = scr_w;
+    uint32_t dst_h = scr_h;
+    uint32_t dst_x = 0;
+    uint32_t dst_y = 0;
+    uint32_t src_x = 0;
+    uint32_t src_y = 0;
+    uint32_t blt_w = scr_w;
+    uint32_t blt_h = scr_h;
+
+    /* Start from a known black frame before decoding/presenting NBA. */
+    if (Gop->Mode->FrameBufferBase != 0 &&
+        Gop->Mode->Info->PixelFormat ==
+            PixelBlueGreenRedReserved8BitPerColor &&
+        Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
+        Gop->Mode->FrameBufferSize >=
+            (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4) {
+        uint8_t *fb = (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
+        UINTN stride = (UINTN)Gop->Mode->Info->PixelsPerScanLine * 4;
+        for (uint32_t y = 0; y < scr_h; ++y)
+            SetMem(fb + (UINTN)y * stride, stride, 0);
+    } else {
+        EFI_GRAPHICS_OUTPUT_BLT_PIXEL black = {0, 0, 0, 0};
+        Status = uefi_call_wrapper(
+            Gop->Blt, 10, Gop, &black, EfiBltVideoFill,
+            0, 0, 0, 0, scr_w, scr_h, 0);
+        if (EFI_ERROR(Status))
+            return Status;
+    }
 
     /* Calibrate timer (TSC → HPET → PIT fallback). Pace according to
      * the source FPS when it is below the display target; faster sources
