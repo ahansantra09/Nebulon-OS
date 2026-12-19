@@ -27,7 +27,7 @@
 #define NEB_TPM_NBKM_SIZE 114U
 #define NEB_TPM_RSA3072_SIZE 384U
 #define NEB_TPM_NONCE_SIZE 32U
-#define NEB_TPM_MAX_RESPONSE_SIZE 0x0F80U /* OVMF TCG2 reports MaxResponseSize=3968 */
+#define NEB_TPM_MAX_RESPONSE_SIZE 1024U /* TPM commands used here fit within 1 KiB */
 
 /* One shared scratch buffer: TPM calls are serialized in the UEFI boot path.
  * Keeping the firmware-sized response area off the small UEFI stack prevents
