@@ -466,7 +466,8 @@ neb_tpm_nv_read_device_id(
     uint32_t session_handle,
     uint8_t device_id[16])
 {
-    uint8_t command[35], response[128];
+    uint8_t command[35] __attribute__((aligned(16)));
+    uint8_t response[128] __attribute__((aligned(16)));
     UINTN offset = 0;
     uint32_t response_size = sizeof(response);
     uint32_t parameter_size;
