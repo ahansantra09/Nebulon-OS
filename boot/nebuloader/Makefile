@@ -154,6 +154,10 @@ BOOT_OBJ     := $(OBJ_DIR)/boot.o
 NBT_OBJ      := $(OBJ_DIR)/nbt.o
 NBM_OBJ      := $(OBJ_DIR)/nbm.o
 TPM_OBJ      := $(OBJ_DIR)/tpm.o
+# This translation unit uses GNU-EFI's SysV-to-UEFI assembly thunks at the
+# TPM protocol boundary; keep the rest of Nebuloader on the MS ABI mode.
+TPM_ABI_OBJ  := $(OBJ_DIR)/efi_callwrap.o
+TPM_ABI_SRC  := $(GNU_EFI_DIR)/lib/x86_64/efi_stub.S
 TPM_SRC      := $(SRC_DIR)/tpm.c
 NCFG_OBJ     := $(OBJ_DIR)/ncfg.o
 NCFG_LDR_OBJ := $(OBJ_DIR)/ncfg_loader.o
@@ -259,13 +263,13 @@ $(TRANSFERER_OBJ): $(TRANSFERER_SRC) $(ROOT)/boot/nebuloader/include/neb_firmwar
 	$(CC) $(CFLAGS) -c $< -o $@
 
 
-$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB)
+$(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(TPM_ABI_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
 		-L$(GNU_EFI_DIR)/x86_64/gnuefi \
 		-T$(GNU_EFI_DIR)/gnuefi/elf_x86_64_efi.lds \
 		$(GNU_EFI_DIR)/x86_64/gnuefi/crt0-efi-x86_64.o \
-		$(TRANSFERER_OBJ) $(TPM_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB) \
+		$(TRANSFERER_OBJ) $(TPM_OBJ) $(TPM_ABI_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB) \
 		-o $@ -lgnuefi -lefi
 
 
@@ -294,7 +298,10 @@ $(NBM_OBJ): $(NBM_WRAP_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(TPM_OBJ): $(TPM_SRC) $(ROOT)/boot/nebuloader/include/neb_tpm.h
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -U GNU_EFI_USE_MS_ABI -c $< -o $@
+
+$(TPM_ABI_OBJ): $(TPM_ABI_SRC)
+	$(CC) -U GNU_EFI_USE_MS_ABI -U HAVE_USE_MS_ABI -c $< -o $@
 
 $(NCFG_OBJ): $(NCFG_WRAP_SRC)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -335,7 +342,7 @@ $(NVTX_LIB): $(NVTX_RUNTIME_OBJ)
 # ============================================================
 
 
-NEBULOADER_OBJS := $(BOOT_OBJ) $(NBT_OBJ) $(NBM_OBJ) $(TPM_OBJ) $(NCFG_OBJ) \
+NEBULOADER_OBJS := $(BOOT_OBJ) $(NBT_OBJ) $(NBM_OBJ) $(TPM_OBJ) $(TPM_ABI_OBJ) $(NCFG_OBJ) \
                    $(NCFG_LDR_OBJ) $(NVTX_OBJ) $(NBA_OBJ)
 
 # $(BOOTSEC_LIB) $(CRYPTO_LIB) is listed last on purpose: libnbm.a references the
