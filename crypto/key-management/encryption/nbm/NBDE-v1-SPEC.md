@@ -17,7 +17,7 @@ Each installation receives a distinct RSA-3072 decrypt-only wrapping key generat
 - Key wrapping: RSA-3072 OAEP with SHA-256 and MGF1-SHA-256.
 - Device key ID: first 16 bytes of SHA-256 over DER SubjectPublicKeyInfo.
 - Each artifact gets a fresh random 256-bit DEK at package creation. Stage-2, normal NBM and recovery NBM each have distinct DEKs. The NBEN ciphertext is generated once and remains identical across devices; each installation receives a different NBDE RSA-OAEP wrapper for the same DEK.
-- TPM RSA decrypt object and device-ID NV index are authorized by the device's SHA-256 PCR 7 policy.
+- The TPM RSA decrypt object is authorized by the device's SHA-256 PCR 7 policy. The 16-byte device-ID NV index is public-readable metadata; the non-exportable RSA private key remains the authoritative per-device binding.
 
 The private RSA key must never be exported or copied into an image, repository, CI artifact, or host filesystem.
 
@@ -57,7 +57,7 @@ The \`provision-device-wrapping-key.sh\` utility:
 4. Exports the public PEM and computes the 16-byte device key ID.
 5. Stores that ID at NV index \`0x01800007\` with the same PCR 7 policy for reads.
 
-At boot, \`NebTpmUnwrapDeviceKey\` applies PCR 7 policy, reads the TPM-protected device ID, rejects a mismatched package ID, then uses the non-exportable RSA object at \`0x81010002\` for OAEP-SHA256 unwrap. The NBKM DEK record is returned only after the TPM command succeeds.
+At boot, \`NebTpmUnwrapDeviceKey\` reads the public device ID, rejects a mismatched package ID, then applies PCR 7 policy to the non-exportable RSA object at \`0x81010002\` for OAEP-SHA256 unwrap. Anti-rollback counters are public-readable; PCR 7 policy remains mandatory for monotonic increments. The NBKM DEK record is returned only after the TPM command succeeds.
 
 The transferer accepts NBDE type 2 for Stage-2; the NBM loader accepts type 1 for NBM. Plain NBEN and plaintext artifacts are rejected. NBEN header validation and GCM authentication are mandatory after unwrapping; signature and structural checks remain mandatory before execution.
 
