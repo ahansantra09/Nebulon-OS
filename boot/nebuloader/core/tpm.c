@@ -291,6 +291,31 @@ neb_tpm_get_random(
 }
 
 static EFI_STATUS
+neb_tpm_write_session_authorization(
+    NEB_TCG2_PROTOCOL *tcg2,
+    uint8_t *command,
+    UINTN *offset,
+    uint32_t session_handle)
+{
+    uint8_t nonce_caller[NEB_TPM_NONCE_SIZE];
+    EFI_STATUS status;
+
+    status = neb_tpm_get_random(tcg2, nonce_caller);
+    if (EFI_ERROR(status))
+        return status;
+
+    neb_put32(command, offset, session_handle);
+    neb_put16(command, offset, sizeof(nonce_caller));
+    memcpy(command + *offset, nonce_caller, sizeof(nonce_caller));
+    *offset += sizeof(nonce_caller);
+    command[(*offset)++] = 0x01; /* continueSession */
+    neb_put16(command, offset, 0); /* empty policy-session HMAC */
+
+    memset(nonce_caller, 0, sizeof(nonce_caller));
+    return EFI_SUCCESS;
+}
+
+static EFI_STATUS
 neb_tpm_start_policy_session(
     NEB_TCG2_PROTOCOL *tcg2,
     uint32_t *session_handle)
@@ -368,7 +393,7 @@ neb_tpm_nv_read_rollback_counter(
     uint32_t nv_index,
     uint64_t *counter)
 {
-    uint8_t command[35];
+    uint8_t command[67];
     /* Session-authorized NV_Read responses include nonce and HMAC fields. */
     uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE];
     UINTN offset = 0;
@@ -385,11 +410,11 @@ neb_tpm_nv_read_rollback_counter(
     neb_put32(command, &offset, TPM_CC_NV_READ);
     neb_put32(command, &offset, nv_index);
     neb_put32(command, &offset, nv_index);
-    neb_put32(command, &offset, 9);
-    neb_put32(command, &offset, session_handle);
-    neb_put16(command, &offset, 0);
-    command[offset++] = 0x01;
-    neb_put16(command, &offset, 0);
+    neb_put32(command, &offset, 41);
+    status = neb_tpm_write_session_authorization(tcg2, command, &offset,
+                                                 session_handle);
+    if (EFI_ERROR(status))
+        return status;
     neb_put16(command, &offset, 8);
     neb_put16(command, &offset, 0);
 
@@ -420,7 +445,7 @@ neb_tpm_nv_increment_rollback_counter(
     uint32_t session_handle,
     uint32_t nv_index)
 {
-    uint8_t command[31];
+    uint8_t command[63];
     /*
      * NV_Increment with an authorization session returns an
      * authorization response (nonce + attributes + HMAC), which is
@@ -436,11 +461,11 @@ neb_tpm_nv_increment_rollback_counter(
     neb_put32(command, &offset, TPM_CC_NV_INCREMENT);
     neb_put32(command, &offset, nv_index);
     neb_put32(command, &offset, nv_index);
-    neb_put32(command, &offset, 9);
-    neb_put32(command, &offset, session_handle);
-    neb_put16(command, &offset, 0);
-    command[offset++] = 0x01;
-    neb_put16(command, &offset, 0);
+    neb_put32(command, &offset, 41);
+    EFI_STATUS status = neb_tpm_write_session_authorization(
+        tcg2, command, &offset, session_handle);
+    if (EFI_ERROR(status))
+        return status;
 
     return neb_tpm_submit(tcg2, command, (uint32_t)offset,
                           response, &response_size);
@@ -469,7 +494,7 @@ neb_tpm_nv_read_device_id(
     uint32_t session_handle,
     uint8_t device_id[16])
 {
-    uint8_t command[35] __attribute__((aligned(16)));
+    uint8_t command[67] __attribute__((aligned(16)));
     /* TCG2 returns the parameter block plus policy-session nonce and HMAC. */
     uint8_t response[NEB_TPM_MAX_RESPONSE_SIZE] __attribute__((aligned(16)));
     UINTN offset = 0;
@@ -489,11 +514,11 @@ neb_tpm_nv_read_device_id(
     neb_put32(command, &offset, TPM_CC_NV_READ);
     neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
     neb_put32(command, &offset, NEB_TPM_DEVICE_ID_NV_INDEX);
-    neb_put32(command, &offset, 9);
-    neb_put32(command, &offset, session_handle);
-    neb_put16(command, &offset, 0);
-    command[offset++] = 0x01;
-    neb_put16(command, &offset, 0);
+    neb_put32(command, &offset, 41);
+    status = neb_tpm_write_session_authorization(tcg2, command, &offset,
+                                                 session_handle);
+    if (EFI_ERROR(status))
+        return status;
     neb_put16(command, &offset, 8);
     neb_put16(command, &offset, 0);
 
