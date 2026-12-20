@@ -858,6 +858,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
          * remaining interval, then use a short calibrated spin window.
          * This avoids burning the QEMU vCPU for an entire frame and reduces
          * host scheduling delays while preserving every source frame. */
+        uint64_t pacing_start_ticks = timer_read();
         if(timer_ticks_per_us > 0)
         {
             uint64_t now = timer_read();
@@ -882,6 +883,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         {
             timer_sleep_us(1000000 / pace_fps);
         }
+        pacing_ticks_total += timer_read() - pacing_start_ticks;
 
     }
 
