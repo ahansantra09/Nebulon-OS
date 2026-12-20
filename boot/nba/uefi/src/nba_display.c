@@ -553,7 +553,7 @@ static void timer_sleep_us(uint64_t us)
      * HPET deadline polling accounts for the remaining interval without
      * changing rendered frames. */
     if(timer_type == NBA_TIMER_HPET) {
-        uint64_t max_request_us = (1000ULL * 65536ULL) / stall_scale_q16;
+        uint64_t max_request_us = (2000ULL * 65536ULL) / stall_scale_q16;
         if(max_request_us == 0) max_request_us = 1;
         if(requested_us > max_request_us)
             requested_us = max_request_us;
@@ -1075,7 +1075,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                  * starves the host scheduler and caused severe frame overruns.
                  * Timing only: every decoded frame and pixel is preserved. */
                 if(slack_us > 2000)
-                    timer_wait_event_us(1000);
+                    timer_sleep_us(slack_us - 1500);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
