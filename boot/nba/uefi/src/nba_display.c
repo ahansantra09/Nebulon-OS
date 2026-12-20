@@ -858,10 +858,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             uint64_t elapsed = now - frame_start_ticks;
             if(elapsed < frame_interval)
             {
-                uint64_t remaining = frame_interval - elapsed;
-                uint64_t slack_us = remaining / timer_ticks_per_us;
-                if(slack_us > 2000)
-                    timer_sleep_us(slack_us - 1500);
+                /* Do not use UEFI Stall for the frame remainder. Under QEMU
+                 * firmware Stall can overshoot by a large fraction of a
+                 * frame, turning a correct 60 Hz interval into ~30 Hz.
+                 * A short calibrated TSC spin is deterministic and keeps
+                 * the frame deadline exact; the boot animation is the only
+                 * foreground workload during this phase. */
                 while((timer_read() - frame_start_ticks) < frame_interval)
                     __asm__ __volatile__("pause" : : : "memory");
             }
