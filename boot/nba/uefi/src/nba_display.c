@@ -179,6 +179,8 @@ static uint64_t nba_wait_calls = 0;
 static uint64_t nba_stall_requested_ticks = 0;
 static uint64_t nba_stall_actual_ticks = 0;
 static uint64_t nba_stall_calls = 0;
+/* Q16 ratio of observed HPET-measured Stall duration to its request. */
+static uint64_t stall_scale_q16 = 65536ULL;
 
 /* --- TSC --- */
 
@@ -421,6 +423,31 @@ static void timer_init(void)
         neb_serial_puts("\\n[NBA] HPET ticks per us ");
         neb_serial_puthex64(timer_ticks_per_us);
         neb_serial_puts("\\n");
+
+        /* Measure Stall against the independent HPET clock. This avoids the
+         * old circular calibration where an oversleeping Stall calibrated
+         * the clock used to measure that same oversleep. Median sampling
+         * limits the effect of one host scheduling interruption. */
+        uint64_t ratios[3];
+        for(int i = 0; i < 3; ++i) {
+            uint64_t before = hpet_read();
+            uefi_call_wrapper(BS->Stall, 1, 6000);
+            uint64_t elapsed = hpet_read() - before;
+            uint64_t actual_us = elapsed / timer_ticks_per_us;
+            ratios[i] = (actual_us * 65536ULL) / 6000ULL;
+        }
+        for(int i = 0; i < 2; ++i)
+            for(int j = i + 1; j < 3; ++j)
+                if(ratios[j] < ratios[i]) {
+                    uint64_t tmp = ratios[i];
+                    ratios[i] = ratios[j];
+                    ratios[j] = tmp;
+                }
+        if(ratios[1] >= 65536ULL && ratios[1] <= 8ULL * 65536ULL)
+            stall_scale_q16 = ratios[1];
+        neb_serial_puts("[NBA] measured Stall scale Q16 ");
+        neb_serial_puthex64(stall_scale_q16);
+        neb_serial_puts("\\n");
         return;
     }
     neb_serial_puts("[NBA] HPET unavailable; using calibrated fallback timer\\n");
@@ -511,10 +538,20 @@ static void timer_sleep_us(uint64_t us)
 {
     if(us == 0) return;
     if(us > 200000) us = 200000;
+
+    /* Convert desired wall time into a firmware Stall request using the
+     * independently measured overshoot ratio. The absolute HPET deadline
+     * and final short spin still enforce the exact frame timeline. */
+    uint64_t requested_us = us;
+    if(timer_type == NBA_TIMER_HPET && stall_scale_q16 > 65536ULL) {
+        requested_us = (us * 65536ULL) / stall_scale_q16;
+        if(requested_us == 0) requested_us = 1;
+    }
+
     uint64_t stall_start_ticks = timer_read();
-    nba_stall_requested_ticks += us * timer_ticks_per_us;
+    nba_stall_requested_ticks += requested_us * timer_ticks_per_us;
     nba_stall_calls++;
-    uefi_call_wrapper(BS->Stall, 1, (UINTN)us);
+    uefi_call_wrapper(BS->Stall, 1, (UINTN)requested_us);
     nba_stall_actual_ticks += timer_read() - stall_start_ticks;
 }
 
