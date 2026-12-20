@@ -147,8 +147,62 @@ int nba_prepare_video_source(const char *video,char *dir,size_t cap)
     if(!probe(video,&vfc,&vfps)){fprintf(stderr,"nba build: ffprobe could not determine video frame count/FPS. Install ffmpeg.\n");return 0;}
     if(mkdir(root,0755)&&errno!=EEXIST)return 0;
     if(mkdir(dir,0755)&&errno!=EEXIST)return 0;
-    n=pngs(dir);
-    if(!n){char*av[]={"ffmpeg","-v","error","-i",(char*)video,"-map","0:v:0","-an","-vsync","0","-start_number","1",pattern,NULL};printf("Extracting %u frames at %u FPS into %s\n",vfc,vfps,dir);if(!run(av)){fprintf(stderr,"nba build: ffmpeg frame extraction failed.\n");return 0;}n=pngs(dir);}
+    /*
+     * Extracted PNGs are derived data, not an authority. Previously we
+     * extracted only when there were zero PNGs. Replacing an MP4 with a
+     * different resolution but identical frame count/FPS therefore reused
+     * stale frames and silently produced an NBA at the old resolution.
+     * Always rebuild the PNG set and invalidate decoded BGRA cache entries.
+     */
+    {
+        DIR *frames_dir = opendir(dir);
+        struct dirent *entry;
+        if(!frames_dir) return 0;
+        while((entry = readdir(frames_dir)) != NULL) {
+            size_t length = strlen(entry->d_name);
+            if(length > 4 && !strcasecmp(entry->d_name + length - 4, ".png")) {
+                char frame_path[PATH_MAX];
+                if(snprintf(frame_path, sizeof frame_path, "%s/%s", dir, entry->d_name) >= (int)sizeof frame_path ||
+                   unlink(frame_path) != 0) {
+                    closedir(frames_dir);
+                    fprintf(stderr, "nba build: could not remove stale extracted frame %s\\n", entry->d_name);
+                    return 0;
+                }
+            }
+        }
+        closedir(frames_dir);
+    }
+    {
+        char cache_dir[PATH_MAX];
+        if(snprintf(cache_dir, sizeof cache_dir, "%s/.nba_cache", dir) >= (int)sizeof cache_dir) return 0;
+        DIR *cache = opendir(cache_dir);
+        if(cache) {
+            struct dirent *entry;
+            while((entry = readdir(cache)) != NULL) {
+                if(entry->d_name[0] == '.') continue;
+                char cache_path[PATH_MAX];
+                struct stat cache_st;
+                if(snprintf(cache_path, sizeof cache_path, "%s/%s", cache_dir, entry->d_name) >= (int)sizeof cache_path ||
+                   lstat(cache_path, &cache_st) != 0 ||
+                   !S_ISREG(cache_st.st_mode) || unlink(cache_path) != 0) {
+                    closedir(cache);
+                    fprintf(stderr, "nba build: could not invalidate decoded frame cache\\n");
+                    return 0;
+                }
+            }
+            closedir(cache);
+            if(rmdir(cache_dir) != 0) {
+                fprintf(stderr, "nba build: could not remove decoded frame cache\\n");
+                return 0;
+            }
+        }
+    }
+    {
+        char *av[]={"ffmpeg","-v","error","-i",(char*)video,"-map","0:v:0","-an","-vsync","0","-start_number","1",pattern,NULL};
+        printf("Extracting %u frames at %u FPS into a clean frame directory: %s\\n",vfc,vfps,dir);
+        if(!run(av)){fprintf(stderr,"nba build: ffmpeg frame extraction failed.\\n");return 0;}
+        n=pngs(dir);
+    }
     if(access(ini,F_OK)){FILE*f=fopen(ini,"w");if(!f)return 0;fprintf(f,"; Generated from %s\nsource = %s\nframe_count = %u\nfps = %u\n",name,name,vfc,vfps);if(fclose(f))return 0;strcpy(metadata_source,name);mfc=vfc;mfps=vfps;printf("Created %s\n",ini);}
     else if(!read_ini(ini,&mfc,&mfps,metadata_source,sizeof metadata_source)){fprintf(stderr,"nba build: metadata.ini must define source, frame_count and fps.\n");return 0;}
     if(strcmp(metadata_source,name)!=0||mfc!=vfc||mfps!=vfps){fprintf(stderr,"nba build: metadata/video mismatch (metadata %u frames @ %u FPS; video %u frames @ %u FPS).\n",mfc,mfps,vfc,vfps);return 0;}
