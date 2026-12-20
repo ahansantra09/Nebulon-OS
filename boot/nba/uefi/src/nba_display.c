@@ -435,7 +435,7 @@ static void timer_init(void)
         if(ratios[1] >= 65536ULL && ratios[1] <= 8ULL * 65536ULL)
             stall_scale_q16 = ratios[1];
 
-        if(tsc_supported() && tsc_invariant()) {
+        if(tsc_supported()) {
             uint64_t rates[3];
             int valid_rates = 0;
             for(int i = 0; i < 3; ++i) {
@@ -458,10 +458,14 @@ static void timer_init(void)
                         rates[i] = rates[j];
                         rates[j] = tmp;
                     }
-            if(valid_rates >= 2 && rates[valid_rates / 2] != 0) {
+            if(valid_rates == 3 && rates[1] != 0 &&
+               (rates[2] - rates[0]) <= (rates[1] / 100ULL)) {
                 timer_type = NBA_TIMER_TSC;
-                timer_ticks_per_us = rates[valid_rates / 2];
-                neb_serial_puts("[NBA] timer source invariant TSC (HPET calibrated)\\n");
+                timer_ticks_per_us = rates[1];
+                if(tsc_invariant())
+                    neb_serial_puts("[NBA] timer source invariant TSC (HPET calibrated)\\n");
+                else
+                    neb_serial_puts("[NBA] timer source stable TSC (HPET calibrated)\\n");
                 neb_serial_puts("[NBA] TSC ticks per us ");
                 neb_serial_puthex64(timer_ticks_per_us);
                 neb_serial_puts("\\n");
