@@ -1107,8 +1107,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                  * short calibrated TSC spin for precision. Pure spinning
                  * starves the host scheduler and caused severe frame overruns.
                  * Timing only: every decoded frame and pixel is preserved. */
-                if(slack_us > 2000)
-                    timer_sleep_us(slack_us - 1500);
+                if(slack_us > 1000)
+                    timer_sleep_us(slack_us - 500);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
