@@ -573,6 +573,18 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         return EFI_OUT_OF_RESOURCES;
     }
 
+    /* One packed [min_x,max_x) dirty span per source scanline.
+     * Merging spans after decode cuts thousands of tiny framebuffer writes
+     * down to at most one exact-content-preserving copy per row. */
+    uint64_t *row_bounds = AllocatePool((UINTN)img_h * sizeof(uint64_t));
+    if(row_bounds == NULL)
+    {
+        FreePool(anim_buf);
+        FreePool(dst_bgra);
+        FreePool(rect_buf);
+        return EFI_OUT_OF_RESOURCES;
+    }
+
     /* Validate index bounds */
     uint32_t index_size = hdr->frame_count * NBA_INDEX_ENTRY_SIZE;
     if(hdr->index_offset + index_size > blob_size)
@@ -580,6 +592,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         FreePool(anim_buf);
         FreePool(dst_bgra);
         FreePool(rect_buf);
+        FreePool(row_bounds);
         return EFI_UNSUPPORTED;
     }
 
@@ -621,9 +634,19 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         uint64_t decode_start_ticks = timer_read();
         const uint8_t *frame_data = blob + entry->offset;
 
-        /* For keyframes, clear the animation buffer first */
+        /* Reset row spans for this delta frame. A keyframe clears the
+         * whole animation buffer, so its complete image must be presented. */
         if(entry->frame_type == NBA_FRAME_KEYFRAME)
+        {
             SetMem(anim_buf, raw_frame_size, 0);
+            for(uint32_t y = 0; y < img_h; ++y)
+                row_bounds[y] = (uint64_t)img_w;
+        }
+        else
+        {
+            for(uint32_t y = 0; y < img_h; ++y)
+                row_bounds[y] = (uint64_t)UINT32_MAX << 32;
+        }
 
         /* Decode rectangle count (first 2 bytes of frame data) */
         if(entry->size < 2)
@@ -739,6 +762,19 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 }
             }
 
+            /* Merge this rectangle into one horizontal span per row.
+             * Gaps are safe to include: anim_buf retains the exact previous
+             * frame pixels there, so the resulting framebuffer bytes match. */
+            uint32_t rect_x1 = (uint32_t)rh->x + rh->width;
+            for(uint32_t y = rh->y; y < (uint32_t)rh->y + rh->height; ++y)
+            {
+                uint32_t min_x = (uint32_t)(row_bounds[y] >> 32);
+                uint32_t max_x = (uint32_t)row_bounds[y];
+                if(rh->x < min_x) min_x = rh->x;
+                if(rect_x1 > max_x) max_x = rect_x1;
+                row_bounds[y] = ((uint64_t)min_x << 32) | max_x;
+            }
+
             dirty_pixels_total += (uint64_t)rh->width * rh->height;
             decoded_rectangles_total++;
             data_pos = rect_data_offset + rh->data_size;
@@ -786,46 +822,34 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             uint32_t framebuffer_stride =
                 Gop->Mode->Info->PixelsPerScanLine * 4u;
 
-            /*
-             * Copy each decoded dirty rectangle directly. The previous
-             * scanline-span merger repeatedly walked and insertion-sorted
-             * every rectangle for every source row. That work dominated
-             * rendering under QEMU. Direct row copies preserve the exact
-             * decoded BGRA pixels and every frame, without resampling.
-             */
-            uint32_t rect_pos = 2;
-            for (uint16_t ri = 0; ri < rect_count; ++ri) {
-                const NBA_RECT_HEADER *rh =
-                    (const NBA_RECT_HEADER *)(frame_data + rect_pos);
-                rect_pos += NBA_RECT_HEADER_SIZE + rh->data_size;
-
-                uint32_t rx0 = rh->x;
-                uint32_t ry0 = rh->y;
-                uint32_t rx1 = rx0 + rh->width;
-                uint32_t ry1 = ry0 + rh->height;
-                uint32_t cx0 = rx0 > src_x ? rx0 : src_x;
-                uint32_t cy0 = ry0 > src_y ? ry0 : src_y;
-                uint32_t cx1 = rx1 < src_x + blt_w ? rx1 : src_x + blt_w;
-                uint32_t cy1 = ry1 < src_y + blt_h ? ry1 : src_y + blt_h;
-                if (cx0 >= cx1 || cy0 >= cy1)
+            /* Present one merged dirty span per visible source row. The
+             * span may include unchanged pixels between rectangles, but those
+             * bytes come from anim_buf's retained prior-frame content. This
+             * preserves the exact image while avoiding thousands of tiny
+             * REP MOVSQ invocations per frame. */
+            uint32_t visible_x1 = src_x + blt_w;
+            uint32_t visible_y1 = src_y + blt_h;
+            for(uint32_t sy = src_y; sy < visible_y1; ++sy)
+            {
+                uint32_t min_x = (uint32_t)(row_bounds[sy] >> 32);
+                uint32_t max_x = (uint32_t)row_bounds[sy];
+                if(min_x == UINT32_MAX || max_x <= min_x)
+                    continue;
+                uint32_t cx0 = min_x > src_x ? min_x : src_x;
+                uint32_t cx1 = max_x < visible_x1 ? max_x : visible_x1;
+                if(cx0 >= cx1)
                     continue;
 
                 uint32_t copy_bytes = (cx1 - cx0) * 4u;
-                uint32_t copy_rows = cy1 - cy0;
-                for (uint32_t sy = cy0; sy < cy1; ++sy) {
-                    const uint8_t *src_row =
-                        anim_buf + ((UINTN)sy * img_w + cx0) * 4u;
-                    uint8_t *dst_row =
-                        framebuffer
-                        + (UINTN)(dst_y + sy - src_y) * framebuffer_stride
-                        + (UINTN)(dst_x + cx0 - src_x) * 4u;
-                    nba_framebuffer_copy(dst_row, src_row, copy_bytes);
-                }
-                /* Account for row copies once per rectangle, not once per
-                 * scanline. Keep the same metrics without hot-loop counter
-                 * updates on every small dirty-rectangle row. */
-                framebuffer_copy_calls += copy_rows;
-                framebuffer_copy_bytes += (uint64_t)copy_bytes * copy_rows;
+                const uint8_t *src_row =
+                    anim_buf + ((UINTN)sy * img_w + cx0) * 4u;
+                uint8_t *dst_row =
+                    framebuffer
+                    + (UINTN)(dst_y + sy - src_y) * framebuffer_stride
+                    + (UINTN)(dst_x + cx0 - src_x) * 4u;
+                nba_framebuffer_copy(dst_row, src_row, copy_bytes);
+                framebuffer_copy_calls++;
+                framebuffer_copy_bytes += copy_bytes;
             }
         }
         else
@@ -987,6 +1011,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
+    FreePool(row_bounds);
     FreePool(rect_buf);
     FreePool(dst_bgra);
     FreePool(anim_buf);
