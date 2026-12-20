@@ -172,6 +172,7 @@ typedef enum {
 
 static NBA_TIMER_TYPE timer_type = NBA_TIMER_NONE;
 static uint64_t timer_ticks_per_us = 0;
+static EFI_EVENT nba_frame_timer_event = NULL;
 
 /* --- TSC --- */
 
@@ -410,6 +411,43 @@ static void timer_init(void)
 }
 
 /* --- Sleep helper --- */
+
+static void timer_wait_event_us(uint64_t us)
+{
+    if(us == 0) return;
+    if(us > 200000) us = 200000;
+
+    /* A UEFI timer event yields the vCPU while waiting. Stall() and a long
+     * RDTSC spin both showed large host-scheduler overshoot under QEMU. */
+    if(nba_frame_timer_event == NULL)
+    {
+        EFI_STATUS status = uefi_call_wrapper(
+            BS->CreateEvent, 5, EVT_TIMER, TPL_CALLBACK,
+            NULL, NULL, &nba_frame_timer_event
+        );
+        if(EFI_ERROR(status) || nba_frame_timer_event == NULL)
+        {
+            timer_sleep_us(us);
+            return;
+        }
+    }
+
+    EFI_STATUS status = uefi_call_wrapper(
+        BS->SetTimer, 3, nba_frame_timer_event, TimerRelative, us * 10ULL
+    );
+    if(EFI_ERROR(status))
+    {
+        timer_sleep_us(us);
+        return;
+    }
+
+    UINTN event_index = 0;
+    status = uefi_call_wrapper(
+        BS->WaitForEvent, 3, 1, &nba_frame_timer_event, &event_index
+    );
+    if(EFI_ERROR(status))
+        timer_sleep_us(us);
+}
 
 static void timer_sleep_us(uint64_t us)
 {
@@ -870,7 +908,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 if(slack_us > max_frame_sleep_us)
                     slack_us = max_frame_sleep_us;
                 if(slack_us > 2000)
-                    timer_sleep_us(slack_us - 1500);
+                    timer_wait_event_us(slack_us - 1500);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
