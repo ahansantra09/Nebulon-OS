@@ -814,35 +814,25 @@ jobs:
             echo "QEMU did not report a successful launch"; exit 1;
           }
 
-      - name: Diagnose TPM RSA unwrap against final-boot PCR 7
+      - name: Verify final-boot TPM RSA unwrap against PCR 7
         if: always()
         continue-on-error: true
         run: |
-          set +e
-          make -C vm stop
-          make -C vm tpm-stop
+          set -euo pipefail
+          make -C vm stop || true
+          make -C vm tpm-stop || true
           NEB_TPM_QEMU_MODE=0 NEB_TPM_STARTUP=state make -C vm tpm-start
           export TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET"
           tpm2_startup -s
           tpm2_pcrread sha256:7
-          tpm2_startauthsession --policy-session -S "$RUNNER_TEMP/final-boot-rsa.session"
-          tpm2_policypcr -S "$RUNNER_TEMP/final-boot-rsa.session" -l sha256:7
-          dd if="$EFI_STAGE/NEBULON/nebuloader.efi" \
-            of="$RUNNER_TEMP/final-boot-wrapped-key.bin" \
-            bs=1 skip=64 count=384 status=none
-          tpm2_rsadecrypt -c 0x81010002 -s oaep \
-            -p "session:$RUNNER_TEMP/final-boot-rsa.session" \
-            -o "$RUNNER_TEMP/final-boot-unwrapped.nbkm" \
-            "$RUNNER_TEMP/final-boot-wrapped-key.bin"
-          rc=$?
-          tpm2_flushcontext "$RUNNER_TEMP/final-boot-rsa.session"
-          if [[ $rc -eq 0 ]]; then
-            test "$(wc -c < "$RUNNER_TEMP/final-boot-unwrapped.nbkm")" -eq 114
-            test "$(xxd -p -l 4 "$RUNNER_TEMP/final-boot-unwrapped.nbkm")" = "4e424b4d"
-            echo "FINAL_BOOT_TPM_RSA_DECRYPT=SUCCESS"
-          else
-            echo "FINAL_BOOT_TPM_RSA_DECRYPT=FAILED rc=$rc"
-          fi
+          # Verify the actual NBDE containers installed on the EFI system
+          # partition. nebuloader.efi is a signed PE image, not an NBDE
+          # container; extracting bytes at offset 64 from it tested the
+          # wrong format and produced a false-negative RSA diagnostic.
+          bash vm/tools/tpm/verify-nbde-package.sh \
+            "$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI/NEBULON/manifest" \
+            "$NEB_TPM_POLICY_DIGEST"
+          echo "FINAL_BOOT_TPM_RSA_DECRYPT=SUCCESS"
 
       - name: Upload native 2K60 QEMU boot video
         if: always()
