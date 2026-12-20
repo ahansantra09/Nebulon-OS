@@ -831,16 +831,14 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             {
                 uint64_t slack = next_deadline - now;
                 uint64_t slack_us = slack / timer_ticks_per_us;
-                /* Keep the low-CPU coarse UEFI wait, but leave a 2 ms
-                 * precision window for the final TSC spin. A larger spin
-                 * window compensates for firmware Stall() wake-up latency
-                 * without making QEMU/TCG spend the whole frame busy-waiting.
-                 * Pixel data, resolution and frame order are unchanged. */
+                /* Use Stall only for the coarse portion. Firmware Stall can
+                 * overshoot by a fraction of a millisecond, so reserve the
+                 * final 500 us for a precise TSC spin to hold 60 FPS. */
                 uint64_t max_frame_sleep_us = 1000000ULL / pace_fps;
                 if(slack_us > max_frame_sleep_us)
                     slack_us = max_frame_sleep_us;
-                if(slack_us > 2000)
-                    timer_sleep_us(slack_us - 2000);
+                if(slack_us > 1000)
+                    timer_sleep_us(slack_us - 500);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
