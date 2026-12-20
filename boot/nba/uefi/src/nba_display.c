@@ -576,7 +576,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         }
 
         uint64_t decode_start_ticks = timer_read();
-        pre_decode_ticks_total += decode_start_ticks - frame_start_ticks;
         const uint8_t *frame_data = blob + entry->offset;
 
         /* For keyframes, clear the animation buffer first */
