@@ -768,6 +768,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                     continue;
 
                 uint32_t copy_bytes = (cx1 - cx0) * 4u;
+                uint32_t copy_rows = cy1 - cy0;
                 for (uint32_t sy = cy0; sy < cy1; ++sy) {
                     const uint8_t *src_row =
                         anim_buf + ((UINTN)sy * img_w + cx0) * 4u;
@@ -776,9 +777,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                         + (UINTN)(dst_y + sy - src_y) * framebuffer_stride
                         + (UINTN)(dst_x + cx0 - src_x) * 4u;
                     nba_framebuffer_copy(dst_row, src_row, copy_bytes);
-                    ++framebuffer_copy_calls;
-                    framebuffer_copy_bytes += copy_bytes;
                 }
+                /* Account for row copies once per rectangle, not once per
+                 * scanline. Keep the same metrics without hot-loop counter
+                 * updates on every small dirty-rectangle row. */
+                framebuffer_copy_calls += copy_rows;
+                framebuffer_copy_bytes += (uint64_t)copy_bytes * copy_rows;
             }
         }
         else
