@@ -552,7 +552,28 @@ static void timer_sleep_us(uint64_t us)
     nba_stall_requested_ticks += requested_us * timer_ticks_per_us;
     nba_stall_calls++;
     uefi_call_wrapper(BS->Stall, 1, (UINTN)requested_us);
-    nba_stall_actual_ticks += timer_read() - stall_start_ticks;
+    uint64_t actual_ticks = timer_read() - stall_start_ticks;
+    nba_stall_actual_ticks += actual_ticks;
+
+    /* Stall latency varies with QEMU host scheduling and is not a fixed
+     * multiplier. Track the observed ratio online using the independent
+     * HPET clock. Increase quickly after an oversleep; decay slowly when
+     * subsequent calls are shorter. The final absolute deadline spin remains
+     * authoritative, so under-sleep cannot drop or advance a frame. */
+    if(timer_type == NBA_TIMER_HPET && requested_us >= 1000ULL) {
+        uint64_t actual_us = actual_ticks / timer_ticks_per_us;
+        uint64_t observed_q16 = (actual_us * 65536ULL) / requested_us;
+        if(observed_q16 >= 65536ULL && observed_q16 <= 8ULL * 65536ULL) {
+            if(observed_q16 > stall_scale_q16) {
+                stall_scale_q16 = (stall_scale_q16 + observed_q16) / 2ULL;
+            } else {
+                stall_scale_q16 =
+                    (stall_scale_q16 * 7ULL + observed_q16) / 8ULL;
+                if(stall_scale_q16 < 65536ULL)
+                    stall_scale_q16 = 65536ULL;
+            }
+        }
+    }
 }
 
 /* --- Compute ticks per frame --- */
