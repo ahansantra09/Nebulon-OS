@@ -548,6 +548,12 @@ static void timer_sleep_us(uint64_t us)
         if(requested_us == 0) requested_us = 1;
     }
 
+    /* Long OVMF Stall calls are prone to host-scheduler overshoot under TCG.
+     * Limit the non-yielding firmware delay; HPET deadline polling below
+     * accounts for the remaining interval without changing rendered frames. */
+    if(timer_type == NBA_TIMER_HPET && requested_us > 2000ULL)
+        requested_us = 2000ULL;
+
     uint64_t stall_start_ticks = timer_read();
     nba_stall_requested_ticks += requested_us * timer_ticks_per_us;
     nba_stall_calls++;
