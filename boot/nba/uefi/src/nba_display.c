@@ -431,10 +431,10 @@ static void timer_init(void)
         uint64_t ratios[3];
         for(int i = 0; i < 3; ++i) {
             uint64_t before = hpet_read();
-            uefi_call_wrapper(BS->Stall, 1, 6000);
+            uefi_call_wrapper(BS->Stall, 1, 10000);
             uint64_t elapsed = hpet_read() - before;
             uint64_t actual_us = elapsed / timer_ticks_per_us;
-            ratios[i] = (actual_us * 65536ULL) / 6000ULL;
+            ratios[i] = (actual_us * 65536ULL) / 10000ULL;
         }
         for(int i = 0; i < 2; ++i)
             for(int j = i + 1; j < 3; ++j)
