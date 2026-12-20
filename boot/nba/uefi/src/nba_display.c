@@ -839,16 +839,15 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             {
                 uint64_t slack = next_deadline - now;
                 uint64_t slack_us = slack / timer_ticks_per_us;
-                /* UEFI Stall has coarse wake-up granularity. Leave a
-                 * 3 ms precision window so a late firmware wake cannot push
-                 * the next frame beyond its 60 Hz deadline. The short final
-                 * spin is against the calibrated monotonic timer; no frame
-                 * content, order, dimensions or source pixels are changed. */
+                /* Balance firmware wake-up latency against host CPU
+                 * contention: leave a 1.5 ms precision window for the final
+                 * calibrated-timer spin. This changes pacing only; all
+                 * decoded source pixels and frame order remain untouched. */
                 uint64_t max_frame_sleep_us = 1000000ULL / pace_fps;
                 if(slack_us > max_frame_sleep_us)
                     slack_us = max_frame_sleep_us;
-                if(slack_us > 3500)
-                    timer_sleep_us(slack_us - 3000);
+                if(slack_us > 2000)
+                    timer_sleep_us(slack_us - 1500);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
