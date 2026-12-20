@@ -1,0 +1,19 @@
+name: TEMP Inspect NBA Upload
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/temp-nba-inspect-trigger.txt'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect uploaded video
+        run: |
+          set -euo pipefail
+          FILE='boot/nba/files/sources/8591-upscaled.mp4'
+          test -f "$FILE"
+          ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_name,width,height,r_frame_rate,avg_frame_rate,nb_read_frames,duration -show_entries format=size,duration -of default=noprint_wrappers=1 "$FILE"
