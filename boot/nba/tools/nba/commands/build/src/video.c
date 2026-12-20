@@ -165,7 +165,7 @@ int nba_prepare_video_source(const char *video,char *dir,size_t cap)
                 if(snprintf(frame_path, sizeof frame_path, "%s/%s", dir, entry->d_name) >= (int)sizeof frame_path ||
                    unlink(frame_path) != 0) {
                     closedir(frames_dir);
-                    fprintf(stderr, "nba build: could not remove stale extracted frame %s\\n", entry->d_name);
+                    fprintf(stderr, "nba build: could not remove stale extracted frame %s\n", entry->d_name);
                     return 0;
                 }
             }
@@ -186,20 +186,20 @@ int nba_prepare_video_source(const char *video,char *dir,size_t cap)
                    lstat(cache_path, &cache_st) != 0 ||
                    !S_ISREG(cache_st.st_mode) || unlink(cache_path) != 0) {
                     closedir(cache);
-                    fprintf(stderr, "nba build: could not invalidate decoded frame cache\\n");
+                    fprintf(stderr, "nba build: could not invalidate decoded frame cache\n");
                     return 0;
                 }
             }
             closedir(cache);
             if(rmdir(cache_dir) != 0) {
-                fprintf(stderr, "nba build: could not remove decoded frame cache\\n");
+                fprintf(stderr, "nba build: could not remove decoded frame cache\n");
                 return 0;
             }
         }
     }
     {
         char *av[]={"ffmpeg","-v","error","-i",(char*)video,"-map","0:v:0","-an","-vsync","0","-start_number","1",pattern,NULL};
-        printf("Extracting %u frames at %u FPS into a clean frame directory: %s\\n",vfc,vfps,dir);
+        printf("Extracting %u frames at %u FPS into a clean frame directory: %s\n",vfc,vfps,dir);
         if(!run(av)){fprintf(stderr,"nba build: ffmpeg frame extraction failed.\\n");return 0;}
         n=pngs(dir);
     }
