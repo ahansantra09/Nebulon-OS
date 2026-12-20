@@ -627,7 +627,11 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint64_t decoded_rectangles_total = 0;
     uint64_t framebuffer_copy_calls = 0;
     uint64_t framebuffer_copy_bytes = 0;
-    uint64_t next_deadline = playback_start_ticks;
+    /* The first frame's deadline is one full frame interval after playback
+     * starts. Initializing this to playback_start_ticks makes the first
+     * deadline already expired and shifts every subsequent wait by one frame,
+     * producing uneven cadence. Keep an absolute 60 Hz timeline from frame 1. */
+    uint64_t next_deadline = playback_start_ticks + frame_interval;
 
     for(uint32_t fi = 0; fi < hdr->frame_count; fi++)
     {
