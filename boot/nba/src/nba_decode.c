@@ -77,7 +77,19 @@ nba_decode_rle_rect(const uint8_t *data, size_t data_size,
                 memcpy(&pixel, data + src_pos, sizeof(pixel));
                 uint32_t *run_dst =
                     (uint32_t *)(row_dst + pixels_written * 4U);
-                nba_fill_dwords(run_dst, pixel, count);
+                if(count <= 4U) {
+                    /* Keep tiny RLE runs inline; REP setup costs more than
+                     * four stores on short packets under TCG. */
+                    switch(count) {
+                        case 4: run_dst[3] = pixel; /* fall through */
+                        case 3: run_dst[2] = pixel; /* fall through */
+                        case 2: run_dst[1] = pixel; /* fall through */
+                        case 1: run_dst[0] = pixel; break;
+                        default: break;
+                    }
+                } else {
+                    nba_fill_dwords(run_dst, pixel, count);
+                }
                 src_pos += 4U;
             } else {
                 bytes = count * 4U;
