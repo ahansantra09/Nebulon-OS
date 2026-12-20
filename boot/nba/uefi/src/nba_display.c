@@ -176,6 +176,9 @@ static EFI_EVENT nba_frame_timer_event = NULL;
 static uint64_t nba_wait_requested_ticks = 0;
 static uint64_t nba_wait_actual_ticks = 0;
 static uint64_t nba_wait_calls = 0;
+static uint64_t nba_stall_requested_ticks = 0;
+static uint64_t nba_stall_actual_ticks = 0;
+static uint64_t nba_stall_calls = 0;
 
 /* --- TSC --- */
 
@@ -462,7 +465,11 @@ static void timer_sleep_us(uint64_t us)
 {
     if(us == 0) return;
     if(us > 200000) us = 200000;
+    uint64_t stall_start_ticks = timer_read();
+    nba_stall_requested_ticks += us * timer_ticks_per_us;
+    nba_stall_calls++;
     uefi_call_wrapper(BS->Stall, 1, (UINTN)us);
+    nba_stall_actual_ticks += timer_read() - stall_start_ticks;
 }
 
 /* --- Compute ticks per frame --- */
@@ -541,6 +548,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
      * the source FPS when it is below the display target; faster sources
      * are sampled evenly down to target_fps while every delta is decoded. */
     timer_init();
+    nba_stall_requested_ticks = 0;
+    nba_stall_actual_ticks = 0;
+    nba_stall_calls = 0;
+    nba_wait_requested_ticks = 0;
+    nba_wait_actual_ticks = 0;
+    nba_wait_calls = 0;
     uint32_t pace_fps = hdr->fps;
     if (pace_fps == 0 || pace_fps > target_fps)
         pace_fps = target_fps;
@@ -986,6 +999,14 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         neb_serial_puthex64((render_ticks_total / timer_ticks_per_us) / rendered_frames);
         neb_serial_puts("\n[NBA] average pacing us ");
         neb_serial_puthex64((pacing_ticks_total / timer_ticks_per_us) / rendered_frames);
+        neb_serial_puts("\n[NBA] timer ticks per us ");
+        neb_serial_puthex64(timer_ticks_per_us);
+        neb_serial_puts("\n[NBA] stall calls ");
+        neb_serial_puthex64(nba_stall_calls);
+        neb_serial_puts("\n[NBA] average requested stall us ");
+        neb_serial_puthex64(nba_stall_calls ? (nba_stall_requested_ticks / timer_ticks_per_us) / nba_stall_calls : 0);
+        neb_serial_puts("\n[NBA] average actual stall us ");
+        neb_serial_puthex64(nba_stall_calls ? (nba_stall_actual_ticks / timer_ticks_per_us) / nba_stall_calls : 0);
         neb_serial_puts("\n[NBA] timer wait calls ");
         neb_serial_puthex64(nba_wait_calls);
         neb_serial_puts("\n[NBA] average requested wait us ");
