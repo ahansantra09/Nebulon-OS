@@ -413,27 +413,16 @@ static void timer_init(void)
     if(timer_type != NBA_TIMER_NONE)
         return;
 
-    /* Prefer the platform HPET as an independent clock source.  Never
-     * calibrate it against Stall(): Stall may oversleep under virtualization. */
+    /* HPET is the independent calibration reference.  Prefer invariant
+     * TSC for the hot-path clock reads: RDTSC avoids repeated MMIO reads
+     * while HPET remains available as the calibration/fallback source. */
     if(hpet_detect()) {
-        timer_type = NBA_TIMER_HPET;
-        timer_ticks_per_us = hpet.ticks_per_us;
-        neb_serial_puts("[NBA] timer source HPET\\n[NBA] HPET period fs ");
-        neb_serial_puthex64(hpet.period_fs);
-        neb_serial_puts("\\n[NBA] HPET ticks per us ");
-        neb_serial_puthex64(timer_ticks_per_us);
-        neb_serial_puts("\\n");
-
-        /* Measure Stall against the independent HPET clock. This avoids the
-         * old circular calibration where an oversleeping Stall calibrated
-         * the clock used to measure that same oversleep. Median sampling
-         * limits the effect of one host scheduling interruption. */
         uint64_t ratios[3];
         for(int i = 0; i < 3; ++i) {
             uint64_t before = hpet_read();
             uefi_call_wrapper(BS->Stall, 1, 10000);
             uint64_t elapsed = hpet_read() - before;
-            uint64_t actual_us = elapsed / timer_ticks_per_us;
+            uint64_t actual_us = elapsed / hpet.ticks_per_us;
             ratios[i] = (actual_us * 65536ULL) / 10000ULL;
         }
         for(int i = 0; i < 2; ++i)
@@ -445,7 +434,51 @@ static void timer_init(void)
                 }
         if(ratios[1] >= 65536ULL && ratios[1] <= 8ULL * 65536ULL)
             stall_scale_q16 = ratios[1];
-        neb_serial_puts("[NBA] measured Stall scale Q16 ");
+
+        if(tsc_supported() && tsc_invariant()) {
+            uint64_t rates[3];
+            int valid_rates = 0;
+            for(int i = 0; i < 3; ++i) {
+                uint64_t hpet_before = hpet_read();
+                uint64_t tsc_before = rdtsc();
+                uefi_call_wrapper(BS->Stall, 1, 10000);
+                uint64_t tsc_elapsed = rdtsc() - tsc_before;
+                uint64_t hpet_elapsed = hpet_read() - hpet_before;
+                if(hpet_elapsed != 0 && tsc_elapsed != 0) {
+                    uint64_t rate = (tsc_elapsed * hpet.ticks_per_us) /
+                                    hpet_elapsed;
+                    if(rate != 0)
+                        rates[valid_rates++] = rate;
+                }
+            }
+            for(int i = 0; i < valid_rates - 1; ++i)
+                for(int j = i + 1; j < valid_rates; ++j)
+                    if(rates[j] < rates[i]) {
+                        uint64_t tmp = rates[i];
+                        rates[i] = rates[j];
+                        rates[j] = tmp;
+                    }
+            if(valid_rates >= 2 && rates[valid_rates / 2] != 0) {
+                timer_type = NBA_TIMER_TSC;
+                timer_ticks_per_us = rates[valid_rates / 2];
+                neb_serial_puts("[NBA] timer source invariant TSC (HPET calibrated)\\n");
+                neb_serial_puts("[NBA] TSC ticks per us ");
+                neb_serial_puthex64(timer_ticks_per_us);
+                neb_serial_puts("\\n");
+            }
+        }
+
+        if(timer_type != NBA_TIMER_TSC) {
+            timer_type = NBA_TIMER_HPET;
+            timer_ticks_per_us = hpet.ticks_per_us;
+            neb_serial_puts("[NBA] timer source HPET\\n");
+            neb_serial_puts("[NBA] HPET ticks per us ");
+            neb_serial_puthex64(timer_ticks_per_us);
+            neb_serial_puts("\\n");
+        }
+        neb_serial_puts("[NBA] HPET period fs ");
+        neb_serial_puthex64(hpet.period_fs);
+        neb_serial_puts("\\n[NBA] measured Stall scale Q16 ");
         neb_serial_puthex64(stall_scale_q16);
         neb_serial_puts("\\n");
         return;
