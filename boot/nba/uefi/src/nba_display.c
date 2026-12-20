@@ -222,40 +222,81 @@ typedef struct {
     volatile uint64_t *base;
     uint32_t           period_fs;
     uint32_t           ticks_per_us;
+    uint64_t           original_config;
+    int                enabled_by_us;
 } HPET_STATE;
 
 static HPET_STATE hpet;
 
+/* HPET register offsets: capabilities 0x000, configuration 0x010,
+ * main counter 0x0F0.  The old counter offset (0x020) was the interrupt
+ * status register, not a clock. */
+static inline uint64_t hpet_read(void)
+{
+    if(hpet.base == NULL) return 0;
+    return hpet.base[0x0F0 / 8];
+}
+
 static int hpet_detect(void)
 {
-    volatile uint64_t *base = (volatile uint64_t *)(uintptr_t)HPET_BASE_ADDR;
-
+    volatile uint64_t *base =
+        (volatile uint64_t *)(uintptr_t)HPET_BASE_ADDR;
     uint64_t cap = base[HPET_GCAP_REG / 8];
     uint32_t period_fs = (uint32_t)(cap >> 32);
 
     if(period_fs == 0 || period_fs > 100000000)
         return 0;
 
-    /* Check if clock is enabled (bit 1 of general config) */
     uint64_t cfg = base[0x10 / 8];
-    if(cfg & 2)
-    {
-        /* Clock already enabled - can't safely use it (might interfere with OS) */
+    hpet.base = base;
+    hpet.period_fs = period_fs;
+    hpet.ticks_per_us = 1000000000ULL / period_fs;
+    hpet.original_config = cfg;
+    hpet.enabled_by_us = 0;
+
+    if(hpet.ticks_per_us == 0) {
+        hpet.base = NULL;
         return 0;
     }
 
-    hpet.base = base;
-    hpet.period_fs = period_fs;
-    hpet.ticks_per_us = 1000000000UL / period_fs;
-    if(hpet.ticks_per_us == 0) hpet.ticks_per_us = 1;
+    /* General Configuration bit 0 is ENABLE_CNF. Bit 1 selects legacy
+     * replacement routing; it does not mean that the HPET is enabled. */
+    if((cfg & 1ULL) == 0) {
+        base[0x0F0 / 8] = 0;
+        base[0x10 / 8] = cfg | 1ULL;
+        hpet.enabled_by_us = 1;
+    }
+
+    /* Verify that the main counter really advances before selecting it. */
+    uint64_t before = hpet_read();
+    int advancing = 0;
+    for(uint32_t i = 0; i < 1000000U; ++i) {
+        if(hpet_read() != before) {
+            advancing = 1;
+            break;
+        }
+        __asm__ __volatile__("pause" : : : "memory");
+    }
+
+    if(!advancing) {
+        if(hpet.enabled_by_us)
+            base[0x10 / 8] = hpet.original_config;
+        hpet.base = NULL;
+        hpet.enabled_by_us = 0;
+        return 0;
+    }
 
     return 1;
 }
 
-static inline uint64_t hpet_read(void)
+static void hpet_restore(void)
 {
-    if(hpet.base == NULL) return 0;
-    return hpet.base[HPET_GCAP_REG / 8 + 2];
+    if(hpet.base != NULL && hpet.enabled_by_us) {
+        /* Restore the firmware's original enable/routing state. */
+        hpet.base[0x10 / 8] = hpet.original_config;
+    }
+    hpet.base = NULL;
+    hpet.enabled_by_us = 0;
 }
 
 /* --- PIT (8254) - x86 I/O port access --- */
@@ -370,25 +411,24 @@ static void timer_init(void)
     if(timer_type != NBA_TIMER_NONE)
         return;
 
-    /* 1. Try invariant TSC */
-    if(tsc_supported() && tsc_invariant())
-    {
+    /* Prefer the platform HPET as an independent clock source.  Never
+     * calibrate it against Stall(): Stall may oversleep under virtualization. */
+    if(hpet_detect()) {
+        timer_type = NBA_TIMER_HPET;
+        timer_ticks_per_us = hpet.ticks_per_us;
+        return;
+    }
+
+    /* 2. Try invariant TSC. The legacy fallback calibration is retained
+     * for platforms without an accessible HPET. */
+    if(tsc_supported() && tsc_invariant()) {
         timer_type = NBA_TIMER_TSC;
         if(timer_calibrate() == 0) return;
         timer_type = NBA_TIMER_NONE;
     }
 
-    /* 2. Try HPET */
-    if(hpet_detect())
-    {
-        timer_type = NBA_TIMER_HPET;
-        if(timer_calibrate() == 0) return;
-        timer_type = NBA_TIMER_NONE;
-    }
-
     /* 3. Fallback: TSC even if not invariant */
-    if(tsc_supported())
-    {
+    if(tsc_supported()) {
         timer_type = NBA_TIMER_TSC;
         if(timer_calibrate() == 0) return;
         timer_type = NBA_TIMER_NONE;
@@ -400,12 +440,8 @@ static void timer_init(void)
         pit_read_counter(&before);
         uefi_call_wrapper(BS->Stall, 1, 100000); /* 100ms */
         pit_read_counter(&after);
-
-        /* PIT counts down; if it changed, PIT is accessible */
-        if(before != after)
-        {
+        if(before != after) {
             timer_type = NBA_TIMER_PIT;
-            /* PIT ticks at 1.193182 MHz; ticks per 100ms = ~119318 */
             timer_ticks_per_us = 1193;
             return;
         }
@@ -1225,6 +1261,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         status = EFI_SECURITY_VIOLATION;
 
 cleanup:
+    hpet_restore();
     if (file != NULL)
         (void)uefi_call_wrapper(file->Close, 1, file);
     if (root != NULL)
