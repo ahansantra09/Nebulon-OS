@@ -458,13 +458,25 @@ nba_decode_deflate(
 
                     uint8_t *src = out + out_pos - dist;
 
-                    if(dist >= length)
+                    if(dist >= length) {
                         memcpy(out + out_pos, src, length);
-                    else
-                    {
-                        for(uint32_t i = 0; i < length; i++)
-                            out[out_pos++] = src[i];
-                        continue;
+                    } else {
+                        /* DEFLATE's overlapping LZ77 copy is a repeated
+                         * distance-sized pattern. Seed one complete pattern,
+                         * then double the copied prefix with non-overlapping
+                         * memcpy operations. This avoids a byte-at-a-time
+                         * dependency chain that is especially expensive in
+                         * QEMU TCG, while producing identical output. */
+                        uint8_t *match_dst = out + out_pos;
+                        memcpy(match_dst, src, dist);
+                        uint32_t copied = dist;
+                        while(copied < length) {
+                            uint32_t chunk = copied;
+                            if(chunk > length - copied)
+                                chunk = length - copied;
+                            memcpy(match_dst + copied, match_dst, chunk);
+                            copied += chunk;
+                        }
                     }
                     out_pos += length;
                 }
