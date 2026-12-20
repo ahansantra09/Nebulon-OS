@@ -472,11 +472,11 @@ jobs:
           ffmpeg -hide_banner -loglevel warning -y \
             -thread_queue_size 1024 -f x11grab -framerate 60 \
             -video_size 2560x1440 -draw_mouse 0 -i "${DISPLAY}.0" \
-            -an -c:v libx264 -preset medium -tune animation -crf 13 -threads 2 -pix_fmt yuv420p \
+            -an -c:v libx264 -preset ultrafast -crf 10 -threads 2 -pix_fmt yuv420p \
             -r 60 -fps_mode cfr \
             -x264-params "keyint=60:min-keyint=60:scenecut=0" \
             -movflags +faststart \
-            qemu-boot-1440p60.mp4 > qemu-video-encode.log 2>&1 &
+            qemu-boot-capture.mp4 > qemu-video-encode.log 2>&1 &
           VIDEO_PID=$!
           sleep 1
           kill -0 "$VIDEO_PID" 2>/dev/null || {
@@ -749,6 +749,16 @@ jobs:
           stop_video_capture
           VIDEO_PID=""
           trap - EXIT
+          test -s qemu-boot-capture.mp4
+          # Re-encode only after QEMU exits; medium x264 during TCG steals
+          # host CPU from firmware animation playback and drops NBA FPS.
+          ffmpeg -hide_banner -loglevel warning -y \
+            -i qemu-boot-capture.mp4 -an -c:v libx264 \
+            -preset medium -tune animation -crf 10 -threads 2 \
+            -pix_fmt yuv420p -r 60 -fps_mode cfr \
+            -x264-params "keyint=60:min-keyint=60:scenecut=0" \
+            -movflags +faststart qemu-boot-1440p60.mp4 \
+            > qemu-video-final-encode.log 2>&1
           test -s qemu-boot-1440p60.mp4
           VIDEO_META="$(ffprobe -v error -select_streams v:0 \
             -show_entries stream=width,height,avg_frame_rate -of csv=p=0 \
