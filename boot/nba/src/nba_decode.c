@@ -44,22 +44,10 @@ nba_decode_rle_rect(const uint8_t *data, size_t data_size,
                     return NBA_ERROR_DATA_TRUNCATED;
                 uint32_t pixel;
                 memcpy(&pixel, data + src_pos, sizeof(pixel));
-                /* Emit two identical BGRA pixels per 64-bit store.
-                 * NBA tile runs are commonly 32-pixel aligned, and x86
-                 * permits unaligned stores for edge rectangles as well.
-                 * The may_alias/aligned(1) type keeps this legal for every
-                 * rectangle origin while halving the run-store iterations. */
-                typedef uint64_t nba_unaligned_u64
-                    __attribute__((__may_alias__, __aligned__(1)));
-                uint64_t pattern = (uint64_t)pixel | ((uint64_t)pixel << 32);
-                nba_unaligned_u64 *run_dst =
-                    (nba_unaligned_u64 *)(void *)(row_dst + pixels_written * 4U);
-                size_t pairs = count >> 1;
-                for (size_t i = 0; i < pairs; ++i)
-                    run_dst[i] = pattern;
-                if (count & 1U)
-                    memcpy(row_dst + (pixels_written + count - 1U) * 4U,
-                           &pixel, sizeof(pixel));
+                uint32_t *run_dst =
+                    (uint32_t *)(row_dst + pixels_written * 4U);
+                for (size_t i = 0; i < count; ++i)
+                    run_dst[i] = pixel;
                 src_pos += 4U;
             } else {
                 bytes = count * 4U;
