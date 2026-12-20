@@ -320,13 +320,16 @@ timer_calibrate(void)
     for(int attempt = 0; attempt < 5; attempt++)
     {
         uint64_t t1 = timer_read();
-        uefi_call_wrapper(BS->Stall, 1, 10000);  /* 10ms */
+        uefi_call_wrapper(BS->Stall, 1, 50000);  /* 50ms calibration window */
         uint64_t t2 = timer_read();
         uint64_t delta = t2 - t1;
 
-        if(delta > 10)
+        /* A longer reference interval reduces scheduler/firmware wake-up
+         * jitter under QEMU TCG. Median-of-three 50ms samples keeps the
+         * frame clock stable without relying on a single short Stall. */
+        if(delta > 50)
         {
-            samples[valid++] = delta / 10000;  /* ticks per us: delta over 10ms(=10000us) */
+            samples[valid++] = delta / 50000;  /* calibrated timer ticks/us */
             if(valid >= 3) break;
         }
     }
