@@ -137,14 +137,22 @@ build_huff_table(
             table->max_bits = i;
     }
 
+    /* Counting-sort symbols by code length in one pass.  The previous
+     * length-by-symbol nested scan performed up to 15 full passes over the
+     * alphabet for every dynamic block.  Prefix offsets preserve the exact
+     * canonical symbol order while reducing this to O(MAX_BITS + symbols). */
+    int offsets[MAX_BITS + 1];
     int pos = 0;
     for(int bits = 1; bits <= MAX_BITS; bits++)
     {
-        for(i = 0; i < num_symbols; i++)
-        {
-            if(bit_lengths[i] == bits)
-                table->symbols[pos++] = (uint16_t)i;
-        }
+        offsets[bits] = pos;
+        pos += table->counts[bits];
+    }
+    for(i = 0; i < num_symbols; i++)
+    {
+        int bl = bit_lengths[i];
+        if(bl > 0 && bl <= MAX_BITS)
+            table->symbols[offsets[bl]++] = (uint16_t)i;
     }
 
     int next_code[MAX_BITS + 1];
