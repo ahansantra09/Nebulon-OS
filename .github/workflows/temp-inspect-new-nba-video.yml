@@ -1,0 +1,20 @@
+name: Temporary NBA Video Inspection
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/temp-nba-inspect-trigger.txt'
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect newly uploaded video
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          FILE='boot/nba/files/sources/VID-20261220-WA0000(1).mp4'
+          test -f "$FILE"
+          echo "FILE=$FILE"
+          stat -c 'SIZE_BYTES=%s' "$FILE"
+          ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_name,width,height,r_frame_rate,avg_frame_rate,nb_read_frames,duration -show_entries format=duration,size -of default=noprint_wrappers=1 "$FILE"
