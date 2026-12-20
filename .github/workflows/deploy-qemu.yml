@@ -472,7 +472,7 @@ jobs:
           ffmpeg -hide_banner -loglevel warning -y \
             -thread_queue_size 1024 -f x11grab -framerate 60 \
             -video_size 2560x1440 -draw_mouse 0 -i "${DISPLAY}.0" \
-            -an -c:v libx264 -preset veryfast -crf 15 -pix_fmt yuv420p \
+            -an -c:v libx264 -preset ultrafast -crf 15 -threads 2 -pix_fmt yuv420p \
             -r 60 -fps_mode cfr \
             -x264-params "keyint=60:min-keyint=60:scenecut=0" \
             -movflags +faststart \
