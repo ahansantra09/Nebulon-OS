@@ -878,7 +878,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                  * the frame deadline exact; the boot animation is the only
                  * foreground workload during this phase. */
                 while((timer_read() - frame_start_ticks) < frame_interval)
-                    __asm__ __volatile__("pause" : : : "memory");
+                    __asm__ __volatile__("nop" : : : "memory");
             }
             frame_start_ticks = timer_read();
             pacing_ticks_total += frame_start_ticks - pacing_start_ticks;
