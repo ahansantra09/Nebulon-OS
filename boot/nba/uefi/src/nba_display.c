@@ -461,15 +461,40 @@ static void timer_wait_event_us(uint64_t us)
     nba_wait_actual_ticks += timer_read() - wait_start_ticks;
 }
 
+/* QEMU's UEFI Stall can overshoot substantially when the host
+ * scheduler deschedules the vCPU. Learn that ratio from the TSC around
+ * each Stall call, then compensate the next request. This changes only
+ * waiting time: every decoded frame and every pixel is still presented. */
+static uint64_t stall_overshoot_q16 = 2ULL * 65536ULL;
+
 static void timer_sleep_us(uint64_t us)
 {
     if(us == 0) return;
     if(us > 200000) us = 200000;
+
+    /* Ask firmware for a shorter interval when prior calls overslept. */
+    uint64_t requested_us = (us * 65536ULL) / stall_overshoot_q16;
+    if(requested_us == 0) requested_us = 1;
+
     uint64_t stall_start_ticks = timer_read();
-    nba_stall_requested_ticks += us * timer_ticks_per_us;
+    uint64_t requested_ticks = requested_us * timer_ticks_per_us;
+    nba_stall_requested_ticks += requested_ticks;
     nba_stall_calls++;
-    uefi_call_wrapper(BS->Stall, 1, (UINTN)us);
-    nba_stall_actual_ticks += timer_read() - stall_start_ticks;
+    uefi_call_wrapper(BS->Stall, 1, (UINTN)requested_us);
+    uint64_t actual_ticks = timer_read() - stall_start_ticks;
+    nba_stall_actual_ticks += actual_ticks;
+
+    /* Q16 EWMA: 75% history, 25% newest sample; clamp pathological
+     * outliers so one host scheduling pause cannot poison later frames. */
+    if(requested_ticks != 0) {
+        uint64_t observed = (actual_ticks * 65536ULL) / requested_ticks;
+        if(observed < 65536ULL) observed = 65536ULL;
+        if(observed > 4ULL * 65536ULL) observed = 4ULL * 65536ULL;
+        stall_overshoot_q16 =
+            (stall_overshoot_q16 * 3ULL + observed) / 4ULL;
+        if(stall_overshoot_q16 < 65536ULL)
+            stall_overshoot_q16 = 65536ULL;
+    }
 }
 
 /* --- Compute ticks per frame --- */
