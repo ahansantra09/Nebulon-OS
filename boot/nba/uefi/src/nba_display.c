@@ -680,18 +680,24 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     EFI_GRAPHICS_PIXEL_FORMAT pixel_fmt = Gop->Mode->Info->PixelFormat;
 
     /*
-     * Native-resolution presentation only: never resample NBA frames.
-     * Center smaller sources; center-crop only when the GOP is smaller.
-     * A 2560x1440 GOP therefore displays a 2K source pixel-for-pixel.
+     * Fit the complete NBA canvas to the GOP while preserving aspect ratio.
+     * The 1280x720 boot animation is therefore presented at 2560x1440 on a
+     * 2K GOP instead of occupying only the centered quarter of the display.
+     * The scaler uses exact 2x replication for this common mode; source data
+     * and animation frames remain unchanged.
      */
-    uint32_t dst_w = img_w;
-    uint32_t dst_h = img_h;
-    uint32_t dst_x = scr_w > img_w ? (scr_w - img_w) / 2u : 0u;
-    uint32_t dst_y = scr_h > img_h ? (scr_h - img_h) / 2u : 0u;
-    uint32_t src_x = img_w > scr_w ? (img_w - scr_w) / 2u : 0u;
-    uint32_t src_y = img_h > scr_h ? (img_h - scr_h) / 2u : 0u;
-    uint32_t blt_w = img_w < scr_w ? img_w : scr_w;
-    uint32_t blt_h = img_h < scr_h ? img_h : scr_h;
+    uint32_t dst_w = scr_w;
+    uint32_t dst_h = scr_h;
+    if((uint64_t)scr_w * img_h > (uint64_t)scr_h * img_w)
+        dst_w = (uint32_t)(((uint64_t)img_w * scr_h) / img_h);
+    else
+        dst_h = (uint32_t)(((uint64_t)img_h * scr_w) / img_w);
+    uint32_t dst_x = (scr_w - dst_w) / 2u;
+    uint32_t dst_y = (scr_h - dst_h) / 2u;
+    uint32_t src_x = 0u;
+    uint32_t src_y = 0u;
+    uint32_t blt_w = dst_w;
+    uint32_t blt_h = dst_h;
 
     /* Keep the firmware splash visible while the first NBA frame is decoded.
      * Clear the GOP only immediately before the first complete frame is drawn. */
@@ -975,6 +981,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
          * for PixelBltOnly devices and for unusual GOP layouts.
          */
         int direct_framebuffer =
+            dst_w == img_w && dst_h == img_h &&
             Gop->Mode->FrameBufferBase != 0 &&
             Gop->Mode->Info->PixelFormat ==
                 PixelBlueGreenRedReserved8BitPerColor &&
