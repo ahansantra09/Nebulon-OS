@@ -917,7 +917,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 if(slack_us > max_frame_sleep_us)
                     slack_us = max_frame_sleep_us;
                 if(slack_us > 2000)
-                    timer_wait_event_us(slack_us - 1500);
+                    timer_sleep_us(slack_us - 1500);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
