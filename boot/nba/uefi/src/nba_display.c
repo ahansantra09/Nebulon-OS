@@ -627,11 +627,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint64_t decoded_rectangles_total = 0;
     uint64_t framebuffer_copy_calls = 0;
     uint64_t framebuffer_copy_bytes = 0;
-    /* The first frame's deadline is one full frame interval after playback
-     * starts. Initializing this to playback_start_ticks makes the first
-     * deadline already expired and shifts every subsequent wait by one frame,
-     * producing uneven cadence. Keep an absolute 60 Hz timeline from frame 1. */
-    uint64_t next_deadline = playback_start_ticks + frame_interval;
+    /* Start the first render immediately; subsequent frames follow the
+     * absolute frame timeline. */
+    uint64_t next_deadline = playback_start_ticks;
 
     for(uint32_t fi = 0; fi < hdr->frame_count; fi++)
     {
@@ -957,11 +955,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 uint64_t max_frame_sleep_us = 1000000ULL / pace_fps;
                 if(slack_us > max_frame_sleep_us)
                     slack_us = max_frame_sleep_us;
-                /* Do not use UEFI Stall() here: QEMU firmware overshoots
-                 * requested waits by ~2.1x, cutting playback to ~43 FPS.
-                 * The measured decode+render work fits inside the 16.67 ms
-                 * budget, so use the calibrated TSC deadline directly. This
-                 * affects timing only; no frames or pixels are discarded. */
+                /* Yield the QEMU vCPU for most of the slack, then use a
+                 * short calibrated TSC spin for precision. Pure spinning
+                 * starves the host scheduler and caused severe frame overruns.
+                 * Timing only: every decoded frame and pixel is preserved. */
+                if(slack_us > 2000)
+                    timer_sleep_us(slack_us - 1500);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
