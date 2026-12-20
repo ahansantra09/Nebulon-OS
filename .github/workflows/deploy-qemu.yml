@@ -472,8 +472,10 @@ jobs:
           ffmpeg -hide_banner -loglevel warning -y \
             -thread_queue_size 1024 -f x11grab -framerate 60 \
             -video_size 2560x1440 -draw_mouse 0 -i "${DISPLAY}.0" \
-            -an -c:v libx264 -preset ultrafast -crf 18 -pix_fmt yuv420p \
-            -r 60 -fps_mode cfr -movflags +faststart \
+            -an -c:v libx264 -preset slow -crf 15 -pix_fmt yuv420p \
+            -r 60 -fps_mode cfr \
+            -x264-params "keyint=60:min-keyint=60:scenecut=0" \
+            -movflags +faststart \
             qemu-boot-1440p60.mp4 > qemu-video-encode.log 2>&1 &
           VIDEO_PID=$!
           sleep 1
@@ -756,6 +758,21 @@ jobs:
             echo "Expected a 2560x1440 60 FPS QEMU recording" >&2
             exit 1
           }
+          VIDEO_DURATION="$(ffprobe -v error -show_entries format=duration -of csv=p=0 qemu-boot-1440p60.mp4)"
+          VIDEO_FRAMES="$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 qemu-boot-1440p60.mp4)"
+          echo "QEMU video duration: $VIDEO_DURATION seconds"
+          echo "QEMU encoded frames: $VIDEO_FRAMES"
+          [[ "$VIDEO_FRAMES" =~ ^[0-9]+$ ]] && (( VIDEO_FRAMES >= 120 )) || {
+            echo "QEMU video is too short or has no readable frames" >&2
+            exit 1
+          }
+          ffmpeg -hide_banner -i qemu-boot-1440p60.mp4 \
+            -vf "blackdetect=d=3:pix_th=0.08:pic_th=0.98" \
+            -an -f null - 2> qemu-video-visual-check.log
+          if grep -Eq 'black_start:[0-9.]+ black_end:[0-9.]+' qemu-video-visual-check.log; then
+            echo "Detected a black interval in the exported boot video:"
+            grep -E 'black_start:[0-9.]+ black_end:[0-9.]+' qemu-video-visual-check.log
+          fi
           set +e
           wait "$VM_JOB"
           VM_STATUS=$?
