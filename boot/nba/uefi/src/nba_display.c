@@ -30,8 +30,12 @@ nba_framebuffer_copy(void *destination, const void *source, uint32_t bytes)
     const uint64_t *src = (const uint64_t *)source;
     uint32_t qwords = bytes / sizeof(uint64_t);
     uint32_t tail = bytes % sizeof(uint64_t);
+    /* The x86_64 UEFI ABI guarantees DF=0 on entry to C code.
+     * Do not execute CLD for every dirty-rectangle scanline: this helper is
+     * inlined thousands of times per animation and REP MOVSQ preserves the
+     * required forward-copy direction without changing any pixel bytes. */
     __asm__ __volatile__(
-        "cld\n\trep movsq"
+        "rep movsq"
         : "+D"(dst), "+S"(src), "+c"(qwords)
         :
         : "memory");
