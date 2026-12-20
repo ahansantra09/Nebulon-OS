@@ -802,16 +802,15 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             uint64_t now = timer_read();
             if(frame_interval > 0 && now < next_deadline)
             {
-                uint64_t slack = next_deadline - now;
-                uint64_t slack_us = slack / timer_ticks_per_us;
-                /* Use Stall only for the coarse portion. Firmware Stall can
-                 * overshoot by a fraction of a millisecond, so reserve the
-                 * final 500 us for a precise TSC spin to hold 60 FPS. */
-                uint64_t max_frame_sleep_us = 1000000ULL / pace_fps;
-                if(slack_us > max_frame_sleep_us)
-                    slack_us = max_frame_sleep_us;
-                if(slack_us > 1000)
-                    timer_sleep_us(slack_us - 500);
+                /*
+                 * Do not call UEFI Stall() in the frame loop. Firmware
+                 * implementations commonly oversleep short intervals under
+                 * emulation, adding several milliseconds to every frame.
+                 * The calibrated monotonic counter is already available, so
+                 * wait against the absolute deadline with a low-power spin.
+                 * This keeps the 60 Hz cadence precise without changing any
+                 * decoded pixels, source dimensions, or frame selection.
+                 */
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
