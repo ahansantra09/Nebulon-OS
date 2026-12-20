@@ -173,6 +173,9 @@ typedef enum {
 static NBA_TIMER_TYPE timer_type = NBA_TIMER_NONE;
 static uint64_t timer_ticks_per_us = 0;
 static EFI_EVENT nba_frame_timer_event = NULL;
+static uint64_t nba_wait_requested_ticks = 0;
+static uint64_t nba_wait_actual_ticks = 0;
+static uint64_t nba_wait_calls = 0;
 
 /* --- TSC --- */
 
@@ -417,6 +420,9 @@ static void timer_sleep_us(uint64_t us);
 static void timer_wait_event_us(uint64_t us)
 {
     if(us == 0) return;
+    uint64_t wait_start_ticks = timer_read();
+    nba_wait_requested_ticks += us * timer_ticks_per_us;
+    nba_wait_calls++;
     if(us > 200000) us = 200000;
 
     /* A UEFI timer event yields the vCPU while waiting. Stall() and a long
@@ -449,6 +455,7 @@ static void timer_wait_event_us(uint64_t us)
     );
     if(EFI_ERROR(status))
         timer_sleep_us(us);
+    nba_wait_actual_ticks += timer_read() - wait_start_ticks;
 }
 
 static void timer_sleep_us(uint64_t us)
@@ -955,6 +962,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         neb_serial_puthex64((render_ticks_total / timer_ticks_per_us) / rendered_frames);
         neb_serial_puts("\n[NBA] average pacing us ");
         neb_serial_puthex64((pacing_ticks_total / timer_ticks_per_us) / rendered_frames);
+        neb_serial_puts("\n[NBA] timer wait calls ");
+        neb_serial_puthex64(nba_wait_calls);
+        neb_serial_puts("\n[NBA] average requested wait us ");
+        neb_serial_puthex64(nba_wait_calls ? (nba_wait_requested_ticks / timer_ticks_per_us) / nba_wait_calls : 0);
+        neb_serial_puts("\n[NBA] average actual wait us ");
+        neb_serial_puthex64(nba_wait_calls ? (nba_wait_actual_ticks / timer_ticks_per_us) / nba_wait_calls : 0);
         neb_serial_puts("\n[NBA] average dirty pixels per frame ");
         neb_serial_puthex64(dirty_pixels_total / rendered_frames);
         neb_serial_puts("\n[NBA] average rectangles per frame ");
