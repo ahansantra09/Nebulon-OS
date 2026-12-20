@@ -20,6 +20,29 @@ extern void neb_serial_puthex64(uint64_t value);
 
 #define NBA_MAX_FILE_SIZE (512U * 1024U * 1024U)
 
+/* Copy framebuffer spans with explicit qword streaming. GOP framebuffer
+ * mappings are commonly write-combined; REP MOVSQ avoids the byte-granular
+ * firmware CopyMem path while preserving every source pixel exactly. */
+static inline void
+nba_framebuffer_copy(void *destination, const void *source, uint32_t bytes)
+{
+    uint64_t *dst = (uint64_t *)destination;
+    const uint64_t *src = (const uint64_t *)source;
+    uint32_t qwords = bytes / sizeof(uint64_t);
+    uint32_t tail = bytes % sizeof(uint64_t);
+    __asm__ __volatile__(
+        "cld\\n\\trep movsq"
+        : "+D"(dst), "+S"(src), "+c"(qwords)
+        :
+        : "memory");
+    if (tail != 0) {
+        uint8_t *dst_tail = (uint8_t *)dst;
+        const uint8_t *src_tail = (const uint8_t *)src;
+        for (uint32_t i = 0; i < tail; ++i)
+            dst_tail[i] = src_tail[i];
+    }
+}
+
 static int
 ctz32(uint32_t v)
 {
@@ -814,7 +837,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                         framebuffer
                         + (UINTN)(dst_y + sy - src_y) * framebuffer_stride
                         + (UINTN)(dst_x + merged_left - src_x) * 4u;
-                    CopyMem(dst_row, src_row, copy_bytes);
+                    nba_framebuffer_copy(dst_row, src_row, copy_bytes);
                     ++framebuffer_copy_calls;
                     framebuffer_copy_bytes += copy_bytes;
                     merged_left = next_left;
