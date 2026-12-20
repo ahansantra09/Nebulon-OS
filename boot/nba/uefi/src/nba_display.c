@@ -412,6 +412,8 @@ static void timer_init(void)
 
 /* --- Sleep helper --- */
 
+static void timer_sleep_us(uint64_t us);
+
 static void timer_wait_event_us(uint64_t us)
 {
     if(us == 0) return;
