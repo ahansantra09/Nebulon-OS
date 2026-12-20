@@ -1079,10 +1079,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
+            /* Keep the playback deadline absolute even after a late frame.
+             * Do not rebase it to now: that would add an entire extra frame
+             * interval after a scheduling hiccup and permanently lower FPS.
+             * Late frames are rendered normally; subsequent frames catch up
+             * without dropping or skipping any source frame. */
             next_deadline += frame_interval;
-            now = timer_read();
-            if(now > next_deadline + frame_interval)
-                next_deadline = now + frame_interval;
         }
         else
         {
