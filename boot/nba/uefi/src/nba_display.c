@@ -889,7 +889,15 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         uint64_t elapsed_us = elapsed_ticks / timer_ticks_per_us;
         uint64_t measured_fps_x100 = elapsed_us
             ? ((uint64_t)rendered_frames * 100000000ULL) / elapsed_us : 0;
-        neb_serial_puts("[NBA] rendered frames ");
+        neb_serial_puts("[NBA] source FPS ");
+        neb_serial_puthex64(hdr->fps);
+        neb_serial_puts("\n[NBA] pacing FPS ");
+        neb_serial_puthex64(pace_fps);
+        neb_serial_puts("\n[NBA] frame interval us ");
+        neb_serial_puthex64(frame_interval / timer_ticks_per_us);
+        neb_serial_puts("\n[NBA] average elapsed us per rendered frame ");
+        neb_serial_puthex64(elapsed_us / rendered_frames);
+        neb_serial_puts("\n[NBA] rendered frames ");
         neb_serial_puthex64(rendered_frames);
         neb_serial_puts("\n[NBA] measured average FPS x100 ");
         neb_serial_puthex64(measured_fps_x100);
