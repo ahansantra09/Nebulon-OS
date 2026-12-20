@@ -46,7 +46,17 @@ nba_decode_rle_rect(const uint8_t *data, size_t data_size,
                 memcpy(&pixel, data + src_pos, sizeof(pixel));
                 uint32_t *run_dst =
                     (uint32_t *)(row_dst + pixels_written * 4U);
-                for (size_t i = 0; i < count; ++i)
+                size_t i = 0;
+                /* RLE runs are short (at most 128 pixels). Unroll four
+                 * identical pixel stores to reduce branch/loop overhead
+                 * without changing a single output byte. */
+                for (; i + 4U <= count; i += 4U) {
+                    run_dst[i] = pixel;
+                    run_dst[i + 1U] = pixel;
+                    run_dst[i + 2U] = pixel;
+                    run_dst[i + 3U] = pixel;
+                }
+                for (; i < count; ++i)
                     run_dst[i] = pixel;
                 src_pos += 4U;
             } else {
