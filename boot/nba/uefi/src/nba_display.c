@@ -571,7 +571,7 @@ static void timer_sleep_us(uint64_t us)
      * HPET clock. Increase quickly after an oversleep; decay slowly when
      * subsequent calls are shorter. The final absolute deadline spin remains
      * authoritative, so under-sleep cannot drop or advance a frame. */
-    if(timer_type == NBA_TIMER_HPET && requested_us >= 1000ULL) {
+    if(timer_type == NBA_TIMER_HPET && requested_us >= 100ULL) {
         uint64_t actual_us = actual_ticks / timer_ticks_per_us;
         uint64_t observed_q16 = (actual_us * 65536ULL) / requested_us;
         if(observed_q16 >= 65536ULL && observed_q16 <= 8ULL * 65536ULL) {
