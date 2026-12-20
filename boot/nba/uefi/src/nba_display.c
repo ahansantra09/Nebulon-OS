@@ -831,14 +831,16 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             {
                 uint64_t slack = next_deadline - now;
                 uint64_t slack_us = slack / timer_ticks_per_us;
-                /* Use a deadline-only spin for frame pacing. UEFI Stall()
-                 * has firmware-dependent wake-up granularity and routinely
-                 * overshoots a 16.67 ms frame budget under QEMU/TCG. The
-                 * remaining work per frame is small enough to wait precisely
-                 * against the calibrated monotonic timer instead. This
-                 * changes timing only: decoded pixels and frame order remain
-                 * untouched. */
-                (void)slack_us;
+                /* Keep the low-CPU coarse UEFI wait, but leave a 2 ms
+                 * precision window for the final TSC spin. A larger spin
+                 * window compensates for firmware Stall() wake-up latency
+                 * without making QEMU/TCG spend the whole frame busy-waiting.
+                 * Pixel data, resolution and frame order are unchanged. */
+                uint64_t max_frame_sleep_us = 1000000ULL / pace_fps;
+                if(slack_us > max_frame_sleep_us)
+                    slack_us = max_frame_sleep_us;
+                if(slack_us > 2000)
+                    timer_sleep_us(slack_us - 2000);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
