@@ -416,8 +416,14 @@ static void timer_init(void)
     if(hpet_detect()) {
         timer_type = NBA_TIMER_HPET;
         timer_ticks_per_us = hpet.ticks_per_us;
+        neb_serial_puts("[NBA] timer source HPET\\n[NBA] HPET period fs ");
+        neb_serial_puthex64(hpet.period_fs);
+        neb_serial_puts("\\n[NBA] HPET ticks per us ");
+        neb_serial_puthex64(timer_ticks_per_us);
+        neb_serial_puts("\\n");
         return;
     }
+    neb_serial_puts("[NBA] HPET unavailable; using calibrated fallback timer\\n");
 
     /* 2. Try invariant TSC. The legacy fallback calibration is retained
      * for platforms without an accessible HPET. */
