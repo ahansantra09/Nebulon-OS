@@ -407,11 +407,11 @@ static void neb_splash_fill(EFI_GRAPHICS_OUTPUT_PROTOCOL *gop,
 {
     if (gop == NULL || gop->Blt == NULL || w == 0 || h == 0)
         return;
-    uefi_call_wrapper(gop->Blt, 10, gop, &color, EfiVideoFill,
+    uefi_call_wrapper(gop->Blt, 10, gop, &color, EfiBltVideoFill,
                       0, 0, x, y, w, h, 0);
 }
 
-static void neb_show_boot_splash(EFI_HANDLE image_handle)
+static void neb_show_boot_splash(void)
 {
     static EFI_GRAPHICS_OUTPUT_BLT_PIXEL background = { 0x18, 0x0B, 0x05, 0 };
     static EFI_GRAPHICS_OUTPUT_BLT_PIXEL blue = { 0xD8, 0x72, 0x18, 0 };
@@ -458,8 +458,20 @@ static void neb_show_boot_splash(EFI_HANDLE image_handle)
         ST->ConOut->Mode != NULL && ST->ConOut->OutputString != NULL) {
         static CHAR16 title[] = L"NEBULON OS";
         static CHAR16 detail[] = L"AUTHENTICATING SIGNED BOOT ANIMATION";
-        UINTN columns = ST->ConOut->Mode->Columns;
-        UINTN rows = ST->ConOut->Mode->Rows;
+        UINTN columns = 80;
+        UINTN rows = 25;
+        if (ST->ConOut->QueryMode != NULL) {
+            UINTN queried_columns = 0;
+            UINTN queried_rows = 0;
+            EFI_STATUS query_status = uefi_call_wrapper(
+                ST->ConOut->QueryMode, 4, ST->ConOut,
+                ST->ConOut->Mode->Mode, &queried_columns, &queried_rows);
+            if (!EFI_ERROR(query_status) &&
+                queried_columns != 0 && queried_rows != 0) {
+                columns = queried_columns;
+                rows = queried_rows;
+            }
+        }
         if (ST->ConOut->SetAttribute != NULL)
             uefi_call_wrapper(ST->ConOut->SetAttribute, 2, ST->ConOut, 0x0F);
         if (ST->ConOut->SetCursorPosition != NULL) {
@@ -475,7 +487,6 @@ static void neb_show_boot_splash(EFI_HANDLE image_handle)
         }
         uefi_call_wrapper(ST->ConOut->OutputString, 2, ST->ConOut, detail);
     }
-    (void)image_handle;
 }
 
 EFI_STATUS
@@ -498,7 +509,7 @@ efi_main(
 
     /* Replace the tiny firmware logo/blank handoff with an immediate, honest
      * Stage-1 status screen while secure-boot and asset checks execute. */
-    neb_show_boot_splash(ImageHandle);
+    neb_show_boot_splash();
     neb_serial_puts("[NBLD] SystemTable ");
     neb_serial_puthex64((uint64_t)(UINTN)SystemTable);
     neb_serial_puts(" RuntimeServices ");
