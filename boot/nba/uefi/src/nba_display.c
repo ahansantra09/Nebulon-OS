@@ -26,25 +26,47 @@ extern void neb_serial_puthex64(uint64_t value);
 static inline void
 nba_framebuffer_copy(void *destination, const void *source, uint32_t bytes)
 {
-    uint64_t *dst = (uint64_t *)destination;
-    const uint64_t *src = (const uint64_t *)source;
-    uint32_t qwords = bytes / sizeof(uint64_t);
-    uint32_t tail = bytes % sizeof(uint64_t);
-    /* The x86_64 UEFI ABI guarantees DF=0 on entry to C code.
-     * Do not execute CLD for every dirty-rectangle scanline: this helper is
-     * inlined thousands of times per animation and REP MOVSQ preserves the
-     * required forward-copy direction without changing any pixel bytes. */
+    uint8_t *dst = (uint8_t *)destination;
+    const uint8_t *src = (const uint8_t *)source;
+    uint32_t vectors = bytes / 16u;
+
+    /* QEMU's software framebuffer path spends substantial time emulating
+     * REP MOVSQ for the many short dirty-rectangle scanlines. Use unaligned
+     * SSE2 copies, unrolled to 64 bytes, to reduce instruction/loop overhead.
+     * This is a byte-exact copy: no scaling, filtering, or pixel conversion. */
     __asm__ __volatile__(
-        "rep movsq"
-        : "+D"(dst), "+S"(src), "+c"(qwords)
+        "1:\n\t"
+        "cmp $4, %[vectors]\n\t"
+        "jb 2f\n\t"
+        "movdqu   0(%[src]), %%xmm0\n\t"
+        "movdqu  16(%[src]), %%xmm1\n\t"
+        "movdqu  32(%[src]), %%xmm2\n\t"
+        "movdqu  48(%[src]), %%xmm3\n\t"
+        "movdqu %%xmm0,   0(%[dst])\n\t"
+        "movdqu %%xmm1,  16(%[dst])\n\t"
+        "movdqu %%xmm2,  32(%[dst])\n\t"
+        "movdqu %%xmm3,  48(%[dst])\n\t"
+        "add $64, %[src]\n\t"
+        "add $64, %[dst]\n\t"
+        "sub $4, %[vectors]\n\t"
+        "jmp 1b\n\t"
+        "2:\n\t"
+        "test %[vectors], %[vectors]\n\t"
+        "jz 3f\n\t"
+        "movdqu (%[src]), %%xmm0\n\t"
+        "movdqu %%xmm0, (%[dst])\n\t"
+        "add $16, %[src]\n\t"
+        "add $16, %[dst]\n\t"
+        "dec %[vectors]\n\t"
+        "jmp 2b\n\t"
+        "3:"
+        : [dst] "+r"(dst), [src] "+r"(src), [vectors] "+r"(vectors)
         :
-        : "memory");
-    if (tail != 0) {
-        uint8_t *dst_tail = (uint8_t *)dst;
-        const uint8_t *src_tail = (const uint8_t *)src;
-        for (uint32_t i = 0; i < tail; ++i)
-            dst_tail[i] = src_tail[i];
-    }
+        : "xmm0", "xmm1", "xmm2", "xmm3", "cc", "memory");
+
+    uint32_t tail = bytes & 15u;
+    for (uint32_t i = 0; i < tail; ++i)
+        dst[i] = src[i];
 }
 
 static int
