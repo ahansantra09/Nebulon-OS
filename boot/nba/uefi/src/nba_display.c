@@ -590,7 +590,7 @@ static void timer_sleep_us(uint64_t us)
      * HPET deadline polling accounts for the remaining interval without
      * changing rendered frames. */
     if(hpet.base != NULL) {
-        uint64_t max_request_us = (1000ULL * 65536ULL) / stall_scale_q16;
+        uint64_t max_request_us = (250ULL * 65536ULL) / stall_scale_q16;
         if(max_request_us == 0) max_request_us = 1;
         if(requested_us > max_request_us)
             requested_us = max_request_us;
