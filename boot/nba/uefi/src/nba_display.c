@@ -320,16 +320,15 @@ timer_calibrate(void)
     for(int attempt = 0; attempt < 5; attempt++)
     {
         uint64_t t1 = timer_read();
-        uefi_call_wrapper(BS->Stall, 1, 50000);  /* 50ms calibration window */
+        uefi_call_wrapper(BS->Stall, 1, 10000);  /* 10ms reference window */
         uint64_t t2 = timer_read();
         uint64_t delta = t2 - t1;
 
-        /* A longer reference interval reduces scheduler/firmware wake-up
-         * jitter under QEMU TCG. Median-of-three 50ms samples keeps the
-         * frame clock stable without relying on a single short Stall. */
-        if(delta > 50)
+        /* Median-of-three short reference samples avoid the calibration
+         * overhead of long firmware stalls while rejecting isolated jitter. */
+        if(delta > 10)
         {
-            samples[valid++] = delta / 50000;  /* calibrated timer ticks/us */
+            samples[valid++] = delta / 10000;  /* calibrated timer ticks/us */
             if(valid >= 3) break;
         }
     }
@@ -486,25 +485,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint32_t blt_w = img_w < scr_w ? img_w : scr_w;
     uint32_t blt_h = img_h < scr_h ? img_h : scr_h;
 
-    /* Start from a known black frame before decoding/presenting NBA. */
-    if (Gop->Mode->FrameBufferBase != 0 &&
-        Gop->Mode->Info->PixelFormat ==
-            PixelBlueGreenRedReserved8BitPerColor &&
-        Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
-        Gop->Mode->FrameBufferSize >=
-            (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4) {
-        uint8_t *fb = (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
-        UINTN stride = (UINTN)Gop->Mode->Info->PixelsPerScanLine * 4;
-        for (uint32_t y = 0; y < scr_h; ++y)
-            SetMem(fb + (UINTN)y * stride, stride, 0);
-    } else {
-        EFI_GRAPHICS_OUTPUT_BLT_PIXEL black = {0, 0, 0, 0};
-        Status = uefi_call_wrapper(
-            Gop->Blt, 10, Gop, &black, EfiBltVideoFill,
-            0, 0, 0, 0, scr_w, scr_h, 0);
-        if (EFI_ERROR(Status))
-            return Status;
-    }
+    /* Keep the firmware splash visible while the first NBA frame is decoded.
+     * Clear the GOP only immediately before the first complete frame is drawn. */
 
     /* Calibrate timer (TSC → HPET → PIT fallback). Pace according to
      * the source FPS when it is below the display target; faster sources
@@ -828,6 +810,37 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                     Gop, dst_bgra, EfiBltBufferToVideo,
                     src_x, src_y, dst_x, dst_y, blt_w, blt_h, dst_w * 4
                 );
+            }
+        }
+
+        /* Preserve the firmware splash until the first NBA frame is ready.
+         * The first frame now replaces it atomically instead of showing a
+         * prolonged black screen during allocation and decode setup. */
+        if (rendered_frames == 0) {
+            if (Gop->Mode->FrameBufferBase != 0 &&
+                pixel_fmt == PixelBlueGreenRedReserved8BitPerColor &&
+                Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
+                Gop->Mode->FrameBufferSize >=
+                    (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4) {
+                uint8_t *fb = (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
+                UINTN stride = (UINTN)Gop->Mode->Info->PixelsPerScanLine * 4;
+                /* Clear only the letterbox/pillarbox margins; the rendered
+                 * frame has already replaced its own native-resolution area. */
+                if (dst_x != 0 || dst_y != 0 ||
+                    dst_w < scr_w || dst_h < scr_h) {
+                    for (uint32_t y = 0; y < scr_h; ++y) {
+                        if (y < dst_y || y >= dst_y + blt_h) {
+                            SetMem(fb + (UINTN)y * stride, stride, 0);
+                        } else {
+                            if (dst_x)
+                                SetMem(fb + (UINTN)y * stride, (UINTN)dst_x * 4, 0);
+                            uint32_t right = dst_x + blt_w;
+                            if (right < scr_w)
+                                SetMem(fb + (UINTN)y * stride + (UINTN)right * 4,
+                                       (UINTN)(scr_w - right) * 4, 0);
+                        }
+                    }
+                }
             }
         }
 
