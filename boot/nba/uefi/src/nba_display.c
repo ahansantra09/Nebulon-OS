@@ -953,8 +953,11 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 uint64_t max_frame_sleep_us = 1000000ULL / pace_fps;
                 if(slack_us > max_frame_sleep_us)
                     slack_us = max_frame_sleep_us;
-                if(slack_us > 2000)
-                    timer_sleep_us(slack_us - 1500);
+                /* Do not use UEFI Stall() here: QEMU firmware overshoots
+                 * requested waits by ~2.1x, cutting playback to ~43 FPS.
+                 * The measured decode+render work fits inside the 16.67 ms
+                 * budget, so use the calibrated TSC deadline directly. This
+                 * affects timing only; no frames or pixels are discarded. */
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
