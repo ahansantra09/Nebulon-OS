@@ -2,6 +2,37 @@
 #include "nba.h"
 #include <string.h>
 
+/* The NBA decoder is x86_64 firmware code as well as host-test code. REP
+ * string operations avoid the branch-heavy per-pixel loops under QEMU TCG;
+ * the ABI guarantees DF=0 on entry to C functions. */
+static inline void nba_fill_dwords(uint32_t *dst, uint32_t value, size_t count)
+{
+#if defined(__x86_64__) || defined(__i386__)
+    __asm__ __volatile__(
+        "rep stosl"
+        : "+D"(dst), "+c"(count)
+        : "a"(value)
+        : "memory");
+#else
+    for(size_t i = 0; i < count; ++i)
+        dst[i] = value;
+#endif
+}
+
+static inline void nba_copy_dwords(uint32_t *dst, const uint32_t *src,
+                                   size_t count)
+{
+#if defined(__x86_64__) || defined(__i386__)
+    __asm__ __volatile__(
+        "rep movsl"
+        : "+D"(dst), "+S"(src), "+c"(count)
+        :
+        : "memory");
+#else
+    memcpy(dst, src, count * sizeof(uint32_t));
+#endif
+}
+
 NBA_ERROR_CODE
 nba_decode_rle_rect(const uint8_t *data, size_t data_size,
                     uint8_t *dst, size_t dst_size, size_t dst_pitch,
@@ -46,24 +77,15 @@ nba_decode_rle_rect(const uint8_t *data, size_t data_size,
                 memcpy(&pixel, data + src_pos, sizeof(pixel));
                 uint32_t *run_dst =
                     (uint32_t *)(row_dst + pixels_written * 4U);
-                size_t i = 0;
-                /* RLE runs are short (at most 128 pixels). Unroll four
-                 * identical pixel stores to reduce branch/loop overhead
-                 * without changing a single output byte. */
-                for (; i + 4U <= count; i += 4U) {
-                    run_dst[i] = pixel;
-                    run_dst[i + 1U] = pixel;
-                    run_dst[i + 2U] = pixel;
-                    run_dst[i + 3U] = pixel;
-                }
-                for (; i < count; ++i)
-                    run_dst[i] = pixel;
+                nba_fill_dwords(run_dst, pixel, count);
                 src_pos += 4U;
             } else {
                 bytes = count * 4U;
                 if (bytes > data_size - src_pos)
                     return NBA_ERROR_DATA_TRUNCATED;
-                memcpy(row_dst + pixels_written * 4U, data + src_pos, bytes);
+                nba_copy_dwords(
+                    (uint32_t *)(row_dst + pixels_written * 4U),
+                    (const uint32_t *)(data + src_pos), count);
                 src_pos += bytes;
             }
             pixels_written += count;
