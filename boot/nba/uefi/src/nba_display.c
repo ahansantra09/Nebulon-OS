@@ -549,7 +549,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint64_t decoded_rectangles_total = 0;
     uint64_t framebuffer_copy_calls = 0;
     uint64_t framebuffer_copy_bytes = 0;
-    uint64_t next_deadline = playback_start_ticks;
+    uint64_t frame_start_ticks = playback_start_ticks;
 
     for(uint32_t fi = 0; fi < hdr->frame_count; fi++)
     {
@@ -847,36 +847,30 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         render_ticks_total += timer_read() - render_start_ticks;
         rendered_frames++;
 
-        /* Frame pacing - absolute deadline */
-        if(timer_ticks_per_us > 0)
+        /* Pace each displayed frame from its own start time.  The former
+         * absolute-deadline catch-up path could push the deadline one extra
+         * interval into the future after a slow frame, then sleep despite
+         * already exceeding the frame budget.  Never add delay when decode
+         * plus render has consumed the full interval. */
+        if(timer_ticks_per_us > 0 && frame_interval > 0)
         {
             uint64_t now = timer_read();
-            if(frame_interval > 0 && now < next_deadline)
+            uint64_t elapsed = now - frame_start_ticks;
+            if(elapsed < frame_interval)
             {
-                uint64_t slack = next_deadline - now;
-                uint64_t slack_us = slack / timer_ticks_per_us;
-                /* Balance firmware wake-up latency against host CPU
-                 * contention: leave a 1.5 ms precision window for the final
-                 * calibrated-timer spin. This changes pacing only; all
-                 * decoded source pixels and frame order remain untouched. */
-                uint64_t max_frame_sleep_us = 1000000ULL / pace_fps;
-                if(slack_us > max_frame_sleep_us)
-                    slack_us = max_frame_sleep_us;
+                uint64_t remaining = frame_interval - elapsed;
+                uint64_t slack_us = remaining / timer_ticks_per_us;
                 if(slack_us > 2000)
                     timer_sleep_us(slack_us - 1500);
-                while(timer_read() < next_deadline)
+                while((timer_read() - frame_start_ticks) < frame_interval)
                     __asm__ __volatile__("pause" : : : "memory");
             }
-            next_deadline += frame_interval;
-            /* Catch up if we fell behind */
-            now = timer_read();
-            if(now > next_deadline + frame_interval)
-                next_deadline = now + frame_interval;
+            frame_start_ticks = timer_read();
         }
         else
         {
-            /* Stall-only fallback: sleep for full frame duration */
-            timer_sleep_us(1000000 / target_fps);
+            /* Stall-only fallback: sleep for the requested frame duration. */
+            timer_sleep_us(1000000 / pace_fps);
         }
 
     }
