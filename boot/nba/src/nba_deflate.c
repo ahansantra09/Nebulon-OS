@@ -392,25 +392,34 @@ nba_decode_deflate(
         }
         else if(btype == 1 || btype == 2)
         {
-            HUFF_TABLE lit_table, dist_table;
+            /* Fixed tables are immutable after one-time initialization.
+             * Refer to them directly instead of copying two ~8 KiB lookup
+             * tables onto the stack for every decoded frame/rectangle.
+             * Dynamic blocks retain private tables built from their header. */
+            HUFF_TABLE dynamic_lit_table, dynamic_dist_table;
+            const HUFF_TABLE *lit_table;
+            const HUFF_TABLE *dist_table;
 
             if(btype == 1)
             {
-                lit_table = fixed_lit_table;
-                dist_table = fixed_dist_table;
+                lit_table = &fixed_lit_table;
+                dist_table = &fixed_dist_table;
             }
             else
             {
-                if(decode_dynamic_tables(&s, &lit_table, &dist_table) < 0)
+                if(decode_dynamic_tables(&s, &dynamic_lit_table,
+                                         &dynamic_dist_table) < 0)
                 {
                     nba_deflate_error_code = 3;
                     return -1;
                 }
+                lit_table = &dynamic_lit_table;
+                dist_table = &dynamic_dist_table;
             }
 
             while(1)
             {
-                int sym = huff_decode(&s, &lit_table);
+                int sym = huff_decode(&s, lit_table);
                 if(__builtin_expect(sym < 0, 0))
                 {
                     nba_deflate_error_code = 4;
@@ -436,7 +445,7 @@ nba_decode_deflate(
                     uint32_t length = length_base[len_idx]
                                     + read_bits(&s, length_extra[len_idx]);
 
-                    int dist_sym = huff_decode(&s, &dist_table);
+                    int dist_sym = huff_decode(&s, dist_table);
 
                     uint32_t dist = dist_base[dist_sym]
                                   + read_bits(&s, dist_extra[dist_sym]);
