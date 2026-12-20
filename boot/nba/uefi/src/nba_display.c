@@ -580,7 +580,7 @@ static void timer_sleep_us(uint64_t us)
      * independently measured overshoot ratio. The absolute HPET deadline
      * and final short spin still enforce the exact frame timeline. */
     uint64_t requested_us = us;
-    if(timer_type == NBA_TIMER_HPET && stall_scale_q16 > 65536ULL) {
+    if(hpet.base != NULL && stall_scale_q16 > 65536ULL) {
         requested_us = (us * 65536ULL) / stall_scale_q16;
         if(requested_us == 0) requested_us = 1;
     }
@@ -589,7 +589,7 @@ static void timer_sleep_us(uint64_t us)
      * Cap the predicted *actual* stall, not merely the firmware request.
      * HPET deadline polling accounts for the remaining interval without
      * changing rendered frames. */
-    if(timer_type == NBA_TIMER_HPET) {
+    if(hpet.base != NULL) {
         uint64_t max_request_us = (1000ULL * 65536ULL) / stall_scale_q16;
         if(max_request_us == 0) max_request_us = 1;
         if(requested_us > max_request_us)
@@ -608,7 +608,7 @@ static void timer_sleep_us(uint64_t us)
      * HPET clock. Increase quickly after an oversleep; decay slowly when
      * subsequent calls are shorter. The final absolute deadline spin remains
      * authoritative, so under-sleep cannot drop or advance a frame. */
-    if(timer_type == NBA_TIMER_HPET && requested_us >= 100ULL) {
+    if(hpet.base != NULL && requested_us >= 100ULL) {
         uint64_t actual_us = actual_ticks / timer_ticks_per_us;
         uint64_t observed_q16 = (actual_us * 65536ULL) / requested_us;
         if(observed_q16 >= 65536ULL && observed_q16 <= 8ULL * 65536ULL) {
