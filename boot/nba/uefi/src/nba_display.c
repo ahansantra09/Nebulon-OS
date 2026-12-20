@@ -535,25 +535,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         return EFI_OUT_OF_RESOURCES;
     }
 
-    /* Scratch space for batched scanline writes to the GOP framebuffer. */
-    typedef struct { uint32_t x0, y0, x1, y1; } NBA_RENDER_RECT;
-    NBA_RENDER_RECT *render_rects =
-        AllocatePool((UINTN)NBA_MAX_RECTS * sizeof(NBA_RENDER_RECT));
-    uint32_t *span_left =
-        AllocatePool((UINTN)NBA_MAX_RECTS * sizeof(uint32_t));
-    uint32_t *span_right =
-        AllocatePool((UINTN)NBA_MAX_RECTS * sizeof(uint32_t));
-    if(render_rects == NULL || span_left == NULL || span_right == NULL)
-    {
-        if(render_rects != NULL) FreePool(render_rects);
-        if(span_left != NULL) FreePool(span_left);
-        if(span_right != NULL) FreePool(span_right);
-        FreePool(anim_buf);
-        FreePool(dst_bgra);
-        FreePool(rect_buf);
-        return EFI_OUT_OF_RESOURCES;
-    }
-
     /* Validate index bounds */
     uint32_t index_size = hdr->frame_count * NBA_INDEX_ENTRY_SIZE;
     if(hdr->index_offset + index_size > blob_size)
@@ -561,9 +542,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         FreePool(anim_buf);
         FreePool(dst_bgra);
         FreePool(rect_buf);
-        FreePool(render_rects);
-        FreePool(span_left);
-        FreePool(span_right);
         return EFI_UNSUPPORTED;
     }
 
@@ -766,13 +744,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 Gop->Mode->Info->PixelsPerScanLine * 4u;
 
             /*
-             * Batch dirty rectangles into sorted scanline spans. Merging
-             * spans separated by at most one 32px encoder tile reduces
-             * expensive framebuffer write transactions. The source remains
-             * the original decoded BGRA frame: no scaling, quantization,
-             * compression change, or visual frame omission is introduced.
+             * Copy each decoded dirty rectangle directly. The previous
+             * scanline-span merger repeatedly walked and insertion-sorted
+             * every rectangle for every source row. That work dominated
+             * rendering under QEMU. Direct row copies preserve the exact
+             * decoded BGRA pixels and every frame, without resampling.
              */
-            uint32_t render_rect_count = 0;
             uint32_t rect_pos = 2;
             for (uint16_t ri = 0; ri < rect_count; ++ri) {
                 const NBA_RECT_HEADER *rh =
@@ -790,70 +767,18 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                 if (cx0 >= cx1 || cy0 >= cy1)
                     continue;
 
-                render_rects[render_rect_count].x0 = cx0;
-                render_rects[render_rect_count].y0 = cy0;
-                render_rects[render_rect_count].x1 = cx1;
-                render_rects[render_rect_count].y1 = cy1;
-                ++render_rect_count;
-            }
-
-            const uint32_t merge_gap_pixels = 32u;
-            for (uint32_t sy = src_y; sy < src_y + blt_h; ++sy) {
-                uint32_t span_count = 0;
-                for (uint32_t ri = 0; ri < render_rect_count; ++ri) {
-                    const NBA_RENDER_RECT *rr = &render_rects[ri];
-                    if (sy < rr->y0 || sy >= rr->y1)
-                        continue;
-
-                    uint32_t pos = span_count;
-                    while (pos > 0 && span_left[pos - 1] > rr->x0) {
-                        span_left[pos] = span_left[pos - 1];
-                        span_right[pos] = span_right[pos - 1];
-                        --pos;
-                    }
-                    span_left[pos] = rr->x0;
-                    span_right[pos] = rr->x1;
-                    ++span_count;
-                }
-
-                if (span_count == 0)
-                    continue;
-
-                uint32_t merged_left = span_left[0];
-                uint32_t merged_right = span_right[0];
-                for (uint32_t si = 1; si < span_count; ++si) {
-                    uint32_t next_left = span_left[si];
-                    uint32_t next_right = span_right[si];
-                    if (next_left <= merged_right + merge_gap_pixels) {
-                        if (next_right > merged_right)
-                            merged_right = next_right;
-                        continue;
-                    }
-
-                    uint32_t copy_bytes = (merged_right - merged_left) * 4u;
+                uint32_t copy_bytes = (cx1 - cx0) * 4u;
+                for (uint32_t sy = cy0; sy < cy1; ++sy) {
                     const uint8_t *src_row =
-                        anim_buf + ((UINTN)sy * img_w + merged_left) * 4u;
+                        anim_buf + ((UINTN)sy * img_w + cx0) * 4u;
                     uint8_t *dst_row =
                         framebuffer
                         + (UINTN)(dst_y + sy - src_y) * framebuffer_stride
-                        + (UINTN)(dst_x + merged_left - src_x) * 4u;
+                        + (UINTN)(dst_x + cx0 - src_x) * 4u;
                     nba_framebuffer_copy(dst_row, src_row, copy_bytes);
                     ++framebuffer_copy_calls;
                     framebuffer_copy_bytes += copy_bytes;
-                    merged_left = next_left;
-                    merged_right = next_right;
                 }
-
-                uint32_t copy_bytes = (merged_right - merged_left) * 4u;
-                const uint8_t *src_row =
-                    anim_buf + ((UINTN)sy * img_w + merged_left) * 4u;
-                uint8_t *dst_row =
-                    framebuffer
-                    + (UINTN)(dst_y + sy - src_y) * framebuffer_stride
-                    + (UINTN)(dst_x + merged_left - src_x) * 4u;
-                CopyMem(dst_row, src_row, copy_bytes);
-                ++framebuffer_copy_calls;
-                framebuffer_copy_bytes += copy_bytes;
             }
         }
         else
@@ -964,9 +889,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
 
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
-    FreePool(span_right);
-    FreePool(span_left);
-    FreePool(render_rects);
     FreePool(rect_buf);
     FreePool(dst_bgra);
     FreePool(anim_buf);
