@@ -551,6 +551,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint32_t rendered_frames = 0;
     uint64_t decode_ticks_total = 0;
     uint64_t render_ticks_total = 0;
+    uint64_t pre_decode_ticks_total = 0;
+    uint64_t decode_render_gap_ticks_total = 0;
+    uint64_t pacing_ticks_total = 0;
     uint64_t dirty_pixels_total = 0;
     uint64_t decoded_rectangles_total = 0;
     uint64_t framebuffer_copy_calls = 0;
@@ -573,6 +576,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         }
 
         uint64_t decode_start_ticks = timer_read();
+        pre_decode_ticks_total += decode_start_ticks - frame_start_ticks;
         const uint8_t *frame_data = blob + entry->offset;
 
         /* For keyframes, clear the animation buffer first */
@@ -698,7 +702,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             data_pos = rect_data_offset + rh->data_size;
         }
 
-        decode_ticks_total += timer_read() - decode_start_ticks;
+        uint64_t decode_end_ticks = timer_read();
+        decode_ticks_total += decode_end_ticks - decode_start_ticks;
         if(!decode_ok)
             continue;
 
@@ -712,6 +717,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         }
 
         uint64_t render_start_ticks = timer_read();
+        decode_render_gap_ticks_total += render_start_ticks - decode_end_ticks;
 
         /*
          * Fast path for a native-size BGRA animation: the decoded frame is
@@ -860,7 +866,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
          * plus render has consumed the full interval. */
         if(timer_ticks_per_us > 0 && frame_interval > 0)
         {
-            uint64_t now = timer_read();
+            uint64_t pacing_start_ticks = timer_read();
+            uint64_t now = pacing_start_ticks;
             uint64_t elapsed = now - frame_start_ticks;
             if(elapsed < frame_interval)
             {
@@ -874,6 +881,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
                     __asm__ __volatile__("pause" : : : "memory");
             }
             frame_start_ticks = timer_read();
+            pacing_ticks_total += frame_start_ticks - pacing_start_ticks;
         }
         else
         {
@@ -901,10 +909,16 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         neb_serial_puthex64(rendered_frames);
         neb_serial_puts("\n[NBA] measured average FPS x100 ");
         neb_serial_puthex64(measured_fps_x100);
+        neb_serial_puts("\n[NBA] average pre-decode us ");
+        neb_serial_puthex64((pre_decode_ticks_total / timer_ticks_per_us) / rendered_frames);
         neb_serial_puts("\n[NBA] average decode us ");
         neb_serial_puthex64((decode_ticks_total / timer_ticks_per_us) / hdr->frame_count);
+        neb_serial_puts("\n[NBA] average decode-render gap us ");
+        neb_serial_puthex64((decode_render_gap_ticks_total / timer_ticks_per_us) / rendered_frames);
         neb_serial_puts("\n[NBA] average render us ");
         neb_serial_puthex64((render_ticks_total / timer_ticks_per_us) / rendered_frames);
+        neb_serial_puts("\n[NBA] average pacing us ");
+        neb_serial_puthex64((pacing_ticks_total / timer_ticks_per_us) / rendered_frames);
         neb_serial_puts("\n[NBA] average dirty pixels per frame ");
         neb_serial_puthex64(dirty_pixels_total / rendered_frames);
         neb_serial_puts("\n[NBA] average rectangles per frame ");
