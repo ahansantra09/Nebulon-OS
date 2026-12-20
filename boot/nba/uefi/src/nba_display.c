@@ -31,7 +31,7 @@ nba_framebuffer_copy(void *destination, const void *source, uint32_t bytes)
     uint32_t qwords = bytes / sizeof(uint64_t);
     uint32_t tail = bytes % sizeof(uint64_t);
     __asm__ __volatile__(
-        "cld\\n\\trep movsq"
+        "cld\n\trep movsq"
         : "+D"(dst), "+S"(src), "+c"(qwords)
         :
         : "memory");
