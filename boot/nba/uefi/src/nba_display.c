@@ -178,8 +178,14 @@ static uint64_t timer_ticks_per_us = 0;
 static inline uint64_t rdtsc(void)
 {
     uint32_t lo, hi;
-    /* The memory clobber keeps TSC reads ordered around firmware Stall calls. */
-    __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi) : : "memory");
+    /* RDTSC alone is not serializing. Fence both sides so frame-start and
+     * frame-end timestamps cannot move across framebuffer writes, decoder
+     * work, or the pacing loop on out-of-order x86 CPUs. */
+    __asm__ __volatile__(
+        "lfence\n\trdtsc\n\tlfence"
+        : "=a"(lo), "=d"(hi)
+        :
+        : "memory");
     return ((uint64_t)hi << 32) | lo;
 }
 
