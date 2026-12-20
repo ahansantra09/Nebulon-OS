@@ -23,7 +23,7 @@ jobs:
       NEB_QEMU_DISPLAY: gtk,full-screen=on
       NEB_QEMU_VIDEO_MODE: 1440p
       NEB_QEMU_MEMORY: 2G
-      NEB_QEMU_CPUS: 2
+      NEB_QEMU_CPUS: 1
       NEB_SERIAL_PORT: 4444
       NEB_TPM_SOCKET: ${{ github.workspace }}/vm/runtime/swtpm.sock
 
@@ -472,7 +472,7 @@ jobs:
           ffmpeg -hide_banner -loglevel warning -y \
             -thread_queue_size 1024 -f x11grab -framerate 60 \
             -video_size 2560x1440 -draw_mouse 0 -i "${DISPLAY}.0" \
-            -an -c:v libx264 -preset slow -crf 15 -pix_fmt yuv420p \
+            -an -c:v libx264 -preset veryfast -crf 15 -pix_fmt yuv420p \
             -r 60 -fps_mode cfr \
             -x264-params "keyint=60:min-keyint=60:scenecut=0" \
             -movflags +faststart \
