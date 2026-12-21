@@ -27,6 +27,7 @@
 #include "neb_verify.h"     /* boot verifier  */
 #include "neb_sign.h"       /* host verifier  */
 #include "nba.h"            /* header layout  */
+#include "nba_manifest.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -151,6 +152,56 @@ check_external_key(const uint8_t *data, size_t size,
 }
 
 
+/*
+ * Verify an optional detached .nbam manifest against the boot trust
+ * anchor and every frame. Missing manifests are accepted only for
+ * legacy NBA v2 files; a present but invalid manifest is a hard failure.
+ */
+static int
+check_frame_manifest(const uint8_t *data, size_t image_size,
+                     const char *image_path)
+{
+    char manifest_path[4096];
+    size_t path_len = strlen(image_path);
+    uint8_t *manifest;
+    size_t manifest_size = 0;
+    const NBA_HEADER *hdr = (const NBA_HEADER *)data;
+
+    if (path_len + 2 > sizeof(manifest_path)) {
+        printf("  [manifest] path too long\n");
+        return 1;
+    }
+    memcpy(manifest_path, image_path, path_len);
+    manifest_path[path_len] = 'm';
+    manifest_path[path_len + 1] = '\0';
+
+    manifest = neb_host_read_file(manifest_path, &manifest_size);
+    if (manifest == NULL) {
+        printf("  [manifest] absent (legacy whole-image verification)\n");
+        return 0;
+    }
+
+    if (nba_manifest_verify_header(data, image_size,
+                                   manifest, manifest_size) != 0) {
+        printf("  [manifest] INVALID (signature or image binding)\n");
+        free(manifest);
+        return 1;
+    }
+
+    for (uint32_t i = 0; i < hdr->frame_count; ++i) {
+        if (nba_manifest_verify_frame(data, image_size,
+                                      manifest, manifest_size, i) != 0) {
+            printf("  [manifest] frame %u INVALID\n", (unsigned)i);
+            free(manifest);
+            return 1;
+        }
+    }
+    printf("  [manifest] PASS (%u authenticated frames)\n",
+           (unsigned)hdr->frame_count);
+    free(manifest);
+    return 0;
+}
+
 /* ----------------------------------------------------------------
  * Driver.
  * ---------------------------------------------------------------- */
@@ -248,6 +299,7 @@ nbaverify_run(const NBAVERIFY_ARGS *args)
     } else {
         printf("anchor:  bootloader NBA_TRUSTED_PUBKEY (embedded)\n");
         failures += check_external_boot(data, size, args->verbose);
+        failures += check_frame_manifest(data, region, args->file);
     }
 
     printf("result:  %s\n", (failures == 0) ? "PASS" : "FAIL");
