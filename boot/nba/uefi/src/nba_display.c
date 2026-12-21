@@ -960,8 +960,10 @@ nba_prepare_stream_batch(
         first_end <= *cache_start + *cache_valid;
 
     if (!first_is_cached && async != NULL && async->pending) {
+        uint64_t wait_start = timer_read();
         EFI_STATUS async_status =
             nba_async_cache_finish(async, stream_position);
+        *read_ticks_total += timer_read() - wait_start;
         if (!EFI_ERROR(async_status) && spare_cache != NULL &&
             *spare_cache != NULL) {
             uint8_t *swap = *cache;
@@ -981,16 +983,21 @@ nba_prepare_stream_batch(
     if (EFI_ERROR(status))
         return status;
 
-    /* Start the following window while this authenticated batch is decoded
-     * and rendered. Current-window pointers remain valid in the other buffer. */
+    /*
+     * If the final frame is beyond this window, begin the next window now.
+     * This overlaps firmware I/O with all frames still resident in the
+     * current window, rather than waiting for the boundary to request it.
+     */
+    const NBA_INDEX_ENTRY *last = &index[total_frames - 1U];
+    uint64_t last_end = (uint64_t)last->offset + last->size;
+    uint64_t current_end = *cache_start + *cache_valid;
     if (spare_cache != NULL && *spare_cache != NULL &&
-        async != NULL && !async->pending) {
-        uint64_t next_offset = *cache_start + *cache_valid;
-        if (next_offset < image_size) {
-            (void)nba_async_cache_start(
-                file, next_offset, image_size, cache_window_size,
-                *spare_cache, async, stream_position);
-        }
+        async != NULL && !async->pending && last_end > current_end) {
+        uint64_t start_ticks = timer_read();
+        (void)nba_async_cache_start(
+            file, current_end, image_size, cache_window_size,
+            *spare_cache, async, stream_position);
+        *read_ticks_total += timer_read() - start_ticks;
     }
 
     return EFI_SUCCESS;
