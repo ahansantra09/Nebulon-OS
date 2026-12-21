@@ -3,15 +3,24 @@ OUTPUT_ARCH(i386:x86-64)
 
 ENTRY(nkrn_main)
 
+PHDRS
+{
+    text   PT_LOAD FLAGS(5);
+    rodata PT_LOAD FLAGS(4);
+    data   PT_LOAD FLAGS(6);
+}
+
 SECTIONS
 {
     . = 0x100000;
 
-    .text : { *(.text*) }
+    .text : ALIGN(0x1000) { *(.text*) } :text
 
-    .rodata : { *(.rodata*) }
+    . = ALIGN(0x1000);
+    .rodata : { *(.rodata*) } :rodata
 
-    .data : { *(.data*) }
+    . = ALIGN(0x1000);
+    .data : { *(.data*) } :data
 
-    .bss : { *(.bss*) *(COMMON) }
+    .bss : { *(.bss*) *(COMMON) } :data
 }
