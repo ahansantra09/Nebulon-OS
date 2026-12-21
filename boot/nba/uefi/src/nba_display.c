@@ -184,53 +184,6 @@ static uint64_t nba_stall_calls = 0;
 static uint64_t stall_scale_q16 = 65536ULL;
 static uint64_t nba_startup_ticks = 0;
 
-/* Optional UEFI MP Services worker for parallel batch authentication. */
-typedef VOID (EFIAPI *NBA_MP_AP_PROCEDURE)(VOID *argument);
-typedef struct _NBA_MP_SERVICES_PROTOCOL NBA_MP_SERVICES_PROTOCOL;
-typedef struct {
-    uint64_t processor_id;
-    uint32_t status_flag;
-    struct { uint32_t package, core, thread; } location;
-    struct { uint32_t package, module, tile, die, core, thread; } extended_location;
-} NBA_MP_PROCESSOR_INFORMATION;
-
-struct _NBA_MP_SERVICES_PROTOCOL {
-    EFI_STATUS (EFIAPI *get_number_of_processors)(
-        NBA_MP_SERVICES_PROTOCOL *, UINTN *, UINTN *);
-    EFI_STATUS (EFIAPI *get_processor_info)(
-        NBA_MP_SERVICES_PROTOCOL *, UINTN, NBA_MP_PROCESSOR_INFORMATION *);
-    VOID *startup_all_aps;
-    EFI_STATUS (EFIAPI *startup_this_ap)(
-        NBA_MP_SERVICES_PROTOCOL *, NBA_MP_AP_PROCEDURE, UINTN, EFI_EVENT,
-        UINTN, VOID *, BOOLEAN *);
-    VOID *switch_bsp;
-    VOID *enable_disable_ap;
-    EFI_STATUS (EFIAPI *who_am_i)(NBA_MP_SERVICES_PROTOCOL *, UINTN *);
-};
-
-typedef struct {
-    const uint8_t *manifest;
-    size_t manifest_size;
-    uint32_t first_frame;
-    const uint8_t *frame_data[4];
-    size_t frame_sizes[4];
-    uint32_t frame_count;
-    volatile int result;
-    volatile int done;
-    uint64_t elapsed_ticks;
-} NBA_MP_HASH_CONTEXT;
-
-static EFI_GUID gNebMpServicesGuid = {
-    0x3fdda605, 0xa76e, 0x4f46,
-    { 0xad, 0x29, 0x12, 0xf4, 0x53, 0x1b, 0x3d, 0x08 }
-};
-static NBA_MP_SERVICES_PROTOCOL *nba_mp_services = NULL;
-static UINTN nba_mp_hash_processor = 0;
-static EFI_EVENT nba_mp_hash_event = NULL;
-static NBA_MP_HASH_CONTEXT nba_mp_hash_context;
-static int nba_mp_hash_ready = 0;
-static int nba_mp_hash_pending = 0;
-
 /* --- TSC --- */
 
 static inline uint64_t rdtsc(void)
@@ -409,171 +362,6 @@ static inline uint64_t timer_read(void)
     }
 }
 
-
-static VOID EFIAPI
-nba_mp_hash_worker(VOID *argument)
-{
-    NBA_MP_HASH_CONTEXT *context = (NBA_MP_HASH_CONTEXT *)argument;
-    uint64_t start = timer_type == NBA_TIMER_TSC ? rdtsc() : 0;
-    context->result = nba_manifest_verify_frame_data_batch(
-        context->manifest, context->manifest_size, context->first_frame,
-        context->frame_data, context->frame_sizes, context->frame_count);
-    context->elapsed_ticks = timer_type == NBA_TIMER_TSC
-        ? rdtsc() - start : 0;
-    __asm__ __volatile__("" : : : "memory");
-    context->done = 1;
-}
-
-static int
-nba_mp_hash_init(void)
-{
-    EFI_STATUS status;
-    UINTN processor_count = 0, enabled_count = 0, bsp_processor = 0;
-    int found_ap = 0;
-    status = uefi_call_wrapper(BS->LocateProtocol, 3,
-                               &gNebMpServicesGuid, NULL,
-                               (VOID **)&nba_mp_services);
-    if (EFI_ERROR(status) || nba_mp_services == NULL)
-        return 0;
-    status = uefi_call_wrapper(nba_mp_services->get_number_of_processors, 3,
-                               nba_mp_services, &processor_count, &enabled_count);
-    if (EFI_ERROR(status) || processor_count < 2 || enabled_count < 2)
-        return 0;
-    status = uefi_call_wrapper(nba_mp_services->who_am_i, 2,
-                               nba_mp_services, &bsp_processor);
-    if (EFI_ERROR(status))
-        return 0;
-    for (UINTN processor = 0; processor < processor_count; ++processor) {
-        NBA_MP_PROCESSOR_INFORMATION info;
-        if (processor == bsp_processor)
-            continue;
-        status = uefi_call_wrapper(nba_mp_services->get_processor_info, 3,
-                                   nba_mp_services, processor, &info);
-        if (!EFI_ERROR(status) && (info.status_flag & 0x06U) == 0x06U) {
-            nba_mp_hash_processor = processor;
-            found_ap = 1;
-            break;
-        }
-    }
-    if (!found_ap)
-        return 0;
-    nba_mp_hash_ready = 1;
-    return 1;
-}
-
-static EFI_STATUS
-nba_mp_hash_start(const uint8_t *manifest, size_t manifest_size,
-                  uint32_t first_frame, const uint8_t *const frame_data[4],
-                  const size_t frame_sizes[4], uint32_t frame_count)
-{
-    EFI_STATUS status;
-    BOOLEAN finished = FALSE;
-    if (!nba_mp_hash_ready || nba_mp_hash_pending ||
-        manifest == NULL || frame_data == NULL || frame_sizes == NULL ||
-        frame_count == 0 || frame_count > 4)
-        return EFI_UNSUPPORTED;
-    if (nba_mp_hash_event != NULL) {
-        (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
-        nba_mp_hash_event = NULL;
-    }
-    nba_mp_hash_context.manifest = manifest;
-    nba_mp_hash_context.manifest_size = manifest_size;
-    nba_mp_hash_context.first_frame = first_frame;
-    nba_mp_hash_context.frame_count = frame_count;
-    for (uint32_t i = 0; i < frame_count; ++i) {
-        nba_mp_hash_context.frame_data[i] = frame_data[i];
-        nba_mp_hash_context.frame_sizes[i] = frame_sizes[i];
-    }
-    nba_mp_hash_context.result = -1;
-    nba_mp_hash_context.done = 0;
-    nba_mp_hash_context.elapsed_ticks = 0;
-    __asm__ __volatile__("" : : : "memory");
-    status = uefi_call_wrapper(BS->CreateEvent, 5, 0, TPL_APPLICATION,
-                               NULL, NULL, &nba_mp_hash_event);
-    if (EFI_ERROR(status) || nba_mp_hash_event == NULL) {
-        nba_mp_hash_event = NULL;
-        return EFI_UNSUPPORTED;
-    }
-    status = uefi_call_wrapper(nba_mp_services->startup_this_ap, 7,
-                               nba_mp_services, nba_mp_hash_worker,
-                               nba_mp_hash_processor, nba_mp_hash_event,
-                               20000U, &nba_mp_hash_context, &finished);
-    if (EFI_ERROR(status)) {
-        (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
-        nba_mp_hash_event = NULL;
-        return status;
-    }
-    nba_mp_hash_pending = 1;
-    return EFI_SUCCESS;
-}
-
-static EFI_STATUS
-nba_mp_hash_wait(uint64_t *hash_ticks_total)
-{
-    EFI_STATUS status = EFI_NOT_READY;
-    uint64_t wait_start = timer_read();
-    uint64_t wait_limit = timer_ticks_per_us * 50000ULL;
-    uint64_t spin_count = 0;
-    int event_signaled = 0;
-    if (!nba_mp_hash_pending)
-        return EFI_SUCCESS;
-    while (status == EFI_NOT_READY) {
-        status = uefi_call_wrapper(BS->CheckEvent, 1, nba_mp_hash_event);
-        if (status == EFI_SUCCESS) {
-            event_signaled = 1;
-            break;
-        }
-        if (status != EFI_NOT_READY)
-            break;
-        if (wait_limit != 0 && timer_read() - wait_start >= wait_limit)
-            break;
-        if (wait_limit == 0 && ++spin_count > 1000000ULL)
-            break;
-        __asm__ __volatile__("pause");
-    }
-    __asm__ __volatile__("" : : : "memory");
-    nba_mp_hash_pending = 0;
-    if (nba_mp_hash_context.done) {
-        if (hash_ticks_total != NULL)
-            *hash_ticks_total += nba_mp_hash_context.elapsed_ticks;
-        if (nba_mp_hash_event != NULL) {
-            (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
-            nba_mp_hash_event = NULL;
-        }
-        if (nba_mp_hash_context.result == 0)
-            return EFI_SUCCESS;
-        return nba_mp_hash_context.result == -2
-            ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
-    }
-    if (nba_mp_hash_event != NULL) {
-        (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
-        nba_mp_hash_event = NULL;
-    }
-    uint64_t fallback_start = timer_read();
-    int verify = nba_manifest_verify_frame_data_batch(
-        nba_mp_hash_context.manifest, nba_mp_hash_context.manifest_size,
-        nba_mp_hash_context.first_frame, nba_mp_hash_context.frame_data,
-        nba_mp_hash_context.frame_sizes, nba_mp_hash_context.frame_count);
-    if (hash_ticks_total != NULL)
-        *hash_ticks_total += timer_read() - fallback_start;
-    neb_serial_puts("[NBA] AP batch hash fallback to BSP verification\n");
-    if (verify == 0)
-        return EFI_SUCCESS;
-    return verify == -2 ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
-}
-
-static void
-nba_mp_hash_shutdown(uint64_t *hash_ticks_total)
-{
-    if (nba_mp_hash_pending)
-        (void)nba_mp_hash_wait(hash_ticks_total);
-    if (nba_mp_hash_event != NULL) {
-        (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
-        nba_mp_hash_event = NULL;
-    }
-    nba_mp_hash_ready = 0;
-    nba_mp_services = NULL;
-}
 
 /* --- Calibration using BS->Stall reference --- */
 
@@ -1127,9 +915,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                                 (UINTN)(batch_frame_stride * 4U),
                                 (VOID **)&batch_frame_storage);
     }
-    (void)nba_mp_hash_init();
-    if (nba_mp_hash_ready)
-        neb_serial_puts("[NBA] parallel batch authentication AP enabled\n");
 
     /* Scaling maps removed: frames are presented at native resolution. */
 
@@ -1437,18 +1222,14 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 frame_read_ticks_total += timer_read() - read_start;
                 if (!batch_read_ok)
                     break;
-                if (nba_mp_hash_start(manifest, manifest_size, fi + 1U,
-                                      batch_data, batch_sizes, batch_count) != EFI_SUCCESS) {
-                    uint64_t hash_start = timer_read();
-                    int verify = nba_manifest_verify_frame_data_batch(
-                        manifest, manifest_size, fi + 1U,
-                        batch_data, batch_sizes, batch_count);
-                    frame_hash_ticks_total += timer_read() - hash_start;
-                    if (verify != 0) {
-                        playback_status = verify == -2
-                            ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
-                        break;
-                    }
+                uint64_t hash_start = timer_read();
+                int verify = nba_manifest_verify_frame_data_batch(
+                    manifest, manifest_size, fi + 1U, batch_data, batch_sizes, batch_count);
+                frame_hash_ticks_total += timer_read() - hash_start;
+                if (verify != 0) {
+                    playback_status = verify == -2
+                        ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
+                    break;
                 }
                 for (uint32_t b = 0; b < batch_count; ++b)
                     prefetched_frame_data[b] = batch_data[b];
@@ -1488,11 +1269,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         if (hdr->fps > target_fps && fi != 0) {
             render_accumulator += target_fps;
             if (render_accumulator < hdr->fps) {
-                EFI_STATUS hash_status = nba_mp_hash_wait(&frame_hash_ticks_total);
-                if (EFI_ERROR(hash_status)) {
-                    playback_status = hash_status;
-                    break;
-                }
                 continue;
             }
             render_accumulator -= hdr->fps;
@@ -1688,13 +1464,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         }
         pacing_ticks_total += timer_read() - pacing_start_ticks;
 
-        EFI_STATUS hash_status = nba_mp_hash_wait(&frame_hash_ticks_total);
-        if (EFI_ERROR(hash_status)) {
-            playback_status = hash_status;
-            break;
-        }
     }
-    nba_mp_hash_shutdown(&frame_hash_ticks_total);
 
     /* Report measured throughput through serial; never draw debug text over NBA. */
     if (timer_ticks_per_us != 0 && rendered_frames != 0) {
