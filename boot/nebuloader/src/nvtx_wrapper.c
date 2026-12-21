@@ -65,6 +65,32 @@ void free(void *ptr)
  *  libc string/math shims for UEFI (nvtx library links libc symbols)
  * ================================================================ */
 
+/*
+ * The Stage-2 PE is relocated by GNU-EFI before normal OS runtime services
+ * exist. NVTX's separately compiled object references memcpy/memset through
+ * its GOT; that external slot can resolve to the invalid low address 0x30000.
+ * Provide local, freestanding implementations so the linker binds these
+ * operations to executable Stage-2 code. Volatile byte accesses prevent GCC
+ * from rewriting these loops into calls to the same library routines.
+ */
+void *memcpy(void *destination, const void *source, size_t size)
+{
+    volatile unsigned char *dst = (volatile unsigned char *)destination;
+    const volatile unsigned char *src =
+        (const volatile unsigned char *)source;
+    for (size_t i = 0; i < size; ++i)
+        dst[i] = src[i];
+    return destination;
+}
+
+void *memset(void *destination, int value, size_t size)
+{
+    volatile unsigned char *dst = (volatile unsigned char *)destination;
+    for (size_t i = 0; i < size; ++i)
+        dst[i] = (unsigned char)value;
+    return destination;
+}
+
 size_t strlen(const char *s)
 {
     /* No NULL guard: strlen's prototype is marked nonnull, so the
