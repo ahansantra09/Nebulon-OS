@@ -57,7 +57,7 @@ int nba_manifest_verify_frame_data(const uint8_t *manifest,
                                    const uint8_t *frame_data,
                                    size_t frame_size);
 
-/* Authenticate up to four already-read consecutive frame payloads. */
+/* Verify up to four consecutive frame payloads using the four-lane hash path. */
 int nba_manifest_verify_frame_data_batch(
     const uint8_t *manifest, size_t manifest_size, uint32_t first_frame,
     const uint8_t *const frame_data[4], const size_t frame_sizes[4],
