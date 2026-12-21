@@ -485,6 +485,33 @@ jobs:
             echo "QEMU video capture failed to start"
             exit 1
           }
+          # Prefer hardware-assisted QEMU when the runner exposes KVM.
+          # Keep a baseline x86_64 CPU model; TCG remains the fallback.
+          if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+            set +e
+            timeout 2s qemu-system-x86_64 \
+              -name Nebulon-KVM-Probe -machine q35,smm=on \
+              -accel kvm -cpu qemu64 -smp 2 -m 32M -S \
+              -nodefaults -display none -serial none -monitor none -qmp none \
+              > /tmp/nebulon-kvm-probe.log 2>&1
+            kvm_probe_status=$?
+            set -e
+            if [[ "$kvm_probe_status" -eq 124 ]]; then
+              export NEB_QEMU_ACCEL=kvm
+              export NEB_QEMU_CPU_MODEL=qemu64
+              echo "[QEMU] KVM probe passed; using KVM with baseline qemu64 CPU"
+            else
+              export NEB_QEMU_ACCEL=tcg,thread=multi
+              export NEB_QEMU_CPU_MODEL=max
+              echo "[QEMU] KVM probe failed (status $kvm_probe_status); using TCG"
+              cat /tmp/nebulon-kvm-probe.log
+            fi
+          else
+            export NEB_QEMU_ACCEL=tcg,thread=multi
+            export NEB_QEMU_CPU_MODEL=max
+            echo "[QEMU] /dev/kvm unavailable; using TCG"
+          fi
+
           # Run vmctl directly: GNU make converts QEMU's intentional SIGTERM
           # (143) into make status 2, hiding the actual signal.
           bash vm/tools/vmctl/vmctl.sh start > qemu.log 2>&1 &
