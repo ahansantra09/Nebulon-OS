@@ -806,6 +806,23 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     uint32_t scr_w = Gop->Mode->Info->HorizontalResolution;
     uint32_t scr_h = Gop->Mode->Info->VerticalResolution;
     EFI_GRAPHICS_PIXEL_FORMAT pixel_fmt = Gop->Mode->Info->PixelFormat;
+    int direct_framebuffer =
+        Gop->Mode->FrameBufferBase != 0 &&
+        pixel_fmt == PixelBlueGreenRedReserved8BitPerColor &&
+        Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
+        Gop->Mode->FrameBufferSize >=
+            (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4;
+
+    /* The authenticated prefix contains every index entry. */
+    size_t index_size = (size_t)hdr->frame_count * NBA_INDEX_ENTRY_SIZE;
+    if (hdr->index_offset > prefix_size ||
+        index_size > prefix_size - hdr->index_offset)
+        return EFI_UNSUPPORTED;
+    const uint8_t *idx = blob + hdr->index_offset;
+    const NBA_INDEX_ENTRY *index_entries =
+        (const NBA_INDEX_ENTRY *)idx;
+    int first_frame_keyframe =
+        index_entries[0].frame_type == NBA_FRAME_KEYFRAME;
 
     /*
      * Native-resolution presentation only: never resample NBA frames.
@@ -839,12 +856,14 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     /* Allocate intermediate buffer (animation resolution) */
     uint8_t *anim_buf = AllocatePool(raw_frame_size);
     if(anim_buf == NULL)
-    {
         return EFI_OUT_OF_RESOURCES;
-    }
-    SetMem(anim_buf, raw_frame_size, 0);
+    /* A keyframe resets the canvas before decoding. Avoid an unnecessary
+     * full-buffer clear here when frame zero is already a keyframe. */
+    if (!first_frame_keyframe)
+        SetMem(anim_buf, raw_frame_size, 0);
 
-    /* Allocate scaled output buffer (use scaled dimensions, not screen) */
+    /* Keep the fallback conversion buffer, but do not clear it on the direct
+     * framebuffer path where it is never read. */
     uint32_t dst_buf_size = dst_w * dst_h * 4;
     uint8_t *dst_bgra = AllocatePool(dst_buf_size);
     if(dst_bgra == NULL)
@@ -852,7 +871,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         FreePool(anim_buf);
         return EFI_OUT_OF_RESOURCES;
     }
-    SetMem(dst_bgra, dst_buf_size, 0);
+    if (!direct_framebuffer)
+        SetMem(dst_bgra, dst_buf_size, 0);
 
     /* Allocate rectangle decode buffer (max size = full frame) */
     uint8_t *rect_buf = AllocatePool(raw_frame_size);
@@ -875,18 +895,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         return EFI_OUT_OF_RESOURCES;
     }
 
-    /* The prefix contains the complete authenticated header and index. */
-    size_t index_size = (size_t)hdr->frame_count * NBA_INDEX_ENTRY_SIZE;
-    if (hdr->index_offset > prefix_size ||
-        index_size > prefix_size - hdr->index_offset) {
-        FreePool(anim_buf);
-        FreePool(dst_bgra);
-        FreePool(rect_buf);
-        FreePool(row_bounds);
-        return EFI_UNSUPPORTED;
-    }
-
-    const uint8_t *idx = blob + hdr->index_offset;
     uint64_t stream_position = prefix_size;
     uint64_t cache_start = 0;
     size_t cache_valid = 0;
@@ -896,14 +904,19 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
 
     uint32_t render_accumulator = 0;
 
-    /* Remove the firmware's standalone branding screen before NBA playback.
-     * This is outside the timed playback loop and does not affect frame pacing. */
-    EFI_GRAPHICS_OUTPUT_BLT_PIXEL black_pixel = {0, 0, 0, 0};
-    (void)uefi_call_wrapper(
-        Gop->Blt, 10,
-        Gop, &black_pixel, EfiBltVideoFill,
-        0, 0, 0, 0, scr_w, scr_h, 0
-    );
+    /* Clear the initial firmware image. Direct writes to the GOP-defined
+     * linear framebuffer avoid the slow firmware Blt path on compatible GOPs. */
+    if (direct_framebuffer) {
+        SetMem((void *)(uintptr_t)Gop->Mode->FrameBufferBase,
+               (UINTN)Gop->Mode->FrameBufferSize, 0);
+    } else {
+        EFI_GRAPHICS_OUTPUT_BLT_PIXEL black_pixel = {0, 0, 0, 0};
+        (void)uefi_call_wrapper(
+            Gop->Blt, 10,
+            Gop, &black_pixel, EfiBltVideoFill,
+            0, 0, 0, 0, scr_w, scr_h, 0
+        );
+    }
 
     /* ===== PLAYBACK LOOP ===== */
     uint64_t playback_start_ticks = timer_read();
@@ -981,37 +994,43 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
 
         uint64_t decode_start_ticks = timer_read();
 
-        /* Reset row spans for this delta frame. A keyframe clears the
-         * whole animation buffer, so its complete image must be presented. */
-        if(entry->frame_type == NBA_FRAME_KEYFRAME)
-        {
-            SetMem(anim_buf, raw_frame_size, 0);
-            for(uint32_t y = 0; y < img_h; ++y)
-                row_bounds[y] = (uint64_t)img_w;
+        /* Decode and validate the rectangle count before touching the canvas. */
+        if (entry->size < 2) {
+            playback_status = EFI_LOAD_ERROR;
+            break;
         }
-        else
-        {
-            for(uint32_t y = 0; y < img_h; ++y)
-                row_bounds[y] = (uint64_t)UINT32_MAX << 32;
-        }
-
-        /* Decode rectangle count (first 2 bytes of frame data) */
-        if(entry->size < 2)
-        {
-            continue;
-        }
-
         uint16_t rect_count;
         memcpy(&rect_count, frame_data, 2);
-
-        if(rect_count > NBA_MAX_RECTS)
-        {
-            continue;
+        if (rect_count > NBA_MAX_RECTS || rect_count != entry->rect_count) {
+            playback_status = EFI_LOAD_ERROR;
+            break;
         }
 
-        /* Validate rect_count matches index */
-        if(rect_count != entry->rect_count)
-        {
+        /* Frame zero is emitted as a full-canvas keyframe by the packer.
+         * When its single rectangle covers the canvas, decoding overwrites
+         * every pixel, so neither a pre-clear nor a keyframe clear is needed. */
+        int first_full_canvas = 0;
+        if (fi == 0 && entry->frame_type == NBA_FRAME_KEYFRAME &&
+            rect_count == 1 && entry->size >= 2U + NBA_RECT_HEADER_SIZE) {
+            const NBA_RECT_HEADER *first_rect =
+                (const NBA_RECT_HEADER *)(frame_data + 2U);
+            uint32_t first_rect_end =
+                2U + NBA_RECT_HEADER_SIZE + first_rect->data_size;
+            if (first_rect->x == 0 && first_rect->y == 0 &&
+                first_rect->width == img_w && first_rect->height == img_h &&
+                first_rect_end <= entry->size)
+                first_full_canvas = 1;
+        }
+
+        /* Reset row spans for this delta frame. */
+        if (entry->frame_type == NBA_FRAME_KEYFRAME) {
+            if (!first_full_canvas)
+                SetMem(anim_buf, raw_frame_size, 0);
+            for (uint32_t y = 0; y < img_h; ++y)
+                row_bounds[y] = (uint64_t)img_w;
+        } else {
+            for (uint32_t y = 0; y < img_h; ++y)
+                row_bounds[y] = (uint64_t)UINT32_MAX << 32;
         }
 
         /* Decode each rectangle */
@@ -1154,14 +1173,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
          * framebuffer mapping. Keep GOP.Blt as the compatibility fallback
          * for PixelBltOnly devices and for unusual GOP layouts.
          */
-        int direct_framebuffer =
-            Gop->Mode->FrameBufferBase != 0 &&
-            Gop->Mode->Info->PixelFormat ==
-                PixelBlueGreenRedReserved8BitPerColor &&
-            Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
-            Gop->Mode->FrameBufferSize >=
-                (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4;
-
         if(direct_framebuffer)
         {
             uint8_t *framebuffer =
