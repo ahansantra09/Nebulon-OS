@@ -35,6 +35,12 @@ $(OBJ_DIR)/encryption/src/gcm.o: $(ENC_DIR)/src/gcm.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -O2 -c $< -o $@
 
+# SHA-512 processes the complete signed NBA payload before first-frame playback.
+# Optimize this verification hot path without changing the algorithm or policy.
+$(OBJ_DIR)/verification/src/sha512.o: $(SEC_DIR)/src/sha512.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -O2 -c $< -o $@
+
 $(OBJ_DIR)/%.o: $(ROOT)/crypto/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
