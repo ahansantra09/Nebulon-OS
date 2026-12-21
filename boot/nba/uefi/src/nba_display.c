@@ -763,7 +763,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
               uint32_t target_fps, const uint8_t *manifest,
               size_t manifest_size, EFI_FILE_PROTOCOL *stream_file,
               uint8_t *frame_buffer, size_t frame_buffer_size,
-              uint8_t *cache_buffer, size_t cache_buffer_size)
+              uint8_t *cache_buffer, size_t cache_buffer_size,
+              size_t cache_window_size)
 {
     const NBA_HEADER *hdr = (const NBA_HEADER *)blob;
 
@@ -1816,7 +1817,8 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         status = play_nba_core(blob, blob_size, prefix_size, 60,
                                manifest, manifest_size, file,
                                frame_buffer, frame_buffer_size,
-                               cache_buffer, cache_buffer_size);
+                               cache_buffer, cache_buffer_size,
+                               cache_window_size);
         if (EFI_ERROR(status))
             goto cleanup;
     } else if (status == EFI_NOT_FOUND) {
@@ -1865,7 +1867,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
 
         neb_serial_puts("[NBA] animation playback starting\n");
         status = play_nba_core(blob, blob_size, blob_size, 60,
-                               NULL, 0, NULL, NULL, 0, NULL, 0);
+                               NULL, 0, NULL, NULL, 0, NULL, 0, 0);
         if (EFI_ERROR(status))
             goto cleanup;
 
