@@ -22,6 +22,23 @@
 #include <string.h>
 #include <time.h>
 
+static int nvtx_join_path(char *out, size_t out_size,
+                          const char *directory, const char *filename)
+{
+    size_t dir_len;
+    size_t name_len;
+    if (!out || !directory || !filename || out_size == 0)
+        return -1;
+    dir_len = strlen(directory);
+    name_len = strlen(filename);
+    if (dir_len + 1U + name_len + 1U > out_size)
+        return -1;
+    memcpy(out, directory, dir_len);
+    out[dir_len] = '/';
+    memcpy(out + dir_len + 1U, filename, name_len + 1U);
+    return 0;
+}
+
 /* ================================================================
  *  Logger Context (internal)
  * ================================================================ */
@@ -1922,13 +1939,8 @@ enum nvtx_status nvtx_rotate_backup(
     char name[64], path[512];
     nvtx_format_boot_filename(now, logger->header.log_uuid,
                                name, sizeof(name));
-    size_t dir_len = strlen(backup_dir);
-    size_t name_len = strlen(name);
-    if (dir_len + 1U + name_len + 1U > sizeof(path))
+    if (nvtx_join_path(path, sizeof(path), backup_dir, name) != 0)
         return NVTX_STATUS_INVALID_PARAM;
-    memcpy(path, backup_dir, dir_len);
-    path[dir_len] = '/';
-    memcpy(path + dir_len + 1U, name, name_len + 1U);
     if (plen < 0 || (size_t)plen >= sizeof(path))
         return NVTX_STATUS_INVALID_PARAM;
     void *backup = NULL;
@@ -1991,9 +2003,8 @@ enum nvtx_status nvtx_rotate_backup(
             uint32_t remove_count = count - max_backups;
             for (uint32_t i = 0; i < remove_count; i++) {
                 char old_path[512];
-                int n = snprintf(old_path, sizeof(old_path), "%s/%s",
-                                 backup_dir, names[i]);
-                if (n < 0 || (size_t)n >= sizeof(old_path) ||
+                if (nvtx_join_path(old_path, sizeof(old_path),
+                                   backup_dir, names[i]) != 0 ||
                     logger->ops->delete_file(old_path) != 0) {
                     free(names);
                     return NVTX_STATUS_IO_ERROR;
