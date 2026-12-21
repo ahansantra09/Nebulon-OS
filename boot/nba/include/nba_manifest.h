@@ -1,8 +1,9 @@
 /*
  * nba_manifest.h - Authenticated per-frame NBA manifest.
  *
- * Manifest v1 uses SHA-256 frame digests; v2 uses portable BLAKE2s-256.
- * Both retain the SHA-256 structure digest and Ed25519 signature trailer.
+ * Manifest v1 uses SHA-256 frame digests, v2 uses BLAKE2s-256, and v3 uses
+ * BLAKE2b-256. All versions retain the SHA-256 structure digest and Ed25519
+ * signature trailer.
  */
 #ifndef NEBULON_NBA_MANIFEST_H
 #define NEBULON_NBA_MANIFEST_H
@@ -11,8 +12,9 @@
 #include <stddef.h>
 
 #define NBA_MANIFEST_MAGIC          0x4D41424Eu /* "NBAM" */
-#define NBA_MANIFEST_VERSION        2u
-#define NBA_MANIFEST_VERSION_SHA256 1u
+#define NBA_MANIFEST_VERSION          3u
+#define NBA_MANIFEST_VERSION_SHA256   1u
+#define NBA_MANIFEST_VERSION_BLAKE2S  2u
 #define NBA_MANIFEST_HEADER_SIZE    56u
 #define NBA_MANIFEST_HASH_SIZE      32u
 #define NBA_MANIFEST_MAX_FRAMES     65535u
