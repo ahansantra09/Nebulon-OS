@@ -399,96 +399,6 @@ read_entire_file(
 }
 
 
-/* Immediate Stage-1 graphical status screen. The signed NBA payload is
- * deliberately not decoded or displayed until its signature is verified.
- * This keeps the display alive during the large-file authentication step. */
-static void neb_splash_fill(EFI_GRAPHICS_OUTPUT_PROTOCOL *gop,
-                            UINTN x, UINTN y, UINTN w, UINTN h,
-                            EFI_GRAPHICS_OUTPUT_BLT_PIXEL color)
-{
-    if (gop == NULL || gop->Blt == NULL || w == 0 || h == 0)
-        return;
-    uefi_call_wrapper(gop->Blt, 10, gop, &color, EfiBltVideoFill,
-                      0, 0, x, y, w, h, 0);
-}
-
-static void neb_show_boot_splash(void)
-{
-    static EFI_GRAPHICS_OUTPUT_BLT_PIXEL background = { 0x18, 0x0B, 0x05, 0 };
-    static EFI_GRAPHICS_OUTPUT_BLT_PIXEL blue = { 0xD8, 0x72, 0x18, 0 };
-    static EFI_GRAPHICS_OUTPUT_BLT_PIXEL cyan = { 0xF2, 0xC0, 0x36, 0 };
-    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;
-    EFI_STATUS status = uefi_call_wrapper(
-        BS->LocateProtocol, 3, &gEfiGraphicsOutputProtocolGuid,
-        NULL, (VOID **)&gop);
-    if (EFI_ERROR(status) || gop == NULL || gop->Mode == NULL ||
-        gop->Mode->Info == NULL)
-        return;
-
-    UINTN sw = gop->Mode->Info->HorizontalResolution;
-    UINTN sh = gop->Mode->Info->VerticalResolution;
-    if (sw < 640 || sh < 480)
-        return;
-
-    neb_splash_fill(gop, 0, 0, sw, sh, background);
-
-    /* Large geometric N mark, drawn with GOP fills (no unverified asset). */
-    UINTN mark_h = sh < 900 ? sh / 3 : 300;
-    UINTN mark_w = mark_h * 3 / 4;
-    UINTN left = sw / 2 - mark_w / 2 - 260;
-    UINTN top = sh / 2 - mark_h / 2;
-    neb_splash_fill(gop, left, top, 26, mark_h, blue);
-    neb_splash_fill(gop, left + mark_w - 26, top, 26, mark_h, blue);
-    for (UINTN i = 0; i < mark_h; i += 12) {
-        UINTN dx = (mark_w - 52) * i / mark_h;
-        neb_splash_fill(gop, left + 26 + dx, top + i, 24, 14, cyan);
-    }
-
-    /* Restrained progress indicator: this phase is authenticating the
-     * signed animation, not pretending that the kernel has started. */
-    UINTN bar_w = sw < 1200 ? sw / 2 : 720;
-    UINTN bar_x = (sw - bar_w) / 2 + 100;
-    UINTN bar_y = sh / 2 + 125;
-    neb_splash_fill(gop, bar_x, bar_y, bar_w, 5, cyan);
-    neb_splash_fill(gop, bar_x, bar_y + 5, bar_w, 3, blue);
-    neb_splash_fill(gop, bar_x + 3, bar_y + 3, bar_w * 3 / 10, 2, cyan);
-
-    /* Firmware text console gives a readable status on GOP implementations
-     * where the graphics mode is available but no bitmap font is supplied. */
-    if (ST != NULL && ST->ConOut != NULL &&
-        ST->ConOut->Mode != NULL && ST->ConOut->OutputString != NULL) {
-        static CHAR16 title[] = L"NEBULON OS";
-        static CHAR16 detail[] = L"AUTHENTICATING SIGNED BOOT ANIMATION";
-        UINTN columns = 80;
-        UINTN rows = 25;
-        if (ST->ConOut->QueryMode != NULL) {
-            UINTN queried_columns = 0;
-            UINTN queried_rows = 0;
-            EFI_STATUS query_status = uefi_call_wrapper(
-                ST->ConOut->QueryMode, 4, ST->ConOut,
-                ST->ConOut->Mode->Mode, &queried_columns, &queried_rows);
-            if (!EFI_ERROR(query_status) &&
-                queried_columns != 0 && queried_rows != 0) {
-                columns = queried_columns;
-                rows = queried_rows;
-            }
-        }
-        if (ST->ConOut->SetAttribute != NULL)
-            uefi_call_wrapper(ST->ConOut->SetAttribute, 2, ST->ConOut, 0x0F);
-        if (ST->ConOut->SetCursorPosition != NULL) {
-            uefi_call_wrapper(ST->ConOut->SetCursorPosition, 3, ST->ConOut,
-                              columns > 10 ? (columns - 10) / 2 : 0,
-                              rows > 4 ? rows / 2 - 2 : 0);
-        }
-        uefi_call_wrapper(ST->ConOut->OutputString, 2, ST->ConOut, title);
-        if (ST->ConOut->SetCursorPosition != NULL) {
-            uefi_call_wrapper(ST->ConOut->SetCursorPosition, 3, ST->ConOut,
-                              columns > 36 ? (columns - 36) / 2 : 0,
-                              rows > 3 ? rows / 2 : 0);
-        }
-        uefi_call_wrapper(ST->ConOut->OutputString, 2, ST->ConOut, detail);
-    }
-}
 
 EFI_STATUS
 efi_main(
@@ -508,9 +418,8 @@ efi_main(
 
     InitializeLib(ImageHandle, SystemTable);
 
-    /* Replace the tiny firmware logo/blank handoff with an immediate, honest
-     * Stage-1 status screen while secure-boot and asset checks execute. */
-    neb_show_boot_splash();
+    /* No Nebulon branding splash: keep the firmware display untouched
+     * until the signed NBA animation is ready. */
     neb_serial_puts("[NBLD] SystemTable ");
     neb_serial_puthex64((uint64_t)(UINTN)SystemTable);
     neb_serial_puts(" RuntimeServices ");
