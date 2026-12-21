@@ -21,9 +21,7 @@ nba_manifest_size(uint32_t frame_count, size_t *size_out)
     if (size_out == NULL || frame_count == 0 ||
         frame_count > NBA_MANIFEST_MAX_FRAMES)
         return -1;
-    if ((size_t)frame_count > (SIZE_MAX - NBA_MANIFEST_HEADER_SIZE) /
-                              NBA_MANIFEST_HASH_SIZE)
-        return -1;
+    /* 65,535 * 32 + 56 fits even a 32-bit size_t. */
     hashes_size = (size_t)frame_count * NBA_MANIFEST_HASH_SIZE;
     *size_out = NBA_MANIFEST_HEADER_SIZE + hashes_size;
     return 0;
