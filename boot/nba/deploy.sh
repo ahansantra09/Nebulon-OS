@@ -8,6 +8,7 @@ NBA_DIR="$ROOT/boot/nba"
 
 SOURCE="${NBA_SOURCE:-$NBA_DIR/files/sources/logo_animation.mp4}"
 OUTPUT="${NBA_OUTPUT:-$NBA_DIR/files/logo_animation.nba}"
+MANIFEST_OUTPUT="${OUTPUT}m"
 SIGNING_KEY="${NBA_SIGNING_KEY:-$ROOT/crypto/key-management/security/nba/keys/signing.priv.pem}"
 EFI_STAGE="${EFI_STAGE:-$ROOT/boot/build/mnt_efi/EFI}"
 NBA_TOOL="$NBA_DIR/build/bin/nba"
@@ -38,16 +39,20 @@ printf '[NBA 2/5] Encoding %s\n' "$SOURCE"
 printf '[NBA 3/5] Signing output in files/\n'
 "$NBA_TOOL" sign -in "$OUTPUT" -key "$SIGNING_KEY"
 
-printf '[NBA 4/5] Verifying signed output against the bootloader trust anchor\n'
+printf '[NBA 4/5] Verifying signed output and frame manifest\n'
 "$NBA_TOOL" verify "$OUTPUT"
+[[ -s "$MANIFEST_OUTPUT" ]] || fail "signed frame manifest missing: $MANIFEST_OUTPUT"
 
 printf '[NBA 5/5] Staging verified animation for EFI deployment\n'
 DEST="$EFI_STAGE/NEBULON/display/logo_animation.nba"
 install -D -m 0644 "$OUTPUT" "$DEST"
 cmp -s "$OUTPUT" "$DEST" || fail "staged animation differs from verified build"
+install -D -m 0644 "$MANIFEST_OUTPUT" "${DEST}m"
+cmp -s "$MANIFEST_OUTPUT" "${DEST}m" || fail "staged frame manifest differs from signed build"
 
 printf '\nNBA deployment successful.\n'
 printf '  Source:  %s\n' "$SOURCE"
 printf '  Output:  %s\n' "$OUTPUT"
 printf '  Staged:  %s\n' "$DEST"
+printf '  Manifest: %s\n' "${DEST}m"
 printf '  Bytes:   %s\n' "$(wc -c < "$OUTPUT" | tr -d ' ')"
