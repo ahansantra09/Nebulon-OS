@@ -1323,6 +1323,21 @@ static EFI_GUID gNebFileInfoGuid = {
     { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b }
 };
 
+static EFI_STATUS
+nba_read_exact(EFI_FILE_PROTOCOL *file, uint8_t *buffer, UINTN length)
+{
+    UINTN done = 0;
+    while (done < length) {
+        UINTN amount = length - done;
+        EFI_STATUS status = uefi_call_wrapper(file->Read, 3, file, &amount,
+                                               buffer + done);
+        if (EFI_ERROR(status) || amount == 0)
+            return EFI_DEVICE_ERROR;
+        done += amount;
+    }
+    return EFI_SUCCESS;
+}
+
 EFI_STATUS
 NbaDisplayFromFile(EFI_HANDLE ImageHandle)
 {
@@ -1333,20 +1348,24 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     EFI_FILE_PROTOCOL *file = NULL;
     EFI_FILE_PROTOCOL *manifest_file = NULL;
     void *info = NULL;
+    void *manifest_info = NULL;
     uint8_t *blob = NULL;
     uint8_t *manifest = NULL;
-    uint32_t blob_size = 0;
+    uint8_t *frame_buffer = NULL;
+    uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
-    int fast_manifest = 0;
-    uint64_t file_size = 0;
+    uint64_t file_size = 0;       /* Signed .nba file size */
+    size_t prefix_size = 0;
+    size_t frame_buffer_size = 0;
     UINTN info_size = 0;
-    const NBA_HEADER *hdr;
+    UINTN manifest_info_size = 0;
     uint64_t read_start = 0;
     uint64_t verify_start = 0;
     uint64_t read_us = 0;
     uint64_t verify_us = 0;
-    void *manifest_info = NULL;
-    UINTN manifest_info_size = 0;
+    NBA_HEADER header_copy;
+    const NBA_HEADER *hdr;
+    int fast_manifest = 0;
 
     timer_init();
 
@@ -1402,7 +1421,6 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         goto cleanup;
     }
 
-    /* EFI_FILE_INFO.FileSize is the second UINT64 in the structure. */
     memcpy(&file_size, (const uint8_t *)info + sizeof(uint64_t),
            sizeof(file_size));
     if (file_size < NBA_HEADER_SIZE + NEB_VERIFY_SIG_BLOCK_SIZE ||
@@ -1410,55 +1428,42 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         status = EFI_BAD_BUFFER_SIZE;
         goto cleanup;
     }
-    blob_size = (uint32_t)file_size;
 
-    status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
-                               (UINTN)file_size, (VOID **)&blob);
-    if (EFI_ERROR(status) || blob == NULL) {
-        status = EFI_OUT_OF_RESOURCES;
-        goto cleanup;
-    }
-
-    neb_serial_puts("[NBA] external asset bytes ");
-    neb_serial_puthex64(file_size);
-    neb_serial_puts("\n[NBA] reading external asset\n");
     read_start = timer_read();
     nba_startup_ticks = read_start;
 
-    UINTN offset = 0;
-    while (offset < (UINTN)file_size) {
-        UINTN chunk = (UINTN)file_size - offset;
-        /* Larger sequential reads reduce UEFI file-protocol call overhead. */
-        if (chunk > 4U * 1024U * 1024U)
-            chunk = 4U * 1024U * 1024U;
-        status = uefi_call_wrapper(file->Read, 3, file, &chunk, blob + offset);
-        if (EFI_ERROR(status) || chunk == 0) {
-            status = EFI_DEVICE_ERROR;
-            goto cleanup;
-        }
-        offset += chunk;
+    UINTN header_bytes = sizeof(header_copy);
+    status = uefi_call_wrapper(file->Read, 3, file, &header_bytes,
+                               &header_copy);
+    if (EFI_ERROR(status) || header_bytes != sizeof(header_copy)) {
+        status = EFI_LOAD_ERROR;
+        goto cleanup;
+    }
+    if (header_copy.magic != NBA_MAGIC ||
+        header_copy.version_major != NBA_VERSION_MAJOR ||
+        header_copy.total_size != file_size - NEB_VERIFY_SIG_BLOCK_SIZE) {
+        status = EFI_LOAD_ERROR;
+        goto cleanup;
     }
 
-    if (timer_ticks_per_us != 0)
-        read_us = (timer_read() - read_start) / timer_ticks_per_us;
-    neb_serial_puts("[NBA] external asset read us ");
-    neb_serial_puthex64(read_us);
-    neb_serial_puts("\n");
-
-    status = uefi_call_wrapper(file->Close, 1, file);
-    file = NULL;
-    if (EFI_ERROR(status))
+    blob_size = header_copy.total_size;
+    prefix_size = header_copy.data_offset;
+    if (prefix_size < NBA_HEADER_SIZE || prefix_size > blob_size ||
+        prefix_size > 16U * 1024U * 1024U) {
+        status = EFI_BAD_BUFFER_SIZE;
         goto cleanup;
+    }
+
     /*
-     * Prefer the signed .nbam frame manifest. The compact manifest binds
-     * the NBA header/index and every frame digest, so no unverified frame
-     * can reach the decoder. If no manifest exists, retain the legacy v2
-     * whole-file signature path unchanged.
+     * The detached manifest lets Stage-1 authenticate the compact index and
+     * then fetch only the frame it is about to display. Legacy files without
+     * a manifest retain the original full-file signature path below.
      */
     status = uefi_call_wrapper(
         root->Open, 5, root, &manifest_file,
         L"\\EFI\\NEBULON\\display\\logo_animation.nbam",
         EFI_FILE_MODE_READ, 0);
+
     if (!EFI_ERROR(status) && manifest_file != NULL) {
         status = uefi_call_wrapper(
             manifest_file->GetInfo, 4, manifest_file,
@@ -1467,12 +1472,14 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_LOAD_ERROR;
             goto cleanup;
         }
+
         status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
                                    manifest_info_size, &manifest_info);
         if (EFI_ERROR(status) || manifest_info == NULL) {
             status = EFI_OUT_OF_RESOURCES;
             goto cleanup;
         }
+
         status = uefi_call_wrapper(
             manifest_file->GetInfo, 4, manifest_file,
             &gNebFileInfoGuid, &manifest_info_size, manifest_info);
@@ -1480,6 +1487,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_LOAD_ERROR;
             goto cleanup;
         }
+
         uint64_t manifest_file_size = 0;
         memcpy(&manifest_file_size,
                (const uint8_t *)manifest_info + sizeof(uint64_t),
@@ -1491,6 +1499,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_BAD_BUFFER_SIZE;
             goto cleanup;
         }
+
         manifest_size = (uint32_t)manifest_file_size;
         status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
                                    manifest_size, (VOID **)&manifest);
@@ -1498,32 +1507,39 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_OUT_OF_RESOURCES;
             goto cleanup;
         }
-        UINTN manifest_offset = 0;
-        while (manifest_offset < manifest_size) {
-            UINTN amount = manifest_size - manifest_offset;
-            status = uefi_call_wrapper(manifest_file->Read, 3,
-                                       manifest_file, &amount,
-                                       manifest + manifest_offset);
-            if (EFI_ERROR(status) || amount == 0) {
-                status = EFI_DEVICE_ERROR;
-                goto cleanup;
-            }
-            manifest_offset += amount;
-        }
+
+        status = nba_read_exact(manifest_file, manifest, manifest_size);
+        if (EFI_ERROR(status))
+            goto cleanup;
         status = uefi_call_wrapper(manifest_file->Close, 1, manifest_file);
         manifest_file = NULL;
         if (EFI_ERROR(status))
             goto cleanup;
 
-        hdr = (const NBA_HEADER *)blob;
-        if (hdr->magic != NBA_MAGIC ||
-            hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE) {
-            status = EFI_LOAD_ERROR;
+        status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
+                                   (UINTN)prefix_size, (VOID **)&blob);
+        if (EFI_ERROR(status) || blob == NULL) {
+            status = EFI_OUT_OF_RESOURCES;
             goto cleanup;
         }
+        status = uefi_call_wrapper(file->SetPosition, 2, file, (UINT64)0);
+        if (EFI_ERROR(status))
+            goto cleanup;
+        status = nba_read_exact(file, blob, (UINTN)prefix_size);
+        if (EFI_ERROR(status))
+            goto cleanup;
+
+        if (timer_ticks_per_us != 0)
+            read_us = (timer_read() - read_start) / timer_ticks_per_us;
+        neb_serial_puts("[NBA] authenticated index bytes ");
+        neb_serial_puthex64(prefix_size);
+        neb_serial_puts("\n[NBA] index read us ");
+        neb_serial_puthex64(read_us);
+        neb_serial_puts("\n");
+
         verify_start = timer_read();
-        if (nba_manifest_verify_header(blob, hdr->total_size,
-                                       manifest, manifest_size) != 0) {
+        if (nba_manifest_verify_index(blob, prefix_size, blob_size,
+                                      manifest, manifest_size) != 0) {
             status = EFI_SECURITY_VIOLATION;
             goto cleanup;
         }
@@ -1532,7 +1548,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         neb_serial_puts("[NBA] manifest verify us ");
         neb_serial_puthex64(verify_us);
         neb_serial_puts("\n[NBA] signed frame manifest verified\n");
-        fast_manifest = 1;
+
         status = NebTpmEnforceSecurityVersion(
             NEB_TPM_ARTIFACT_NBA,
             neb_verify_security_version(manifest, manifest_size));
@@ -1540,54 +1556,103 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_SECURITY_VIOLATION;
             goto cleanup;
         }
+
+        hdr = (const NBA_HEADER *)blob;
+        const NBA_INDEX_ENTRY *index =
+            (const NBA_INDEX_ENTRY *)(blob + hdr->index_offset);
+        for (uint32_t i = 0; i < hdr->frame_count; ++i) {
+            if (index[i].size > frame_buffer_size)
+                frame_buffer_size = index[i].size;
+        }
+        if (frame_buffer_size == 0 ||
+            frame_buffer_size > 64U * 1024U * 1024U) {
+            status = EFI_BAD_BUFFER_SIZE;
+            goto cleanup;
+        }
+        status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
+                                   (UINTN)frame_buffer_size,
+                                   (VOID **)&frame_buffer);
+        if (EFI_ERROR(status) || frame_buffer == NULL) {
+            status = EFI_OUT_OF_RESOURCES;
+            goto cleanup;
+        }
+
+        fast_manifest = 1;
+        neb_serial_puts("[NBA] streaming authenticated frames\n");
+        neb_serial_puts("[NBA] full-file hash skipped; BLAKE2s frame hashes enforced\n");
+
+        status = uefi_call_wrapper(root->Close, 1, root);
+        root = NULL;
+        if (EFI_ERROR(status))
+            goto cleanup;
+
+        neb_serial_puts("[NBA] animation playback starting\n");
+        status = play_nba_core(blob, blob_size, prefix_size, 60,
+                               manifest, manifest_size, file,
+                               frame_buffer, frame_buffer_size);
+        if (EFI_ERROR(status))
+            goto cleanup;
     } else if (status == EFI_NOT_FOUND) {
         manifest_file = NULL;
         fast_manifest = 0;
-    } else if (EFI_ERROR(status)) {
-        goto cleanup;
-    }
 
-    status = uefi_call_wrapper(root->Close, 1, root);
-    root = NULL;
-    if (EFI_ERROR(status))
-        goto cleanup;
+        /* No manifest: preserve NBA v2 whole-file verification and playback. */
+        status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
+                                   (UINTN)file_size, (VOID **)&blob);
+        if (EFI_ERROR(status) || blob == NULL) {
+            status = EFI_OUT_OF_RESOURCES;
+            goto cleanup;
+        }
+        status = uefi_call_wrapper(file->SetPosition, 2, file, (UINT64)0);
+        if (EFI_ERROR(status))
+            goto cleanup;
+        status = nba_read_exact(file, blob, (UINTN)file_size);
+        if (EFI_ERROR(status))
+            goto cleanup;
 
-    if (!fast_manifest) {
-        neb_serial_puts("[NBA] verifying signed animation\n");
+        if (timer_ticks_per_us != 0)
+            read_us = (timer_read() - read_start) / timer_ticks_per_us;
+        neb_serial_puts("[NBA] legacy full asset read us ");
+        neb_serial_puthex64(read_us);
+        neb_serial_puts("\n");
+
+        status = uefi_call_wrapper(file->Close, 1, file);
+        file = NULL;
+        if (EFI_ERROR(status))
+            goto cleanup;
+        status = uefi_call_wrapper(root->Close, 1, root);
+        root = NULL;
+        if (EFI_ERROR(status))
+            goto cleanup;
+
+        neb_serial_puts("[NBA] verifying legacy signed animation\n");
         verify_start = timer_read();
-        if (neb_verify_nba(blob, (size_t)blob_size) != NEB_VERIFY_OK) {
+        if (neb_verify_nba(blob, (size_t)file_size) != NEB_VERIFY_OK) {
             status = EFI_SECURITY_VIOLATION;
             goto cleanup;
         }
         if (timer_ticks_per_us != 0)
             verify_us = (timer_read() - verify_start) / timer_ticks_per_us;
-        neb_serial_puts("[NBA] signature verify us ");
+        neb_serial_puts("[NBA] legacy signature verify us ");
         neb_serial_puthex64(verify_us);
         neb_serial_puts("\n");
-    } else {
-        neb_serial_puts("[NBA] full-file hash skipped; frame hashes enforced\n");
-    }
 
-    hdr = (const NBA_HEADER *)blob;
-    if (hdr->magic != NBA_MAGIC ||
-        hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE) {
-        status = EFI_LOAD_ERROR;
-        goto cleanup;
-    }
+        neb_serial_puts("[NBA] animation playback starting\n");
+        status = play_nba_core(blob, blob_size, blob_size, 60,
+                               NULL, 0, NULL, NULL, 0);
+        if (EFI_ERROR(status))
+            goto cleanup;
 
-    neb_serial_puts("[NBA] animation playback starting\n");
-    status = play_nba_core(blob, hdr->total_size, 60,
-                           fast_manifest ? manifest : NULL,
-                           fast_manifest ? manifest_size : 0);
-    if (EFI_ERROR(status))
-        goto cleanup;
-
-    if (!fast_manifest) {
         status = NebTpmEnforceSecurityVersion(
             NEB_TPM_ARTIFACT_NBA,
-            neb_verify_security_version(blob, (size_t)blob_size));
+            neb_verify_security_version(blob, (size_t)file_size));
         if (EFI_ERROR(status))
             status = EFI_SECURITY_VIOLATION;
+    } else if (EFI_ERROR(status)) {
+        goto cleanup;
+    } else {
+        status = EFI_LOAD_ERROR;
+        goto cleanup;
     }
 
 cleanup:
@@ -1604,6 +1669,8 @@ cleanup:
         (void)uefi_call_wrapper(BS->FreePool, 1, manifest_info);
     if (manifest != NULL)
         (void)uefi_call_wrapper(BS->FreePool, 1, manifest);
+    if (frame_buffer != NULL)
+        (void)uefi_call_wrapper(BS->FreePool, 1, frame_buffer);
     if (blob != NULL)
         (void)uefi_call_wrapper(BS->FreePool, 1, blob);
     return status;
