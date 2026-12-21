@@ -4,6 +4,7 @@
 
 #include <efi.h>
 #include <efilib.h>
+#include <string.h>
 
 #include "nbm.h"
 #include "neb_verify.h"
@@ -743,7 +744,6 @@ NbmLoadModule(
         VOID *plain_buf;
         int drc;
         UINTN i;
-        int is_nbde = 0;
 
         memset(master_key, 0, sizeof(master_key));
         memset(master_salt, 0, sizeof(master_salt));
@@ -838,7 +838,6 @@ NbmLoadModule(
             memcpy(master_salt, nbkm + 18, 32);
             memcpy(master_key, nbkm + 50, 32);
             DBG_PUTS("[NBLD] NBM NBDE keyfile accepted\\n");
-            is_nbde = 1;
             encrypted_data += 448;
             encrypted_size -= 448;
         } else {
