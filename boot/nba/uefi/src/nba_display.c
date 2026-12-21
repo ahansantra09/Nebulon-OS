@@ -643,16 +643,56 @@ static uint64_t ticks_per_frame(uint32_t target_fps)
  * ================================================================ */
 
 static EFI_STATUS
-play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps,
-              const uint8_t *manifest, size_t manifest_size)
+nba_read_frame_payload(EFI_FILE_PROTOCOL *file,
+                       const NBA_INDEX_ENTRY *entry,
+                       uint8_t *buffer, size_t capacity,
+                       uint64_t *stream_position)
+{
+    EFI_STATUS status;
+    UINTN done = 0;
+
+    if (file == NULL || entry == NULL || buffer == NULL ||
+        stream_position == NULL || entry->size == 0 ||
+        entry->size > capacity)
+        return EFI_BAD_BUFFER_SIZE;
+
+    if (*stream_position != entry->offset) {
+        status = uefi_call_wrapper(file->SetPosition, 2, file,
+                                   (UINT64)entry->offset);
+        if (EFI_ERROR(status))
+            return status;
+    }
+
+    while (done < entry->size) {
+        UINTN amount = (UINTN)entry->size - done;
+        status = uefi_call_wrapper(file->Read, 3, file, &amount,
+                                   buffer + done);
+        if (EFI_ERROR(status) || amount == 0)
+            return EFI_DEVICE_ERROR;
+        done += amount;
+    }
+    *stream_position = (uint64_t)entry->offset + entry->size;
+    return EFI_SUCCESS;
+}
+
+static EFI_STATUS
+play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
+              uint32_t target_fps, const uint8_t *manifest,
+              size_t manifest_size, EFI_FILE_PROTOCOL *stream_file,
+              uint8_t *frame_buffer, size_t frame_buffer_size)
 {
     const NBA_HEADER *hdr = (const NBA_HEADER *)blob;
 
     const char *validation_reason = NULL;
-    /* The signed-manifest gate already ran the complete structural validator. */
+    /* Legacy files are fully validated in memory. The streaming path first
+     * authenticates the compact header/index, then hashes each frame before
+     * the decoder sees it. */
     if (manifest == NULL &&
         nba_validate(blob, (size_t)blob_size, &validation_reason) != NBA_SUCCESS)
         return EFI_LOAD_ERROR;
+    if (stream_file != NULL &&
+        (manifest == NULL || frame_buffer == NULL || frame_buffer_size == 0))
+        return EFI_INVALID_PARAMETER;
 
     EFI_STATUS Status;
     EFI_STATUS playback_status = EFI_SUCCESS;
@@ -753,10 +793,10 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps,
         return EFI_OUT_OF_RESOURCES;
     }
 
-    /* Validate index bounds */
-    uint32_t index_size = hdr->frame_count * NBA_INDEX_ENTRY_SIZE;
-    if(hdr->index_offset + index_size > blob_size)
-    {
+    /* The prefix contains the complete authenticated header and index. */
+    size_t index_size = (size_t)hdr->frame_count * NBA_INDEX_ENTRY_SIZE;
+    if (hdr->index_offset > prefix_size ||
+        index_size > prefix_size - hdr->index_offset) {
         FreePool(anim_buf);
         FreePool(dst_bgra);
         FreePool(rect_buf);
@@ -765,6 +805,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps,
     }
 
     const uint8_t *idx = blob + hdr->index_offset;
+    uint64_t stream_position = prefix_size;
+    int next_frame_preloaded = 0;
 
     /* Scaling maps removed: frames are presented at native resolution. */
 
@@ -793,32 +835,50 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps,
     uint64_t framebuffer_copy_bytes = 0;
     /* Start the first render immediately; subsequent frames follow the
      * absolute frame timeline. */
-    uint64_t next_deadline = playback_start_ticks;
+    uint64_t next_deadline = playback_start_ticks + frame_interval;
 
     for(uint32_t fi = 0; fi < hdr->frame_count; fi++)
     {
         const NBA_INDEX_ENTRY *entry = (const NBA_INDEX_ENTRY *)(idx + fi * NBA_INDEX_ENTRY_SIZE);
 
-        /* Validate frame entry */
-        if(entry->offset + entry->size > blob_size)
-        {
-            continue;
-        }
-
-        if(entry->rect_count > NBA_MAX_RECTS)
-        {
-            continue;
-        }
-
-        /* Authenticate each compressed frame before any decoder or renderer
-         * can observe its bytes. The signed manifest was checked before the
-         * playback loop; this is the bounded per-frame data check. */
-        if (manifest != NULL &&
-            nba_manifest_verify_frame(blob, blob_size, manifest,
-                                      manifest_size, fi) != 0) {
-            playback_status = EFI_SECURITY_VIOLATION;
+        /* The signed index is bounds-checked before playback. */
+        if ((size_t)entry->offset > blob_size ||
+            (size_t)entry->size > (size_t)blob_size - entry->offset ||
+            entry->rect_count > NBA_MAX_RECTS) {
+            playback_status = EFI_LOAD_ERROR;
             break;
         }
+
+        const uint8_t *frame_data;
+        if (stream_file != NULL) {
+            if (!next_frame_preloaded) {
+                EFI_STATUS read_status = nba_read_frame_payload(
+                    stream_file, entry, frame_buffer, frame_buffer_size,
+                    &stream_position);
+                if (EFI_ERROR(read_status)) {
+                    playback_status = read_status;
+                    break;
+                }
+                if (nba_manifest_verify_frame_data(
+                        manifest, manifest_size, fi,
+                        frame_buffer, entry->size) != 0) {
+                    playback_status = EFI_SECURITY_VIOLATION;
+                    break;
+                }
+            } else {
+                next_frame_preloaded = 0;
+            }
+            frame_data = frame_buffer;
+        } else {
+            frame_data = blob + entry->offset;
+            if (manifest != NULL &&
+                nba_manifest_verify_frame(blob, blob_size, manifest,
+                                          manifest_size, fi) != 0) {
+                playback_status = EFI_SECURITY_VIOLATION;
+                break;
+            }
+        }
+
         if (manifest != NULL && fi == 0 && timer_ticks_per_us != 0 &&
             nba_startup_ticks != 0) {
             neb_serial_puts("[NBA] first authenticated frame us ");
@@ -828,7 +888,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps,
         }
 
         uint64_t decode_start_ticks = timer_read();
-        const uint8_t *frame_data = blob + entry->offset;
 
         /* Reset row spans for this delta frame. A keyframe clears the
          * whole animation buffer, so its complete image must be presented. */
@@ -1118,6 +1177,29 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps,
 
         render_ticks_total += timer_read() - render_start_ticks;
         rendered_frames++;
+
+        /* Read and authenticate the next frame while this frame's pacing
+         * interval is still available. The current frame is already rendered,
+         * so the shared scratch buffer can be reused safely. */
+        if (stream_file != NULL && fi + 1U < hdr->frame_count) {
+            const NBA_INDEX_ENTRY *next_entry =
+                (const NBA_INDEX_ENTRY *)(idx +
+                    (size_t)(fi + 1U) * NBA_INDEX_ENTRY_SIZE);
+            EFI_STATUS read_status = nba_read_frame_payload(
+                stream_file, next_entry, frame_buffer, frame_buffer_size,
+                &stream_position);
+            if (EFI_ERROR(read_status)) {
+                playback_status = read_status;
+                break;
+            }
+            if (nba_manifest_verify_frame_data(
+                    manifest, manifest_size, fi + 1U,
+                    frame_buffer, next_entry->size) != 0) {
+                playback_status = EFI_SECURITY_VIOLATION;
+                break;
+            }
+            next_frame_preloaded = 1;
+        }
 
         /* Frame pacing - absolute deadline. Sleep through most of the
          * remaining interval, then use a short calibrated spin window.
