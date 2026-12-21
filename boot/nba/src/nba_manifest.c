@@ -198,6 +198,67 @@ nba_manifest_verify_frame_data(const uint8_t *manifest,
 }
 
 int
+nba_manifest_verify_frame_data_batch(
+    const uint8_t *manifest, size_t manifest_size, uint32_t first_frame,
+    const uint8_t *const frame_data[4], const size_t frame_sizes[4],
+    uint32_t frame_count)
+{
+    const NBA_MANIFEST_HEADER *mh;
+    uint8_t frame_hashes[4][NBA_MANIFEST_HASH_SIZE];
+    size_t body_size;
+
+    if (manifest == NULL || frame_data == NULL || frame_sizes == NULL ||
+        frame_count == 0 || frame_count > 4 ||
+        manifest_size < NBA_MANIFEST_HEADER_SIZE + NBA_MANIFEST_SIG_SIZE)
+        return -1;
+
+    mh = (const NBA_MANIFEST_HEADER *)manifest;
+    if (mh->magic != NBA_MANIFEST_MAGIC ||
+        (mh->version != NBA_MANIFEST_VERSION &&
+         mh->version != NBA_MANIFEST_VERSION_SHA256 &&
+         mh->version != NBA_MANIFEST_VERSION_BLAKE2S) ||
+        mh->header_size != NBA_MANIFEST_HEADER_SIZE ||
+        nba_manifest_size(mh->frame_count, &body_size) != 0 ||
+        manifest_size != body_size + NBA_MANIFEST_SIG_SIZE ||
+        first_frame >= mh->frame_count ||
+        frame_count > mh->frame_count - first_frame)
+        return -1;
+
+    for (uint32_t i = 0; i < frame_count; ++i) {
+        if (frame_data[i] == NULL || frame_sizes[i] < 2)
+            return -1;
+    }
+
+    /* Preserve legacy hash algorithms; only BLAKE2s v2 uses four lanes. */
+    if (mh->version != NBA_MANIFEST_VERSION_BLAKE2S) {
+        for (uint32_t i = 0; i < frame_count; ++i) {
+            if (nba_manifest_verify_frame_data(
+                    manifest, manifest_size, first_frame + i,
+                    frame_data[i], frame_sizes[i]) != 0)
+                return -2;
+        }
+        return 0;
+    }
+
+    if (nba_blake2s_256x4(frame_data, frame_sizes, frame_hashes) != 0)
+        return -1;
+
+    const uint8_t *expected = manifest_hashes(manifest) +
+        (size_t)first_frame * NBA_MANIFEST_HASH_SIZE;
+    for (uint32_t i = 0; i < frame_count; ++i) {
+        if (memcmp(frame_hashes[i],
+                   expected + (size_t)i * NBA_MANIFEST_HASH_SIZE,
+                   NBA_MANIFEST_HASH_SIZE) != 0) {
+            memset(frame_hashes, 0, sizeof(frame_hashes));
+            return -2;
+        }
+    }
+
+    memset(frame_hashes, 0, sizeof(frame_hashes));
+    return 0;
+}
+
+int
 nba_manifest_verify_frame(const uint8_t *image, size_t image_size,
                           const uint8_t *manifest, size_t manifest_size,
                           uint32_t frame_index)
