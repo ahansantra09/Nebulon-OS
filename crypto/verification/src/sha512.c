@@ -48,9 +48,7 @@ static const uint64_t K512[80] = {
 static void
 sha512_transform(uint64_t state[8], const uint8_t block[128])
 {
-    /* A 16-word circular schedule is sufficient for SHA-512. Reusing the
-     * schedule window avoids the 80-word stack array and its extra memory
-     * traffic on the boot-time signature-verification path. */
+    /* SHA-512 needs only a 16-word rolling message schedule. */
     uint64_t W[16];
     uint64_t a, b, c, d, e, f, g, h, t1, t2;
     int i;
@@ -67,9 +65,13 @@ sha512_transform(uint64_t state[8], const uint8_t block[128])
                ((uint64_t)block[i*8+7]);
     }
 
+    a = state[0]; b = state[1]; c = state[2]; d = state[3];
+    e = state[4]; f = state[5]; g = state[6]; h = state[7];
+
     for(i = 0; i < 80; i++)
     {
         unsigned int wi = (unsigned int)i & 15U;
+
         if(i >= 16)
         {
             unsigned int i2 = ((unsigned int)i - 2U) & 15U;
@@ -79,17 +81,6 @@ sha512_transform(uint64_t state[8], const uint8_t block[128])
         }
 
         t1 = h + EP1(e) + CH(e,f,g) + K512[i] + W[wi];
-        t2 = EP0(a) + MAJ(a,b,c);
-        h = g; g = f; f = e; e = d + t1;
-        d = c; c = b; b = a; a = t1 + t2;
-    }
-
-    a = state[0]; b = state[1]; c = state[2]; d = state[3];
-    e = state[4]; f = state[5]; g = state[6]; h = state[7];
-
-    for(i = 0; i < 80; i++)
-    {
-        t1 = h + EP1(e) + CH(e,f,g) + K512[i] + W[i];
         t2 = EP0(a) + MAJ(a,b,c);
         h = g; g = f; f = e; e = d + t1;
         d = c; c = b; b = a; a = t1 + t2;
