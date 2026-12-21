@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 60
     env:
       DISPLAY: :99
+      NO_AT_BRIDGE: 1
       NEB_QEMU_DISPLAY: gtk,full-screen=on
       NEB_QEMU_VIDEO_MODE: 1440p
       NEB_QEMU_MEMORY: 2G
