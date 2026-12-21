@@ -1316,8 +1316,9 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     UINTN offset = 0;
     while (offset < (UINTN)file_size) {
         UINTN chunk = (UINTN)file_size - offset;
-        if (chunk > 1024U * 1024U)
-            chunk = 1024U * 1024U;
+        /* Larger sequential reads reduce UEFI file-protocol call overhead. */
+        if (chunk > 4U * 1024U * 1024U)
+            chunk = 4U * 1024U * 1024U;
         status = uefi_call_wrapper(file->Read, 3, file, &chunk, blob + offset);
         if (EFI_ERROR(status) || chunk == 0) {
             status = EFI_DEVICE_ERROR;
