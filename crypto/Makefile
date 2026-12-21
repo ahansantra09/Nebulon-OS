@@ -47,13 +47,6 @@ $(OBJ_DIR)/verification/src/sha512.o: $(SEC_DIR)/src/sha512.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -O1 -c $< -o $@
 
-# Ed25519 verification is dominated by portable field and scalar arithmetic.
-# Compile this verification-only implementation with conservative -O1; no ISA
-# extensions, signing code, verification shortcuts, or algorithm changes.
-$(OBJ_DIR)/verification/src/ed25519.o: $(SEC_DIR)/src/ed25519.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -O1 -c $< -o $@
-
 $(OBJ_DIR)/%.o: $(ROOT)/crypto/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
