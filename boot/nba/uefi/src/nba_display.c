@@ -1631,7 +1631,13 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 }
                 if (spin_guard_us > 9000)
                     spin_guard_us = 9000;
-                if (slack_us > spin_guard_us + 500)
+                /*
+                 * When an AP is hashing the next frame, keep the BSP active
+                 * on its second core and spin to the absolute deadline. A
+                 * firmware timer wake can overshoot by multiple milliseconds
+                 * and erase the benefit of parallel authentication.
+                 */
+                if (slack_us > spin_guard_us + 500 && !nba_mp_hash_pending)
                     timer_wait_event_us(slack_us - spin_guard_us);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
