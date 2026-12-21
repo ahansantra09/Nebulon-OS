@@ -1941,8 +1941,6 @@ enum nvtx_status nvtx_rotate_backup(
                                name, sizeof(name));
     if (nvtx_join_path(path, sizeof(path), backup_dir, name) != 0)
         return NVTX_STATUS_INVALID_PARAM;
-    if (plen < 0 || (size_t)plen >= sizeof(path))
-        return NVTX_STATUS_INVALID_PARAM;
     void *backup = NULL;
     if (logger->ops->open(path, &backup) != 0 || !backup)
         return NVTX_STATUS_IO_ERROR;
