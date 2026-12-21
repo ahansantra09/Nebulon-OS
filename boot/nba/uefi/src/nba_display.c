@@ -938,6 +938,65 @@ nba_prefetch_verified_batch(
 }
 
 static EFI_STATUS
+nba_prepare_stream_batch(
+    EFI_FILE_PROTOCOL *file, const NBA_INDEX_ENTRY *index,
+    uint32_t total_frames, uint32_t first_frame, size_t image_size,
+    const uint8_t *manifest, size_t manifest_size,
+    uint8_t **cache, uint8_t **spare_cache, size_t cache_window_size,
+    uint64_t *cache_start, size_t *cache_valid, uint64_t *stream_position,
+    uint8_t *scratch, size_t scratch_capacity,
+    const uint8_t *frame_data[4], size_t frame_sizes[4],
+    uint32_t *prefetched_count, NBA_ASYNC_CACHE_READ *async,
+    uint64_t *read_ticks_total, uint64_t *hash_ticks_total)
+{
+    if (cache == NULL || *cache == NULL || cache_start == NULL ||
+        cache_valid == NULL || first_frame >= total_frames)
+        return EFI_INVALID_PARAMETER;
+
+    const NBA_INDEX_ENTRY *first = &index[first_frame];
+    uint64_t first_end = (uint64_t)first->offset + first->size;
+    int first_is_cached = *cache_valid != 0 &&
+        (uint64_t)first->offset >= *cache_start &&
+        first_end <= *cache_start + *cache_valid;
+
+    if (!first_is_cached && async != NULL && async->pending) {
+        EFI_STATUS async_status =
+            nba_async_cache_finish(async, stream_position);
+        if (!EFI_ERROR(async_status) && spare_cache != NULL &&
+            *spare_cache != NULL) {
+            uint8_t *swap = *cache;
+            *cache = *spare_cache;
+            *spare_cache = swap;
+            *cache_start = async->offset;
+            *cache_valid = async->size;
+        }
+    }
+
+    EFI_STATUS status = nba_prefetch_verified_batch(
+        file, index, total_frames, first_frame, image_size,
+        manifest, manifest_size, *cache, cache_window_size,
+        cache_start, cache_valid, stream_position,
+        scratch, scratch_capacity, frame_data, frame_sizes,
+        prefetched_count, read_ticks_total, hash_ticks_total);
+    if (EFI_ERROR(status))
+        return status;
+
+    /* Start the following window while this authenticated batch is decoded
+     * and rendered. Current-window pointers remain valid in the other buffer. */
+    if (spare_cache != NULL && *spare_cache != NULL &&
+        async != NULL && !async->pending) {
+        uint64_t next_offset = *cache_start + *cache_valid;
+        if (next_offset < image_size) {
+            (void)nba_async_cache_start(
+                file, next_offset, image_size, cache_window_size,
+                *spare_cache, async, stream_position);
+        }
+    }
+
+    return EFI_SUCCESS;
+}
+
+static EFI_STATUS
 play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
               uint32_t target_fps, const uint8_t *manifest,
               size_t manifest_size, EFI_FILE_PROTOCOL *stream_file,
