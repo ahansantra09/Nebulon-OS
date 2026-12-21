@@ -758,6 +758,105 @@ nba_get_frame_data(EFI_FILE_PROTOCOL *file,
     return EFI_SUCCESS;
 }
 
+typedef struct {
+    EFI_EVENT event;
+    EFI_FILE_IO_TOKEN token;
+    uint64_t offset;
+    size_t size;
+    int pending;
+} NBA_ASYNC_CACHE_READ;
+
+static EFI_STATUS
+nba_async_cache_start(EFI_FILE_PROTOCOL *file, uint64_t offset,
+                      size_t image_size, size_t window_size,
+                      uint8_t *buffer, NBA_ASYNC_CACHE_READ *async,
+                      uint64_t *stream_position)
+{
+    if (file == NULL || buffer == NULL || async == NULL ||
+        stream_position == NULL || window_size == 0 ||
+        offset >= image_size)
+        return EFI_INVALID_PARAMETER;
+    if (async->pending)
+        return EFI_ALREADY_STARTED;
+    if (file->Revision < EFI_FILE_PROTOCOL_REVISION2 ||
+        file->ReadEx == NULL)
+        return EFI_UNSUPPORTED;
+
+    size_t length = window_size;
+    if (length > image_size - (size_t)offset)
+        length = image_size - (size_t)offset;
+    if (length == 0)
+        return EFI_END_OF_FILE;
+
+    if (async->event == NULL) {
+        EFI_STATUS event_status = uefi_call_wrapper(
+            BS->CreateEvent, 5, 0, TPL_APPLICATION,
+            NULL, NULL, &async->event);
+        if (EFI_ERROR(event_status)) {
+            async->event = NULL;
+            return event_status;
+        }
+    }
+
+    EFI_STATUS status = uefi_call_wrapper(
+        file->SetPosition, 2, file, (UINT64)offset);
+    if (EFI_ERROR(status)) {
+        *stream_position = UINT64_MAX;
+        (void)uefi_call_wrapper(BS->CloseEvent, 1, async->event);
+        async->event = NULL;
+        return status;
+    }
+
+    async->token.Event = async->event;
+    async->token.Status = EFI_NOT_READY;
+    async->token.BufferSize = (UINTN)length;
+    async->token.Buffer = buffer;
+    status = uefi_call_wrapper(file->ReadEx, 2, file, &async->token);
+    if (EFI_ERROR(status)) {
+        *stream_position = UINT64_MAX;
+        (void)uefi_call_wrapper(BS->CloseEvent, 1, async->event);
+        async->event = NULL;
+        async->token.Event = NULL;
+        return status;
+    }
+
+    async->offset = offset;
+    async->size = length;
+    async->pending = 1;
+    /* No synchronous read may use this file handle until the token completes. */
+    *stream_position = UINT64_MAX;
+    return EFI_SUCCESS;
+}
+
+static EFI_STATUS
+nba_async_cache_finish(NBA_ASYNC_CACHE_READ *async,
+                       uint64_t *stream_position)
+{
+    if (async == NULL || stream_position == NULL || !async->pending ||
+        async->event == NULL)
+        return EFI_NOT_READY;
+
+    UINTN event_index = 0;
+    EFI_STATUS status = uefi_call_wrapper(
+        BS->WaitForEvent, 3, 1, &async->event, &event_index);
+    if (!EFI_ERROR(status))
+        status = async->token.Status;
+    if (!EFI_ERROR(status) &&
+        async->token.BufferSize != (UINTN)async->size)
+        status = EFI_DEVICE_ERROR;
+
+    if (EFI_ERROR(status))
+        *stream_position = UINT64_MAX;
+    else
+        *stream_position = async->offset + async->size;
+
+    async->pending = 0;
+    async->token.Event = NULL;
+    (void)uefi_call_wrapper(BS->CloseEvent, 1, async->event);
+    async->event = NULL;
+    return status;
+}
+
 static EFI_STATUS
 nba_prefetch_verified_batch(
     EFI_FILE_PROTOCOL *file, const NBA_INDEX_ENTRY *index,
