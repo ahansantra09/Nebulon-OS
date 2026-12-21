@@ -29,7 +29,7 @@ jobs:
 
     steps:
       - name: Checkout main
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
       
@@ -823,7 +823,7 @@ jobs:
           make -C vm tpm-stop || true
           NEB_TPM_QEMU_MODE=0 NEB_TPM_STARTUP=state make -C vm tpm-start
           export TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET"
-          tpm2_startup -s
+          tpm2_startup
           tpm2_pcrread sha256:7
           # Verify the actual NBDE containers installed on the EFI system
           # partition. nebuloader.efi is a signed PE image, not an NBDE
@@ -836,7 +836,7 @@ jobs:
 
       - name: Upload native 2K60 QEMU boot video
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Nebulon-QEMU-Boot-Video-2K60
           path: |
@@ -857,7 +857,7 @@ jobs:
 
       - name: Upload installation, TPM and QEMU diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Nebulon-Install-vTPM-QEMU-Logs
           path: |
