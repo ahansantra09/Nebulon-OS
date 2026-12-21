@@ -970,7 +970,6 @@ NbmLoadModule(
             return EFI_SECURITY_VIOLATION;
         }
 
-        (void)is_nbde;
         FreePool(ImageBuffer);
         ImageBuffer = plain_buf;
         ImageSize = (UINTN)bytes_written;
