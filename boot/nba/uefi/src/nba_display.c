@@ -693,9 +693,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     uint32_t blt_w = img_w < scr_w ? img_w : scr_w;
     uint32_t blt_h = img_h < scr_h ? img_h : scr_h;
 
-    /* Keep the firmware splash visible while the first NBA frame is decoded.
-     * Clear the GOP only immediately before the first complete frame is drawn. */
-
     /* Calibrate timer (TSC → HPET → PIT fallback). Pace according to
      * the source FPS when it is below the display target; faster sources
      * are sampled evenly down to target_fps while every delta is decoded. */
@@ -766,6 +763,15 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
     /* Scaling maps removed: frames are presented at native resolution. */
 
     uint32_t render_accumulator = 0;
+
+    /* Remove the firmware's standalone branding screen before NBA playback.
+     * This is outside the timed playback loop and does not affect frame pacing. */
+    EFI_GRAPHICS_OUTPUT_BLT_PIXEL black_pixel = {0, 0, 0, 0};
+    (void)uefi_call_wrapper(
+        Gop->Blt, 10,
+        Gop, &black_pixel, EfiBltVideoFill,
+        0, 0, 0, 0, scr_w, scr_h, 0
+    );
 
     /* ===== PLAYBACK LOOP ===== */
     uint64_t playback_start_ticks = timer_read();
@@ -1058,9 +1064,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             }
         }
 
-        /* Preserve the firmware splash until the first NBA frame is ready.
-         * The first frame now replaces it atomically instead of showing a
-         * prolonged black screen during allocation and decode setup. */
+        /* Keep letterbox/pillarbox margins black after the first frame. */
         if (rendered_frames == 0) {
             if (Gop->Mode->FrameBufferBase != 0 &&
                 pixel_fmt == PixelBlueGreenRedReserved8BitPerColor &&
