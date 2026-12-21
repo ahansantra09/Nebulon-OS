@@ -125,6 +125,9 @@ else
   CFLAGS += -O2
 endif
 
+# NBA playback/decoder objects retain the conservative optimization level.
+NBA_CFLAGS := $(filter-out -O2,$(CFLAGS)) -O1
+
 
 # ============================================================
 # Source Files — Transferer (Stage 1)
@@ -264,11 +267,11 @@ $(TRANSFERER_OBJ): $(TRANSFERER_SRC) $(ROOT)/boot/nebuloader/include/neb_firmwar
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(NBA_DISPLAY_OBJ): $(NBA_UEFI_SRC) $(ROOT)/boot/nba/include/nba.h $(ROOT)/boot/nba/include/nba_manifest.h $(ROOT)/boot/nba/uefi/include/nba_display.h
-	$(CC) $(CFLAGS) -I$(ROOT)/boot/crypto/verification/include -c $< -o $@
+	$(CC) $(NBA_CFLAGS) -I$(ROOT)/boot/crypto/verification/include -c $< -o $@
 
 $(OBJ_DIR)/nba/%.o: $(NBA_SRC_DIR)/%.c $(ROOT)/boot/nba/include/nba.h $(ROOT)/boot/nba/include/nba_manifest.h
 	mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -I$(ROOT)/boot/nba/include -c $< -o $@
+	$(CC) $(NBA_CFLAGS) -I$(ROOT)/boot/nba/include -c $< -o $@
 
 $(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(NBA_DISPLAY_OBJ) $(NBA_DECODER_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
