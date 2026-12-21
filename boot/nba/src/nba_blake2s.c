@@ -285,30 +285,12 @@ nba_blake2s_256x4(const uint8_t *const data[4],
                 last[lane] = UINT32_MAX;
         }
 
-        /*
-         * Transpose four 16-byte chunks at a time. The previous scalar
-         * gather built every message vector with four separate 32-bit
-         * loads and a SETR, creating 64 scalar loads per compression block.
-         * SSE2 unpack operations produce the same four-lane word vectors
-         * using 16 unaligned vector loads and 12 shuffles. Keep the padded
-         * staging blocks above so partial final blocks remain zero-filled.
-         */
-        for (unsigned group = 0; group < 4; ++group) {
-            const uint8_t *base = blocks[0] + group * 16U;
-            __m128i r0 = _mm_loadu_si128((const __m128i *)(const void *)base);
-            __m128i r1 = _mm_loadu_si128((const __m128i *)(const void *)(blocks[1] + group * 16U));
-            __m128i r2 = _mm_loadu_si128((const __m128i *)(const void *)(blocks[2] + group * 16U));
-            __m128i r3 = _mm_loadu_si128((const __m128i *)(const void *)(blocks[3] + group * 16U));
-
-            __m128i lo01 = _mm_unpacklo_epi32(r0, r1);
-            __m128i hi01 = _mm_unpackhi_epi32(r0, r1);
-            __m128i lo23 = _mm_unpacklo_epi32(r2, r3);
-            __m128i hi23 = _mm_unpackhi_epi32(r2, r3);
-
-            m[group * 4U + 0U] = _mm_unpacklo_epi64(lo01, lo23);
-            m[group * 4U + 1U] = _mm_unpackhi_epi64(lo01, lo23);
-            m[group * 4U + 2U] = _mm_unpacklo_epi64(hi01, hi23);
-            m[group * 4U + 3U] = _mm_unpackhi_epi64(hi01, hi23);
+        for (unsigned word = 0; word < 16; ++word) {
+            m[word] = _mm_setr_epi32(
+                (int)load32_le(blocks[0] + word * 4U),
+                (int)load32_le(blocks[1] + word * 4U),
+                (int)load32_le(blocks[2] + word * 4U),
+                (int)load32_le(blocks[3] + word * 4U));
         }
 
         v[0] = h[0]; v[1] = h[1]; v[2] = h[2]; v[3] = h[3];
