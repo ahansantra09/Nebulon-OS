@@ -184,6 +184,185 @@ static uint64_t nba_stall_calls = 0;
 static uint64_t stall_scale_q16 = 65536ULL;
 static uint64_t nba_startup_ticks = 0;
 
+/* --- TSC --- */
+
+static inline uint64_t rdtsc(void)
+{
+    uint32_t lo, hi;
+    /* Match the lightweight timestamp path used by the earlier 57+ FPS
+     * renderer. The compiler memory clobber keeps C memory operations from
+     * crossing the sample without adding two serializing fences per read. */
+    __asm__ __volatile__("rdtsc" : "=a"(lo), "=d"(hi) : : "memory");
+    return ((uint64_t)hi << 32) | lo;
+}
+
+static inline uint64_t rdtscp(void)
+{
+    uint32_t lo, hi, aux;
+    __asm__ __volatile__("rdtscp" : "=a"(lo), "=d"(hi), "=c"(aux) : : "memory");
+    return ((uint64_t)hi << 32) | lo;
+}
+
+static int tsc_supported(void)
+{
+    uint32_t eax, ebx, ecx, edx;
+    __asm__ __volatile__("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(1));
+    return (edx >> 4) & 1;  /* CPUID.1H:EDX bit 4 = TSC */
+}
+
+static int tsc_invariant(void)
+{
+    uint32_t eax, ebx, ecx, edx;
+    __asm__ __volatile__("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(0x80000007));
+    return (edx >> 8) & 1;  /* CPUID.80000007H:EDX bit 8 = Invariant TSC */
+}
+
+/* --- HPET --- */
+
+#define HPET_BASE_ADDR  0xFED00000
+#define HPET_GCAP_REG   0x00
+
+typedef struct {
+    volatile uint64_t *base;
+    uint32_t           period_fs;
+    uint32_t           ticks_per_us;
+    uint64_t           original_config;
+    int                enabled_by_us;
+} HPET_STATE;
+
+static HPET_STATE hpet;
+
+/* HPET register offsets: capabilities 0x000, configuration 0x010,
+ * main counter 0x0F0.  The old counter offset (0x020) was the interrupt
+ * status register, not a clock. */
+static inline uint64_t hpet_read(void)
+{
+    if(hpet.base == NULL) return 0;
+    return hpet.base[0x0F0 / 8];
+}
+
+static int hpet_detect(void)
+{
+    volatile uint64_t *base =
+        (volatile uint64_t *)(uintptr_t)HPET_BASE_ADDR;
+    uint64_t cap = base[HPET_GCAP_REG / 8];
+    uint32_t period_fs = (uint32_t)(cap >> 32);
+
+    if(period_fs == 0 || period_fs > 100000000)
+        return 0;
+
+    uint64_t cfg = base[0x10 / 8];
+    hpet.base = base;
+    hpet.period_fs = period_fs;
+    hpet.ticks_per_us = 1000000000ULL / period_fs;
+    hpet.original_config = cfg;
+    hpet.enabled_by_us = 0;
+
+    if(hpet.ticks_per_us == 0) {
+        hpet.base = NULL;
+        return 0;
+    }
+
+    /* General Configuration bit 0 is ENABLE_CNF. Bit 1 selects legacy
+     * replacement routing; it does not mean that the HPET is enabled. */
+    if((cfg & 1ULL) == 0) {
+        base[0x0F0 / 8] = 0;
+        base[0x10 / 8] = cfg | 1ULL;
+        hpet.enabled_by_us = 1;
+    }
+
+    /* Verify that the main counter really advances before selecting it. */
+    uint64_t before = hpet_read();
+    int advancing = 0;
+    for(uint32_t i = 0; i < 1000000U; ++i) {
+        if(hpet_read() != before) {
+            advancing = 1;
+            break;
+        }
+        __asm__ __volatile__("pause" : : : "memory");
+    }
+
+    if(!advancing) {
+        if(hpet.enabled_by_us)
+            base[0x10 / 8] = hpet.original_config;
+        hpet.base = NULL;
+        hpet.enabled_by_us = 0;
+        return 0;
+    }
+
+    return 1;
+}
+
+static void hpet_restore(void)
+{
+    if(hpet.base != NULL && hpet.enabled_by_us) {
+        /* Restore the firmware's original enable/routing state. */
+        hpet.base[0x10 / 8] = hpet.original_config;
+    }
+    hpet.base = NULL;
+    hpet.enabled_by_us = 0;
+}
+
+/* --- PIT (8254) - x86 I/O port access --- */
+
+#define PIT_CHANNEL0    0x40
+#define PIT_COMMAND     0x43
+#define PIT_FREQ        1193182
+
+static inline void outb(uint16_t port, uint8_t val)
+{
+    __asm__ __volatile__("outb %0, %1" : : "a"(val), "Nd"(port));
+}
+
+static inline uint8_t inb(uint16_t port)
+{
+    uint8_t val;
+    __asm__ __volatile__("inb %1, %0" : "=a"(val) : "Nd"(port));
+    return val;
+}
+
+static int pit_read_counter(uint16_t *out_val)
+{
+    /* Latch counter 0, then read low then high byte */
+    outb(PIT_COMMAND, 0x00);
+    uint8_t lo = inb(PIT_CHANNEL0);
+    uint8_t hi = inb(PIT_CHANNEL0);
+    *out_val = ((uint16_t)hi << 8) | lo;
+    return 1;
+}
+
+/* --- Unified timer read --- */
+
+static uint64_t pit_accumulator = 0;
+static uint16_t pit_last_val = 0;
+
+static inline uint64_t timer_read(void)
+{
+    switch(timer_type)
+    {
+        case NBA_TIMER_TSC:
+            return rdtsc();
+        case NBA_TIMER_HPET:
+            return hpet_read();
+        case NBA_TIMER_PIT:
+        {
+            /* PIT counts down at 1.193182 MHz; accumulate for monotonic reads */
+            uint16_t val;
+            pit_read_counter(&val);
+            uint16_t prev = pit_last_val;
+            pit_last_val = val;
+            if(prev > val)
+                pit_accumulator += (uint64_t)(prev - val) * 1000ULL;
+            else if(val > prev)
+                pit_accumulator += (uint64_t)(prev + (0xFFFF - val + 1)) * 1000ULL;
+            return pit_accumulator;
+        }
+        default:
+            return 0;
+    }
+}
+
+
 /* --- Calibration using BS->Stall reference --- */
 
 static int
@@ -1015,7 +1194,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             uint32_t batch_count = hdr->frame_count - (fi + 1U);
             if (batch_count > 4U)
                 batch_count = 4U;
-
             if (batch_frame_storage != NULL) {
                 const uint8_t *batch_data[4] = { NULL, NULL, NULL, NULL };
                 size_t batch_sizes[4] = { 0, 0, 0, 0 };
@@ -1030,15 +1208,13 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                         cache_buffer, cache_window_size,
                         &cache_start, &cache_valid, &stream_position,
                         frame_buffer, frame_buffer_size, &next_data);
-                    if (EFI_ERROR(read_status) ||
-                        next_entry->size > batch_frame_stride) {
+                    if (EFI_ERROR(read_status) || next_entry->size > batch_frame_stride) {
                         playback_status = EFI_ERROR(read_status)
                             ? read_status : EFI_BAD_BUFFER_SIZE;
                         batch_read_ok = 0;
                         break;
                     }
-                    uint8_t *slot = batch_frame_storage +
-                        (size_t)b * batch_frame_stride;
+                    uint8_t *slot = batch_frame_storage + (size_t)b * batch_frame_stride;
                     memcpy(slot, next_data, next_entry->size);
                     batch_data[b] = slot;
                     batch_sizes[b] = next_entry->size;
@@ -1046,11 +1222,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 frame_read_ticks_total += timer_read() - read_start;
                 if (!batch_read_ok)
                     break;
-
                 uint64_t hash_start = timer_read();
                 int verify = nba_manifest_verify_frame_data_batch(
-                    manifest, manifest_size, fi + 1U,
-                    batch_data, batch_sizes, batch_count);
+                    manifest, manifest_size, fi + 1U, batch_data, batch_sizes, batch_count);
                 frame_hash_ticks_total += timer_read() - hash_start;
                 if (verify != 0) {
                     playback_status = verify == -2
@@ -1077,8 +1251,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 }
                 uint64_t hash_start = timer_read();
                 int verify = nba_manifest_verify_frame_data(
-                    manifest, manifest_size, fi + 1U,
-                    next_data, next_entry->size);
+                    manifest, manifest_size, fi + 1U, next_data, next_entry->size);
                 frame_hash_ticks_total += timer_read() - hash_start;
                 if (verify != 0) {
                     playback_status = verify == -2
@@ -1273,7 +1446,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                  * firmware timer wake can overshoot by multiple milliseconds
                  * and erase the benefit of parallel authentication.
                  */
-                if (slack_us > spin_guard_us + 500 && !nba_mp_hash_pending)
+                if (slack_us > spin_guard_us + 500)
                     timer_wait_event_us(slack_us - spin_guard_us);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
