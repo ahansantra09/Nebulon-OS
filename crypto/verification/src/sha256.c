@@ -41,7 +41,7 @@ static const uint32_t K256[64] = {
 #define SIG1(x)       (ROR32(x, 17) ^ ROR32(x, 19) ^ ((x) >> 10))
 
 static void
-sha256_transform(uint32_t state[8], const uint8_t block[64])
+sha256_transform_portable(uint32_t state[8], const uint8_t block[64])
 {
     uint32_t W[64];
     uint32_t a, b, c, d, e, f, g, h, t1, t2;
@@ -73,6 +73,110 @@ sha256_transform(uint32_t state[8], const uint8_t block[64])
     state[4] += e; state[5] += f; state[6] += g; state[7] += h;
 }
 
+
+/*
+ * Optional Intel SHA Extensions path.
+ *
+ * Only the compression rounds use SHA-NI instructions. The message schedule
+ * remains scalar so this implementation has a small, auditable surface.
+ * The target attribute confines SHA instructions to this function; the rest
+ * of the crypto library remains baseline x86-64 code.
+ */
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(NEB_SHA256_FORCE_PORTABLE)
+#include <immintrin.h>
+
+static int
+sha256_cpu_has_sha(void)
+{
+    uint32_t eax, ebx, ecx, edx;
+
+    eax = 0;
+    ecx = 0;
+    __asm__ volatile ("cpuid"
+                      : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
+                      : "a"(eax), "c"(ecx));
+    if (eax < 7)
+        return 0;
+
+    eax = 7;
+    ecx = 0;
+    __asm__ volatile ("cpuid"
+                      : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
+                      : "a"(eax), "c"(ecx));
+    return (ebx & (1U << 29)) != 0;
+}
+
+__attribute__((target("sha")))
+static void
+sha256_transform_sha_ni(uint32_t state[8], const uint8_t block[64])
+{
+    uint32_t w[64];
+    uint32_t a, b;
+    __m128i state0, state1, message;
+    uint32_t lanes0[4], lanes1[4];
+    int i;
+
+    for (i = 0; i < 16; ++i) {
+        w[i] = ((uint32_t)block[i * 4] << 24) |
+               ((uint32_t)block[i * 4 + 1] << 16) |
+               ((uint32_t)block[i * 4 + 2] << 8) |
+               (uint32_t)block[i * 4 + 3];
+    }
+    for (i = 16; i < 64; ++i) {
+        a = w[i - 15];
+        b = w[i - 2];
+        w[i] = w[i - 16] +
+               (ROR32(a, 7) ^ ROR32(a, 18) ^ (a >> 3)) +
+               w[i - 7] +
+               (ROR32(b, 17) ^ ROR32(b, 19) ^ (b >> 10));
+    }
+
+    /* Intrinsic lane order: ABEF and CDGH, from most to least significant. */
+    state0 = _mm_set_epi32((int)state[0], (int)state[1],
+                           (int)state[4], (int)state[5]);
+    state1 = _mm_set_epi32((int)state[2], (int)state[3],
+                           (int)state[6], (int)state[7]);
+
+    for (i = 0; i < 64; i += 4) {
+        message = _mm_set_epi32(0, 0,
+            (int)(w[i + 1] + K256[i + 1]),
+            (int)(w[i] + K256[i]));
+        state1 = _mm_sha256rnds2_epu32(state1, state0, message);
+
+        message = _mm_set_epi32(0, 0,
+            (int)(w[i + 3] + K256[i + 3]),
+            (int)(w[i + 2] + K256[i + 2]));
+        state0 = _mm_sha256rnds2_epu32(state0, state1, message);
+    }
+
+    _mm_storeu_si128((__m128i *)lanes0, state0);
+    _mm_storeu_si128((__m128i *)lanes1, state1);
+
+    state[0] += lanes0[3];
+    state[1] += lanes0[2];
+    state[2] += lanes1[3];
+    state[3] += lanes1[2];
+    state[4] += lanes0[1];
+    state[5] += lanes0[0];
+    state[6] += lanes1[1];
+    state[7] += lanes1[0];
+}
+#endif
+
+static void
+sha256_transform(uint32_t state[8], const uint8_t block[64], int use_sha_ni)
+{
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(NEB_SHA256_FORCE_PORTABLE)
+    if (use_sha_ni) {
+        sha256_transform_sha_ni(state, block);
+        return;
+    }
+#else
+    (void)use_sha_ni;
+#endif
+    sha256_transform_portable(state, block);
+}
+
 void
 sha256_init(SHA256_CTX *ctx)
 {
@@ -92,6 +196,11 @@ void
 sha256_update(SHA256_CTX *ctx, const uint8_t *data, size_t len)
 {
     size_t i = 0;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(NEB_SHA256_FORCE_PORTABLE)
+    int use_sha_ni = sha256_cpu_has_sha();
+#else
+    int use_sha_ni = 0;
+#endif
 
     ctx->count += len;
 
@@ -106,7 +215,7 @@ sha256_update(SHA256_CTX *ctx, const uint8_t *data, size_t len)
             return;
         }
         memcpy(ctx->buffer + ctx->buf_len, data, need);
-        sha256_transform(ctx->state, ctx->buffer);
+        sha256_transform(ctx->state, ctx->buffer, use_sha_ni);
         i = need;
         ctx->buf_len = 0;
     }
@@ -116,7 +225,7 @@ sha256_update(SHA256_CTX *ctx, const uint8_t *data, size_t len)
     size_t blocks = remaining / 64;
     for(size_t b = 0; b < blocks; b++)
     {
-        sha256_transform(ctx->state, data + i);
+        sha256_transform(ctx->state, data + i, use_sha_ni);
         i += 64;
     }
 
