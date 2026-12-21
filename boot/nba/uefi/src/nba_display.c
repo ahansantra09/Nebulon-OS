@@ -958,14 +958,23 @@ nba_prepare_stream_batch(
     int first_is_cached = *cache_valid != 0 &&
         (uint64_t)first->offset >= *cache_start &&
         first_end <= *cache_start + *cache_valid;
+    int batch_has_oversized_frame = 0;
+    for (uint32_t lane = 0; lane < 4U &&
+         first_frame + lane < total_frames; ++lane) {
+        if (index[first_frame + lane].size > cache_window_size) {
+            batch_has_oversized_frame = 1;
+            break;
+        }
+    }
 
-    if (!first_is_cached && async != NULL && async->pending) {
+    if (async != NULL && async->pending &&
+        (!first_is_cached || batch_has_oversized_frame)) {
         uint64_t wait_start = timer_read();
         EFI_STATUS async_status =
             nba_async_cache_finish(async, stream_position);
         *read_ticks_total += timer_read() - wait_start;
-        if (!EFI_ERROR(async_status) && spare_cache != NULL &&
-            *spare_cache != NULL) {
+        if (!first_is_cached && !EFI_ERROR(async_status) &&
+            spare_cache != NULL && *spare_cache != NULL) {
             uint8_t *swap = *cache;
             *cache = *spare_cache;
             *spare_cache = swap;
