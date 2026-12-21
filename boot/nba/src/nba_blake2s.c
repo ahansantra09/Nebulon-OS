@@ -194,3 +194,158 @@ nba_blake2s_256(const uint8_t *data, size_t length, uint8_t digest[32])
     memset(block, 0, sizeof(block));
     memset(h, 0, sizeof(h));
 }
+
+
+/*
+ * Four-message BLAKE2s for independent NBA frames. SIMD lanes represent
+ * four separate hashes, so each compression round performs the same G
+ * operation on four frames at once. This avoids the diagonal lane shuffles
+ * required by single-message SIMD and reduces per-frame hash latency.
+ */
+int
+nba_blake2s_256x4(const uint8_t *const data[4],
+                  const size_t lengths[4],
+                  uint8_t digests[4][32])
+{
+    if (data == NULL || lengths == NULL || digests == NULL)
+        return -1;
+    for (unsigned lane = 0; lane < 4; ++lane) {
+        if (data[lane] == NULL && lengths[lane] != 0)
+            return -1;
+    }
+
+#if defined(__SSE2__)
+    size_t block_counts[4];
+    size_t max_blocks = 1;
+    __m128i h[8];
+
+    for (unsigned lane = 0; lane < 4; ++lane) {
+        block_counts[lane] = lengths[lane] == 0
+            ? 1U : 1U + (lengths[lane] - 1U) / 64U;
+        if (block_counts[lane] > max_blocks)
+            max_blocks = block_counts[lane];
+    }
+
+    for (unsigned i = 0; i < 8; ++i) {
+        uint32_t initial = blake2s_iv[i];
+        if (i == 0)
+            initial ^= 0x01010020U;
+        h[i] = _mm_set1_epi32((int)initial);
+    }
+
+#define B2S_MB_ROTR(x, n) \
+    _mm_or_si128(_mm_srli_epi32((x), (n)), _mm_slli_epi32((x), 32 - (n)))
+#define B2S_MB_G(a,b,c,d,x,y) do { \
+    (a) = _mm_add_epi32(_mm_add_epi32((a), (b)), (x)); \
+    (d) = B2S_MB_ROTR(_mm_xor_si128((d), (a)), 16); \
+    (c) = _mm_add_epi32((c), (d)); \
+    (b) = B2S_MB_ROTR(_mm_xor_si128((b), (c)), 12); \
+    (a) = _mm_add_epi32(_mm_add_epi32((a), (b)), (y)); \
+    (d) = B2S_MB_ROTR(_mm_xor_si128((d), (a)), 8); \
+    (c) = _mm_add_epi32((c), (d)); \
+    (b) = B2S_MB_ROTR(_mm_xor_si128((b), (c)), 7); \
+} while (0)
+#define B2S_MB_ROUND(s) do { \
+    B2S_MB_G(v[0], v[4], v[ 8], v[12], m[(s)[ 0]], m[(s)[ 1]]); \
+    B2S_MB_G(v[1], v[5], v[ 9], v[13], m[(s)[ 2]], m[(s)[ 3]]); \
+    B2S_MB_G(v[2], v[6], v[10], v[14], m[(s)[ 4]], m[(s)[ 5]]); \
+    B2S_MB_G(v[3], v[7], v[11], v[15], m[(s)[ 6]], m[(s)[ 7]]); \
+    B2S_MB_G(v[0], v[5], v[10], v[15], m[(s)[ 8]], m[(s)[ 9]]); \
+    B2S_MB_G(v[1], v[6], v[11], v[12], m[(s)[10]], m[(s)[11]]); \
+    B2S_MB_G(v[2], v[7], v[ 8], v[13], m[(s)[12]], m[(s)[13]]); \
+    B2S_MB_G(v[3], v[4], v[ 9], v[14], m[(s)[14]], m[(s)[15]]); \
+} while (0)
+
+    for (size_t block_index = 0; block_index < max_blocks; ++block_index) {
+        uint8_t blocks[4][64];
+        uint32_t active[4], last[4], count_lo[4], count_hi[4];
+        __m128i m[16], v[16];
+        memset(blocks, 0, sizeof(blocks));
+
+        for (unsigned lane = 0; lane < 4; ++lane) {
+            active[lane] = 0;
+            last[lane] = 0;
+            count_lo[lane] = 0;
+            count_hi[lane] = 0;
+            if (block_index >= block_counts[lane])
+                continue;
+
+            active[lane] = UINT32_MAX;
+            size_t offset = block_index * 64U;
+            size_t remaining = lengths[lane] > offset
+                ? lengths[lane] - offset : 0;
+            size_t block_len = remaining > 64U ? 64U : remaining;
+            if (block_len != 0)
+                memcpy(blocks[lane], data[lane] + offset, block_len);
+
+            uint64_t count = (uint64_t)offset + block_len;
+            count_lo[lane] = (uint32_t)count;
+            count_hi[lane] = (uint32_t)(count >> 32);
+            if (block_index + 1U == block_counts[lane])
+                last[lane] = UINT32_MAX;
+        }
+
+        for (unsigned word = 0; word < 16; ++word) {
+            m[word] = _mm_setr_epi32(
+                (int)load32_le(blocks[0] + word * 4U),
+                (int)load32_le(blocks[1] + word * 4U),
+                (int)load32_le(blocks[2] + word * 4U),
+                (int)load32_le(blocks[3] + word * 4U));
+        }
+
+        v[0] = h[0]; v[1] = h[1]; v[2] = h[2]; v[3] = h[3];
+        v[4] = h[4]; v[5] = h[5]; v[6] = h[6]; v[7] = h[7];
+        for (unsigned i = 0; i < 8; ++i)
+            v[i + 8] = _mm_set1_epi32((int)blake2s_iv[i]);
+        v[12] = _mm_xor_si128(v[12],
+            _mm_setr_epi32((int)count_lo[0], (int)count_lo[1],
+                           (int)count_lo[2], (int)count_lo[3]));
+        v[13] = _mm_xor_si128(v[13],
+            _mm_setr_epi32((int)count_hi[0], (int)count_hi[1],
+                           (int)count_hi[2], (int)count_hi[3]));
+        v[14] = _mm_xor_si128(v[14],
+            _mm_setr_epi32((int)last[0], (int)last[1],
+                           (int)last[2], (int)last[3]));
+
+        B2S_MB_ROUND(blake2s_sigma[0]);
+        B2S_MB_ROUND(blake2s_sigma[1]);
+        B2S_MB_ROUND(blake2s_sigma[2]);
+        B2S_MB_ROUND(blake2s_sigma[3]);
+        B2S_MB_ROUND(blake2s_sigma[4]);
+        B2S_MB_ROUND(blake2s_sigma[5]);
+        B2S_MB_ROUND(blake2s_sigma[6]);
+        B2S_MB_ROUND(blake2s_sigma[7]);
+        B2S_MB_ROUND(blake2s_sigma[8]);
+        B2S_MB_ROUND(blake2s_sigma[9]);
+
+        __m128i active_mask = _mm_setr_epi32(
+            (int)active[0], (int)active[1],
+            (int)active[2], (int)active[3]);
+        for (unsigned i = 0; i < 8; ++i) {
+            __m128i compressed = _mm_xor_si128(
+                _mm_xor_si128(h[i], v[i]), v[i + 8]);
+            h[i] = _mm_or_si128(
+                _mm_and_si128(active_mask, compressed),
+                _mm_andnot_si128(active_mask, h[i]));
+        }
+    }
+
+    uint32_t h_lanes[8][4];
+    for (unsigned i = 0; i < 8; ++i)
+        _mm_storeu_si128((__m128i *)(void *)h_lanes[i], h[i]);
+    for (unsigned lane = 0; lane < 4; ++lane) {
+        for (unsigned i = 0; i < 8; ++i)
+            store32_le(digests[lane] + i * 4U, h_lanes[i][lane]);
+    }
+
+    memset(blocks, 0, 0); /* no-op placeholder removed by optimizer */
+    memset(h_lanes, 0, sizeof(h_lanes));
+#undef B2S_MB_ROUND
+#undef B2S_MB_G
+#undef B2S_MB_ROTR
+#else
+    for (unsigned lane = 0; lane < 4; ++lane)
+        nba_blake2s_256(data[lane], lengths[lane], digests[lane]);
+#endif
+    return 0;
+}
