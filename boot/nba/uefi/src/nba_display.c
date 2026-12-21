@@ -1750,14 +1750,15 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     uint8_t *manifest = NULL;
     uint8_t *frame_buffer = NULL;
     uint8_t *cache_buffer = NULL;
+    uint8_t *cache_prefetch_buffer = NULL;
     /*
-     * Allocate a larger cache to amortize firmware file-I/O overhead, but
-     * begin with a small window so frame zero becomes visible quickly. Once
-     * the first frame is on screen, subsequent cache fills use the full
-     * allocation.
+     * Use two 16 MiB windows. The first is loaded synchronously for a quick
+     * first frame; ReadEx fills the second while frames in the first window
+     * are decoded and displayed. If the spare allocation or ReadEx is
+     * unavailable, playback safely falls back to synchronous cache reads.
      */
     size_t cache_buffer_size = 64U * 1024U * 1024U;
-    size_t cache_window_size = 4U * 1024U * 1024U;
+    size_t cache_window_size = 16U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
@@ -2029,12 +2030,23 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         neb_serial_puts("[NBA] streaming authenticated frames\n");
         neb_serial_puts("[NBA] full-file hash skipped; signed frame hashes enforced\n");
 
+        status = uefi_call_wrapper(
+            BS->AllocatePool, 3, EfiLoaderData,
+            (UINTN)cache_window_size, (VOID **)&cache_prefetch_buffer);
+        if (EFI_ERROR(status))
+            cache_prefetch_buffer = NULL;
+
+        neb_serial_puts("[NBA] async cache window bytes ");
+        neb_serial_puthex64(cache_window_size);
+        neb_serial_puts(cache_prefetch_buffer != NULL
+            ? "\n[NBA] asynchronous ReadEx prefetch available\n"
+            : "\n[NBA] synchronous cache fallback\n");
         neb_serial_puts("[NBA] animation playback starting\n");
         status = play_nba_core(blob, blob_size, prefix_size, 60,
                                manifest, manifest_size, file,
                                frame_buffer, frame_buffer_size,
                                cache_buffer, cache_buffer_size,
-                               cache_window_size);
+                               cache_prefetch_buffer, cache_window_size);
         if (EFI_ERROR(status))
             goto cleanup;
     } else if (status == EFI_NOT_FOUND) {
@@ -2083,7 +2095,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
 
         neb_serial_puts("[NBA] animation playback starting\n");
         status = play_nba_core(blob, blob_size, blob_size, 60,
-                               NULL, 0, NULL, NULL, 0, NULL, 0, 0);
+                               NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0);
         if (EFI_ERROR(status))
             goto cleanup;
 
@@ -2119,6 +2131,8 @@ cleanup:
         (void)uefi_call_wrapper(BS->FreePool, 1, frame_buffer);
     if (cache_buffer != NULL)
         (void)uefi_call_wrapper(BS->FreePool, 1, cache_buffer);
+    if (cache_prefetch_buffer != NULL)
+        (void)uefi_call_wrapper(BS->FreePool, 1, cache_prefetch_buffer);
     if (blob != NULL)
         (void)uefi_call_wrapper(BS->FreePool, 1, blob);
     return status;
