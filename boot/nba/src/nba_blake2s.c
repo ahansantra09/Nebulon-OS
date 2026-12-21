@@ -23,14 +23,14 @@ static const uint8_t blake2s_sigma[10][16] = {
     {10, 2, 8, 4, 7, 6, 1, 5,15,11, 9,14, 3,12,13, 0 }
 };
 
-static uint32_t
+static inline uint32_t
 load32_le(const uint8_t *p)
 {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-static void
+static inline void
 store32_le(uint8_t *p, uint32_t x)
 {
     p[0] = (uint8_t)x;
@@ -39,21 +39,17 @@ store32_le(uint8_t *p, uint32_t x)
     p[3] = (uint8_t)(x >> 24);
 }
 
-static uint32_t
-rotr32(uint32_t x, unsigned n)
-{
-    return (x >> n) | (x << (32U - n));
-}
+#define ROTR32(x, n) (((x) >> (n)) | ((x) << (32U - (n))))
 
 #define B2S_G(a,b,c,d,x,y) do { \
     (a) = (a) + (b) + (x);      \
-    (d) = rotr32((d) ^ (a), 16); \
+    (d) = ROTR32((d) ^ (a), 16); \
     (c) = (c) + (d);             \
-    (b) = rotr32((b) ^ (c), 12); \
+    (b) = ROTR32((b) ^ (c), 12); \
     (a) = (a) + (b) + (y);      \
-    (d) = rotr32((d) ^ (a), 8);  \
+    (d) = ROTR32((d) ^ (a), 8);  \
     (c) = (c) + (d);             \
-    (b) = rotr32((b) ^ (c), 7);  \
+    (b) = ROTR32((b) ^ (c), 7);  \
 } while (0)
 
 static void
@@ -72,17 +68,30 @@ blake2s_compress(uint32_t h[8], const uint8_t block[64],
     if (last)
         v[14] = ~v[14];
 
-    for (unsigned r = 0; r < 10; ++r) {
-        const uint8_t *s = blake2s_sigma[r];
-        B2S_G(v[0], v[4], v[ 8], v[12], m[s[ 0]], m[s[ 1]]);
-        B2S_G(v[1], v[5], v[ 9], v[13], m[s[ 2]], m[s[ 3]]);
-        B2S_G(v[2], v[6], v[10], v[14], m[s[ 4]], m[s[ 5]]);
-        B2S_G(v[3], v[7], v[11], v[15], m[s[ 6]], m[s[ 7]]);
-        B2S_G(v[0], v[5], v[10], v[15], m[s[ 8]], m[s[ 9]]);
-        B2S_G(v[1], v[6], v[11], v[12], m[s[10]], m[s[11]]);
-        B2S_G(v[2], v[7], v[ 8], v[13], m[s[12]], m[s[13]]);
-        B2S_G(v[3], v[4], v[ 9], v[14], m[s[14]], m[s[15]]);
-    }
+#define B2S_ROUND(s) do { \
+    B2S_G(v[0], v[4], v[ 8], v[12], m[(s)[ 0]], m[(s)[ 1]]); \
+    B2S_G(v[1], v[5], v[ 9], v[13], m[(s)[ 2]], m[(s)[ 3]]); \
+    B2S_G(v[2], v[6], v[10], v[14], m[(s)[ 4]], m[(s)[ 5]]); \
+    B2S_G(v[3], v[7], v[11], v[15], m[(s)[ 6]], m[(s)[ 7]]); \
+    B2S_G(v[0], v[5], v[10], v[15], m[(s)[ 8]], m[(s)[ 9]]); \
+    B2S_G(v[1], v[6], v[11], v[12], m[(s)[10]], m[(s)[11]]); \
+    B2S_G(v[2], v[7], v[ 8], v[13], m[(s)[12]], m[(s)[13]]); \
+    B2S_G(v[3], v[4], v[ 9], v[14], m[(s)[14]], m[(s)[15]]); \
+} while (0)
+
+    B2S_ROUND(blake2s_sigma[0]);
+    B2S_ROUND(blake2s_sigma[1]);
+    B2S_ROUND(blake2s_sigma[2]);
+    B2S_ROUND(blake2s_sigma[3]);
+    B2S_ROUND(blake2s_sigma[4]);
+    B2S_ROUND(blake2s_sigma[5]);
+    B2S_ROUND(blake2s_sigma[6]);
+    B2S_ROUND(blake2s_sigma[7]);
+    B2S_ROUND(blake2s_sigma[8]);
+    B2S_ROUND(blake2s_sigma[9]);
+#undef B2S_ROUND
+#undef B2S_G
+#undef ROTR32
     for (unsigned i = 0; i < 8; ++i)
         h[i] ^= v[i] ^ v[i + 8];
 }
