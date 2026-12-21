@@ -22,6 +22,20 @@
 #include <string.h>
 #include <time.h>
 
+/*
+ * Keep NVTX's record/string copies inside this module. Stage-2's relocated
+ * GNU-EFI image must not dispatch these calls through an unresolved memcpy
+ * GOT entry. Volatile accesses prevent the compiler from folding this helper
+ * back into an external memcpy call.
+ */
+static void nvtx_copy_bytes(void *destination, const void *source, size_t size)
+{
+    volatile uint8_t *dst = (volatile uint8_t *)destination;
+    const volatile uint8_t *src = (const volatile uint8_t *)source;
+    for (size_t i = 0; i < size; ++i)
+        dst[i] = src[i];
+}
+
 static int nvtx_join_path(char *out, size_t out_size,
                           const char *directory, const char *filename)
 {
@@ -33,9 +47,9 @@ static int nvtx_join_path(char *out, size_t out_size,
     name_len = strlen(filename);
     if (dir_len + 1U + name_len + 1U > out_size)
         return -1;
-    memcpy(out, directory, dir_len);
+    nvtx_copy_bytes(out, directory, dir_len);
     out[dir_len] = '/';
-    memcpy(out + dir_len + 1U, filename, name_len + 1U);
+    nvtx_copy_bytes(out + dir_len + 1U, filename, name_len + 1U);
     return 0;
 }
 
@@ -112,7 +126,7 @@ static int nvtx_refresh_header_auth(NVTX_LOGGER *logger)
         logger->header.auth_flags != 1)
         return -1;
     nvtx_compute_header_mac(logger, &logger->header, mac);
-    memcpy(logger->header.auth_header_mac, mac, sizeof(mac));
+    nvtx_copy_bytes(logger->header.auth_header_mac, mac, sizeof(mac));
     nvtx_secure_zero(mac, sizeof(mac));
     return 0;
 }
@@ -265,7 +279,7 @@ static uint8_t nvtx_string_pool_intern(struct nvtx_file_header *header, const ch
 
     uint8_t *pool = header->extended;
     uint16_t count;
-    memcpy(&count, pool, sizeof(count));
+    nvtx_copy_bytes(&count, pool, sizeof(count));
 
     uint32_t offset = 4;
     for (uint16_t i = 0; i < count; i++) {
@@ -299,10 +313,10 @@ static uint8_t nvtx_string_pool_intern(struct nvtx_file_header *header, const ch
         return 0;
 
     pool[end] = str_len;
-    memcpy(pool + end + 1, str, str_len);
+    nvtx_copy_bytes(pool + end + 1, str, str_len);
 
     count++;
-    memcpy(pool, &count, sizeof(count));
+    nvtx_copy_bytes(pool, &count, sizeof(count));
 
     return (uint8_t)count;
 }
@@ -318,7 +332,7 @@ static const char *nvtx_string_pool_resolve(const struct nvtx_file_header *heade
 
     const uint8_t *pool = header->extended;
     uint16_t count;
-    memcpy(&count, pool, sizeof(count));
+    nvtx_copy_bytes(&count, pool, sizeof(count));
 
     if (idx > count) {
         out_buf[0] = '\0';
@@ -351,7 +365,7 @@ static const char *nvtx_string_pool_resolve(const struct nvtx_file_header *heade
     if (copy_len >= out_size)
         copy_len = out_size - 1;
 
-    memcpy(out_buf, pool + offset + 1, copy_len);
+    nvtx_copy_bytes(out_buf, pool + offset + 1, copy_len);
     out_buf[copy_len] = '\0';
     return out_buf;
 }
@@ -365,7 +379,7 @@ static void nvtx_default_init_header(struct nvtx_file_header *hdr,
                                      const uint8_t machine_uuid[16])
 {
     memset(hdr, 0, sizeof(*hdr));
-    memcpy(hdr->magic, NVTX_FILE_MAGIC, 4);
+    nvtx_copy_bytes(hdr->magic, NVTX_FILE_MAGIC, 4);
     hdr->format_version_major = NVTX_FORMAT_VERSION_MAJOR;
     hdr->format_version_minor = NVTX_FORMAT_VERSION_MINOR;
     hdr->header_size          = (uint16_t)NVTX_FILE_HEADER_SIZE;
@@ -381,20 +395,20 @@ static void nvtx_default_init_header(struct nvtx_file_header *hdr,
     hdr->registry_version     = 0;
 
     if (log_uuid)
-        memcpy(hdr->log_uuid, log_uuid, 16);
+        nvtx_copy_bytes(hdr->log_uuid, log_uuid, 16);
     if (machine_uuid)
-        memcpy(hdr->machine_uuid, machine_uuid, 16);
+        nvtx_copy_bytes(hdr->machine_uuid, machine_uuid, 16);
 }
 
 static void nvtx_default_init_footer(struct nvtx_file_footer *ftr,
                                      const uint8_t file_uuid[16])
 {
     memset(ftr, 0, sizeof(*ftr));
-    memcpy(ftr->magic, NVTX_FOOTER_MAGIC, 4);
+    nvtx_copy_bytes(ftr->magic, NVTX_FOOTER_MAGIC, 4);
     ftr->footer_size = (uint32_t)NVTX_FOOTER_SIZE;
-    memcpy(ftr->commit_marker, NVTX_FOOTER_MAGIC, 4);
+    nvtx_copy_bytes(ftr->commit_marker, NVTX_FOOTER_MAGIC, 4);
     if (file_uuid)
-        memcpy(ftr->file_uuid, file_uuid, 16);
+        nvtx_copy_bytes(ftr->file_uuid, file_uuid, 16);
 }
 
 static void nvtx_init_chunk_header(struct nvtx_chunk_header *ch,
@@ -403,7 +417,7 @@ static void nvtx_init_chunk_header(struct nvtx_chunk_header *ch,
                                    const uint8_t chunk_uuid[16])
 {
     memset(ch, 0, sizeof(*ch));
-    memcpy(ch->magic, NVTX_CHUNK_MAGIC, 4);
+    nvtx_copy_bytes(ch->magic, NVTX_CHUNK_MAGIC, 4);
     ch->chunk_size            = NVTX_CHUNK_SIZE;
     ch->header_size           = (uint16_t)NVTX_CHUNK_HEADER_SIZE;
     ch->flags                 = 0x0001;
@@ -415,7 +429,7 @@ static void nvtx_init_chunk_header(struct nvtx_chunk_header *ch,
     ch->header_crc32          = 0;
     ch->chunk_creation_utc_us = chunk_creation_us;
     if (chunk_uuid)
-        memcpy(ch->chunk_uuid, chunk_uuid, 16);
+        nvtx_copy_bytes(ch->chunk_uuid, chunk_uuid, 16);
 }
 
 static uint32_t nvtx_compute_header_checksum(const struct nvtx_file_header *hdr)
@@ -455,16 +469,16 @@ static void nvtx_pack_record_footer(struct nvtx_record *rec)
 {
     uint16_t msg_len = rec->message_length;
     uint32_t crc = nvtx_record_checksum(rec);
-    memcpy(rec->message + msg_len, &crc, sizeof(crc));
-    memcpy(rec->message + msg_len + 4, NVTX_COMMIT_MARKER, 4);
+    nvtx_copy_bytes(rec->message + msg_len, &crc, sizeof(crc));
+    nvtx_copy_bytes(rec->message + msg_len + 4, NVTX_COMMIT_MARKER, 4);
 }
 
 void nvtx_record_unpack_footer(struct nvtx_record *rec)
 {
     uint16_t msg_len = rec->message_length;
     if ((size_t)msg_len + 8u <= sizeof(rec->message)) {
-        memcpy(&rec->record_checksum, rec->message + msg_len, sizeof(rec->record_checksum));
-        memcpy(rec->commit_marker, rec->message + msg_len + 4, 4);
+        nvtx_copy_bytes(&rec->record_checksum, rec->message + msg_len, sizeof(rec->record_checksum));
+        nvtx_copy_bytes(rec->commit_marker, rec->message + msg_len + 4, 4);
     }
 }
 
@@ -482,7 +496,7 @@ static enum nvtx_status nvtx_flush_current_chunk(NVTX_LOGGER *logger)
     if (authenticated && !logger->integrity_enabled)
         return NVTX_STATUS_AUTH_REQUIRED;
     if (authenticated)
-        memcpy(ch->previous_mac, logger->current_chunk_previous_mac, 32);
+        nvtx_copy_bytes(ch->previous_mac, logger->current_chunk_previous_mac, 32);
 
     uint8_t records_buf[1024];
     uint32_t crc = nvtx_crc32_init();
@@ -525,7 +539,7 @@ static enum nvtx_status nvtx_flush_current_chunk(NVTX_LOGGER *logger)
             remaining -= amount;
         }
         hmac_sha256_final(&hmac, computed_mac);
-        memcpy(ch->chunk_mac, computed_mac, sizeof(ch->chunk_mac));
+        nvtx_copy_bytes(ch->chunk_mac, computed_mac, sizeof(ch->chunk_mac));
     } else {
         memset(ch->previous_mac, 0, sizeof(ch->previous_mac));
         memset(ch->chunk_mac, 0, sizeof(ch->chunk_mac));
@@ -543,7 +557,7 @@ static enum nvtx_status nvtx_flush_current_chunk(NVTX_LOGGER *logger)
     }
     if (authenticated) {
         /* Advance the chain head only after the chunk and its CRC are durable. */
-        memcpy(logger->last_chunk_mac, computed_mac, sizeof(logger->last_chunk_mac));
+        nvtx_copy_bytes(logger->last_chunk_mac, computed_mac, sizeof(logger->last_chunk_mac));
         nvtx_secure_zero(computed_mac, sizeof(computed_mac));
     }
     return NVTX_STATUS_SUCCESS;
@@ -604,9 +618,9 @@ enum nvtx_status nvtx_set_integrity_key(NVTX_LOGGER *logger,
         nonzero |= key[i];
     if (nonzero == 0)
         return NVTX_STATUS_INVALID_PARAM;
-    memcpy(logger->integrity_key, key, sizeof(logger->integrity_key));
+    nvtx_copy_bytes(logger->integrity_key, key, sizeof(logger->integrity_key));
     neb_sha256(logger->integrity_key, sizeof(logger->integrity_key), digest);
-    memcpy(logger->integrity_key_id, digest, sizeof(logger->integrity_key_id));
+    nvtx_copy_bytes(logger->integrity_key_id, digest, sizeof(logger->integrity_key_id));
     nvtx_secure_zero(digest, sizeof(digest));
     logger->integrity_enabled = 1;
     return NVTX_STATUS_SUCCESS;
@@ -686,7 +700,7 @@ static int nvtx_validate_chunk_disk(NVTX_LOGGER *logger, uint32_t offset,
         nvtx_secure_zero(computed_mac, sizeof(computed_mac));
         if (!valid)
             return -3;
-        memcpy(logger->last_chunk_mac, chunk.chunk_mac, 32);
+        nvtx_copy_bytes(logger->last_chunk_mac, chunk.chunk_mac, 32);
     }
     if (out_header)
         *out_header = chunk;
@@ -921,7 +935,7 @@ enum nvtx_status nvtx_open(
         last_valid_index = i;
         logger->current_chunk_offset = chunk_offset;
         logger->current_chunk = chunk;
-        memcpy(logger->current_chunk_previous_mac, chunk.previous_mac, 32);
+        nvtx_copy_bytes(logger->current_chunk_previous_mac, chunk.previous_mac, 32);
         logger->current_chunk.flags |= 0x0001;
     }
 
@@ -941,7 +955,7 @@ enum nvtx_status nvtx_open(
         /* Do not append into an older chunk if a torn final extent exists. */
         logger->current_chunk_offset = 0;
         memset(&logger->current_chunk, 0, sizeof(logger->current_chunk));
-        memcpy(logger->current_chunk_previous_mac, logger->last_chunk_mac, 32);
+        nvtx_copy_bytes(logger->current_chunk_previous_mac, logger->last_chunk_mac, 32);
     }
 
     logger->next_sequence = max_sequence + 1;
@@ -1031,7 +1045,7 @@ enum nvtx_status nvtx_create_file(
     }
 
     nvtx_default_init_header(&logger->header, log_uuid, machine_uuid);
-    memcpy(logger->header.boot_uuid, boot_uuid, sizeof(boot_uuid));
+    nvtx_copy_bytes(logger->header.boot_uuid, boot_uuid, sizeof(boot_uuid));
     if (config->registry_version > 0)
         logger->header.registry_version = config->registry_version;
 
@@ -1050,7 +1064,7 @@ enum nvtx_status nvtx_create_file(
         logger->header.flags |= NVTX_FLAG_AUTHENTICATED;
         logger->header.auth_algorithm = NVTX_AUTH_ALGORITHM_HMAC_SHA256;
         logger->header.auth_flags = 1;
-        memcpy(logger->header.auth_key_id, logger->integrity_key_id, 16);
+        nvtx_copy_bytes(logger->header.auth_key_id, logger->integrity_key_id, 16);
     }
     if (nvtx_refresh_header_auth(logger) != 0)
         return NVTX_STATUS_AUTH_REQUIRED;
@@ -1259,7 +1273,7 @@ static enum nvtx_status nvtx_cursor_verify_chunk_auth(
     nvtx_secure_zero(buffer, sizeof(buffer));
     if (!valid)
         return NVTX_STATUS_AUTH_MAC_FAILED;
-    memcpy(cursor->last_chunk_mac, chunk->chunk_mac,
+    nvtx_copy_bytes(cursor->last_chunk_mac, chunk->chunk_mac,
            sizeof(cursor->last_chunk_mac));
     return NVTX_STATUS_SUCCESS;
 }
@@ -1380,7 +1394,7 @@ enum nvtx_status nvtx_cursor_next(nvtx_cursor_t *cursor, struct nvtx_record *rec
 
             if (memcmp(fixed_buf, NVTX_FREE_RECORD_MAGIC, 4) == 0) {
                 uint32_t free_size = 0;
-                memcpy(&free_size, fixed_buf + 4, sizeof(free_size));
+                nvtx_copy_bytes(&free_size, fixed_buf + 4, sizeof(free_size));
                 uint32_t remaining = cursor->records_end - cursor->record_offset;
                 if (free_size < NVTX_RECORD_MIN_SIZE ||
                     free_size > remaining ||
@@ -1399,7 +1413,7 @@ enum nvtx_status nvtx_cursor_next(nvtx_cursor_t *cursor, struct nvtx_record *rec
             }
 
             uint16_t on_disk_size = 0;
-            memcpy(&on_disk_size, fixed_buf + 6, sizeof(on_disk_size));
+            nvtx_copy_bytes(&on_disk_size, fixed_buf + 6, sizeof(on_disk_size));
 
             if (on_disk_size < NVTX_RECORD_MIN_SIZE ||
                 on_disk_size > NVTX_RECORD_MAX_SIZE ||
@@ -1554,7 +1568,7 @@ enum nvtx_status nvtx_write_event(
     struct nvtx_record rec;
     memset(&rec, 0, sizeof(rec));
 
-    memcpy(rec.magic, NVTX_RECORD_MAGIC, 4);
+    nvtx_copy_bytes(rec.magic, NVTX_RECORD_MAGIC, 4);
     rec.version      = NVTX_RECORD_VERSION;
     rec.reserved0    = 0;
     rec.severity     = severity;
@@ -1571,7 +1585,7 @@ enum nvtx_status nvtx_write_event(
         size_t len, copy_len;
         len = strlen(event_code);
         copy_len = len < sizeof(rec.event_code) ? len : sizeof(rec.event_code);
-        memcpy(rec.event_code, event_code, copy_len);
+        nvtx_copy_bytes(rec.event_code, event_code, copy_len);
     }
 
     /* String-pool exhaustion must never silently erase event metadata.
@@ -1595,13 +1609,13 @@ enum nvtx_status nvtx_write_event(
             msg_len = NVTX_MAX_MESSAGE_LENGTH;
         rec.message_length = (uint16_t)msg_len;
         if (msg_len > 0)
-            memcpy(rec.message, message, msg_len);
+            nvtx_copy_bytes(rec.message, message, msg_len);
     }
 
     if (boot_session_id)
-        memcpy(rec.boot_session_id, boot_session_id, 16);
+        nvtx_copy_bytes(rec.boot_session_id, boot_session_id, 16);
     else
-        memcpy(rec.boot_session_id, logger->header.boot_uuid, 16);
+        nvtx_copy_bytes(rec.boot_session_id, logger->header.boot_uuid, 16);
 
     rec.record_size = nvtx_record_disk_size(rec.message_length);
 
@@ -1639,9 +1653,9 @@ enum nvtx_status nvtx_write_event(
             now = logger->timestamp.get_utc_us(logger->timestamp.context);
 
         nvtx_init_chunk_header(&logger->current_chunk, rec.sequence, now, chunk_uuid);
-        memcpy(logger->current_chunk_previous_mac, logger->last_chunk_mac, 32);
+        nvtx_copy_bytes(logger->current_chunk_previous_mac, logger->last_chunk_mac, 32);
         if (logger->header.flags & NVTX_FLAG_AUTHENTICATED)
-            memcpy(logger->current_chunk.previous_mac, logger->last_chunk_mac, 32);
+            nvtx_copy_bytes(logger->current_chunk.previous_mac, logger->last_chunk_mac, 32);
 
         logger->current_chunk.header_crc32 =
             nvtx_compute_chunk_header_checksum(&logger->current_chunk);
@@ -1788,9 +1802,9 @@ static enum nvtx_status nvtx_start_new_log(NVTX_LOGGER *logger)
     if (!logger || !logger->is_open || !logger->file_handle ||
         !logger->ops->truncate)
         return NVTX_STATUS_INVALID_PARAM;
-    memcpy(machine_uuid, logger->header.machine_uuid, sizeof(machine_uuid));
-    memcpy(boot_uuid, logger->header.boot_uuid, sizeof(boot_uuid));
-    memcpy(os_code, logger->header.os_code, sizeof(os_code));
+    nvtx_copy_bytes(machine_uuid, logger->header.machine_uuid, sizeof(machine_uuid));
+    nvtx_copy_bytes(boot_uuid, logger->header.boot_uuid, sizeof(boot_uuid));
+    nvtx_copy_bytes(os_code, logger->header.os_code, sizeof(os_code));
     registry_version = logger->header.registry_version;
     if (logger->uuid.generate)
         logger->uuid.generate(log_uuid, logger->uuid.context);
@@ -1800,9 +1814,9 @@ static enum nvtx_status nvtx_start_new_log(NVTX_LOGGER *logger)
         return NVTX_STATUS_IO_ERROR;
     memset(&logger->header, 0, sizeof(logger->header));
     nvtx_default_init_header(&logger->header, log_uuid, machine_uuid);
-    memcpy(logger->header.boot_uuid, boot_uuid, sizeof(boot_uuid));
+    nvtx_copy_bytes(logger->header.boot_uuid, boot_uuid, sizeof(boot_uuid));
     logger->header.registry_version = registry_version;
-    memcpy(logger->header.os_code, os_code, sizeof(os_code));
+    nvtx_copy_bytes(logger->header.os_code, os_code, sizeof(os_code));
     if (logger->timestamp.get_utc_us)
         logger->header.creation_time_utc_us =
             logger->timestamp.get_utc_us(logger->timestamp.context);
@@ -1810,7 +1824,7 @@ static enum nvtx_status nvtx_start_new_log(NVTX_LOGGER *logger)
         logger->header.flags |= NVTX_FLAG_AUTHENTICATED;
         logger->header.auth_algorithm = NVTX_AUTH_ALGORITHM_HMAC_SHA256;
         logger->header.auth_flags = 1;
-        memcpy(logger->header.auth_key_id, logger->integrity_key_id, 16);
+        nvtx_copy_bytes(logger->header.auth_key_id, logger->integrity_key_id, 16);
     }
     if (nvtx_refresh_header_auth(logger) != 0)
         return NVTX_STATUS_AUTH_REQUIRED;
@@ -1992,9 +2006,9 @@ enum nvtx_status nvtx_rotate_backup(
                         oldest = j;
                 if (oldest != i) {
                     char tmp[256];
-                    memcpy(tmp, names[i], sizeof(tmp));
-                    memcpy(names[i], names[oldest], sizeof(tmp));
-                    memcpy(names[oldest], tmp, sizeof(tmp));
+                    nvtx_copy_bytes(tmp, names[i], sizeof(tmp));
+                    nvtx_copy_bytes(names[i], names[oldest], sizeof(tmp));
+                    nvtx_copy_bytes(names[oldest], tmp, sizeof(tmp));
                 }
             }
 
@@ -2079,7 +2093,7 @@ enum nvtx_status nvtx_get_stats(
     int authenticated = (logger->header.flags & NVTX_FLAG_AUTHENTICATED) != 0;
     uint8_t saved_chain[32];
     if (authenticated) {
-        memcpy(saved_chain, logger->last_chunk_mac, sizeof(saved_chain));
+        nvtx_copy_bytes(saved_chain, logger->last_chunk_mac, sizeof(saved_chain));
         memset(logger->last_chunk_mac, 0, sizeof(logger->last_chunk_mac));
     }
 
@@ -2093,7 +2107,7 @@ enum nvtx_status nvtx_get_stats(
 
         if (authenticated && chunk_status < 0) {
             if (authenticated)
-                memcpy(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
+                nvtx_copy_bytes(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
             switch (chunk_status) {
             case -2: return NVTX_STATUS_AUTH_CHAIN_FAILED;
             case -3: return NVTX_STATUS_AUTH_MAC_FAILED;
@@ -2102,7 +2116,7 @@ enum nvtx_status nvtx_get_stats(
             }
         }
         if (authenticated && chunk_status == 0) {
-            memcpy(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
+            nvtx_copy_bytes(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
             return NVTX_STATUS_AUTH_FAILED;
         }
         if (chunk_status == 2)
@@ -2132,13 +2146,13 @@ enum nvtx_status nvtx_get_stats(
             if (logger->ops->read(logger->file_handle, rec_offset,
                                   fixed_buf, sizeof(fixed_buf)) != 0) {
                 if (authenticated)
-                    memcpy(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
+                    nvtx_copy_bytes(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
                 return NVTX_STATUS_IO_ERROR;
             }
 
             if (memcmp(fixed_buf, NVTX_FREE_RECORD_MAGIC, 4) == 0) {
                 uint32_t free_size = 0;
-                memcpy(&free_size, fixed_buf + 4, sizeof(free_size));
+                nvtx_copy_bytes(&free_size, fixed_buf + 4, sizeof(free_size));
                 uint32_t remaining = rec_end - rec_offset;
                 if (free_size < NVTX_RECORD_MIN_SIZE ||
                     free_size > remaining ||
@@ -2158,7 +2172,7 @@ enum nvtx_status nvtx_get_stats(
             }
 
             uint16_t on_disk_size = 0;
-            memcpy(&on_disk_size, fixed_buf + 6, sizeof(on_disk_size));
+            nvtx_copy_bytes(&on_disk_size, fixed_buf + 6, sizeof(on_disk_size));
             if (on_disk_size < NVTX_RECORD_MIN_SIZE ||
                 on_disk_size > NVTX_RECORD_MAX_SIZE ||
                 on_disk_size > rec_end - rec_offset) {
@@ -2173,7 +2187,7 @@ enum nvtx_status nvtx_get_stats(
             if (logger->ops->read(logger->file_handle, rec_offset,
                                   &record, on_disk_size) != 0) {
                 if (authenticated)
-                    memcpy(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
+                    nvtx_copy_bytes(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
                 return NVTX_STATUS_IO_ERROR;
             }
 
@@ -2187,7 +2201,7 @@ enum nvtx_status nvtx_get_stats(
     }
 
     if (authenticated)
-        memcpy(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
+        nvtx_copy_bytes(logger->last_chunk_mac, saved_chain, sizeof(saved_chain));
     if (total_events)
         *total_events = total;
     if (valid_events)
