@@ -35,6 +35,12 @@ $(OBJ_DIR)/encryption/src/gcm.o: $(ENC_DIR)/src/gcm.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -O2 -c $< -o $@
 
+# The NBA verifier hashes the full signed animation with SHA-256.
+# Use conservative -O1 for this hot path; do not optimize SHA-512 or Ed25519.
+$(OBJ_DIR)/verification/src/sha256.o: $(SEC_DIR)/src/sha256.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -O1 -c $< -o $@
+
 $(OBJ_DIR)/%.o: $(ROOT)/crypto/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
