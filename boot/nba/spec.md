@@ -147,21 +147,50 @@ edited image must be rebuilt with `nba build`, not re-signed.
 `NEB_VERIFY_NOT_SIGNED` below that, otherwise `BAD_COMMIT` /
 `BAD_ALGORITHM` / `TAMPERED` / `BAD_SIGNATURE` in that order.
 
+### Frame manifest (.nbam)
+
+The detached `.nbam` sidecar makes boot-time playback incremental without
+trusting unauthenticated frame bytes. Its 56-byte header binds the NBA image
+size, frame count, index offset/size, and SHA-256 hash of the complete
+header/index prefix. The sidecar then stores one 32-byte digest per indexed
+frame and ends with its own 160-byte Ed25519 `NEB_SIG_BLOCK`.
+
+| Manifest version | Per-frame digest | Status |
+|------------------|------------------|--------|
+| 1 | SHA-256 | Legacy |
+| 2 | BLAKE2s-256 | Supported |
+| 3 | BLAKE2b-256 | Current signer output |
+
+The structure-prefix digest and manifest signature remain SHA-256/Ed25519.
+The current v3 BLAKE2b-256 implementation is portable scalar C; it does not
+require SHA-NI, AVX, or any CPU-specific instruction path. The verifier
+continues to accept v1 and v2 sidecars.
+
 ### Boot-time verification (fail-closed)
 
-Stage-1 `NbaDisplayEmbedded()` in `boot/nba/uefi/src/nba_display.c`
-verifies the exact embedded bytes with `neb_verify_nba()` before
-decoding or displaying any frame. The renderer and decoder objects are
-linked only into `BOOTX64.EFI`; `nebuloader.efi` contains no NBA
-rendering code or animation asset.
+Stage-1 `NbaDisplayFromFile()` opens
+`\\EFI\\NEBULON\\display\\logo_animation.nba` and its
+`logo_animation.nbam` sidecar. On the manifest path it:
 
-The current NBA payload is **unencrypted but signed**. It is embedded
-as read-only data in `BOOTX64.EFI`. Encryption is deliberately deferred;
-the renderer interface remains separate so encrypted asset loading can
-be added later without moving playback back into Stage-2.
+1. Reads only the NBA header/index prefix and signed manifest.
+2. Verifies the manifest Ed25519 signature, image binding, index bounds,
+   and TPM anti-rollback version before playback.
+3. Reads frame payloads through a sequential 4 MiB read-ahead window.
+4. Verifies each frame digest before passing its bytes to the decoder.
 
-The TPM monotonic-version check runs after playback so it does not delay
-the first visible frame. A failed check still blocks the Stage-2 handoff.
+The fast path does not load or hash the entire animation before frame zero.
+A frame is never decoded or displayed until its signed digest matches.
+A present but invalid manifest fails closed. If the sidecar is absent, the
+legacy whole-file signature verification and playback path remains available.
+
+The `.nba` file remains signed as a whole for host-side `nba verify` and
+legacy compatibility. The `.nbam` sidecar independently authenticates the
+streaming boot path. The current payload is unencrypted but signed and stored
+at the EFI display path; encryption is deliberately deferred.
+
+The TPM monotonic-version check runs before the first frame is displayed.
+This preserves anti-rollback enforcement on the fast path rather than
+postponing the check until after playback.
 
 ### Re-signing rules
 
