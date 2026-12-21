@@ -221,3 +221,76 @@ nba_manifest_verify_frame(const uint8_t *image, size_t image_size,
         manifest, manifest_size, frame_index,
         image + index[frame_index].offset, index[frame_index].size);
 }
+
+
+int
+nba_manifest_verify_frames(const uint8_t *image, size_t image_size,
+                           const uint8_t *manifest, size_t manifest_size,
+                           uint32_t first_frame, uint32_t frame_count)
+{
+    const NBA_HEADER *hdr;
+    const NBA_MANIFEST_HEADER *mh;
+    const NBA_INDEX_ENTRY *index;
+    const uint8_t *frame_data[4] = { NULL, NULL, NULL, NULL };
+    size_t frame_sizes[4] = { 0, 0, 0, 0 };
+    uint8_t frame_hashes[4][NBA_MANIFEST_HASH_SIZE];
+    size_t body_size;
+
+    if (image == NULL || manifest == NULL || frame_count == 0 ||
+        frame_count > 4 || image_size < NBA_HEADER_SIZE ||
+        manifest_size < NBA_MANIFEST_HEADER_SIZE + NBA_MANIFEST_SIG_SIZE)
+        return -1;
+
+    hdr = (const NBA_HEADER *)image;
+    mh = (const NBA_MANIFEST_HEADER *)manifest;
+    if (mh->magic != NBA_MANIFEST_MAGIC ||
+        (mh->version != NBA_MANIFEST_VERSION &&
+         mh->version != NBA_MANIFEST_VERSION_SHA256 &&
+         mh->version != NBA_MANIFEST_VERSION_BLAKE2S) ||
+        mh->header_size != NBA_MANIFEST_HEADER_SIZE ||
+        nba_manifest_size(mh->frame_count, &body_size) != 0 ||
+        manifest_size != body_size + NBA_MANIFEST_SIG_SIZE ||
+        mh->frame_count != hdr->frame_count ||
+        mh->image_size != image_size ||
+        first_frame >= hdr->frame_count ||
+        frame_count > hdr->frame_count - first_frame ||
+        hdr->index_offset > image_size ||
+        (size_t)hdr->frame_count * NBA_INDEX_ENTRY_SIZE >
+            image_size - hdr->index_offset)
+        return -1;
+
+    /* Older manifest versions use different hash functions; retain their
+     * exact verification semantics rather than silently changing algorithms. */
+    if (mh->version != NBA_MANIFEST_VERSION_BLAKE2S) {
+        for (uint32_t i = 0; i < frame_count; ++i) {
+            if (nba_manifest_verify_frame(image, image_size, manifest,
+                                          manifest_size, first_frame + i) != 0)
+                return -2;
+        }
+        return 0;
+    }
+
+    index = (const NBA_INDEX_ENTRY *)(image + hdr->index_offset);
+    for (uint32_t i = 0; i < frame_count; ++i) {
+        const NBA_INDEX_ENTRY *entry = &index[first_frame + i];
+        if (entry->offset > image_size || entry->size < 2 ||
+            entry->size > image_size - entry->offset)
+            return -1;
+        frame_data[i] = image + entry->offset;
+        frame_sizes[i] = entry->size;
+    }
+
+    if (nba_blake2s_256x4(frame_data, frame_sizes, frame_hashes) != 0)
+        return -1;
+
+    const uint8_t *expected = manifest_hashes(manifest) +
+        (size_t)first_frame * NBA_MANIFEST_HASH_SIZE;
+    for (uint32_t i = 0; i < frame_count; ++i) {
+        if (memcmp(frame_hashes[i],
+                   expected + (size_t)i * NBA_MANIFEST_HASH_SIZE,
+                   NBA_MANIFEST_HASH_SIZE) != 0)
+            return -2;
+    }
+    memset(frame_hashes, 0, sizeof(frame_hashes));
+    return 0;
+}
