@@ -273,6 +273,13 @@ $(OBJ_DIR)/nba/%.o: $(NBA_SRC_DIR)/%.c $(ROOT)/boot/nba/include/nba.h $(ROOT)/bo
 	mkdir -p $(dir $@)
 	$(CC) $(NBA_CFLAGS) -I$(ROOT)/boot/nba/include -c $< -o $@
 
+# BLAKE2s uses SSE2 to evaluate four independent G lanes in parallel.
+# SSE2 is mandatory on x86-64; all other NBA UEFI objects retain the
+# conservative no-SIMD flags. Keep optimization at -O1.
+$(OBJ_DIR)/nba/nba_blake2s.o: $(NBA_SRC_DIR)/nba_blake2s.c $(ROOT)/boot/nba/include/nba_blake2s.h
+	mkdir -p $(dir $@)
+	$(CC) $(NBA_CFLAGS) -msse2 -I$(ROOT)/boot/nba/include -c $< -o $@
+
 $(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(NBA_DISPLAY_OBJ) $(NBA_DECODER_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
