@@ -1688,6 +1688,36 @@ test_blake2s_vectors(void)
     nba_blake2s_256((const uint8_t *)"abc", 3, digest);
     check(memcmp(digest, abc_expected, sizeof(digest)) == 0,
           "BLAKE2s-256 abc vector");
+
+    {
+        uint8_t payloads[4][1025];
+        const uint8_t *inputs[4] = { NULL, payloads[1], payloads[2], payloads[3] };
+        size_t lengths[4] = { 0, 63, 64, 1025 };
+        uint8_t batch[4][32], scalar[32];
+        for (unsigned lane = 1; lane < 4; ++lane)
+            for (size_t i = 0; i < lengths[lane]; ++i)
+                payloads[lane][i] = (uint8_t)(i * (lane + 11U) + lane);
+        check_eq(nba_blake2s_256x4(inputs, lengths, batch), 0,
+                 "four-way BLAKE2s accepts mixed frame lengths");
+        for (unsigned lane = 0; lane < 4; ++lane) {
+            nba_blake2s_256(inputs[lane], lengths[lane], scalar);
+            check(memcmp(batch[lane], scalar, sizeof(scalar)) == 0,
+                  "four-way BLAKE2s matches scalar digest");
+        }
+        lengths[0] = 1; lengths[1] = 65;
+        lengths[2] = 128; lengths[3] = 129;
+        inputs[0] = payloads[0];
+        for (unsigned lane = 0; lane < 4; ++lane)
+            for (size_t i = 0; i < lengths[lane]; ++i)
+                payloads[lane][i] = (uint8_t)(i * (lane + 7U) + 3U);
+        check_eq(nba_blake2s_256x4(inputs, lengths, batch), 0,
+                 "four-way BLAKE2s accepts partial and full final blocks");
+        for (unsigned lane = 0; lane < 4; ++lane) {
+            nba_blake2s_256(inputs[lane], lengths[lane], scalar);
+            check(memcmp(batch[lane], scalar, sizeof(scalar)) == 0,
+                  "four-way BLAKE2s boundary digest matches scalar");
+        }
+    }
 }
 
 /*
@@ -1740,11 +1770,17 @@ test_manifest_contract(void)
     check_eq(nba_manifest_verify_frame(image, image_size,
                                        signed_manifest, signed_size, 1), 0,
              "frame one hash verifies");
+    check_eq(nba_manifest_verify_frames(image, image_size,
+                                        signed_manifest, signed_size, 0, 2), 0,
+             "four-way manifest verifier authenticates a two-frame batch");
 
     image[IMG_DATA_OFF + 2 + NBA_RECT_HEADER_SIZE] ^= 0x01;
     check(nba_manifest_verify_frame(image, image_size,
                                     signed_manifest, signed_size, 0) != 0,
           "modified frame is rejected before decode");
+    check(nba_manifest_verify_frames(image, image_size,
+                                     signed_manifest, signed_size, 0, 2) != 0,
+          "four-way manifest verifier rejects a modified frame before decode");
     image[IMG_DATA_OFF + 2 + NBA_RECT_HEADER_SIZE] ^= 0x01;
 
     image[0] ^= 0x01;
