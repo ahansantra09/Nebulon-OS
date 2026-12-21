@@ -58,6 +58,40 @@ store32_le(uint8_t *p, uint32_t x)
     (b) = ROTR32((b) ^ (c), 7);  \
 } while (0)
 
+#if defined(__SSE2__)
+#include <emmintrin.h>
+
+/* Four independent BLAKE2s G functions are evaluated in parallel using
+ * baseline x86-64 SSE2. No SHA extensions, AVX, or optional CPU features.
+ * The diagonal round permutes lanes, then restores the canonical layout. */
+#define B2S_VROTR(x, n) _mm_or_si128(_mm_srli_epi32((x), (n)), _mm_slli_epi32((x), 32 - (n)))
+#define B2S_VG(a,b,c,d,x,y) do { \
+    (a) = _mm_add_epi32(_mm_add_epi32((a), (b)), (x)); \
+    (d) = B2S_VROTR(_mm_xor_si128((d), (a)), 16); \
+    (c) = _mm_add_epi32((c), (d)); \
+    (b) = B2S_VROTR(_mm_xor_si128((b), (c)), 12); \
+    (a) = _mm_add_epi32(_mm_add_epi32((a), (b)), (y)); \
+    (d) = B2S_VROTR(_mm_xor_si128((d), (a)), 8); \
+    (c) = _mm_add_epi32((c), (d)); \
+    (b) = B2S_VROTR(_mm_xor_si128((b), (c)), 7); \
+} while (0)
+
+#define B2S_SSE_ROUND(s) do { \
+    __m128i x = _mm_setr_epi32((int)m[(s)[0]], (int)m[(s)[2]], (int)m[(s)[4]], (int)m[(s)[6]]); \
+    __m128i y = _mm_setr_epi32((int)m[(s)[1]], (int)m[(s)[3]], (int)m[(s)[5]], (int)m[(s)[7]]); \
+    B2S_VG(a,b,c,d,x,y); \
+    b = _mm_shuffle_epi32(b, _MM_SHUFFLE(0,3,2,1)); \
+    c = _mm_shuffle_epi32(c, _MM_SHUFFLE(1,0,3,2)); \
+    d = _mm_shuffle_epi32(d, _MM_SHUFFLE(2,1,0,3)); \
+    x = _mm_setr_epi32((int)m[(s)[8]], (int)m[(s)[10]], (int)m[(s)[12]], (int)m[(s)[14]]); \
+    y = _mm_setr_epi32((int)m[(s)[9]], (int)m[(s)[11]], (int)m[(s)[13]], (int)m[(s)[15]]); \
+    B2S_VG(a,b,c,d,x,y); \
+    b = _mm_shuffle_epi32(b, _MM_SHUFFLE(2,1,0,3)); \
+    c = _mm_shuffle_epi32(c, _MM_SHUFFLE(1,0,3,2)); \
+    d = _mm_shuffle_epi32(d, _MM_SHUFFLE(0,3,2,1)); \
+} while (0)
+#endif
+
 static void
 blake2s_compress(uint32_t h[8], const uint8_t *block,
                  uint64_t count, int last)
@@ -74,6 +108,26 @@ blake2s_compress(uint32_t h[8], const uint8_t *block,
     if (last)
         v[14] = ~v[14];
 
+#if defined(__SSE2__)
+    __m128i a = _mm_loadu_si128((const __m128i *)(const void *)(v + 0));
+    __m128i b = _mm_loadu_si128((const __m128i *)(const void *)(v + 4));
+    __m128i c = _mm_loadu_si128((const __m128i *)(const void *)(v + 8));
+    __m128i d = _mm_loadu_si128((const __m128i *)(const void *)(v + 12));
+    B2S_SSE_ROUND(blake2s_sigma[0]);
+    B2S_SSE_ROUND(blake2s_sigma[1]);
+    B2S_SSE_ROUND(blake2s_sigma[2]);
+    B2S_SSE_ROUND(blake2s_sigma[3]);
+    B2S_SSE_ROUND(blake2s_sigma[4]);
+    B2S_SSE_ROUND(blake2s_sigma[5]);
+    B2S_SSE_ROUND(blake2s_sigma[6]);
+    B2S_SSE_ROUND(blake2s_sigma[7]);
+    B2S_SSE_ROUND(blake2s_sigma[8]);
+    B2S_SSE_ROUND(blake2s_sigma[9]);
+    _mm_storeu_si128((__m128i *)(void *)(v + 0), a);
+    _mm_storeu_si128((__m128i *)(void *)(v + 4), b);
+    _mm_storeu_si128((__m128i *)(void *)(v + 8), c);
+    _mm_storeu_si128((__m128i *)(void *)(v + 12), d);
+#else
 #define B2S_ROUND(s) do { \
     B2S_G(v[0], v[4], v[ 8], v[12], m[(s)[ 0]], m[(s)[ 1]]); \
     B2S_G(v[1], v[5], v[ 9], v[13], m[(s)[ 2]], m[(s)[ 3]]); \
@@ -84,7 +138,6 @@ blake2s_compress(uint32_t h[8], const uint8_t *block,
     B2S_G(v[2], v[7], v[ 8], v[13], m[(s)[12]], m[(s)[13]]); \
     B2S_G(v[3], v[4], v[ 9], v[14], m[(s)[14]], m[(s)[15]]); \
 } while (0)
-
     B2S_ROUND(blake2s_sigma[0]);
     B2S_ROUND(blake2s_sigma[1]);
     B2S_ROUND(blake2s_sigma[2]);
@@ -96,6 +149,10 @@ blake2s_compress(uint32_t h[8], const uint8_t *block,
     B2S_ROUND(blake2s_sigma[8]);
     B2S_ROUND(blake2s_sigma[9]);
 #undef B2S_ROUND
+#endif
+#undef B2S_VROTR
+#undef B2S_VG
+#undef B2S_SSE_ROUND
 #undef B2S_G
 #undef ROTR32
     for (unsigned i = 0; i < 8; ++i)
