@@ -676,10 +676,91 @@ nba_read_frame_payload(EFI_FILE_PROTOCOL *file,
 }
 
 static EFI_STATUS
+nba_read_cache_window(EFI_FILE_PROTOCOL *file, uint64_t offset,
+                      size_t length, uint8_t *buffer,
+                      uint64_t *stream_position)
+{
+    EFI_STATUS status;
+    UINTN done = 0;
+
+    if (file == NULL || buffer == NULL || stream_position == NULL ||
+        length == 0)
+        return EFI_INVALID_PARAMETER;
+    if (*stream_position != offset) {
+        status = uefi_call_wrapper(file->SetPosition, 2, file,
+                                   (UINT64)offset);
+        if (EFI_ERROR(status))
+            return status;
+    }
+    while (done < length) {
+        UINTN amount = (UINTN)(length - done);
+        status = uefi_call_wrapper(file->Read, 3, file, &amount,
+                                   buffer + done);
+        if (EFI_ERROR(status) || amount == 0)
+            return EFI_DEVICE_ERROR;
+        done += amount;
+    }
+    *stream_position = offset + length;
+    return EFI_SUCCESS;
+}
+
+static EFI_STATUS
+nba_get_frame_data(EFI_FILE_PROTOCOL *file,
+                   const NBA_INDEX_ENTRY *entry, size_t image_size,
+                   uint8_t *cache, size_t cache_capacity,
+                   uint64_t *cache_start, size_t *cache_valid,
+                   uint64_t *stream_position,
+                   uint8_t *scratch, size_t scratch_capacity,
+                   const uint8_t **frame_data)
+{
+    uint64_t frame_end;
+
+    if (file == NULL || entry == NULL || cache == NULL ||
+        cache_start == NULL || cache_valid == NULL ||
+        stream_position == NULL || frame_data == NULL)
+        return EFI_INVALID_PARAMETER;
+    frame_end = (uint64_t)entry->offset + entry->size;
+    if (frame_end > image_size || entry->size == 0)
+        return EFI_BAD_BUFFER_SIZE;
+
+    if (entry->size > cache_capacity) {
+        EFI_STATUS status = nba_read_frame_payload(
+            file, entry, scratch, scratch_capacity, stream_position);
+        if (EFI_ERROR(status))
+            return status;
+        *frame_data = scratch;
+        return EFI_SUCCESS;
+    }
+
+    if (*cache_valid != 0 &&
+        (uint64_t)entry->offset >= *cache_start &&
+        frame_end <= *cache_start + *cache_valid) {
+        *frame_data = cache + ((size_t)entry->offset - (size_t)*cache_start);
+        return EFI_SUCCESS;
+    }
+
+    size_t window_size = cache_capacity;
+    if (window_size > image_size - (size_t)entry->offset)
+        window_size = image_size - (size_t)entry->offset;
+    if (window_size < entry->size)
+        return EFI_BAD_BUFFER_SIZE;
+
+    EFI_STATUS status = nba_read_cache_window(
+        file, entry->offset, window_size, cache, stream_position);
+    if (EFI_ERROR(status))
+        return status;
+    *cache_start = entry->offset;
+    *cache_valid = window_size;
+    *frame_data = cache;
+    return EFI_SUCCESS;
+}
+
+static EFI_STATUS
 play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
               uint32_t target_fps, const uint8_t *manifest,
               size_t manifest_size, EFI_FILE_PROTOCOL *stream_file,
-              uint8_t *frame_buffer, size_t frame_buffer_size)
+              uint8_t *frame_buffer, size_t frame_buffer_size,
+              uint8_t *cache_buffer, size_t cache_buffer_size)
 {
     const NBA_HEADER *hdr = (const NBA_HEADER *)blob;
 
@@ -691,7 +772,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         nba_validate(blob, (size_t)blob_size, &validation_reason) != NBA_SUCCESS)
         return EFI_LOAD_ERROR;
     if (stream_file != NULL &&
-        (manifest == NULL || frame_buffer == NULL || frame_buffer_size == 0))
+        (manifest == NULL || frame_buffer == NULL || frame_buffer_size == 0 ||
+         cache_buffer == NULL || cache_buffer_size == 0))
         return EFI_INVALID_PARAMETER;
 
     EFI_STATUS Status;
@@ -806,7 +888,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
 
     const uint8_t *idx = blob + hdr->index_offset;
     uint64_t stream_position = prefix_size;
-    int next_frame_preloaded = 0;
+    uint64_t cache_start = 0;
+    size_t cache_valid = 0;
+    const uint8_t *preloaded_frame_data = NULL;
 
     /* Scaling maps removed: frames are presented at native resolution. */
 
@@ -853,11 +937,16 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
 
         const uint8_t *frame_data;
         if (stream_file != NULL) {
-            if (!next_frame_preloaded) {
+            if (preloaded_frame_data != NULL) {
+                frame_data = preloaded_frame_data;
+                preloaded_frame_data = NULL;
+            } else {
                 uint64_t frame_read_start = timer_read();
-                EFI_STATUS read_status = nba_read_frame_payload(
-                    stream_file, entry, frame_buffer, frame_buffer_size,
-                    &stream_position);
+                EFI_STATUS read_status = nba_get_frame_data(
+                    stream_file, entry, blob_size,
+                    cache_buffer, cache_buffer_size,
+                    &cache_start, &cache_valid, &stream_position,
+                    frame_buffer, frame_buffer_size, &frame_data);
                 frame_read_ticks_total += timer_read() - frame_read_start;
                 if (EFI_ERROR(read_status)) {
                     playback_status = read_status;
@@ -866,15 +955,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 uint64_t frame_hash_start = timer_read();
                 if (nba_manifest_verify_frame_data(
                         manifest, manifest_size, fi,
-                        frame_buffer, entry->size) != 0) {
+                        frame_data, entry->size) != 0) {
                     playback_status = EFI_SECURITY_VIOLATION;
                     break;
                 }
                 frame_hash_ticks_total += timer_read() - frame_hash_start;
-            } else {
-                next_frame_preloaded = 0;
             }
-            frame_data = frame_buffer;
         } else {
             frame_data = blob + entry->offset;
             if (manifest != NULL &&
@@ -1198,10 +1284,13 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             const NBA_INDEX_ENTRY *next_entry =
                 (const NBA_INDEX_ENTRY *)(idx +
                     (size_t)(fi + 1U) * NBA_INDEX_ENTRY_SIZE);
+            const uint8_t *next_frame_data = NULL;
             uint64_t frame_read_start = timer_read();
-            EFI_STATUS read_status = nba_read_frame_payload(
-                stream_file, next_entry, frame_buffer, frame_buffer_size,
-                &stream_position);
+            EFI_STATUS read_status = nba_get_frame_data(
+                stream_file, next_entry, blob_size,
+                cache_buffer, cache_buffer_size,
+                &cache_start, &cache_valid, &stream_position,
+                frame_buffer, frame_buffer_size, &next_frame_data);
             frame_read_ticks_total += timer_read() - frame_read_start;
             if (EFI_ERROR(read_status)) {
                 playback_status = read_status;
@@ -1210,12 +1299,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             uint64_t frame_hash_start = timer_read();
             if (nba_manifest_verify_frame_data(
                     manifest, manifest_size, fi + 1U,
-                    frame_buffer, next_entry->size) != 0) {
+                    next_frame_data, next_entry->size) != 0) {
                 playback_status = EFI_SECURITY_VIOLATION;
                 break;
             }
             frame_hash_ticks_total += timer_read() - frame_hash_start;
-            next_frame_preloaded = 1;
+            preloaded_frame_data = next_frame_data;
         }
 
         /* Frame pacing - absolute deadline. Sleep through most of the
@@ -1375,6 +1464,8 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     uint8_t *blob = NULL;
     uint8_t *manifest = NULL;
     uint8_t *frame_buffer = NULL;
+    uint8_t *cache_buffer = NULL;
+    size_t cache_buffer_size = 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
@@ -1605,19 +1696,22 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_OUT_OF_RESOURCES;
             goto cleanup;
         }
+        status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
+                                   (UINTN)cache_buffer_size,
+                                   (VOID **)&cache_buffer);
+        if (EFI_ERROR(status) || cache_buffer == NULL) {
+            status = EFI_OUT_OF_RESOURCES;
+            goto cleanup;
+        }
 
         neb_serial_puts("[NBA] streaming authenticated frames\n");
         neb_serial_puts("[NBA] full-file hash skipped; BLAKE2s frame hashes enforced\n");
 
-        status = uefi_call_wrapper(root->Close, 1, root);
-        root = NULL;
-        if (EFI_ERROR(status))
-            goto cleanup;
-
         neb_serial_puts("[NBA] animation playback starting\n");
         status = play_nba_core(blob, blob_size, prefix_size, 60,
                                manifest, manifest_size, file,
-                               frame_buffer, frame_buffer_size);
+                               frame_buffer, frame_buffer_size,
+                               cache_buffer, cache_buffer_size);
         if (EFI_ERROR(status))
             goto cleanup;
     } else if (status == EFI_NOT_FOUND) {
@@ -1666,7 +1760,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
 
         neb_serial_puts("[NBA] animation playback starting\n");
         status = play_nba_core(blob, blob_size, blob_size, 60,
-                               NULL, 0, NULL, NULL, 0);
+                               NULL, 0, NULL, NULL, 0, NULL, 0);
         if (EFI_ERROR(status))
             goto cleanup;
 
@@ -1698,6 +1792,8 @@ cleanup:
         (void)uefi_call_wrapper(BS->FreePool, 1, manifest);
     if (frame_buffer != NULL)
         (void)uefi_call_wrapper(BS->FreePool, 1, frame_buffer);
+    if (cache_buffer != NULL)
+        (void)uefi_call_wrapper(BS->FreePool, 1, cache_buffer);
     if (blob != NULL)
         (void)uefi_call_wrapper(BS->FreePool, 1, blob);
     return status;
