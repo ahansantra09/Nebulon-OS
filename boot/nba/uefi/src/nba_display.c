@@ -742,7 +742,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     /* Calibrate timer (TSC → HPET → PIT fallback). Pace according to
      * the source FPS when it is below the display target; faster sources
      * are sampled evenly down to target_fps while every delta is decoded. */
-    timer_init();
+    /* Timer was calibrated once by NbaDisplayFromFile before asset I/O. */
     nba_stall_requested_ticks = 0;
     nba_stall_actual_ticks = 0;
     nba_stall_calls = 0;
