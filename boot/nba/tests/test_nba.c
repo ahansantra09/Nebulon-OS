@@ -63,6 +63,7 @@
 #include <openssl/sha.h>
 
 #include "nba.h"
+#include "nba_manifest.h"
 
 #include "neb_verify.h"
 #include "neb_sign.h"
@@ -1639,6 +1640,79 @@ test_playback_controls(void)
     check_eq((unsigned)nba_is_paused(), 0, "play clears frame-zero pause");
 }
 
+/*
+ * Signed manifest contract: metadata and structure are authenticated
+ * before playback; frame bytes are checked independently on demand.
+ */
+static void
+test_manifest_contract(void)
+{
+    uint8_t *image;
+    uint8_t *manifest;
+    uint8_t *signed_manifest;
+    size_t image_size = 0;
+    size_t body_size = 0;
+    size_t signed_size;
+    NEB_SIG_BLOCK block;
+    const NBA_HEADER *hdr;
+
+    image = build_image(&image_size);
+    hdr = (const NBA_HEADER *)image;
+    check_eq(nba_manifest_size(hdr->frame_count, &body_size), 0,
+             "manifest size accepts valid frame count");
+    manifest = malloc(body_size);
+    signed_manifest = malloc(body_size + NBA_MANIFEST_SIG_SIZE);
+    check(manifest != NULL && signed_manifest != NULL,
+          "manifest fixture allocations succeed");
+    if (manifest == NULL || signed_manifest == NULL) {
+        free(image);
+        free(manifest);
+        free(signed_manifest);
+        return;
+    }
+
+    check_eq(nba_manifest_build(image, image_size, manifest, body_size), 0,
+             "manifest builder accepts valid NBA2 image");
+    memset(&block, 0, sizeof(block));
+    check_eq(neb_sign_data(manifest, body_size, g_priv, sizeof(g_priv),
+                           1, 1, 0, 0, &block), 0,
+             "manifest signs with dedicated NBA key");
+    memcpy(signed_manifest, manifest, body_size);
+    memcpy(signed_manifest + body_size, &block, sizeof(block));
+    signed_size = body_size + sizeof(block);
+
+    check_eq(nba_manifest_verify_header(image, image_size,
+                                        signed_manifest, signed_size), 0,
+             "signed manifest authenticates image structure");
+    check_eq(nba_manifest_verify_frame(image, image_size,
+                                       signed_manifest, signed_size, 0), 0,
+             "frame zero hash verifies");
+    check_eq(nba_manifest_verify_frame(image, image_size,
+                                       signed_manifest, signed_size, 1), 0,
+             "frame one hash verifies");
+
+    image[IMG_DATA_OFF + 2 + NBA_RECT_HEADER_SIZE] ^= 0x01;
+    check(nba_manifest_verify_frame(image, image_size,
+                                    signed_manifest, signed_size, 0) != 0,
+          "modified frame is rejected before decode");
+    image[IMG_DATA_OFF + 2 + NBA_RECT_HEADER_SIZE] ^= 0x01;
+
+    image[0] ^= 0x01;
+    check(nba_manifest_verify_header(image, image_size,
+                                     signed_manifest, signed_size) != 0,
+          "modified NBA header/index structure is rejected");
+    image[0] ^= 0x01;
+
+    signed_manifest[NBA_MANIFEST_HEADER_SIZE] ^= 0x01;
+    check(nba_manifest_verify_header(image, image_size,
+                                     signed_manifest, signed_size) != 0,
+          "modified manifest hash table invalidates signature");
+
+    free(signed_manifest);
+    free(manifest);
+    free(image);
+}
+
 /* ============================================================
  * main
  * ============================================================ */
@@ -1663,6 +1737,7 @@ main(void)
     test_validate();
     test_playback_controls();
     test_signature_contract();
+    test_manifest_contract();
 
     /* Part B (order matters: later tools consume earlier fixtures) */
     test_mknba_tool();
