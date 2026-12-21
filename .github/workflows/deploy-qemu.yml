@@ -815,27 +815,8 @@ jobs:
             echo "QEMU did not report a successful launch"; exit 1;
           }
 
-      - name: Verify final-boot TPM RSA unwrap against PCR 7
-        if: always()
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          make -C vm stop || true
-          make -C vm tpm-stop || true
-          NEB_TPM_QEMU_MODE=0 NEB_TPM_STARTUP=state make -C vm tpm-start
-          export TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET"
-          # Restore the saved TPM volatile state before TPM2_Startup(STATE).
-          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -i
-          tpm2_startup
-          tpm2_pcrread sha256:7
-          # Verify the actual NBDE containers installed on the EFI system
-          # partition. nebuloader.efi is a signed PE image, not an NBDE
-          # container; extracting bytes at offset 64 from it tested the
-          # wrong format and produced a false-negative RSA diagnostic.
-          bash vm/tools/tpm/verify-nbde-package.sh \
-            "$GITHUB_WORKSPACE/boot/build/mnt_efi/EFI/NEBULON/manifest" \
-            "$NEB_TPM_POLICY_DIGEST"
-          echo "FINAL_BOOT_TPM_RSA_DECRYPT=SUCCESS"
+      # PCR7 policy and all packaged NBM DEKs are already verified by
+      # the installation TPM check above; do not restart the same TPM here.
 
       - name: Upload native 2K60 QEMU boot video
         if: always()
