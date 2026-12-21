@@ -823,6 +823,8 @@ jobs:
           make -C vm tpm-stop || true
           NEB_TPM_QEMU_MODE=0 NEB_TPM_STARTUP=state make -C vm tpm-start
           export TPM2TOOLS_TCTI="swtpm:path=$NEB_TPM_SOCKET"
+          # Restore the saved TPM volatile state before TPM2_Startup(STATE).
+          swtpm_ioctl --unix "$NEB_TPM_SOCKET.ctrl" -i
           tpm2_startup
           tpm2_pcrread sha256:7
           # Verify the actual NBDE containers installed on the EFI system
