@@ -465,12 +465,6 @@ nba_mp_hash_init(void)
     if (!found_ap)
         return 0;
 
-    status = uefi_call_wrapper(BS->CreateEvent, 5, 0, TPL_APPLICATION,
-                               NULL, NULL, &nba_mp_hash_event);
-    if (EFI_ERROR(status) || nba_mp_hash_event == NULL) {
-        nba_mp_hash_event = NULL;
-        return 0;
-    }
     nba_mp_hash_ready = 1;
     return 1;
 }
@@ -498,13 +492,23 @@ nba_mp_hash_start(const uint8_t *manifest, size_t manifest_size,
     nba_mp_hash_context.elapsed_ticks = 0;
     __asm__ __volatile__("" : : : "memory");
 
-    (void)uefi_call_wrapper(BS->ResetEvent, 1, nba_mp_hash_event);
+    if (nba_mp_hash_event == NULL) {
+        status = uefi_call_wrapper(BS->CreateEvent, 5, 0, TPL_APPLICATION,
+                                   NULL, NULL, &nba_mp_hash_event);
+        if (EFI_ERROR(status) || nba_mp_hash_event == NULL) {
+            nba_mp_hash_event = NULL;
+            return EFI_UNSUPPORTED;
+        }
+    }
     status = uefi_call_wrapper(nba_mp_services->startup_this_ap, 7,
                                nba_mp_services, nba_mp_hash_worker,
                                nba_mp_hash_processor, nba_mp_hash_event,
                                0, &nba_mp_hash_context, &finished);
-    if (EFI_ERROR(status))
+    if (EFI_ERROR(status)) {
+        (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
+        nba_mp_hash_event = NULL;
         return status;
+    }
     nba_mp_hash_pending = 1;
     return EFI_SUCCESS;
 }
@@ -525,6 +529,10 @@ nba_mp_hash_wait(uint64_t *hash_ticks_total)
     if (hash_ticks_total != NULL)
         *hash_ticks_total += nba_mp_hash_context.elapsed_ticks;
     nba_mp_hash_pending = 0;
+    if (nba_mp_hash_event != NULL) {
+        (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
+        nba_mp_hash_event = NULL;
+    }
     if (nba_mp_hash_context.result == 0)
         return EFI_SUCCESS;
     return nba_mp_hash_context.result == -2
