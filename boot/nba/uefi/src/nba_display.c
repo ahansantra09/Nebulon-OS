@@ -1497,7 +1497,8 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     uint8_t *manifest = NULL;
     uint8_t *frame_buffer = NULL;
     uint8_t *cache_buffer = NULL;
-    size_t cache_buffer_size = 4U * 1024U * 1024U;
+    /* Large sequential windows reduce UEFI filesystem call overhead. */
+    size_t cache_buffer_size = 128U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
@@ -1728,14 +1729,26 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_OUT_OF_RESOURCES;
             goto cleanup;
         }
-        status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
-                                   (UINTN)cache_buffer_size,
-                                   (VOID **)&cache_buffer);
-        if (EFI_ERROR(status) || cache_buffer == NULL) {
+        /* Prefer a large sequential read window to avoid repeated small
+         * UEFI filesystem transactions. Fall back in powers of two on
+         * constrained/fragmented firmware heaps; 4 MiB remains the minimum. */
+        while (cache_buffer_size >= 4U * 1024U * 1024U) {
+            status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
+                                       (UINTN)cache_buffer_size,
+                                       (VOID **)&cache_buffer);
+            if (!EFI_ERROR(status) && cache_buffer != NULL)
+                break;
+            cache_buffer = NULL;
+            cache_buffer_size >>= 1;
+        }
+        if (cache_buffer == NULL) {
             status = EFI_OUT_OF_RESOURCES;
             goto cleanup;
         }
 
+        neb_serial_puts("[NBA] cache window bytes ");
+        neb_serial_puthex64(cache_buffer_size);
+        neb_serial_puts("\n");
         neb_serial_puts("[NBA] streaming authenticated frames\n");
         neb_serial_puts("[NBA] full-file hash skipped; signed frame hashes enforced\n");
 
