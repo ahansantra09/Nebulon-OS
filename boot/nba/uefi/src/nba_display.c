@@ -1494,11 +1494,12 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     void *info = NULL;
     void *manifest_info = NULL;
     uint8_t *blob = NULL;
+    uint8_t *full_image = NULL;
     uint8_t *manifest = NULL;
     uint8_t *frame_buffer = NULL;
     uint8_t *cache_buffer = NULL;
-    /* Large sequential windows reduce UEFI filesystem call overhead. */
-    size_t cache_buffer_size = 128U * 1024U * 1024U;
+    /* Streaming fallback uses a moderate window; full preload is preferred. */
+    size_t cache_buffer_size = 16U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
@@ -1710,6 +1711,59 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             goto cleanup;
         }
 
+        /*
+         * Prefer one sequential preload when firmware memory permits it.
+         * The detached signed manifest authenticates the index, and every
+         * frame is still hashed immediately before decode. This restores the
+         * fast sequential file-read path without restoring the old expensive
+         * whole-file signature hash. Low-memory systems fall back to streaming.
+         */
+        uint64_t preload_start = timer_read();
+        status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
+                                   (UINTN)blob_size, (VOID **)&full_image);
+        if (!EFI_ERROR(status) && full_image != NULL) {
+            status = uefi_call_wrapper(file->SetPosition, 2, file,
+                                       (UINT64)0);
+            if (!EFI_ERROR(status))
+                status = nba_read_exact(file, full_image, (UINTN)blob_size);
+            if (!EFI_ERROR(status)) {
+                if (memcmp(full_image, blob, prefix_size) != 0 ||
+                    nba_manifest_verify_index(full_image, prefix_size,
+                                              blob_size, manifest,
+                                              manifest_size) != 0) {
+                    status = EFI_SECURITY_VIOLATION;
+                    goto cleanup;
+                }
+                if (timer_ticks_per_us != 0) {
+                    neb_serial_puts("[NBA] full image read us ");
+                    neb_serial_puthex64((timer_read() - preload_start) /
+                                        timer_ticks_per_us);
+                    neb_serial_puts("\n");
+                }
+                neb_serial_puts("[NBA] full image preload bytes ");
+                neb_serial_puthex64(blob_size);
+                neb_serial_puts("\n");
+                (void)uefi_call_wrapper(BS->FreePool, 1, blob);
+                blob = full_image;
+                full_image = NULL;
+                neb_serial_puts("[NBA] preloaded manifest-authenticated image; per-frame hashes enforced\n");
+                neb_serial_puts("[NBA] animation playback starting\n");
+                status = play_nba_core(blob, blob_size, prefix_size, 60,
+                                       manifest, manifest_size, NULL,
+                                       NULL, 0, NULL, 0);
+                goto cleanup;
+            }
+            (void)uefi_call_wrapper(BS->FreePool, 1, full_image);
+            full_image = NULL;
+        }
+
+        /* A failed/too-large allocation or short read falls back to the
+         * authenticated streaming path. Restore the exact file position. */
+        status = uefi_call_wrapper(file->SetPosition, 2, file,
+                                   (UINT64)prefix_size);
+        if (EFI_ERROR(status))
+            goto cleanup;
+
         hdr = (const NBA_HEADER *)blob;
         const NBA_INDEX_ENTRY *index =
             (const NBA_INDEX_ENTRY *)(blob + hdr->index_offset);
@@ -1729,9 +1783,6 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_OUT_OF_RESOURCES;
             goto cleanup;
         }
-        /* Prefer a large sequential read window to avoid repeated small
-         * UEFI filesystem transactions. Fall back in powers of two on
-         * constrained/fragmented firmware heaps; 4 MiB remains the minimum. */
         while (cache_buffer_size >= 4U * 1024U * 1024U) {
             status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
                                        (UINTN)cache_buffer_size,
@@ -1833,6 +1884,8 @@ cleanup:
         (void)uefi_call_wrapper(BS->FreePool, 1, info);
     if (manifest_info != NULL)
         (void)uefi_call_wrapper(BS->FreePool, 1, manifest_info);
+    if (full_image != NULL)
+        (void)uefi_call_wrapper(BS->FreePool, 1, full_image);
     if (manifest != NULL)
         (void)uefi_call_wrapper(BS->FreePool, 1, manifest);
     if (frame_buffer != NULL)
