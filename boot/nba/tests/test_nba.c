@@ -65,6 +65,7 @@
 #include "nba.h"
 #include "nba_manifest.h"
 #include "nba_blake2s.h"
+#include "nba_blake2b.h"
 
 #include "neb_verify.h"
 #include "neb_sign.h"
@@ -1642,6 +1643,30 @@ test_playback_controls(void)
 }
 
 static void
+test_blake2b_vectors(void)
+{
+    static const uint8_t empty_expected[32] = {
+        0x0e,0x57,0x51,0xc0,0x26,0xe5,0x43,0xb2,
+        0xe8,0xab,0x2e,0xb0,0x60,0x99,0xda,0xa1,
+        0xd1,0xe5,0xdf,0x47,0x77,0x8f,0x77,0x87,
+        0xfa,0xab,0x45,0xcd,0xf1,0x2f,0xe3,0xa8
+    };
+    static const uint8_t abc_expected[32] = {
+        0xbd,0xdd,0x81,0x3c,0x63,0x42,0x39,0x72,
+        0x31,0x71,0xef,0x3f,0xee,0x98,0x57,0x9b,
+        0x94,0x96,0x4e,0x3b,0xb1,0xcb,0x3e,0x42,
+        0x72,0x62,0xc8,0xc0,0x68,0xd5,0x23,0x19
+    };
+    uint8_t digest[32];
+    nba_blake2b_256(NULL, 0, digest);
+    check(memcmp(digest, empty_expected, sizeof(digest)) == 0,
+          "BLAKE2b-256 empty vector");
+    nba_blake2b_256((const uint8_t *)"abc", 3, digest);
+    check(memcmp(digest, abc_expected, sizeof(digest)) == 0,
+          "BLAKE2b-256 abc vector");
+}
+
+static void
 test_blake2s_vectors(void)
 {
     static const uint8_t empty_expected[32] = {
@@ -1764,6 +1789,7 @@ main(void)
     test_signature_contract();
     test_manifest_contract();
     test_blake2s_vectors();
+    test_blake2b_vectors();
 
     /* Part B (order matters: later tools consume earlier fixtures) */
     test_mknba_tool();
