@@ -456,7 +456,7 @@ static int uefi_file_write(void *handle, uint32_t offset, const void *buf, uint3
     if (EFI_ERROR(st))
         return -1;
     UINTN write_size = size;
-    st = uefi_call_wrapper(ctx->handle->Write, 3, ctx->handle, &write_size, buf);
+    st = uefi_call_wrapper(ctx->handle->Write, 3, ctx->handle, &write_size, (VOID *)buf);
     return (EFI_ERROR(st) || write_size != size) ? -1 : 0;
 }
 
