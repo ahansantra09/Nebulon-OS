@@ -1558,7 +1558,16 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             neb_serial_puts("\n");
         }
 
-        /* Expand future cache fills only after the first frame is visible. */
+        /* Expand future cache fills only after the first frame is visible.
+         * Keep the initial synchronous read small for fast startup, then use
+         * the full 64 MiB cache window for sequential playback. The spare
+         * buffer is allocated at full cache capacity so ReadEx can fill it. */
+        if (rendered_frames == 1 && cache_window_size < cache_buffer_size) {
+            cache_window_size = cache_buffer_size;
+            neb_serial_puts("[NBA] cache window expanded after first frame\\n");
+            neb_serial_puthex64(cache_window_size);
+            neb_serial_puts("\\n");
+        }
 
         /*
          * Verify the next group of up to four frames while this frame's
@@ -2048,7 +2057,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
 
         status = uefi_call_wrapper(
             BS->AllocatePool, 3, EfiLoaderData,
-            (UINTN)cache_window_size, (VOID **)&cache_prefetch_buffer);
+            (UINTN)cache_buffer_size, (VOID **)&cache_prefetch_buffer);
         if (EFI_ERROR(status))
             cache_prefetch_buffer = NULL;
 
