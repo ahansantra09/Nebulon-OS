@@ -257,10 +257,10 @@ nba_blake2s_256x4(const uint8_t *const data[4],
 } while (0)
 
     for (size_t block_index = 0; block_index < max_blocks; ++block_index) {
-        uint8_t blocks[4][64];
         uint32_t active[4], last[4], count_lo[4], count_hi[4];
+        size_t block_lengths[4] = { 0, 0, 0, 0 };
+        size_t offsets[4] = { 0, 0, 0, 0 };
         __m128i m[16], v[16];
-        memset(blocks, 0, sizeof(blocks));
 
         for (unsigned lane = 0; lane < 4; ++lane) {
             active[lane] = 0;
@@ -271,26 +271,38 @@ nba_blake2s_256x4(const uint8_t *const data[4],
                 continue;
 
             active[lane] = UINT32_MAX;
-            size_t offset = block_index * 64U;
-            size_t remaining = lengths[lane] > offset
-                ? lengths[lane] - offset : 0;
-            size_t block_len = remaining > 64U ? 64U : remaining;
-            if (block_len != 0)
-                memcpy(blocks[lane], data[lane] + offset, block_len);
+            offsets[lane] = block_index * 64U;
+            size_t remaining = lengths[lane] - offsets[lane];
+            block_lengths[lane] = remaining > 64U ? 64U : remaining;
 
-            uint64_t count = (uint64_t)offset + block_len;
+            uint64_t count = (uint64_t)offsets[lane] + block_lengths[lane];
             count_lo[lane] = (uint32_t)count;
             count_hi[lane] = (uint32_t)(count >> 32);
             if (block_index + 1U == block_counts[lane])
                 last[lane] = UINT32_MAX;
         }
 
+        /* Load each word straight into its SIMD lane. Avoid clearing,
+         * copying, and rereading a 4x64-byte staging buffer on every block.
+         * Partial final words are explicitly zero padded as BLAKE2s requires. */
         for (unsigned word = 0; word < 16; ++word) {
-            m[word] = _mm_setr_epi32(
-                (int)load32_le(blocks[0] + word * 4U),
-                (int)load32_le(blocks[1] + word * 4U),
-                (int)load32_le(blocks[2] + word * 4U),
-                (int)load32_le(blocks[3] + word * 4U));
+            uint32_t words[4] = { 0, 0, 0, 0 };
+            size_t byte_offset = (size_t)word * 4U;
+            for (unsigned lane = 0; lane < 4; ++lane) {
+                if (byte_offset >= block_lengths[lane])
+                    continue;
+                size_t available = block_lengths[lane] - byte_offset;
+                size_t take = available < 4U ? available : 4U;
+                const uint8_t *src = data[lane] + offsets[lane] + byte_offset;
+                if (take == 4U) {
+                    words[lane] = load32_le(src);
+                } else {
+                    for (size_t byte = 0; byte < take; ++byte)
+                        words[lane] |= (uint32_t)src[byte] << (byte * 8U);
+                }
+            }
+            m[word] = _mm_setr_epi32((int)words[0], (int)words[1],
+                                     (int)words[2], (int)words[3]);
         }
 
         v[0] = h[0]; v[1] = h[1]; v[2] = h[2]; v[3] = h[3];
