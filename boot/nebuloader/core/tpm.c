@@ -168,6 +168,20 @@ neb_get32(const uint8_t *buffer)
            (uint32_t)buffer[3];
 }
 
+/*
+ * Stage-2 runs from a relocated PE image before normal OS runtime services
+ * exist. Use an internal byte-copy routine for TPM buffers so these paths
+ * cannot branch through an unresolved external memcpy/GOT slot.
+ */
+static void
+neb_copy_bytes(void *destination, const void *source, UINTN size)
+{
+    volatile uint8_t *dst = (volatile uint8_t *)destination;
+    const volatile uint8_t *src = (const volatile uint8_t *)source;
+    for (UINTN i = 0; i < size; ++i)
+        dst[i] = src[i];
+}
+
 static EFI_STATUS
 neb_tpm_submit(
     NEB_TCG2_PROTOCOL *tcg2,
@@ -319,7 +333,7 @@ neb_tpm_start_policy_session(
     neb_put32(command, &offset, TPM_RH_NULL);
     neb_put32(command, &offset, TPM_RH_NULL);
     neb_put16(command, &offset, sizeof(nonce));
-    memcpy(command + offset, nonce, sizeof(nonce));
+    neb_copy_bytes(command + offset, nonce, sizeof(nonce));
     offset += sizeof(nonce);
     neb_put16(command, &offset, 0);       /* encryptedSalt */
     command[offset++] = 0x01;             /* TPM_SE_POLICY */
@@ -510,7 +524,7 @@ neb_tpm_nv_read_device_id(
     if (data_size != 8)
         return EFI_SECURITY_VIOLATION;
 
-    memcpy(device_id, response + 16, 8);
+    neb_copy_bytes(device_id, response + 16, 8);
     memset(command, 0, sizeof(command));
     memset(response, 0, sizeof(response));
     return EFI_SUCCESS;
@@ -886,8 +900,8 @@ NebTpmMeasureVerifiedImage(
     event->Header.HeaderVersion = EFI_TCG2_EVENT_HEADER_VERSION;
     event->Header.PCRIndex = NEB_TPM_PCR_BOOT;
     event->Header.EventType = EV_EFI_ACTION;
-    memcpy(event->Event, description, description_size);
-    memcpy(event->Event + description_size, image_digest, sizeof(image_digest));
+    neb_copy_bytes(event->Event, description, description_size);
+    neb_copy_bytes(event->Event + description_size, image_digest, sizeof(image_digest));
 
     status = uefi_call_wrapper(
         tcg2->HashLogExtendEvent,
