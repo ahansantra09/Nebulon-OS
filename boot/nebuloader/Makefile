@@ -138,7 +138,8 @@ NBA_SRC_DIR := $(ROOT)/boot/nba/src
 NBA_UEFI_SRC := $(ROOT)/boot/nba/uefi/src/nba_display.c
 NBA_DISPLAY_OBJ := $(OBJ_DIR)/nba_display.o
 NBA_DECODER_SRC := $(NBA_SRC_DIR)/nba_decode.c $(NBA_SRC_DIR)/nba_deflate.c \
-                   $(NBA_SRC_DIR)/nba_validate.c $(NBA_SRC_DIR)/nba_error.c
+                   $(NBA_SRC_DIR)/nba_validate.c $(NBA_SRC_DIR)/nba_error.c \
+                   $(NBA_SRC_DIR)/nba_manifest.c
 NBA_DECODER_OBJ := $(patsubst $(NBA_SRC_DIR)/%.c,$(OBJ_DIR)/nba/%.o,$(NBA_DECODER_SRC))
 
 
@@ -262,10 +263,10 @@ scan-keys:
 $(TRANSFERER_OBJ): $(TRANSFERER_SRC) $(ROOT)/boot/nebuloader/include/neb_firmware_policy.h $(ROOT)/boot/nba/uefi/include/nba_display.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(NBA_DISPLAY_OBJ): $(NBA_UEFI_SRC) $(ROOT)/boot/nba/include/nba.h $(ROOT)/boot/nba/uefi/include/nba_display.h
+$(NBA_DISPLAY_OBJ): $(NBA_UEFI_SRC) $(ROOT)/boot/nba/include/nba.h $(ROOT)/boot/nba/include/nba_manifest.h $(ROOT)/boot/nba/uefi/include/nba_display.h
 	$(CC) $(CFLAGS) -I$(ROOT)/boot/crypto/verification/include -c $< -o $@
 
-$(OBJ_DIR)/nba/%.o: $(NBA_SRC_DIR)/%.c $(ROOT)/boot/nba/include/nba.h
+$(OBJ_DIR)/nba/%.o: $(NBA_SRC_DIR)/%.c $(ROOT)/boot/nba/include/nba.h $(ROOT)/boot/nba/include/nba_manifest.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(ROOT)/boot/nba/include -c $< -o $@
 
