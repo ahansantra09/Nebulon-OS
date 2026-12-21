@@ -1183,6 +1183,13 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
 
         render_ticks_total += timer_read() - render_start_ticks;
         rendered_frames++;
+        if (rendered_frames == 1 && timer_ticks_per_us != 0 &&
+            nba_startup_ticks != 0) {
+            neb_serial_puts("[NBA] first visible frame us ");
+            neb_serial_puthex64((timer_read() - nba_startup_ticks) /
+                                timer_ticks_per_us);
+            neb_serial_puts("\n");
+        }
 
         /* Read and authenticate the next frame while this frame's pacing
          * interval is still available. The current frame is already rendered,
@@ -1564,9 +1571,16 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         neb_serial_puthex64(verify_us);
         neb_serial_puts("\n[NBA] signed frame manifest verified\n");
 
+        uint64_t tpm_start_ticks = timer_read();
         status = NebTpmEnforceSecurityVersion(
             NEB_TPM_ARTIFACT_NBA,
             neb_verify_security_version(manifest, manifest_size));
+        if (timer_ticks_per_us != 0) {
+            neb_serial_puts("[NBA] TPM anti-rollback us ");
+            neb_serial_puthex64((timer_read() - tpm_start_ticks) /
+                                timer_ticks_per_us);
+            neb_serial_puts("\n");
+        }
         if (EFI_ERROR(status)) {
             status = EFI_SECURITY_VIOLATION;
             goto cleanup;
