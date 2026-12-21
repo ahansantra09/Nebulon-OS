@@ -120,13 +120,13 @@ CFLAGS := \
 
 ifeq ($(BUILD_MODE),debug)
   CFLAGS += -DNEBULON_DEBUG=1
-  CFLAGS += -g -O2
+  CFLAGS += -g -O1
 else
-  CFLAGS += -O2
+  CFLAGS += -O1
 endif
 
 # NBA playback/decoder objects retain the conservative optimization level.
-NBA_CFLAGS := $(filter-out -O2,$(CFLAGS)) -O1
+NBA_CFLAGS := $(CFLAGS)
 
 
 # ============================================================
@@ -238,7 +238,7 @@ dirs:
 
 $(NEBULOADER_TOOL): $(NEBULOADER_TOOL_SOURCES) $(CRYPTO_LIB)
 	mkdir -p $(dir $@)
-	$(CC) -D_GNU_SOURCE -std=c17 -Wall -Wextra -Werror -O2 \
+	$(CC) -D_GNU_SOURCE -std=c17 -Wall -Wextra -Werror -O1 \
 		-I$(HOST_COMMON)/include/security \
 		-I$(ROOT)/crypto/encryption/host/include/encryption \
 		-I$(ROOT)/crypto/encryption/include \
