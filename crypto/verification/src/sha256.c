@@ -95,6 +95,9 @@ sha256_cpu_has_sha(void)
     __asm__ volatile ("cpuid"
                       : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
                       : "a"(eax), "c"(ecx));
+    (void)ebx;
+    (void)ecx;
+    (void)edx;
     if (eax < 7)
         return 0;
 
@@ -103,6 +106,8 @@ sha256_cpu_has_sha(void)
     __asm__ volatile ("cpuid"
                       : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
                       : "a"(eax), "c"(ecx));
+    (void)ecx;
+    (void)edx;
     return (ebx & (1U << 29)) != 0;
 }
 
