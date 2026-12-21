@@ -903,6 +903,11 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     uint64_t cache_start = 0;
     size_t cache_valid = 0;
     const uint8_t *preloaded_frame_data = NULL;
+    const uint8_t *stream_batch_data[4] = { NULL, NULL, NULL, NULL };
+    size_t stream_batch_sizes[4] = { 0, 0, 0, 0 };
+    uint32_t stream_batch_first = UINT32_MAX;
+    uint32_t stream_batch_count = 0;
+    int stream_batch_verified = 0;
 
     /* Scaling maps removed: frames are presented at native resolution. */
 
@@ -969,9 +974,70 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             frame_hash_ticks_total += timer_read() - frame_hash_start;
         }
 
+        /*
+         * Read and authenticate four adjacent stream frames together when
+         * they fit in the current cache window. This enables the existing
+         * four-lane SSE2 BLAKE2s path on the real streamed boot path, instead
+         * of hashing every frame serially. Oversized/cross-window groups use
+         * the original per-frame verifier below.
+         */
+        if (stream_file != NULL && manifest != NULL && (fi & 3U) == 0) {
+            stream_batch_first = fi;
+            stream_batch_count = hdr->frame_count - fi;
+            if (stream_batch_count > 4U)
+                stream_batch_count = 4U;
+            stream_batch_verified = 0;
+
+            const uint8_t *first_data = NULL;
+            uint64_t read_start_ticks = timer_read();
+            EFI_STATUS read_status = nba_get_frame_data(
+                stream_file, entry, blob_size,
+                cache_buffer, cache_window_size,
+                &cache_start, &cache_valid, &stream_position,
+                frame_buffer, frame_buffer_size, &first_data);
+            frame_read_ticks_total += timer_read() - read_start_ticks;
+            if (EFI_ERROR(read_status)) {
+                playback_status = read_status;
+                break;
+            }
+
+            uint64_t cache_end = cache_start + cache_valid;
+            int batch_fits = first_data != frame_buffer;
+            for (uint32_t lane = 0; lane < stream_batch_count; ++lane) {
+                const NBA_INDEX_ENTRY *batch_entry =
+                    (const NBA_INDEX_ENTRY *)(idx +
+                        (fi + lane) * NBA_INDEX_ENTRY_SIZE);
+                uint64_t batch_end = (uint64_t)batch_entry->offset +
+                                     batch_entry->size;
+                if (batch_entry->size < 2 ||
+                    batch_entry->offset < cache_start ||
+                    batch_end > cache_end) {
+                    batch_fits = 0;
+                    break;
+                }
+                stream_batch_sizes[lane] = batch_entry->size;
+                stream_batch_data[lane] = cache_buffer +
+                    ((size_t)batch_entry->offset - (size_t)cache_start);
+            }
+            if (batch_fits) {
+                uint64_t hash_start_ticks = timer_read();
+                if (nba_manifest_verify_frame_data_batch(
+                        manifest, manifest_size, fi, stream_batch_data,
+                        stream_batch_sizes, stream_batch_count) != 0) {
+                    playback_status = EFI_SECURITY_VIOLATION;
+                    break;
+                }
+                frame_hash_ticks_total += timer_read() - hash_start_ticks;
+                stream_batch_verified = 1;
+            }
+        }
+
         const uint8_t *frame_data;
         if (stream_file != NULL) {
-            if (preloaded_frame_data != NULL) {
+            if (stream_batch_verified && fi >= stream_batch_first &&
+                fi < stream_batch_first + stream_batch_count) {
+                frame_data = stream_batch_data[fi - stream_batch_first];
+            } else if (preloaded_frame_data != NULL) {
                 frame_data = preloaded_frame_data;
                 preloaded_frame_data = NULL;
             } else {
