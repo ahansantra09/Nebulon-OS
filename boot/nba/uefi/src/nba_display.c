@@ -182,6 +182,7 @@ static uint64_t nba_stall_actual_ticks = 0;
 static uint64_t nba_stall_calls = 0;
 /* Q16 ratio of observed HPET-measured Stall duration to its request. */
 static uint64_t stall_scale_q16 = 65536ULL;
+static uint64_t nba_startup_ticks = 0;
 
 /* --- TSC --- */
 
@@ -816,6 +817,13 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps,
             playback_status = EFI_SECURITY_VIOLATION;
             break;
         }
+        if (manifest != NULL && fi == 0 && timer_ticks_per_us != 0 &&
+            nba_startup_ticks != 0) {
+            neb_serial_puts("[NBA] first authenticated frame us ");
+            neb_serial_puthex64((timer_read() - nba_startup_ticks) /
+                                timer_ticks_per_us);
+            neb_serial_puts("\n");
+        }
 
         uint64_t decode_start_ticks = timer_read();
         const uint8_t *frame_data = blob + entry->offset;
@@ -1331,6 +1339,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     neb_serial_puthex64(file_size);
     neb_serial_puts("\n[NBA] reading external asset\n");
     read_start = timer_read();
+    nba_startup_ticks = read_start;
 
     UINTN offset = 0;
     while (offset < (UINTN)file_size) {
@@ -1424,14 +1433,22 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
 
         hdr = (const NBA_HEADER *)blob;
         if (hdr->magic != NBA_MAGIC ||
-            hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE ||
-            nba_manifest_verify_header(blob, hdr->total_size,
+            hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE) {
+            status = EFI_LOAD_ERROR;
+            goto cleanup;
+        }
+        verify_start = timer_read();
+        if (nba_manifest_verify_header(blob, hdr->total_size,
                                        manifest, manifest_size) != 0) {
             status = EFI_SECURITY_VIOLATION;
             goto cleanup;
         }
+        if (timer_ticks_per_us != 0)
+            verify_us = (timer_read() - verify_start) / timer_ticks_per_us;
+        neb_serial_puts("[NBA] manifest verify us ");
+        neb_serial_puthex64(verify_us);
+        neb_serial_puts("\n[NBA] signed frame manifest verified\n");
         fast_manifest = 1;
-        neb_serial_puts("[NBA] signed frame manifest verified\n");
         status = NebTpmEnforceSecurityVersion(
             NEB_TPM_ARTIFACT_NBA,
             neb_verify_security_version(manifest, manifest_size));
