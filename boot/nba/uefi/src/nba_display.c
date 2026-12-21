@@ -759,6 +759,86 @@ nba_get_frame_data(EFI_FILE_PROTOCOL *file,
 }
 
 static EFI_STATUS
+nba_prefetch_verified_batch(
+    EFI_FILE_PROTOCOL *file, const NBA_INDEX_ENTRY *index,
+    uint32_t total_frames, uint32_t first_frame, size_t image_size,
+    const uint8_t *manifest, size_t manifest_size,
+    uint8_t *cache, size_t cache_window_size,
+    uint64_t *cache_start, size_t *cache_valid, uint64_t *stream_position,
+    uint8_t *scratch, size_t scratch_capacity,
+    const uint8_t *frame_data[4], size_t frame_sizes[4],
+    uint32_t *prefetched_count,
+    uint64_t *read_ticks_total, uint64_t *hash_ticks_total)
+{
+    if (file == NULL || index == NULL || manifest == NULL ||
+        cache == NULL || cache_window_size == 0 ||
+        cache_start == NULL || cache_valid == NULL ||
+        stream_position == NULL || scratch == NULL ||
+        frame_data == NULL || frame_sizes == NULL ||
+        prefetched_count == NULL || read_ticks_total == NULL ||
+        hash_ticks_total == NULL || first_frame >= total_frames)
+        return EFI_INVALID_PARAMETER;
+
+    for (uint32_t lane = 0; lane < 4; ++lane) {
+        frame_data[lane] = NULL;
+        frame_sizes[lane] = 0;
+    }
+    *prefetched_count = 0;
+
+    uint32_t wanted = total_frames - first_frame;
+    if (wanted > 4U)
+        wanted = 4U;
+
+    for (uint32_t lane = 0; lane < wanted; ++lane) {
+        const NBA_INDEX_ENTRY *entry = &index[first_frame + lane];
+        uint64_t frame_end = (uint64_t)entry->offset + entry->size;
+
+        if (entry->size < 2 || frame_end > image_size)
+            return EFI_BAD_BUFFER_SIZE;
+
+        /* A batch must stay inside one cache window: reloading the cache
+         * would invalidate pointers already collected for earlier lanes. */
+        if (lane != 0 &&
+            (*cache_valid == 0 ||
+             (uint64_t)entry->offset < *cache_start ||
+             frame_end > *cache_start + *cache_valid))
+            break;
+
+        uint64_t read_start = timer_read();
+        EFI_STATUS status = nba_get_frame_data(
+            file, entry, image_size, cache, cache_window_size,
+            cache_start, cache_valid, stream_position,
+            scratch, scratch_capacity, &frame_data[lane]);
+        *read_ticks_total += timer_read() - read_start;
+        if (EFI_ERROR(status))
+            return status;
+
+        frame_sizes[lane] = entry->size;
+        *prefetched_count = lane + 1U;
+
+        /* Oversized frames use the shared scratch buffer and therefore
+         * cannot coexist with another prefetched frame. */
+        if (frame_data[lane] == scratch)
+            break;
+    }
+
+    if (*prefetched_count == 0)
+        return EFI_LOAD_ERROR;
+
+    uint64_t hash_start = timer_read();
+    int verify = nba_manifest_verify_frame_data_batch(
+        manifest, manifest_size, first_frame,
+        frame_data, frame_sizes, *prefetched_count);
+    *hash_ticks_total += timer_read() - hash_start;
+
+    if (verify == -2)
+        return EFI_SECURITY_VIOLATION;
+    if (verify != 0)
+        return EFI_LOAD_ERROR;
+    return EFI_SUCCESS;
+}
+
+static EFI_STATUS
 play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
               uint32_t target_fps, const uint8_t *manifest,
               size_t manifest_size, EFI_FILE_PROTOCOL *stream_file,
@@ -902,12 +982,10 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     uint64_t stream_position = prefix_size;
     uint64_t cache_start = 0;
     size_t cache_valid = 0;
-    const uint8_t *preloaded_frame_data = NULL;
-    const uint8_t *stream_batch_data[4] = { NULL, NULL, NULL, NULL };
-    size_t stream_batch_sizes[4] = { 0, 0, 0, 0 };
-    uint32_t stream_batch_first = UINT32_MAX;
-    uint32_t stream_batch_count = 0;
-    int stream_batch_verified = 0;
+    const uint8_t *prefetched_frame_data[4] = { NULL, NULL, NULL, NULL };
+    size_t prefetched_frame_sizes[4] = { 0, 0, 0, 0 };
+    uint32_t prefetched_first_frame = 0;
+    uint32_t prefetched_count = 0;
 
     /* Scaling maps removed: frames are presented at native resolution. */
 
@@ -974,95 +1052,28 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             frame_hash_ticks_total += timer_read() - frame_hash_start;
         }
 
-        /*
-         * Read and authenticate four adjacent stream frames together when
-         * they fit in the current cache window. This enables the existing
-         * four-lane SSE2 BLAKE2s path on the real streamed boot path, instead
-         * of hashing every frame serially. Oversized/cross-window groups use
-         * the original per-frame verifier below.
-         */
-        if (stream_file != NULL && manifest != NULL && (fi & 3U) == 0) {
-            stream_batch_first = fi;
-            stream_batch_count = hdr->frame_count - fi;
-            if (stream_batch_count > 4U)
-                stream_batch_count = 4U;
-            stream_batch_verified = 0;
-
-            const uint8_t *first_data = NULL;
-            uint64_t read_start_ticks = timer_read();
-            EFI_STATUS read_status = nba_get_frame_data(
-                stream_file, entry, blob_size,
-                cache_buffer, cache_window_size,
-                &cache_start, &cache_valid, &stream_position,
-                frame_buffer, frame_buffer_size, &first_data);
-            frame_read_ticks_total += timer_read() - read_start_ticks;
-            if (EFI_ERROR(read_status)) {
-                playback_status = read_status;
-                break;
-            }
-
-            uint64_t cache_end = cache_start + cache_valid;
-            int batch_fits = first_data != frame_buffer;
-            for (uint32_t lane = 0; lane < stream_batch_count; ++lane) {
-                const NBA_INDEX_ENTRY *batch_entry =
-                    (const NBA_INDEX_ENTRY *)(idx +
-                        (fi + lane) * NBA_INDEX_ENTRY_SIZE);
-                uint64_t batch_end = (uint64_t)batch_entry->offset +
-                                     batch_entry->size;
-                if (batch_entry->size < 2 ||
-                    batch_entry->offset < cache_start ||
-                    batch_end > cache_end) {
-                    batch_fits = 0;
-                    break;
-                }
-                stream_batch_sizes[lane] = batch_entry->size;
-                stream_batch_data[lane] = cache_buffer +
-                    ((size_t)batch_entry->offset - (size_t)cache_start);
-            }
-            if (batch_fits) {
-                uint64_t hash_start_ticks = timer_read();
-                if (nba_manifest_verify_frame_data_batch(
-                        manifest, manifest_size, fi, stream_batch_data,
-                        stream_batch_sizes, stream_batch_count) != 0) {
-                    playback_status = EFI_SECURITY_VIOLATION;
-                    break;
-                }
-                frame_hash_ticks_total += timer_read() - hash_start_ticks;
-                stream_batch_verified = 1;
-            }
-        }
-
         const uint8_t *frame_data;
         if (stream_file != NULL) {
-            if (stream_batch_verified && fi >= stream_batch_first &&
-                fi < stream_batch_first + stream_batch_count) {
-                frame_data = stream_batch_data[fi - stream_batch_first];
-            } else if (preloaded_frame_data != NULL) {
-                frame_data = preloaded_frame_data;
-                preloaded_frame_data = NULL;
-            } else {
-                uint64_t frame_read_start = timer_read();
-                EFI_STATUS read_status = nba_get_frame_data(
-                    stream_file, entry, blob_size,
-                    cache_buffer, cache_window_size,
+            if (prefetched_count == 0 || fi < prefetched_first_frame ||
+                fi >= prefetched_first_frame + prefetched_count) {
+                prefetched_first_frame = fi;
+                EFI_STATUS read_status = nba_prefetch_verified_batch(
+                    stream_file, (const NBA_INDEX_ENTRY *)idx,
+                    hdr->frame_count, fi, blob_size,
+                    manifest, manifest_size, cache_buffer, cache_window_size,
                     &cache_start, &cache_valid, &stream_position,
-                    frame_buffer, frame_buffer_size, &frame_data);
-                frame_read_ticks_total += timer_read() - frame_read_start;
+                    frame_buffer, frame_buffer_size,
+                    prefetched_frame_data, prefetched_frame_sizes,
+                    &prefetched_count, &frame_read_ticks_total,
+                    &frame_hash_ticks_total);
                 if (EFI_ERROR(read_status)) {
                     playback_status = read_status;
                     break;
                 }
-                uint64_t frame_hash_start = timer_read();
-                if (nba_manifest_verify_frame_data(
-                        manifest, manifest_size, fi,
-                        frame_data, entry->size) != 0) {
-                    playback_status = EFI_SECURITY_VIOLATION;
-                    break;
-                }
-                frame_hash_ticks_total += timer_read() - frame_hash_start;
             }
+            frame_data = prefetched_frame_data[fi - prefetched_first_frame];
         } else {
-            /* The current four-frame batch was authenticated above. */
+            /* The signed in-memory batch was authenticated above. */
             frame_data = blob + entry->offset;
         }
 
@@ -1375,54 +1386,26 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         if (rendered_frames == 1U)
             cache_window_size = cache_buffer_size;
 
-        /* Read and authenticate the next frame while this frame's pacing
-         * interval is still available. The current frame is already rendered,
-         * so the shared scratch buffer can be reused safely. */
-        if (stream_file != NULL && fi + 1U < hdr->frame_count) {
-            const NBA_INDEX_ENTRY *next_entry =
-                (const NBA_INDEX_ENTRY *)(idx +
-                    (size_t)(fi + 1U) * NBA_INDEX_ENTRY_SIZE);
-            const uint8_t *next_frame_data = NULL;
-            uint64_t next_end = (uint64_t)next_entry->offset +
-                                next_entry->size;
-            int next_is_cached = cache_valid != 0 &&
-                (uint64_t)next_entry->offset >= cache_start &&
-                next_end <= cache_start + cache_valid;
-
-            if (next_is_cached) {
-                next_frame_data = cache_buffer +
-                    ((size_t)next_entry->offset - (size_t)cache_start);
-                uint64_t frame_hash_start = timer_read();
-                if (nba_manifest_verify_frame_data(
-                        manifest, manifest_size, fi + 1U,
-                        next_frame_data, next_entry->size) != 0) {
-                    playback_status = EFI_SECURITY_VIOLATION;
-                    break;
-                }
-                frame_hash_ticks_total += timer_read() - frame_hash_start;
-                preloaded_frame_data = next_frame_data;
-            }
-            if (!next_is_cached) {
-                uint64_t frame_read_start = timer_read();
-                EFI_STATUS read_status = nba_get_frame_data(
-                    stream_file, next_entry, blob_size,
-                    cache_buffer, cache_window_size,
-                    &cache_start, &cache_valid, &stream_position,
-                    frame_buffer, frame_buffer_size, &next_frame_data);
-                frame_read_ticks_total += timer_read() - frame_read_start;
-                if (EFI_ERROR(read_status)) {
-                    playback_status = read_status;
-                    break;
-                }
-                uint64_t frame_hash_start = timer_read();
-                if (nba_manifest_verify_frame_data(
-                        manifest, manifest_size, fi + 1U,
-                        next_frame_data, next_entry->size) != 0) {
-                    playback_status = EFI_SECURITY_VIOLATION;
-                    break;
-                }
-                frame_hash_ticks_total += timer_read() - frame_hash_start;
-                preloaded_frame_data = next_frame_data;
+        /*
+         * Verify the next group of up to four frames while this frame's
+         * pacing interval is still available. The cache is not reloaded until
+         * every pointer in the current batch has been consumed.
+         */
+        if (stream_file != NULL && fi + 1U < hdr->frame_count &&
+            fi + 1U == prefetched_first_frame + prefetched_count) {
+            prefetched_first_frame = fi + 1U;
+            EFI_STATUS read_status = nba_prefetch_verified_batch(
+                stream_file, (const NBA_INDEX_ENTRY *)idx,
+                hdr->frame_count, prefetched_first_frame, blob_size,
+                manifest, manifest_size, cache_buffer, cache_window_size,
+                &cache_start, &cache_valid, &stream_position,
+                frame_buffer, frame_buffer_size,
+                prefetched_frame_data, prefetched_frame_sizes,
+                &prefetched_count, &frame_read_ticks_total,
+                &frame_hash_ticks_total);
+            if (EFI_ERROR(read_status)) {
+                playback_status = read_status;
+                break;
             }
         }
 
