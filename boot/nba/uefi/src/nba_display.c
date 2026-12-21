@@ -899,11 +899,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     uint64_t cache_start = 0;
     size_t cache_valid = 0;
     const uint8_t *preloaded_frame_data = NULL;
-    EFI_EVENT async_read_event = NULL;
-    EFI_FILE_IO_TOKEN async_read_token;
-    uint32_t async_read_frame_index = 0;
-    int async_read_pending = 0;
-    memset(&async_read_token, 0, sizeof(async_read_token));
 
     /* Scaling maps removed: frames are presented at native resolution. */
 
@@ -954,31 +949,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         }
 
         const uint8_t *frame_data;
-        if (stream_file != NULL && async_read_pending &&
-            async_read_frame_index == fi) {
-            uint64_t wait_start = timer_read();
-            UINTN event_index = 0;
-            EFI_STATUS wait_status = uefi_call_wrapper(
-                BS->WaitForEvent, 3, 1, &async_read_event, &event_index);
-            frame_read_ticks_total += timer_read() - wait_start;
-            if (EFI_ERROR(wait_status) ||
-                EFI_ERROR(async_read_token.Status) ||
-                async_read_token.BufferSize != entry->size) {
-                playback_status = EFI_DEVICE_ERROR;
-                break;
-            }
-            async_read_pending = 0;
-            stream_position = (uint64_t)entry->offset + entry->size;
-            uint64_t hash_start = timer_read();
-            if (nba_manifest_verify_frame_data(
-                    manifest, manifest_size, fi,
-                    frame_buffer, entry->size) != 0) {
-                playback_status = EFI_SECURITY_VIOLATION;
-                break;
-            }
-            frame_hash_ticks_total += timer_read() - hash_start;
-            preloaded_frame_data = frame_buffer;
-        }
         if (stream_file != NULL) {
             if (preloaded_frame_data != NULL) {
                 frame_data = preloaded_frame_data;
@@ -1344,44 +1314,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 }
                 frame_hash_ticks_total += timer_read() - frame_hash_start;
                 preloaded_frame_data = next_frame_data;
-            } else if (stream_file->Revision >=
-                           EFI_FILE_PROTOCOL_REVISION2 &&
-                       stream_file->ReadEx != NULL &&
-                       next_entry->size <= frame_buffer_size) {
-                if (async_read_event == NULL) {
-                    EFI_STATUS event_status = uefi_call_wrapper(
-                        BS->CreateEvent, 5, 0, TPL_APPLICATION,
-                        NULL, NULL, &async_read_event);
-                    if (EFI_ERROR(event_status))
-                        async_read_event = NULL;
-                }
-
-                if (async_read_event != NULL) {
-                    EFI_STATUS read_status = uefi_call_wrapper(
-                        stream_file->SetPosition, 2, stream_file,
-                        (UINT64)next_entry->offset);
-                    if (!EFI_ERROR(read_status)) {
-                        async_read_token.Event = async_read_event;
-                        async_read_token.Status = EFI_NOT_READY;
-                        async_read_token.BufferSize = next_entry->size;
-                        async_read_token.Buffer = frame_buffer;
-                        read_status = uefi_call_wrapper(
-                            stream_file->ReadEx, 2, stream_file,
-                            &async_read_token);
-                    }
-                    if (!EFI_ERROR(read_status)) {
-                        async_read_frame_index = fi + 1U;
-                        async_read_pending = 1;
-                    } else {
-                        async_read_token.Event = NULL;
-                        (void)uefi_call_wrapper(
-                            BS->CloseEvent, 1, async_read_event);
-                        async_read_event = NULL;
-                    }
-                }
             }
-
-            if (!next_is_cached && !async_read_pending) {
+            if (!next_is_cached) {
                 uint64_t frame_read_start = timer_read();
                 EFI_STATUS read_status = nba_get_frame_data(
                     stream_file, next_entry, blob_size,
@@ -1504,8 +1438,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     }
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
-    if (async_read_event != NULL)
-        (void)uefi_call_wrapper(BS->CloseEvent, 1, async_read_event);
     FreePool(row_bounds);
     FreePool(rect_buf);
     FreePool(dst_bgra);
