@@ -32,6 +32,7 @@
 
 #include "neb_sign.h"
 #include "nba.h"
+#include "nba_manifest.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,13 +130,18 @@ nbasign_run(const NBASIGN_ARGS *args)
 {
     uint8_t *data = NULL;
     uint8_t *out = NULL;
+    uint8_t *manifest = NULL;
+    uint8_t *manifest_out = NULL;
     uint8_t raw_key[32];
     NEB_SIG_BLOCK blk;
     size_t size = 0;
     size_t payload;
+    size_t manifest_body_size = 0;
+    size_t manifest_out_size = 0;
     const char *trailer_err = NULL;
     const char *dest;
     const char *source;
+    char manifest_dest[4096];
     const NBA_HEADER *hdr;
     int sign_rc;
     int rc = 1;
@@ -212,7 +218,54 @@ nbasign_run(const NBASIGN_ARGS *args)
 
     hdr = (const NBA_HEADER *)data;
 
+    /* Create a detached signed table of per-frame hashes. */
+    if (nba_manifest_size(hdr->frame_count, &manifest_body_size) != 0 ||
+        manifest_body_size > SIZE_MAX - NBA_MANIFEST_SIG_SIZE) {
+        fprintf(stderr, "error: invalid NBA frame count for manifest\n");
+        goto out;
+    }
+    manifest_out_size = manifest_body_size + NBA_MANIFEST_SIG_SIZE;
+    manifest = malloc(manifest_body_size);
+    manifest_out = malloc(manifest_out_size);
+    if (manifest == NULL || manifest_out == NULL) {
+        fprintf(stderr, "error: out of memory building NBA manifest\n");
+        goto out;
+    }
+    if (nba_manifest_build(data, payload, manifest, manifest_body_size) != 0) {
+        fprintf(stderr, "error: could not build NBA frame manifest\n");
+        goto out;
+    }
+    sign_rc = neb_sign_data(manifest, manifest_body_size,
+                            raw_key, sizeof(raw_key),
+                            args->key_version, args->security_version,
+                            0, 0, &blk);
+    neb_secure_zeroize(raw_key, sizeof(raw_key));
+    if (sign_rc != 0) {
+        fprintf(stderr, "error: NBA manifest signing failed: %s\n",
+                neb_sig_result_str((NEB_SIG_RESULT)sign_rc));
+        goto out;
+    }
+    memcpy(manifest_out, manifest, manifest_body_size);
+    memcpy(manifest_out + manifest_body_size, &blk, NBA_MANIFEST_SIG_SIZE);
+    {
+        size_t dest_len = strlen(dest);
+        if (dest_len < 4 || strcmp(dest + dest_len - 4, ".nba") != 0 ||
+            dest_len + 1 >= sizeof(manifest_dest)) {
+            fprintf(stderr, "error: cannot derive .nbam path from output\n");
+            goto out;
+        }
+        memcpy(manifest_dest, dest, dest_len);
+        manifest_dest[dest_len] = 'm';
+        manifest_dest[dest_len + 1] = '\0';
+    }
+    if (neb_host_write_file(manifest_dest, manifest_out, manifest_out_size) != 0) {
+        fprintf(stderr, "error: failed to write signed frame manifest: %s\n",
+                manifest_dest);
+        goto out;
+    }
+
     printf("signed: %s -> %s\n", source, dest);
+    printf("  manifest: %s (%zu bytes)\n", manifest_dest, manifest_out_size);
     printf("  file:  %zu bytes + %d-byte NEB_SIG_BLOCK = %zu bytes\n",
            payload, NEB_SIG_BLOCK_SIZE, payload + NEB_SIG_BLOCK_SIZE);
     printf("  region: [0..%zu)  whole image (%ux%u, %u frames)\n",
@@ -237,6 +290,8 @@ out:
     if (out != NULL) {
         free(out);
     }
+    if (manifest != NULL) free(manifest);
+    if (manifest_out != NULL) free(manifest_out);
     if (data != NULL) {
         free(data);
     }
