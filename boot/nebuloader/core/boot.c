@@ -563,7 +563,7 @@ boot_recovery(
         if(!EFI_ERROR(Status)) {
             NvtxLogFail("BOOT0015", NVTX_SEVERITY_CRITICAL, "NBLD", "boot",
                         "recovery_return", "Recovery module returned without reset",
-                        EFI_ABORTED);
+                        (uint32_t)EFI_ABORTED);
             return EFI_ABORTED;
         }
         return Status;
