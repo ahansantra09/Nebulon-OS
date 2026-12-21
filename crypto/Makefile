@@ -45,7 +45,7 @@ $(OBJ_DIR)/verification/src/sha256.o: $(SEC_DIR)/src/sha256.c
 
 $(OBJ_DIR)/verification/src/sha512.o: $(SEC_DIR)/src/sha512.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -O2 -c $< -o $@
+	$(CC) $(CFLAGS) -O1 -c $< -o $@
 
 $(OBJ_DIR)/%.o: $(ROOT)/crypto/%.c
 	@mkdir -p $(dir $@)
