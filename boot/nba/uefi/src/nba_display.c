@@ -507,7 +507,7 @@ nba_mp_hash_start(const uint8_t *manifest, size_t manifest_size,
     status = uefi_call_wrapper(nba_mp_services->startup_this_ap, 7,
                                nba_mp_services, nba_mp_hash_worker,
                                nba_mp_hash_processor, nba_mp_hash_event,
-                               20000U, &nba_mp_hash_context, &finished);
+                               100000U, &nba_mp_hash_context, &finished);
     if (EFI_ERROR(status)) {
         (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
         nba_mp_hash_event = NULL;
@@ -535,7 +535,7 @@ nba_mp_hash_wait(uint64_t *hash_ticks_total)
      * BSP polls this event and keeps the renderer's frame deadline precise.
      */
     wait_start = timer_read();
-    wait_limit = timer_ticks_per_us * 50000ULL;
+    wait_limit = timer_ticks_per_us * 100000ULL;
     while (status == EFI_NOT_READY) {
         status = uefi_call_wrapper(BS->CheckEvent, 1, nba_mp_hash_event);
         if (status == EFI_SUCCESS) {
