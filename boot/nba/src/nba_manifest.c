@@ -174,7 +174,8 @@ nba_manifest_verify_frame_data(const uint8_t *manifest,
     mh = (const NBA_MANIFEST_HEADER *)manifest;
     if (mh->magic != NBA_MANIFEST_MAGIC ||
         (mh->version != NBA_MANIFEST_VERSION &&
-         mh->version != NBA_MANIFEST_VERSION_SHA256) ||
+         mh->version != NBA_MANIFEST_VERSION_SHA256 &&
+         mh->version != NBA_MANIFEST_VERSION_BLAKE2S) ||
         mh->header_size != NBA_MANIFEST_HEADER_SIZE ||
         nba_manifest_size(mh->frame_count, &body_size) != 0 ||
         manifest_size != body_size + NBA_MANIFEST_SIG_SIZE ||
