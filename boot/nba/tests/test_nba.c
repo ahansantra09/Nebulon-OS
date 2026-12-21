@@ -1735,9 +1735,17 @@ test_manifest_contract(void)
     size_t signed_size;
     NEB_SIG_BLOCK block;
     const NBA_HEADER *hdr;
+    const NBA_INDEX_ENTRY *index;
+    const uint8_t *batch_data[4] = { NULL, NULL, NULL, NULL };
+    size_t batch_sizes[4] = { 0, 0, 0, 0 };
 
     image = build_image(&image_size);
     hdr = (const NBA_HEADER *)image;
+    index = (const NBA_INDEX_ENTRY *)(image + hdr->index_offset);
+    batch_data[0] = image + index[0].offset;
+    batch_data[1] = image + index[1].offset;
+    batch_sizes[0] = index[0].size;
+    batch_sizes[1] = index[1].size;
     check_eq(nba_manifest_size(hdr->frame_count, &body_size), 0,
              "manifest size accepts valid frame count");
     manifest = malloc(body_size);
@@ -1773,6 +1781,10 @@ test_manifest_contract(void)
     check_eq(nba_manifest_verify_frames(image, image_size,
                                         signed_manifest, signed_size, 0, 2), 0,
              "four-way manifest verifier authenticates a two-frame batch");
+    check_eq(nba_manifest_verify_frame_data_batch(
+                 signed_manifest, signed_size, 0,
+                 batch_data, batch_sizes, 2), 0,
+             "streaming verifier authenticates a two-frame data batch");
 
     image[IMG_DATA_OFF + 2 + NBA_RECT_HEADER_SIZE] ^= 0x01;
     check(nba_manifest_verify_frame(image, image_size,
@@ -1781,6 +1793,10 @@ test_manifest_contract(void)
     check(nba_manifest_verify_frames(image, image_size,
                                      signed_manifest, signed_size, 0, 2) != 0,
           "four-way manifest verifier rejects a modified frame before decode");
+    check(nba_manifest_verify_frame_data_batch(
+              signed_manifest, signed_size, 0,
+              batch_data, batch_sizes, 2) != 0,
+          "streaming verifier rejects a modified frame before decode");
     image[IMG_DATA_OFF + 2 + NBA_RECT_HEADER_SIZE] ^= 0x01;
 
     image[0] ^= 0x01;
