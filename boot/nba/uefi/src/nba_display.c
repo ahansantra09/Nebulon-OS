@@ -503,7 +503,7 @@ nba_mp_hash_start(const uint8_t *manifest, size_t manifest_size,
     status = uefi_call_wrapper(nba_mp_services->startup_this_ap, 7,
                                nba_mp_services, nba_mp_hash_worker,
                                nba_mp_hash_processor, nba_mp_hash_event,
-                               0, &nba_mp_hash_context, &finished);
+                               20000U, &nba_mp_hash_context, &finished);
     if (EFI_ERROR(status)) {
         (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
         nba_mp_hash_event = NULL;
@@ -526,17 +526,36 @@ nba_mp_hash_wait(uint64_t *hash_ticks_total)
     if (EFI_ERROR(status))
         return status;
     __asm__ __volatile__("" : : : "memory");
-    if (hash_ticks_total != NULL)
-        *hash_ticks_total += nba_mp_hash_context.elapsed_ticks;
     nba_mp_hash_pending = 0;
     if (nba_mp_hash_event != NULL) {
         (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
         nba_mp_hash_event = NULL;
     }
-    if (nba_mp_hash_context.result == 0)
+    if (nba_mp_hash_context.done) {
+        if (hash_ticks_total != NULL)
+            *hash_ticks_total += nba_mp_hash_context.elapsed_ticks;
+        if (nba_mp_hash_context.result == 0)
+            return EFI_SUCCESS;
+        return nba_mp_hash_context.result == -2
+            ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
+    }
+
+    /*
+     * If firmware timed out or failed to schedule the AP, its procedure has
+     * been terminated by MP Services. Re-authenticate synchronously rather
+     * than blocking boot or ever displaying an unverified frame.
+     */
+    uint64_t fallback_start = timer_read();
+    int verify = nba_manifest_verify_frame_data(
+        nba_mp_hash_context.manifest, nba_mp_hash_context.manifest_size,
+        nba_mp_hash_context.frame_index, nba_mp_hash_context.frame_data,
+        nba_mp_hash_context.frame_size);
+    if (hash_ticks_total != NULL)
+        *hash_ticks_total += timer_read() - fallback_start;
+    neb_serial_puts("[NBA] AP hash fallback to BSP verification\n");
+    if (verify == 0)
         return EFI_SUCCESS;
-    return nba_mp_hash_context.result == -2
-        ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
+    return verify == -2 ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
 }
 
 static void
