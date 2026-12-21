@@ -260,27 +260,21 @@ nba_blake2s_256x4(const uint8_t *const data[4],
         uint8_t blocks[4][64];
         uint32_t active[4], last[4], count_lo[4], count_hi[4];
         __m128i m[16], v[16];
+        memset(blocks, 0, sizeof(blocks));
 
         for (unsigned lane = 0; lane < 4; ++lane) {
             active[lane] = 0;
             last[lane] = 0;
             count_lo[lane] = 0;
             count_hi[lane] = 0;
-            if (block_index >= block_counts[lane]) {
-                /* Inactive lanes still need deterministic zero input. */
-                memset(blocks[lane], 0, sizeof(blocks[lane]));
+            if (block_index >= block_counts[lane])
                 continue;
-            }
 
             active[lane] = UINT32_MAX;
             size_t offset = block_index * 64U;
             size_t remaining = lengths[lane] > offset
                 ? lengths[lane] - offset : 0;
             size_t block_len = remaining > 64U ? 64U : remaining;
-            /* Full blocks overwrite all 64 bytes. Only partial final blocks
-             * require zero padding; avoid clearing every lane on every block. */
-            if (block_len < sizeof(blocks[lane]))
-                memset(blocks[lane], 0, sizeof(blocks[lane]));
             if (block_len != 0)
                 memcpy(blocks[lane], data[lane] + offset, block_len);
 
