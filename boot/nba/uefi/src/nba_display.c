@@ -482,6 +482,12 @@ nba_mp_hash_start(const uint8_t *manifest, size_t manifest_size,
     if (manifest == NULL || frame_data == NULL || frame_size < 2)
         return EFI_INVALID_PARAMETER;
 
+    /* The previous AP has returned before the next frame is queued. */
+    if (nba_mp_hash_event != NULL) {
+        (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
+        nba_mp_hash_event = NULL;
+    }
+
     nba_mp_hash_context.manifest = manifest;
     nba_mp_hash_context.manifest_size = manifest_size;
     nba_mp_hash_context.frame_index = frame_index;
@@ -492,13 +498,11 @@ nba_mp_hash_start(const uint8_t *manifest, size_t manifest_size,
     nba_mp_hash_context.elapsed_ticks = 0;
     __asm__ __volatile__("" : : : "memory");
 
-    if (nba_mp_hash_event == NULL) {
-        status = uefi_call_wrapper(BS->CreateEvent, 5, 0, TPL_APPLICATION,
-                                   NULL, NULL, &nba_mp_hash_event);
-        if (EFI_ERROR(status) || nba_mp_hash_event == NULL) {
-            nba_mp_hash_event = NULL;
-            return EFI_UNSUPPORTED;
-        }
+    status = uefi_call_wrapper(BS->CreateEvent, 5, 0, TPL_APPLICATION,
+                               NULL, NULL, &nba_mp_hash_event);
+    if (EFI_ERROR(status) || nba_mp_hash_event == NULL) {
+        nba_mp_hash_event = NULL;
+        return EFI_UNSUPPORTED;
     }
     status = uefi_call_wrapper(nba_mp_services->startup_this_ap, 7,
                                nba_mp_services, nba_mp_hash_worker,
@@ -516,35 +520,58 @@ nba_mp_hash_start(const uint8_t *manifest, size_t manifest_size,
 static EFI_STATUS
 nba_mp_hash_wait(uint64_t *hash_ticks_total)
 {
-    EFI_STATUS status;
-    UINTN event_index = 0;
+    EFI_STATUS status = EFI_NOT_READY;
+    uint64_t wait_start;
+    uint64_t wait_limit;
+    uint64_t spin_count = 0;
+    int event_signaled = 0;
 
     if (!nba_mp_hash_pending)
         return EFI_SUCCESS;
-    status = uefi_call_wrapper(BS->WaitForEvent, 3, 1,
-                               &nba_mp_hash_event, &event_index);
-    if (EFI_ERROR(status))
-        return status;
+
+    /*
+     * Poll instead of WaitForEvent: some firmware's event wait granularity
+     * is much coarser than a 60 Hz frame. The AP runs independently while the
+     * BSP polls this event and keeps the renderer's frame deadline precise.
+     */
+    wait_start = timer_read();
+    wait_limit = timer_ticks_per_us * 50000ULL;
+    while (status == EFI_NOT_READY) {
+        status = uefi_call_wrapper(BS->CheckEvent, 1, nba_mp_hash_event);
+        if (status == EFI_SUCCESS) {
+            event_signaled = 1;
+            break;
+        }
+        if (status != EFI_NOT_READY)
+            break;
+        if (wait_limit != 0 && timer_read() - wait_start >= wait_limit)
+            break;
+        if (wait_limit == 0 && ++spin_count > 1000000ULL)
+            break;
+        __asm__ __volatile__("pause");
+    }
+
     __asm__ __volatile__("" : : : "memory");
     nba_mp_hash_pending = 0;
-    if (nba_mp_hash_event != NULL) {
-        (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
-        nba_mp_hash_event = NULL;
-    }
+
     if (nba_mp_hash_context.done) {
         if (hash_ticks_total != NULL)
             *hash_ticks_total += nba_mp_hash_context.elapsed_ticks;
+        if (event_signaled && nba_mp_hash_event != NULL) {
+            (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
+            nba_mp_hash_event = NULL;
+        }
         if (nba_mp_hash_context.result == 0)
             return EFI_SUCCESS;
         return nba_mp_hash_context.result == -2
             ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
     }
 
-    /*
-     * If firmware timed out or failed to schedule the AP, its procedure has
-     * been terminated by MP Services. Re-authenticate synchronously rather
-     * than blocking boot or ever displaying an unverified frame.
-     */
+    /* The AP exceeded its 20 ms dispatch budget; verify safely on the BSP. */
+    if (nba_mp_hash_event != NULL) {
+        (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_mp_hash_event);
+        nba_mp_hash_event = NULL;
+    }
     uint64_t fallback_start = timer_read();
     int verify = nba_manifest_verify_frame_data(
         nba_mp_hash_context.manifest, nba_mp_hash_context.manifest_size,
