@@ -1564,9 +1564,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
          * buffer is allocated at full cache capacity so ReadEx can fill it. */
         if (rendered_frames == 1 && cache_window_size < cache_buffer_size) {
             cache_window_size = cache_buffer_size;
-            neb_serial_puts("[NBA] cache window expanded after first frame\\n");
+            neb_serial_puts("[NBA] cache window expanded after first frame\n");
             neb_serial_puthex64(cache_window_size);
-            neb_serial_puts("\\n");
+            neb_serial_puts("\n");
         }
 
         /*
