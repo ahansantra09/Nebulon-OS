@@ -1489,35 +1489,6 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_SECURITY_VIOLATION;
     }
 
-    verify_start = timer_read();
-    if (neb_verify_nba(blob, (size_t)blob_size) != NEB_VERIFY_OK) {
-        status = EFI_SECURITY_VIOLATION;
-        goto cleanup;
-    }
-    if (timer_ticks_per_us != 0)
-        verify_us = (timer_read() - verify_start) / timer_ticks_per_us;
-    neb_serial_puts("[NBA] signature verify us ");
-    neb_serial_puthex64(verify_us);
-    neb_serial_puts("\n");
-
-    hdr = (const NBA_HEADER *)blob;
-    if (hdr->magic != NBA_MAGIC ||
-        hdr->total_size != blob_size - NEB_VERIFY_SIG_BLOCK_SIZE) {
-        status = EFI_LOAD_ERROR;
-        goto cleanup;
-    }
-
-    neb_serial_puts("[NBA] animation playback starting\n");
-    status = play_nba_core(blob, hdr->total_size, 60);
-    if (EFI_ERROR(status))
-        goto cleanup;
-
-    status = NebTpmEnforceSecurityVersion(
-        NEB_TPM_ARTIFACT_NBA,
-        neb_verify_security_version(blob, (size_t)blob_size));
-    if (EFI_ERROR(status))
-        status = EFI_SECURITY_VIOLATION;
-
 cleanup:
     hpet_restore();
     if (file != NULL)
