@@ -952,6 +952,22 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             break;
         }
 
+        /* Authenticate groups of four independent frames in parallel
+         * before any frame in that group is decoded or displayed. */
+        if (stream_file == NULL && manifest != NULL && (fi & 3U) == 0) {
+            uint32_t batch_count = hdr->frame_count - fi;
+            if (batch_count > 4U)
+                batch_count = 4U;
+            uint64_t frame_hash_start = timer_read();
+            if (nba_manifest_verify_frames(blob, blob_size, manifest,
+                                           manifest_size, fi,
+                                           batch_count) != 0) {
+                playback_status = EFI_SECURITY_VIOLATION;
+                break;
+            }
+            frame_hash_ticks_total += timer_read() - frame_hash_start;
+        }
+
         const uint8_t *frame_data;
         if (stream_file != NULL) {
             if (preloaded_frame_data != NULL) {
@@ -979,16 +995,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 frame_hash_ticks_total += timer_read() - frame_hash_start;
             }
         } else {
+            /* The current four-frame batch was authenticated above. */
             frame_data = blob + entry->offset;
-            if (manifest != NULL) {
-                uint64_t frame_hash_start = timer_read();
-                if (nba_manifest_verify_frame(blob, blob_size, manifest,
-                                              manifest_size, fi) != 0) {
-                    playback_status = EFI_SECURITY_VIOLATION;
-                    break;
-                }
-                frame_hash_ticks_total += timer_read() - frame_hash_start;
-            }
         }
 
         if (manifest != NULL && fi == 0 && timer_ticks_per_us != 0 &&
