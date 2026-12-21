@@ -187,12 +187,27 @@ void nvtx_uuid_to_string(const uint8_t uuid[16], char *out, size_t out_size)
             out[0] = '\0';
         return;
     }
-    snprintf(out, out_size,
-        "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
-        uuid[0], uuid[1], uuid[2], uuid[3],
-        uuid[4], uuid[5], uuid[6], uuid[7],
-        uuid[8], uuid[9], uuid[10], uuid[11],
-        uuid[12], uuid[13], uuid[14], uuid[15]);
+    static const char hex[] = "0123456789abcdef";
+    static const uint8_t hyphens[] = {8, 13, 18, 23};
+    size_t src = 0;
+    size_t dst = 0;
+    for (size_t i = 0; i < 36; ++i) {
+        int is_hyphen = 0;
+        for (size_t h = 0; h < sizeof(hyphens); ++h) {
+            if (i == hyphens[h]) {
+                is_hyphen = 1;
+                break;
+            }
+        }
+        if (is_hyphen) {
+            out[dst++] = '-';
+            continue;
+        }
+        uint8_t byte = uuid[src / 2];
+        out[dst++] = (src & 1U) ? hex[byte & 0x0FU] : hex[byte >> 4];
+        ++src;
+    }
+    out[dst] = '\\0';
 }
 
 /* ================================================================
