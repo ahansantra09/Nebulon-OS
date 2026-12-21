@@ -1014,8 +1014,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             rect_count == 1 && entry->size >= 2U + NBA_RECT_HEADER_SIZE) {
             const NBA_RECT_HEADER *first_rect =
                 (const NBA_RECT_HEADER *)(frame_data + 2U);
-            uint32_t first_rect_end =
-                2U + NBA_RECT_HEADER_SIZE + first_rect->data_size;
+            uint64_t first_rect_end =
+                2ULL + NBA_RECT_HEADER_SIZE + (uint64_t)first_rect->data_size;
             if (first_rect->x == 0 && first_rect->y == 0 &&
                 first_rect->width == img_w && first_rect->height == img_h &&
                 first_rect_end <= entry->size)
