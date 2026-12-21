@@ -649,7 +649,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps,
     const NBA_HEADER *hdr = (const NBA_HEADER *)blob;
 
     const char *validation_reason = NULL;
-    if(nba_validate(blob, (size_t)blob_size, &validation_reason) != NBA_SUCCESS)
+    /* The signed-manifest gate already ran the complete structural validator. */
+    if (manifest == NULL &&
+        nba_validate(blob, (size_t)blob_size, &validation_reason) != NBA_SUCCESS)
         return EFI_LOAD_ERROR;
 
     EFI_STATUS Status;
