@@ -26,8 +26,14 @@ static const uint8_t blake2s_sigma[10][16] = {
 static inline uint32_t
 load32_le(const uint8_t *p)
 {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    uint32_t value;
+    /* x86_64 UEFI is little-endian. memcpy also keeps this portable to
+     * big-endian host builds, where the explicit swap below restores LE. */
+    memcpy(&value, p, sizeof(value));
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    value = __builtin_bswap32(value);
+#endif
+    return value;
 }
 
 static inline void
@@ -53,7 +59,7 @@ store32_le(uint8_t *p, uint32_t x)
 } while (0)
 
 static void
-blake2s_compress(uint32_t h[8], const uint8_t block[64],
+blake2s_compress(uint32_t h[8], const uint8_t *block,
                  uint64_t count, int last)
 {
     uint32_t m[16], v[16];
@@ -110,10 +116,12 @@ nba_blake2s_256(const uint8_t *data, size_t length, uint8_t digest[32])
         h[i] = blake2s_iv[i];
     h[0] ^= 0x01010020U; /* digest length 32, fanout 1, depth 1 */
 
+    /* Compress full input blocks in place. The previous copy through a
+     * 64-byte stack buffer caused an avoidable read+write+read pass over
+     * every frame payload. BLAKE2s permits unaligned input bytes. */
     while (remaining > 64U) {
-        memcpy(block, data, 64U);
         count += 64U;
-        blake2s_compress(h, block, count, 0);
+        blake2s_compress(h, data, count, 0);
         data += 64U;
         remaining -= 64U;
     }
