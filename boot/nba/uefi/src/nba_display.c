@@ -1743,50 +1743,16 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         }
 
         /*
-         * Prefer one sequential preload when firmware memory permits it.
-         * The detached signed manifest authenticates the index, and every
-         * frame is still hashed immediately before decode. This restores the
-         * fast sequential file-read path without restoring the old expensive
-         * whole-file signature hash. Low-memory systems fall back to streaming.
+         * Start playback from the authenticated index and stream bounded
+         * cache windows. The former full-image preload delayed the first
+         * visible frame by reading the entire 362 MiB asset first (about
+         * 3.8 seconds in the QEMU reference run). The detached manifest
+         * authenticates the index, and each frame is still authenticated
+         * before decode/display. The streaming reader prefetches the next
+         * frame while the current frame is on screen, so startup no longer
+         * waits for the complete animation file.
          */
-        uint64_t preload_start = timer_read();
-        status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
-                                   (UINTN)blob_size, (VOID **)&full_image);
-        if (!EFI_ERROR(status) && full_image != NULL) {
-            status = uefi_call_wrapper(file->SetPosition, 2, file,
-                                       (UINT64)0);
-            if (!EFI_ERROR(status))
-                status = nba_read_exact(file, full_image, (UINTN)blob_size);
-            if (!EFI_ERROR(status)) {
-                if (memcmp(full_image, blob, prefix_size) != 0 ||
-                    nba_manifest_verify_index(full_image, prefix_size,
-                                              blob_size, manifest,
-                                              manifest_size) != 0) {
-                    status = EFI_SECURITY_VIOLATION;
-                    goto cleanup;
-                }
-                if (timer_ticks_per_us != 0) {
-                    neb_serial_puts("[NBA] full image read us ");
-                    neb_serial_puthex64((timer_read() - preload_start) /
-                                        timer_ticks_per_us);
-                    neb_serial_puts("\n");
-                }
-                neb_serial_puts("[NBA] full image preload bytes ");
-                neb_serial_puthex64(blob_size);
-                neb_serial_puts("\n");
-                (void)uefi_call_wrapper(BS->FreePool, 1, blob);
-                blob = full_image;
-                full_image = NULL;
-                neb_serial_puts("[NBA] preloaded manifest-authenticated image; per-frame hashes enforced\n");
-                neb_serial_puts("[NBA] animation playback starting\n");
-                status = play_nba_core(blob, blob_size, prefix_size, 60,
-                                       manifest, manifest_size, NULL,
-                                       NULL, 0, NULL, 0);
-                goto cleanup;
-            }
-            (void)uefi_call_wrapper(BS->FreePool, 1, full_image);
-            full_image = NULL;
-        }
+
 
         /* A failed/too-large allocation or short read falls back to the
          * authenticated streaming path. Restore the exact file position. */
