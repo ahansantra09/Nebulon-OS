@@ -127,7 +127,7 @@ start(){ [[ -s "$DISK" ]] || die "run make -C vm image first"; stopped
   *) video_args=(-vga std) ;;
  esac
  # Use bootindex on the disk; do not combine it with legacy -boot order.
- qemu-system-x86_64 -name Nebulon-OS -machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on -accel "${NEB_QEMU_ACCEL:-tcg,thread=multi}" -cpu max -smp "${NEB_QEMU_CPUS:-4}" -m "${NEB_QEMU_MEMORY:-4G}" \
+ qemu-system-x86_64 -name Nebulon-OS -machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on -accel "${NEB_QEMU_ACCEL:-tcg,thread=multi}" -cpu "${NEB_QEMU_CPU_MODEL:-max}" -smp "${NEB_QEMU_CPUS:-4}" -m "${NEB_QEMU_MEMORY:-4G}" \
   -drive "if=pflash,unit=0,format=raw,readonly=on,file=$(code)" -drive "if=pflash,unit=1,format=raw,file=$VARS" \
   -drive "if=none,id=nebdisk,format=raw,file=$DISK" -device ide-hd,drive=nebdisk,bus=ide.0,bootindex=1 \
   -chardev "socket,id=chrtpm,path=$SOCK.ctrl" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-crb,tpmdev=tpm0 \
