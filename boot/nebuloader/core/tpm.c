@@ -109,16 +109,6 @@ static void neb_tpm_outb(uint8_t value, uint16_t port)
 {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
 }
-static void neb_tpm_debug_init(void)
-{
-    neb_tpm_outb(0x00, NEB_TPM_SERIAL_PORT + 1);
-    neb_tpm_outb(0x80, NEB_TPM_SERIAL_PORT + 3);
-    neb_tpm_outb(0x03, NEB_TPM_SERIAL_PORT + 0);
-    neb_tpm_outb(0x00, NEB_TPM_SERIAL_PORT + 1);
-    neb_tpm_outb(0x03, NEB_TPM_SERIAL_PORT + 3);
-    neb_tpm_outb(0xC7, NEB_TPM_SERIAL_PORT + 2);
-    neb_tpm_outb(0x0B, NEB_TPM_SERIAL_PORT + 4);
-}
 static void neb_tpm_debug_puts(const char *message)
 {
     while (*message) {
@@ -138,7 +128,6 @@ static void neb_tpm_debug_hex(uint64_t value)
 #define TPM_DBG_PUTS(s) neb_tpm_debug_puts(s)
 #define TPM_DBG_HEX(v)  neb_tpm_debug_hex((uint64_t)(v))
 #else
-#define neb_tpm_debug_init() ((void)0)
 #define TPM_DBG_PUTS(s) ((void)0)
 #define TPM_DBG_HEX(v) ((void)0)
 #endif
