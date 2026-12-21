@@ -198,12 +198,10 @@ nba_manifest_verify_frame_data(const uint8_t *manifest,
 }
 
 int
-nba_manifest_verify_frame_data_batch(const uint8_t *manifest,
-                                     size_t manifest_size,
-                                     uint32_t first_frame,
-                                     const uint8_t *const frame_data[4],
-                                     const size_t frame_sizes[4],
-                                     uint32_t frame_count)
+nba_manifest_verify_frame_data_batch(
+    const uint8_t *manifest, size_t manifest_size, uint32_t first_frame,
+    const uint8_t *const frame_data[4], const size_t frame_sizes[4],
+    uint32_t frame_count)
 {
     const NBA_MANIFEST_HEADER *mh;
     uint8_t frame_hashes[4][NBA_MANIFEST_HASH_SIZE];
@@ -213,6 +211,7 @@ nba_manifest_verify_frame_data_batch(const uint8_t *manifest,
         frame_count == 0 || frame_count > 4 ||
         manifest_size < NBA_MANIFEST_HEADER_SIZE + NBA_MANIFEST_SIG_SIZE)
         return -1;
+
     mh = (const NBA_MANIFEST_HEADER *)manifest;
     if (mh->magic != NBA_MANIFEST_MAGIC ||
         (mh->version != NBA_MANIFEST_VERSION &&
@@ -230,6 +229,7 @@ nba_manifest_verify_frame_data_batch(const uint8_t *manifest,
             return -1;
     }
 
+    /* Preserve legacy hash algorithms; only BLAKE2s v2 uses four lanes. */
     if (mh->version != NBA_MANIFEST_VERSION_BLAKE2S) {
         for (uint32_t i = 0; i < frame_count; ++i) {
             if (nba_manifest_verify_frame_data(
@@ -240,13 +240,7 @@ nba_manifest_verify_frame_data_batch(const uint8_t *manifest,
         return 0;
     }
 
-    const uint8_t *lanes[4] = { NULL, NULL, NULL, NULL };
-    size_t lengths[4] = { 0, 0, 0, 0 };
-    for (uint32_t i = 0; i < frame_count; ++i) {
-        lanes[i] = frame_data[i];
-        lengths[i] = frame_sizes[i];
-    }
-    if (nba_blake2s_256x4(lanes, lengths, frame_hashes) != 0)
+    if (nba_blake2s_256x4(frame_data, frame_sizes, frame_hashes) != 0)
         return -1;
 
     const uint8_t *expected = manifest_hashes(manifest) +
@@ -259,6 +253,7 @@ nba_manifest_verify_frame_data_batch(const uint8_t *manifest,
             return -2;
         }
     }
+
     memset(frame_hashes, 0, sizeof(frame_hashes));
     return 0;
 }
