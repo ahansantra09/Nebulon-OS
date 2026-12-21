@@ -23,24 +23,6 @@ dirs:
 $(TARGET): $(OBJECTS) | dirs
 	$(AR) rcs $@ $(OBJECTS)
 
-# Boot-time verification hashes the complete NBA payload (currently hundreds
-# of MiB) before the first frame may be displayed. Keep the exact same
-# freestanding cryptographic algorithms and inputs, but compile the hot
-# verification primitives with release optimisation instead of the default
-# unoptimised build. This changes code generation only; it does not bypass or
-# weaken any signature, digest, timestamp, trust-anchor, or rollback check.
-$(OBJ_DIR)/verification/src/sha256.o: $(SEC_DIR)/src/sha256.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -O2 -c $< -o $@
-
-$(OBJ_DIR)/verification/src/sha512.o: $(SEC_DIR)/src/sha512.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -O2 -c $< -o $@
-
-$(OBJ_DIR)/verification/src/ed25519.o: $(SEC_DIR)/src/ed25519.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -O2 -c $< -o $@
-
 # AES-GCM is on the boot-critical path: the freestanding implementation
 # processes every 16-byte block while authenticating/decrypting an NBM.
 # Optimize only these two hot primitives; leave the rest of the debug build
