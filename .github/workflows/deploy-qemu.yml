@@ -24,7 +24,7 @@ jobs:
       NEB_QEMU_DISPLAY: gtk,full-screen=on
       NEB_QEMU_VIDEO_MODE: 1440p
       NEB_QEMU_MEMORY: 2G
-      NEB_QEMU_CPUS: 1
+      NEB_QEMU_CPUS: 4
       NEB_SERIAL_PORT: 4444
       NEB_TPM_SOCKET: ${{ github.workspace }}/vm/runtime/swtpm.sock
 
