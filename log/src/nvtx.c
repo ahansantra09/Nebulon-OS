@@ -1851,14 +1851,27 @@ enum nvtx_status nvtx_rotate(
 static void nvtx_format_boot_filename(uint64_t us, const uint8_t file_uuid[16],
                                        char *buf, size_t buf_size)
 {
-    snprintf(buf, buf_size,
-             "Boot_%016llx_%02x%02x%02x%02x%02x%02x%02x%02x"
-             "%02x%02x%02x%02x%02x%02x%02x%02x.nvtx",
-             (unsigned long long)us,
-             file_uuid[0], file_uuid[1], file_uuid[2], file_uuid[3],
-             file_uuid[4], file_uuid[5], file_uuid[6], file_uuid[7],
-             file_uuid[8], file_uuid[9], file_uuid[10], file_uuid[11],
-             file_uuid[12], file_uuid[13], file_uuid[14], file_uuid[15]);
+    static const char hex[] = "0123456789abcdef";
+    static const char prefix[] = "Boot_";
+    static const char suffix[] = ".nvtx";
+    size_t pos = 0;
+
+    if (!buf || buf_size == 0) return;
+    for (size_t i = 0; i < sizeof(prefix) - 1 && pos + 1 < buf_size; ++i)
+        buf[pos++] = prefix[i];
+
+    for (int shift = 60; shift >= 0 && pos + 1 < buf_size; shift -= 4)
+        buf[pos++] = hex[(us >> shift) & 0x0fU];
+    if (pos + 1 < buf_size) buf[pos++] = '_';
+
+    for (size_t i = 0; i < 16 && pos + 2 < buf_size; ++i) {
+        buf[pos++] = hex[file_uuid[i] >> 4];
+        buf[pos++] = hex[file_uuid[i] & 0x0fU];
+    }
+
+    for (size_t i = 0; i < sizeof(suffix) - 1 && pos + 1 < buf_size; ++i)
+        buf[pos++] = suffix[i];
+    buf[pos] = '\0';
 }
 
 enum nvtx_status nvtx_rotate_backup(
