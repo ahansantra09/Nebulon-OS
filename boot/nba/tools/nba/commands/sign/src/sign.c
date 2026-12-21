@@ -192,8 +192,6 @@ nbasign_run(const NBASIGN_ARGS *args)
                             0,      /* flags */
                             &blk);
 
-    neb_secure_zeroize(raw_key, sizeof(raw_key));
-
     if (sign_rc != 0) {
         fprintf(stderr, "error: signing failed: %s\n",
                 neb_sig_result_str((NEB_SIG_RESULT)sign_rc));
