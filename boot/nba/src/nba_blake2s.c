@@ -1,6 +1,6 @@
 /*
  * Portable BLAKE2s-256 for authenticated NBA frame payloads.
- * RFC 7693 compression; scalar C only, safe for older x86_64 CPUs.
+ * RFC 7693 compression; baseline SSE2 fast paths with scalar fallback.
  */
 #include "nba_blake2s.h"
 #include <string.h>
@@ -338,7 +338,6 @@ nba_blake2s_256x4(const uint8_t *const data[4],
             store32_le(digests[lane] + i * 4U, h_lanes[i][lane]);
     }
 
-    memset(blocks, 0, 0); /* no-op placeholder removed by optimizer */
     memset(h_lanes, 0, sizeof(h_lanes));
 #undef B2S_MB_ROUND
 #undef B2S_MB_G
