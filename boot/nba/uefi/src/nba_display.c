@@ -536,8 +536,9 @@ static void timer_wait_event_us(uint64_t us)
     nba_wait_calls++;
     if(us > 200000) us = 200000;
 
-    /* A UEFI timer event yields the vCPU while waiting. Stall() and a long
-     * RDTSC spin both showed large host-scheduler overshoot under QEMU. */
+    /* A UEFI timer event yields the vCPU while waiting. Account for elapsed
+     * time on every path so pacing can compensate for firmware/host wakeup
+     * overshoot instead of blindly using a fixed spin guard. */
     if(nba_frame_timer_event == NULL)
     {
         EFI_STATUS status = uefi_call_wrapper(
@@ -547,6 +548,7 @@ static void timer_wait_event_us(uint64_t us)
         if(EFI_ERROR(status) || nba_frame_timer_event == NULL)
         {
             timer_sleep_us(us);
+            nba_wait_actual_ticks += timer_read() - wait_start_ticks;
             return;
         }
     }
@@ -557,6 +559,7 @@ static void timer_wait_event_us(uint64_t us)
     if(EFI_ERROR(status))
     {
         timer_sleep_us(us);
+        nba_wait_actual_ticks += timer_read() - wait_start_ticks;
         return;
     }
 
@@ -938,6 +941,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
 
     for(uint32_t fi = 0; fi < hdr->frame_count; fi++)
     {
+        uint64_t frame_start_ticks = timer_read();
         const NBA_INDEX_ENTRY *entry = (const NBA_INDEX_ENTRY *)(idx + fi * NBA_INDEX_ENTRY_SIZE);
 
         /* The signed index is bounds-checked before playback. */
@@ -976,11 +980,14 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             }
         } else {
             frame_data = blob + entry->offset;
-            if (manifest != NULL &&
-                nba_manifest_verify_frame(blob, blob_size, manifest,
-                                          manifest_size, fi) != 0) {
-                playback_status = EFI_SECURITY_VIOLATION;
-                break;
+            if (manifest != NULL) {
+                uint64_t frame_hash_start = timer_read();
+                if (nba_manifest_verify_frame(blob, blob_size, manifest,
+                                              manifest_size, fi) != 0) {
+                    playback_status = EFI_SECURITY_VIOLATION;
+                    break;
+                }
+                frame_hash_ticks_total += timer_read() - frame_hash_start;
             }
         }
 
@@ -993,6 +1000,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         }
 
         uint64_t decode_start_ticks = timer_read();
+        pre_decode_ticks_total += decode_start_ticks - frame_start_ticks;
 
         /* Decode and validate the rectangle count before touching the canvas. */
         if (entry->size < 2) {
@@ -1354,12 +1362,27 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 uint64_t max_frame_sleep_us = 1000000ULL / pace_fps;
                 if(slack_us > max_frame_sleep_us)
                     slack_us = max_frame_sleep_us;
-                /* Yield the QEMU vCPU for most of the slack, then use a
-                 * short calibrated TSC spin for precision. Pure spinning
-                 * starves the host scheduler and caused severe frame overruns.
-                 * Timing only: every decoded frame and pixel is preserved. */
-                if(slack_us > 2000)
-                    timer_wait_event_us(slack_us - 1500);
+                /* UEFI timer wakeups can overshoot their requested delay
+                 * by several milliseconds on virtualized/older firmware.
+                 * Measure that overshoot and leave enough of the frame budget
+                 * for a short TSC spin. On precise firmware this naturally
+                 * falls back to the original 1.5 ms guard. */
+                uint64_t spin_guard_us = 1500;
+                if (nba_wait_calls >= 4 &&
+                    nba_wait_actual_ticks > nba_wait_requested_ticks) {
+                    uint64_t overshoot_ticks =
+                        (nba_wait_actual_ticks - nba_wait_requested_ticks) /
+                        nba_wait_calls;
+                    uint64_t overshoot_us =
+                        overshoot_ticks / timer_ticks_per_us;
+                    if (overshoot_us > 7500)
+                        overshoot_us = 7500;
+                    spin_guard_us += overshoot_us;
+                }
+                if (spin_guard_us > 9000)
+                    spin_guard_us = 9000;
+                if (slack_us > spin_guard_us + 500)
+                    timer_wait_event_us(slack_us - spin_guard_us);
                 while(timer_read() < next_deadline)
                     __asm__ __volatile__("pause" : : : "memory");
             }
