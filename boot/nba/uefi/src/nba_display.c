@@ -1716,7 +1716,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         }
 
         neb_serial_puts("[NBA] streaming authenticated frames\n");
-        neb_serial_puts("[NBA] full-file hash skipped; BLAKE2s frame hashes enforced\n");
+        neb_serial_puts("[NBA] full-file hash skipped; signed frame hashes enforced\n");
 
         neb_serial_puts("[NBA] animation playback starting\n");
         status = play_nba_core(blob, blob_size, prefix_size, 60,
