@@ -62,4 +62,9 @@ int nba_manifest_verify_frame(const uint8_t *image, size_t image_size,
                               const uint8_t *manifest,
                               size_t manifest_size, uint32_t frame_index);
 
+/* Authenticate up to four consecutive frames in one four-lane BLAKE2s pass. */
+int nba_manifest_verify_frames(const uint8_t *image, size_t image_size,
+                               const uint8_t *manifest, size_t manifest_size,
+                               uint32_t first_frame, uint32_t frame_count);
+
 #endif
