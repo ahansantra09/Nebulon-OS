@@ -1365,7 +1365,6 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     uint64_t verify_us = 0;
     NBA_HEADER header_copy;
     const NBA_HEADER *hdr;
-    int fast_manifest = 0;
 
     timer_init();
 
@@ -1577,7 +1576,6 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             goto cleanup;
         }
 
-        fast_manifest = 1;
         neb_serial_puts("[NBA] streaming authenticated frames\n");
         neb_serial_puts("[NBA] full-file hash skipped; BLAKE2s frame hashes enforced\n");
 
@@ -1594,7 +1592,6 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             goto cleanup;
     } else if (status == EFI_NOT_FOUND) {
         manifest_file = NULL;
-        fast_manifest = 0;
 
         /* No manifest: preserve NBA v2 whole-file verification and playback. */
         status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
