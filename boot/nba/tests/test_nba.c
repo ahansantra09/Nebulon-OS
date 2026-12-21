@@ -64,6 +64,7 @@
 
 #include "nba.h"
 #include "nba_manifest.h"
+#include "nba_blake2s.h"
 
 #include "neb_verify.h"
 #include "neb_sign.h"
@@ -1640,6 +1641,30 @@ test_playback_controls(void)
     check_eq((unsigned)nba_is_paused(), 0, "play clears frame-zero pause");
 }
 
+static void
+test_blake2s_vectors(void)
+{
+    static const uint8_t empty_expected[32] = {
+        0x69,0x21,0x7a,0x30,0x79,0x90,0x80,0x94,
+        0xe1,0x11,0x21,0xd0,0x42,0x35,0x4a,0x7c,
+        0x1f,0x55,0xb6,0x48,0x2c,0xa1,0xa5,0x1e,
+        0x1b,0x25,0x0d,0xfd,0x1e,0xd0,0xee,0xf9
+    };
+    static const uint8_t abc_expected[32] = {
+        0x50,0x8c,0x5e,0x8c,0x32,0x7c,0x14,0xe2,
+        0xe1,0xa7,0x2b,0xa3,0x4e,0xeb,0x45,0x2f,
+        0x37,0x45,0x8b,0x20,0x9e,0xd6,0x3a,0x29,
+        0x4d,0x99,0x9b,0x4c,0x86,0x67,0x59,0x82
+    };
+    uint8_t digest[32];
+    nba_blake2s_256(NULL, 0, digest);
+    check(memcmp(digest, empty_expected, sizeof(digest)) == 0,
+          "BLAKE2s-256 empty vector");
+    nba_blake2s_256((const uint8_t *)"abc", 3, digest);
+    check(memcmp(digest, abc_expected, sizeof(digest)) == 0,
+          "BLAKE2s-256 abc vector");
+}
+
 /*
  * Signed manifest contract: metadata and structure are authenticated
  * before playback; frame bytes are checked independently on demand.
@@ -1738,6 +1763,7 @@ main(void)
     test_playback_controls();
     test_signature_contract();
     test_manifest_contract();
+    test_blake2s_vectors();
 
     /* Part B (order matters: later tools consume earlier fixtures) */
     test_mknba_tool();
