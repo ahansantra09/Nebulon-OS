@@ -1374,6 +1374,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                         async_read_pending = 1;
                     } else {
                         async_read_token.Event = NULL;
+                        (void)uefi_call_wrapper(
+                            BS->CloseEvent, 1, async_read_event);
                         async_read_event = NULL;
                     }
                 }
