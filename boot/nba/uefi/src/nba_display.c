@@ -977,7 +977,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 uint64_t frame_read_start = timer_read();
                 EFI_STATUS read_status = nba_get_frame_data(
                     stream_file, entry, blob_size,
-                    cache_buffer, cache_buffer_size,
+                    cache_buffer, cache_window_size,
                     &cache_start, &cache_valid, &stream_position,
                     frame_buffer, frame_buffer_size, &frame_data);
                 frame_read_ticks_total += timer_read() - frame_read_start;
@@ -1304,6 +1304,10 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             neb_serial_puts("\n");
         }
 
+        /* Expand future cache fills only after the first frame is visible. */
+        if (rendered_frames == 1U)
+            cache_window_size = cache_buffer_size;
+
         /* Read and authenticate the next frame while this frame's pacing
          * interval is still available. The current frame is already rendered,
          * so the shared scratch buffer can be reused safely. */
@@ -1335,7 +1339,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 uint64_t frame_read_start = timer_read();
                 EFI_STATUS read_status = nba_get_frame_data(
                     stream_file, next_entry, blob_size,
-                    cache_buffer, cache_buffer_size,
+                    cache_buffer, cache_window_size,
                     &cache_start, &cache_valid, &stream_position,
                     frame_buffer, frame_buffer_size, &next_frame_data);
                 frame_read_ticks_total += timer_read() - frame_read_start;
@@ -1529,8 +1533,14 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     uint8_t *manifest = NULL;
     uint8_t *frame_buffer = NULL;
     uint8_t *cache_buffer = NULL;
-    /* Streaming fallback uses a moderate window; full preload is preferred. */
-    size_t cache_buffer_size = 16U * 1024U * 1024U;
+    /*
+     * Allocate a larger cache to amortize firmware file-I/O overhead, but
+     * begin with a small window so frame zero becomes visible quickly. Once
+     * the first frame is on screen, subsequent cache fills use the full
+     * allocation.
+     */
+    size_t cache_buffer_size = 64U * 1024U * 1024U;
+    size_t cache_window_size = 4U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
@@ -1793,6 +1803,8 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_OUT_OF_RESOURCES;
             goto cleanup;
         }
+        if (cache_window_size > cache_buffer_size)
+            cache_window_size = cache_buffer_size;
 
         neb_serial_puts("[NBA] cache window bytes ");
         neb_serial_puthex64(cache_buffer_size);
