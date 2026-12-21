@@ -18,6 +18,7 @@
 #include <efilib.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "neb_verify.h"
 #include "neb_firmware_policy.h"
@@ -603,7 +604,6 @@ efi_main(
     EFI_PHYSICAL_ADDRESS plain_address = 0;
     UINTN plain_pages = 0;
     int dec_rc;
-    int is_nbde = 0;
 
     if (neb_size < NEB_ENC_BOOT_HEADER_SIZE + NEB_ENC_BOOT_TAG_SIZE ||
         neb_size > NEB_MAX_LOADER_SIZE || neb_size > UINT32_MAX) {
@@ -684,7 +684,6 @@ efi_main(
         memcpy(master_key, nbkm + 50, sizeof(master_key));
         payload_data += 448;
         payload_size -= 448;
-        is_nbde = 1;
         neb_serial_puts("[NBLD] device-bound Stage-2 key unwrapped\n");
     } else {
         /* Plain NBEN without a device-bound NBDE envelope is no longer accepted. */
