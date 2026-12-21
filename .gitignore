@@ -21,3 +21,6 @@
 /vm/firmware/OVMF_VARS.fd
 /vm/runtime/
 /vm/build/
+
+# Generated NBA streaming manifests
+*.nbam
