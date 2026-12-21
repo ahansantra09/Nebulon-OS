@@ -173,6 +173,55 @@ the first visible frame. A failed check still blocks the Stage-2 handoff.
   (the old `key_id` goes away with it);
 - a fresh `nba build` output is always unsigned.
 
+## Authenticated frame manifest (.nbam)
+
+NBA v2 image bytes and the 160-byte whole-image signature remain unchanged.
+Newly signed/deployed animations also carry a detached `.nbam` manifest
+next to `logo_animation.nba`. The manifest uses the dedicated NBA Ed25519
+trust anchor and the standard `NEB_SIG_BLOCK` trailer.
+
+The unsigned manifest body is:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0x00 | 4 | Magic `NBAM` (0x4D41424E) |
+| 0x04 | 2 | Manifest version (1) |
+| 0x06 | 2 | Header size (56) |
+| 0x08 | 4 | Frame count |
+| 0x0C | 4 | NBA image size (`NBA_HEADER.total_size`) |
+| 0x10 | 4 | NBA index offset |
+| 0x14 | 4 | NBA index size (`frame_count * 16`) |
+| 0x18 | 32 | SHA-256 of NBA bytes `[0 .. data_offset)` |
+| 0x38 | 32 × frame_count | SHA-256 of each indexed frame payload, in index order |
+
+A 160-byte `NEB_SIG_BLOCK` follows the manifest body. Its `data_hash`
+authenticates the complete manifest body, including the structure digest and
+all frame digests. The manifest is signed with the NBA key; no private key
+is stored in the boot image.
+
+Stage-1 fast path:
+
+1. Read the NBA image and its compact `.nbam` sidecar.
+2. Verify the manifest signature, image geometry, and SHA-256 of the header
+   plus frame index.
+3. Enforce the signed security version through the TPM before playback.
+4. Verify each compressed frame against its signed digest immediately
+   before the decoder can access it. A mismatch aborts playback; no
+   unauthenticated frame is decoded or displayed.
+5. Keep the existing v2 decoder, pixel data, rectangle ordering, renderer,
+   and frame pacing unchanged.
+
+The legacy whole-image signature remains on the `.nba` file. When a valid
+`.nbam` sidecar is present, Stage-1 uses its signed per-frame digests rather
+than hashing the entire payload before the first frame. If the sidecar is
+absent, the legacy whole-image verification path is used. A present but
+invalid sidecar is a hard security failure and never falls back to legacy
+verification.
+
+The host `nba sign` command generates both signatures; `nba verify` checks
+the manifest and every frame when the sidecar is present; `nba deploy`
+stages both files. Existing NBA v2 assets remain readable without a sidecar.
+
 ## Validation
 
 `nba_validate()` (`libnba.a`) is the single structural validator —
