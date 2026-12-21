@@ -825,6 +825,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     uint64_t playback_start_ticks = timer_read();
     uint32_t rendered_frames = 0;
     uint64_t decode_ticks_total = 0;
+    uint64_t frame_read_ticks_total = 0;
+    uint64_t frame_hash_ticks_total = 0;
     uint64_t render_ticks_total = 0;
     uint64_t pre_decode_ticks_total = 0;
     uint64_t decode_render_gap_ticks_total = 0;
@@ -852,19 +854,23 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         const uint8_t *frame_data;
         if (stream_file != NULL) {
             if (!next_frame_preloaded) {
+                uint64_t frame_read_start = timer_read();
                 EFI_STATUS read_status = nba_read_frame_payload(
                     stream_file, entry, frame_buffer, frame_buffer_size,
                     &stream_position);
+                frame_read_ticks_total += timer_read() - frame_read_start;
                 if (EFI_ERROR(read_status)) {
                     playback_status = read_status;
                     break;
                 }
+                uint64_t frame_hash_start = timer_read();
                 if (nba_manifest_verify_frame_data(
                         manifest, manifest_size, fi,
                         frame_buffer, entry->size) != 0) {
                     playback_status = EFI_SECURITY_VIOLATION;
                     break;
                 }
+                frame_hash_ticks_total += timer_read() - frame_hash_start;
             } else {
                 next_frame_preloaded = 0;
             }
@@ -1185,19 +1191,23 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             const NBA_INDEX_ENTRY *next_entry =
                 (const NBA_INDEX_ENTRY *)(idx +
                     (size_t)(fi + 1U) * NBA_INDEX_ENTRY_SIZE);
+            uint64_t frame_read_start = timer_read();
             EFI_STATUS read_status = nba_read_frame_payload(
                 stream_file, next_entry, frame_buffer, frame_buffer_size,
                 &stream_position);
+            frame_read_ticks_total += timer_read() - frame_read_start;
             if (EFI_ERROR(read_status)) {
                 playback_status = read_status;
                 break;
             }
+            uint64_t frame_hash_start = timer_read();
             if (nba_manifest_verify_frame_data(
                     manifest, manifest_size, fi + 1U,
                     frame_buffer, next_entry->size) != 0) {
                 playback_status = EFI_SECURITY_VIOLATION;
                 break;
             }
+            frame_hash_ticks_total += timer_read() - frame_hash_start;
             next_frame_preloaded = 1;
         }
 
@@ -1258,6 +1268,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         neb_serial_puthex64(rendered_frames);
         neb_serial_puts("\n[NBA] measured average FPS x100 ");
         neb_serial_puthex64(measured_fps_x100);
+        neb_serial_puts("\n[NBA] average frame read us ");
+        neb_serial_puthex64((frame_read_ticks_total / hdr->frame_count) /
+                            timer_ticks_per_us);
+        neb_serial_puts("\n[NBA] average frame hash us ");
+        neb_serial_puthex64((frame_hash_ticks_total / hdr->frame_count) /
+                            timer_ticks_per_us);
         neb_serial_puts("\n[NBA] average pre-decode us ");
         neb_serial_puthex64((pre_decode_ticks_total / timer_ticks_per_us) / rendered_frames);
         neb_serial_puts("\n[NBA] average decode us ");
