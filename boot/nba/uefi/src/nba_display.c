@@ -191,6 +191,9 @@ typedef struct {
     uint64_t processor_id;
     uint32_t status_flag;
     struct { uint32_t package, core, thread; } location;
+    struct {
+        uint32_t package, module, tile, die, core, thread;
+    } extended_location;
 } NBA_MP_PROCESSOR_INFORMATION;
 
 struct _NBA_MP_SERVICES_PROTOCOL {
@@ -452,7 +455,8 @@ nba_mp_hash_init(void)
             continue;
         status = uefi_call_wrapper(nba_mp_services->get_processor_info, 3,
                                    nba_mp_services, processor, &info);
-        if (!EFI_ERROR(status) && (info.status_flag & 1U) != 0) {
+        if (!EFI_ERROR(status) &&
+            (info.status_flag & 0x06U) == 0x06U) {
             nba_mp_hash_processor = processor;
             found_ap = 1;
             break;
