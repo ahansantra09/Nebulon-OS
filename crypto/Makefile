@@ -25,15 +25,15 @@ $(TARGET): $(OBJECTS) | dirs
 
 # AES-GCM is on the boot-critical path: the freestanding implementation
 # processes every 16-byte block while authenticating/decrypting an NBM.
-# Optimize only these two hot primitives; leave the rest of the debug build
-# and all Nebuloader compilation flags unchanged.
+# Use only conservative, portable -O1; never require CPU-specific instructions.
+# Keep all other Nebuloader compilation flags unchanged.
 $(OBJ_DIR)/encryption/src/aes256.o: $(ENC_DIR)/src/aes256.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -O2 -c $< -o $@
+	$(CC) $(CFLAGS) -O1 -c $< -o $@
 
 $(OBJ_DIR)/encryption/src/gcm.o: $(ENC_DIR)/src/gcm.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -O2 -c $< -o $@
+	$(CC) $(CFLAGS) -O1 -c $< -o $@
 
 # The NBA verifier hashes the signed animation with SHA-256, while Ed25519
 # verification hashes its message with SHA-512. Apply conservative, portable
