@@ -207,7 +207,7 @@ void nvtx_uuid_to_string(const uint8_t uuid[16], char *out, size_t out_size)
         out[dst++] = (src & 1U) ? hex[byte & 0x0FU] : hex[byte >> 4];
         ++src;
     }
-    out[dst] = '\\0';
+    out[dst] = '\0';
 }
 
 /* ================================================================
@@ -1922,7 +1922,13 @@ enum nvtx_status nvtx_rotate_backup(
     char name[64], path[512];
     nvtx_format_boot_filename(now, logger->header.log_uuid,
                                name, sizeof(name));
-    int plen = snprintf(path, sizeof(path), "%s/%s", backup_dir, name);
+    size_t dir_len = strlen(backup_dir);
+    size_t name_len = strlen(name);
+    if (dir_len + 1U + name_len + 1U > sizeof(path))
+        return NVTX_STATUS_INVALID_PARAM;
+    memcpy(path, backup_dir, dir_len);
+    path[dir_len] = '/';
+    memcpy(path + dir_len + 1U, name, name_len + 1U);
     if (plen < 0 || (size_t)plen >= sizeof(path))
         return NVTX_STATUS_INVALID_PARAM;
     void *backup = NULL;
