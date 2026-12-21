@@ -1052,7 +1052,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
             {
                 uefi_call_wrapper(
                     Gop->Blt, 10,
-                    Gop, dst_bgra, EfiBltBufferToVideo,
+                    Gop, (EFI_GRAPHICS_OUTPUT_BLT_PIXEL *)dst_bgra, EfiBltBufferToVideo,
                     src_x, src_y, dst_x, dst_y, blt_w, blt_h, dst_w * 4
                 );
             }
@@ -1183,13 +1183,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, uint32_t target_fps)
         neb_serial_puthex64(framebuffer_copy_bytes);
         neb_serial_puts("\n");
     }
-    if (timer_ticks_per_us != 0) {
-        uint64_t elapsed_ticks = timer_read() - playback_start_ticks;
-        uint64_t elapsed_us = elapsed_ticks / timer_ticks_per_us;
-        uint64_t measured_fps_x100 = elapsed_us
-            ? ((uint64_t)rendered_frames * 100000000ULL) / elapsed_us : 0;
-    }
-
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
     FreePool(row_bounds);
