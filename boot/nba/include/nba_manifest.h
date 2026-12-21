@@ -1,10 +1,8 @@
 /*
  * nba_manifest.h - Authenticated per-frame NBA manifest.
  *
- * The signed manifest authenticates the NBA structure and each frame
- * independently. It permits first-frame authentication without hashing
- * the complete animation before playback. NBA v2 bytes and renderer stay
- * unchanged; legacy whole-file signatures remain supported.
+ * Manifest v1 uses SHA-256 frame digests; v2 uses portable BLAKE2s-256.
+ * Both retain the SHA-256 structure digest and Ed25519 signature trailer.
  */
 #ifndef NEBULON_NBA_MANIFEST_H
 #define NEBULON_NBA_MANIFEST_H
@@ -12,13 +10,13 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define NBA_MANIFEST_MAGIC       0x4D41424Eu /* "NBAM" */
-#define NBA_MANIFEST_VERSION     2u
+#define NBA_MANIFEST_MAGIC          0x4D41424Eu /* "NBAM" */
+#define NBA_MANIFEST_VERSION        2u
 #define NBA_MANIFEST_VERSION_SHA256 1u
-#define NBA_MANIFEST_HEADER_SIZE 56u
-#define NBA_MANIFEST_HASH_SIZE   32u
-#define NBA_MANIFEST_MAX_FRAMES  65535u
-#define NBA_MANIFEST_SIG_SIZE    160u
+#define NBA_MANIFEST_HEADER_SIZE    56u
+#define NBA_MANIFEST_HASH_SIZE      32u
+#define NBA_MANIFEST_MAX_FRAMES     65535u
+#define NBA_MANIFEST_SIG_SIZE       160u
 
 #pragma pack(push, 1)
 typedef struct NBA_MANIFEST_HEADER {
@@ -36,20 +34,28 @@ typedef struct NBA_MANIFEST_HEADER {
 _Static_assert(sizeof(NBA_MANIFEST_HEADER) == NBA_MANIFEST_HEADER_SIZE,
                "NBA manifest header layout changed");
 
-/* Size of the unsigned manifest body (signature trailer excluded). */
 int nba_manifest_size(uint32_t frame_count, size_t *size_out);
-
-/* Build the unsigned manifest body into caller-owned storage. */
 int nba_manifest_build(const uint8_t *image, size_t image_size,
                        uint8_t *manifest, size_t manifest_capacity);
 
-/* Verify signed manifest, its image binding, and NBA structural validity.
- * The manifest includes the standard 160-byte NBA Ed25519 signature. */
+/* Verify the signed header/index prefix without loading frame payloads. */
+int nba_manifest_verify_index(const uint8_t *prefix, size_t prefix_size,
+                              size_t image_size, const uint8_t *manifest,
+                              size_t manifest_size);
+
+/* Full-image host verifier: index verification plus complete structural check. */
 int nba_manifest_verify_header(const uint8_t *image, size_t image_size,
                                const uint8_t *manifest,
                                size_t manifest_size);
 
-/* Verify one frame immediately before it is decoded/displayed. */
+/* Verify one frame payload already read from the NBA file. */
+int nba_manifest_verify_frame_data(const uint8_t *manifest,
+                                   size_t manifest_size,
+                                   uint32_t frame_index,
+                                   const uint8_t *frame_data,
+                                   size_t frame_size);
+
+/* Verify one frame from a fully loaded image. */
 int nba_manifest_verify_frame(const uint8_t *image, size_t image_size,
                               const uint8_t *manifest,
                               size_t manifest_size, uint32_t frame_index);
