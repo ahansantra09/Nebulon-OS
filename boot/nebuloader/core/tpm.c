@@ -284,8 +284,16 @@ neb_tpm_get_random(
         return EFI_DEVICE_ERROR;
     }
 
-    memcpy(random_bytes, response + 12, NEB_TPM_NONCE_SIZE);
-    memset(response, 0, sizeof(response));
+    /*
+     * Copy the TPM nonce bytewise. This path executes before Stage-2's
+     * policy-session setup; keeping it free of an out-of-line memcpy call
+     * avoids depending on the PE image's late-bound memory routine here.
+     * The exact fixed bound is the TPM2B nonce size (32 bytes).
+     */
+    for (UINTN i = 0; i < NEB_TPM_NONCE_SIZE; ++i)
+        random_bytes[i] = response[12U + i];
+    for (UINTN i = 0; i < sizeof(response); ++i)
+        response[i] = 0;
     return EFI_SUCCESS;
 }
 
