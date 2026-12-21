@@ -260,21 +260,27 @@ nba_blake2s_256x4(const uint8_t *const data[4],
         uint8_t blocks[4][64];
         uint32_t active[4], last[4], count_lo[4], count_hi[4];
         __m128i m[16], v[16];
-        memset(blocks, 0, sizeof(blocks));
 
         for (unsigned lane = 0; lane < 4; ++lane) {
             active[lane] = 0;
             last[lane] = 0;
             count_lo[lane] = 0;
             count_hi[lane] = 0;
-            if (block_index >= block_counts[lane])
+            if (block_index >= block_counts[lane]) {
+                /* Inactive lanes still need deterministic zero input. */
+                memset(blocks[lane], 0, sizeof(blocks[lane]));
                 continue;
+            }
 
             active[lane] = UINT32_MAX;
             size_t offset = block_index * 64U;
             size_t remaining = lengths[lane] > offset
                 ? lengths[lane] - offset : 0;
             size_t block_len = remaining > 64U ? 64U : remaining;
+            /* Full blocks overwrite all 64 bytes. Only partial final blocks
+             * require zero padding; avoid clearing every lane on every block. */
+            if (block_len < sizeof(blocks[lane]))
+                memset(blocks[lane], 0, sizeof(blocks[lane]));
             if (block_len != 0)
                 memcpy(blocks[lane], data[lane] + offset, block_len);
 
@@ -285,12 +291,30 @@ nba_blake2s_256x4(const uint8_t *const data[4],
                 last[lane] = UINT32_MAX;
         }
 
-        for (unsigned word = 0; word < 16; ++word) {
-            m[word] = _mm_setr_epi32(
-                (int)load32_le(blocks[0] + word * 4U),
-                (int)load32_le(blocks[1] + word * 4U),
-                (int)load32_le(blocks[2] + word * 4U),
-                (int)load32_le(blocks[3] + word * 4U));
+        /*
+         * Transpose four 16-byte chunks at a time. The previous scalar
+         * gather built every message vector with four separate 32-bit
+         * loads and a SETR, creating 64 scalar loads per compression block.
+         * SSE2 unpack operations produce the same four-lane word vectors
+         * using 16 unaligned vector loads and 12 shuffles. Keep the padded
+         * staging blocks above so partial final blocks remain zero-filled.
+         */
+        for (unsigned group = 0; group < 4; ++group) {
+            const uint8_t *base = blocks[0] + group * 16U;
+            __m128i r0 = _mm_loadu_si128((const __m128i *)(const void *)base);
+            __m128i r1 = _mm_loadu_si128((const __m128i *)(const void *)(blocks[1] + group * 16U));
+            __m128i r2 = _mm_loadu_si128((const __m128i *)(const void *)(blocks[2] + group * 16U));
+            __m128i r3 = _mm_loadu_si128((const __m128i *)(const void *)(blocks[3] + group * 16U));
+
+            __m128i lo01 = _mm_unpacklo_epi32(r0, r1);
+            __m128i hi01 = _mm_unpackhi_epi32(r0, r1);
+            __m128i lo23 = _mm_unpacklo_epi32(r2, r3);
+            __m128i hi23 = _mm_unpackhi_epi32(r2, r3);
+
+            m[group * 4U + 0U] = _mm_unpacklo_epi64(lo01, lo23);
+            m[group * 4U + 1U] = _mm_unpackhi_epi64(lo01, lo23);
+            m[group * 4U + 2U] = _mm_unpacklo_epi64(hi01, hi23);
+            m[group * 4U + 3U] = _mm_unpackhi_epi64(hi01, hi23);
         }
 
         v[0] = h[0]; v[1] = h[1]; v[2] = h[2]; v[3] = h[3];
