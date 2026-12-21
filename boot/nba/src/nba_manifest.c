@@ -3,6 +3,7 @@
  */
 #include "nba_manifest.h"
 #include "nba_blake2s.h"
+#include "nba_blake2b.h"
 #include "nba.h"
 #include "neb_verify.h"
 #include <string.h>
@@ -64,7 +65,7 @@ nba_manifest_build(const uint8_t *image, size_t image_size,
     index = (const NBA_INDEX_ENTRY *)(image + hdr->index_offset);
     for (uint32_t i = 0; i < hdr->frame_count; ++i) {
         const NBA_INDEX_ENTRY *entry = &index[i];
-        nba_blake2s_256(image + entry->offset, entry->size,
+        nba_blake2b_256(image + entry->offset, entry->size,
                         manifest + NBA_MANIFEST_HEADER_SIZE +
                         (size_t)i * NBA_MANIFEST_HASH_SIZE);
     }
@@ -91,7 +92,8 @@ nba_manifest_verify_index(const uint8_t *prefix, size_t prefix_size,
     hdr = (const NBA_HEADER *)prefix;
     if (mh->magic != NBA_MANIFEST_MAGIC ||
         (mh->version != NBA_MANIFEST_VERSION &&
-         mh->version != NBA_MANIFEST_VERSION_SHA256) ||
+         mh->version != NBA_MANIFEST_VERSION_SHA256 &&
+         mh->version != NBA_MANIFEST_VERSION_BLAKE2S) ||
         mh->header_size != NBA_MANIFEST_HEADER_SIZE ||
         mh->frame_count == 0 ||
         mh->frame_count > NBA_MANIFEST_MAX_FRAMES ||
@@ -181,8 +183,10 @@ nba_manifest_verify_frame_data(const uint8_t *manifest,
 
     if (mh->version == NBA_MANIFEST_VERSION_SHA256)
         neb_sha256(frame_data, frame_size, frame_hash);
-    else
+    else if (mh->version == NBA_MANIFEST_VERSION_BLAKE2S)
         nba_blake2s_256(frame_data, frame_size, frame_hash);
+    else
+        nba_blake2b_256(frame_data, frame_size, frame_hash);
 
     if (memcmp(frame_hash,
                manifest_hashes(manifest) +
