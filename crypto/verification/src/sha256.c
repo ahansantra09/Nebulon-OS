@@ -43,7 +43,8 @@ static const uint32_t K256[64] = {
 static void
 sha256_transform(uint32_t state[8], const uint8_t block[64])
 {
-    uint32_t W[64];
+    /* SHA-256 needs only a 16-word rolling message schedule. */
+    uint32_t W[16];
     uint32_t a, b, c, d, e, f, g, h, t1, t2;
     int i;
 
@@ -55,15 +56,22 @@ sha256_transform(uint32_t state[8], const uint8_t block[64])
                ((uint32_t)block[i*4+3]);
     }
 
-    for(i = 16; i < 64; i++)
-        W[i] = SIG1(W[i-2]) + W[i-7] + SIG0(W[i-15]) + W[i-16];
-
     a = state[0]; b = state[1]; c = state[2]; d = state[3];
     e = state[4]; f = state[5]; g = state[6]; h = state[7];
 
     for(i = 0; i < 64; i++)
     {
-        t1 = h + EP1(e) + CH(e,f,g) + K256[i] + W[i];
+        unsigned int wi = (unsigned int)i & 15U;
+
+        if(i >= 16)
+        {
+            unsigned int i2 = ((unsigned int)i - 2U) & 15U;
+            unsigned int i7 = ((unsigned int)i - 7U) & 15U;
+            unsigned int i15 = ((unsigned int)i - 15U) & 15U;
+            W[wi] = SIG1(W[i2]) + W[i7] + SIG0(W[i15]) + W[wi];
+        }
+
+        t1 = h + EP1(e) + CH(e,f,g) + K256[i] + W[wi];
         t2 = EP0(a) + MAJ(a,b,c);
         h = g; g = f; f = e; e = d + t1;
         d = c; c = b; b = a; a = t1 + t2;
