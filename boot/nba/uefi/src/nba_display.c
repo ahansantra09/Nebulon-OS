@@ -412,11 +412,12 @@ static VOID EFIAPI
 nba_mp_hash_worker(VOID *argument)
 {
     NBA_MP_HASH_CONTEXT *context = (NBA_MP_HASH_CONTEXT *)argument;
-    uint64_t start = timer_read();
+    uint64_t start = timer_type == NBA_TIMER_TSC ? rdtsc() : 0;
     context->result = nba_manifest_verify_frame_data(
         context->manifest, context->manifest_size, context->frame_index,
         context->frame_data, context->frame_size);
-    context->elapsed_ticks = timer_read() - start;
+    context->elapsed_ticks = timer_type == NBA_TIMER_TSC
+        ? rdtsc() - start : 0;
     __asm__ __volatile__("" : : : "memory");
     context->done = 1;
 }
@@ -512,12 +513,10 @@ nba_mp_hash_wait(uint64_t *hash_ticks_total)
 
     if (!nba_mp_hash_pending)
         return EFI_SUCCESS;
-    if (!nba_mp_hash_context.done) {
-        status = uefi_call_wrapper(BS->WaitForEvent, 3, 1,
-                                   &nba_mp_hash_event, &event_index);
-        if (EFI_ERROR(status))
-            return status;
-    }
+    status = uefi_call_wrapper(BS->WaitForEvent, 3, 1,
+                               &nba_mp_hash_event, &event_index);
+    if (EFI_ERROR(status))
+        return status;
     __asm__ __volatile__("" : : : "memory");
     if (hash_ticks_total != NULL)
         *hash_ticks_total += nba_mp_hash_context.elapsed_ticks;
@@ -1083,7 +1082,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     uint64_t cache_start = 0;
     size_t cache_valid = 0;
     const uint8_t *prefetched_frame_data[4] = { NULL, NULL, NULL, NULL };
-    size_t prefetched_frame_sizes[4] = { 0, 0, 0, 0 };
     uint32_t prefetched_first_frame = 0;
     uint32_t prefetched_count = 0;
     (void)nba_mp_hash_init();
@@ -1375,7 +1373,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 break;
             }
             prefetched_frame_data[0] = next_data;
-            prefetched_frame_sizes[0] = next_entry->size;
             prefetched_first_frame = fi + 1U;
             prefetched_count = 1U;
 
