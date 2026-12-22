@@ -1289,7 +1289,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                             stream_file, next_entry, blob_size,
                             cache_buffer, cache_window_size,
                             &cache_start, &cache_valid, &stream_position,
-                            frame_buffer, frame_buffer_size, &next_data);
+                            frame_buffer, frame_buffer_size,
+                            cache_window_size, &next_data);
                         if (EFI_ERROR(read_status)) {
                             playback_status = read_status;
                             batch_read_ok = 0;
