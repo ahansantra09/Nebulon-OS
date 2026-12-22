@@ -4,6 +4,9 @@
  */
 #include "nba_blake2b.h"
 #include <string.h>
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 static const uint64_t blake2b_iv[8] = {
     0x6A09E667F3BCC908ULL, 0xBB67AE8584CAA73BULL,
@@ -141,3 +144,145 @@ nba_blake2b_256(const uint8_t *data, size_t length, uint8_t digest[32])
 #undef B2B_ROUND
 #undef B2B_G
 #undef B2B_ROTR
+
+
+#if defined(__SSE2__)
+#include <emmintrin.h>
+
+/* Two independent BLAKE2b states per SSE2 vector. */
+static int
+blake2b_256x2(const uint8_t *const data[2], const size_t lengths[2],
+              uint8_t digests[2][32])
+{
+    size_t block_counts[2];
+    size_t max_blocks = 1;
+    __m128i h[8];
+
+    for (unsigned lane = 0; lane < 2; ++lane) {
+        if (data[lane] == NULL && lengths[lane] != 0)
+            return -1;
+        block_counts[lane] = lengths[lane] == 0
+            ? 1U : 1U + (lengths[lane] - 1U) / 128U;
+        if (block_counts[lane] > max_blocks)
+            max_blocks = block_counts[lane];
+    }
+    for (unsigned i = 0; i < 8; ++i) {
+        uint64_t initial = blake2b_iv[i];
+        if (i == 0)
+            initial ^= 0x01010020ULL;
+        h[i] = _mm_set1_epi64x((long long)initial);
+    }
+
+#define B2B2_ROTR(x,n) _mm_or_si128(_mm_srli_epi64((x),(n)), _mm_slli_epi64((x),64-(n)))
+#define B2B2_G(a,b,c,d,x,y) do { \
+    (a)=_mm_add_epi64(_mm_add_epi64((a),(b)),(x)); \
+    (d)=B2B2_ROTR(_mm_xor_si128((d),(a)),32); \
+    (c)=_mm_add_epi64((c),(d)); \
+    (b)=B2B2_ROTR(_mm_xor_si128((b),(c)),24); \
+    (a)=_mm_add_epi64(_mm_add_epi64((a),(b)),(y)); \
+    (d)=B2B2_ROTR(_mm_xor_si128((d),(a)),16); \
+    (c)=_mm_add_epi64((c),(d)); \
+    (b)=B2B2_ROTR(_mm_xor_si128((b),(c)),63); \
+} while (0)
+#define B2B2_ROUND(s) do { \
+    B2B2_G(v[0],v[4],v[ 8],v[12],m[(s)[ 0]],m[(s)[ 1]]); \
+    B2B2_G(v[1],v[5],v[ 9],v[13],m[(s)[ 2]],m[(s)[ 3]]); \
+    B2B2_G(v[2],v[6],v[10],v[14],m[(s)[ 4]],m[(s)[ 5]]); \
+    B2B2_G(v[3],v[7],v[11],v[15],m[(s)[ 6]],m[(s)[ 7]]); \
+    B2B2_G(v[0],v[5],v[10],v[15],m[(s)[ 8]],m[(s)[ 9]]); \
+    B2B2_G(v[1],v[6],v[11],v[12],m[(s)[10]],m[(s)[11]]); \
+    B2B2_G(v[2],v[7],v[ 8],v[13],m[(s)[12]],m[(s)[13]]); \
+    B2B2_G(v[3],v[4],v[ 9],v[14],m[(s)[14]],m[(s)[15]]); \
+} while (0)
+
+    for (size_t bi = 0; bi < max_blocks; ++bi) {
+        uint8_t blocks[2][128];
+        __m128i m[16], v[16];
+        uint64_t counts[2] = { 0, 0 };
+        uint64_t active[2] = { 0, 0 }, last[2] = { 0, 0 };
+        size_t offset = bi * 128U;
+
+        memset(blocks, 0, sizeof(blocks));
+        for (unsigned lane = 0; lane < 2; ++lane) {
+            if (bi >= block_counts[lane])
+                continue;
+            active[lane] = UINT64_MAX;
+            size_t remain = lengths[lane] > offset
+                ? lengths[lane] - offset : 0;
+            size_t take = remain > 128U ? 128U : remain;
+            if (take != 0)
+                memcpy(blocks[lane], data[lane] + offset, take);
+            counts[lane] = (uint64_t)offset + take;
+            if (bi + 1U == block_counts[lane])
+                last[lane] = UINT64_MAX;
+        }
+        for (unsigned i = 0; i < 16; ++i)
+            m[i] = _mm_set_epi64x((long long)load64_le(blocks[1] + i*8U),
+                                  (long long)load64_le(blocks[0] + i*8U));
+        for (unsigned i = 0; i < 8; ++i) {
+            v[i] = h[i];
+            v[i+8] = _mm_set1_epi64x((long long)blake2b_iv[i]);
+        }
+        v[12] = _mm_xor_si128(v[12],
+            _mm_set_epi64x((long long)counts[1], (long long)counts[0]));
+        v[14] = _mm_xor_si128(v[14],
+            _mm_set_epi64x((long long)last[1], (long long)last[0]));
+
+        B2B2_ROUND(blake2b_sigma[0]);
+        B2B2_ROUND(blake2b_sigma[1]);
+        B2B2_ROUND(blake2b_sigma[2]);
+        B2B2_ROUND(blake2b_sigma[3]);
+        B2B2_ROUND(blake2b_sigma[4]);
+        B2B2_ROUND(blake2b_sigma[5]);
+        B2B2_ROUND(blake2b_sigma[6]);
+        B2B2_ROUND(blake2b_sigma[7]);
+        B2B2_ROUND(blake2b_sigma[8]);
+        B2B2_ROUND(blake2b_sigma[9]);
+        B2B2_ROUND(blake2b_sigma[10]);
+        B2B2_ROUND(blake2b_sigma[11]);
+
+        __m128i mask = _mm_set_epi64x((long long)active[1],
+                                     (long long)active[0]);
+        for (unsigned i = 0; i < 8; ++i) {
+            __m128i compressed = _mm_xor_si128(
+                _mm_xor_si128(h[i], v[i]), v[i+8]);
+            h[i] = _mm_or_si128(_mm_and_si128(mask, compressed),
+                                _mm_andnot_si128(mask, h[i]));
+        }
+        memset(blocks, 0, sizeof(blocks));
+    }
+
+    for (unsigned i = 0; i < 4; ++i) {
+        uint64_t lanes[2];
+        _mm_storeu_si128((__m128i *)(void *)lanes, h[i]);
+        store64_le(digests[0] + i*8U, lanes[0]);
+        store64_le(digests[1] + i*8U, lanes[1]);
+    }
+    memset(h, 0, sizeof(h));
+#undef B2B2_ROUND
+#undef B2B2_G
+#undef B2B2_ROTR
+    return 0;
+}
+#endif
+
+int
+nba_blake2b_256x4(const uint8_t *const data[4], const size_t lengths[4],
+                  uint8_t digests[4][32])
+{
+    if (data == NULL || lengths == NULL || digests == NULL)
+        return -1;
+    for (unsigned i = 0; i < 4; ++i) {
+        if (data[i] == NULL && lengths[i] != 0)
+            return -1;
+    }
+#if defined(__SSE2__)
+    if (blake2b_256x2(data, lengths, digests) != 0 ||
+        blake2b_256x2(data + 2, lengths + 2, digests + 2) != 0)
+        return -1;
+#else
+    for (unsigned i = 0; i < 4; ++i)
+        nba_blake2b_256(data[i], lengths[i], digests[i]);
+#endif
+    return 0;
+}
