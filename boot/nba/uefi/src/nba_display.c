@@ -170,6 +170,21 @@ nba_hash_ap_finish(void)
     (void)uefi_call_wrapper(BS->CloseEvent, 1, nba_hash_completion_event);
     nba_hash_completion_event = NULL;
     nba_hash_job_pending = 0;
+
+    /*
+     * Some UEFI MP implementations run AP code with a different execution
+     * environment (notably SIMD state). An AP-side verifier error is not
+     * treated as an authentication failure until the same immutable batch
+     * has been checked synchronously on the BSP. The AP has completed before
+     * this fallback, so the buffers remain owned and stable.
+     */
+    if (result != 0 && !EFI_ERROR(status)) {
+        neb_serial_puts("[NBA] AP hash retrying on BSP\\n");
+        result = nba_manifest_verify_frame_data_batch(
+            nba_hash_job.manifest, nba_hash_job.manifest_size,
+            nba_hash_job.first_frame, nba_hash_job.frame_data,
+            nba_hash_job.frame_sizes, nba_hash_job.frame_count);
+    }
     return result;
 }
 
