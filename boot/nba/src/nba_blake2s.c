@@ -258,25 +258,38 @@ nba_blake2s_256x4(const uint8_t *const data[4],
 
     for (size_t block_index = 0; block_index < max_blocks; ++block_index) {
         uint8_t blocks[4][64];
+        const uint8_t *message_lanes[4];
         uint32_t active[4], last[4], count_lo[4], count_hi[4];
         __m128i m[16], v[16];
-        memset(blocks, 0, sizeof(blocks));
+        int needs_staging = 0;
+        size_t offset = block_index * 64U;
 
+        /*
+         * Full 64-byte blocks are already stable in the authenticated frame
+         * cache. Load those bytes directly instead of copying each lane into
+         * a 256-byte stack buffer on every compression round. Only the final
+         * partial/inactive lanes need zero-padded staging.
+         */
         for (unsigned lane = 0; lane < 4; ++lane) {
             active[lane] = 0;
             last[lane] = 0;
             count_lo[lane] = 0;
             count_hi[lane] = 0;
-            if (block_index >= block_counts[lane])
+            message_lanes[lane] = NULL;
+            if (block_index >= block_counts[lane]) {
+                needs_staging = 1;
                 continue;
+            }
 
             active[lane] = UINT32_MAX;
-            size_t offset = block_index * 64U;
             size_t remaining = lengths[lane] > offset
                 ? lengths[lane] - offset : 0;
             size_t block_len = remaining > 64U ? 64U : remaining;
-            if (block_len != 0)
-                memcpy(blocks[lane], data[lane] + offset, block_len);
+            if (block_len == 64U) {
+                message_lanes[lane] = data[lane] + offset;
+            } else {
+                needs_staging = 1;
+            }
 
             uint64_t count = (uint64_t)offset + block_len;
             count_lo[lane] = (uint32_t)count;
@@ -285,20 +298,31 @@ nba_blake2s_256x4(const uint8_t *const data[4],
                 last[lane] = UINT32_MAX;
         }
 
+        if (needs_staging) {
+            memset(blocks, 0, sizeof(blocks));
+            for (unsigned lane = 0; lane < 4; ++lane) {
+                if (message_lanes[lane] == NULL) {
+                    size_t remaining = lengths[lane] > offset
+                        ? lengths[lane] - offset : 0;
+                    size_t block_len = remaining > 64U ? 64U : remaining;
+                    if (block_len != 0)
+                        memcpy(blocks[lane], data[lane] + offset, block_len);
+                    message_lanes[lane] = blocks[lane];
+                }
+            }
+        }
+
         /*
-         * Transpose four 16-byte chunks at a time. The previous scalar
-         * gather built every message vector with four separate 32-bit
-         * loads and a SETR, creating 64 scalar loads per compression block.
-         * SSE2 unpack operations produce the same four-lane word vectors
-         * using 16 unaligned vector loads and 12 shuffles. Keep the padded
-         * staging blocks above so partial final blocks remain zero-filled.
+         * Transpose four 16-byte chunks at a time. Direct full-block loads
+         * avoid the previous per-lane memcpy while retaining the exact
+         * zero-padded final-block behavior.
          */
         for (unsigned group = 0; group < 4; ++group) {
-            const uint8_t *base = blocks[0] + group * 16U;
+            const uint8_t *base = message_lanes[0] + group * 16U;
             __m128i r0 = _mm_loadu_si128((const __m128i *)(const void *)base);
-            __m128i r1 = _mm_loadu_si128((const __m128i *)(const void *)(blocks[1] + group * 16U));
-            __m128i r2 = _mm_loadu_si128((const __m128i *)(const void *)(blocks[2] + group * 16U));
-            __m128i r3 = _mm_loadu_si128((const __m128i *)(const void *)(blocks[3] + group * 16U));
+            __m128i r1 = _mm_loadu_si128((const __m128i *)(const void *)(message_lanes[1] + group * 16U));
+            __m128i r2 = _mm_loadu_si128((const __m128i *)(const void *)(message_lanes[2] + group * 16U));
+            __m128i r3 = _mm_loadu_si128((const __m128i *)(const void *)(message_lanes[3] + group * 16U));
 
             __m128i lo01 = _mm_unpacklo_epi32(r0, r1);
             __m128i hi01 = _mm_unpackhi_epi32(r0, r1);
