@@ -1000,7 +1000,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 uint64_t read_start = timer_read();
                 EFI_STATUS read_status = nba_get_frame_data(
                     stream_file, entry, blob_size,
-                    cache_buffer, cache_window_size,
+                    cache_buffer, cache_buffer_size,
                     &cache_start, &cache_valid, &stream_position,
                     frame_buffer, frame_buffer_size,
                     fi == 0 ? (size_t)entry->size : cache_window_size,
@@ -1327,7 +1327,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 uint64_t read_start = timer_read();
                 EFI_STATUS read_status = nba_get_frame_data(
                     stream_file, next_entry, blob_size,
-                    cache_buffer, cache_window_size,
+                    cache_buffer, cache_buffer_size,
                     &cache_start, &cache_valid, &stream_position,
                     frame_buffer, frame_buffer_size, cache_window_size,
                     &next_data);
@@ -1678,12 +1678,11 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     uint8_t *cache_buffer = NULL;
     /*
      * Allocate a larger cache to amortize firmware file-I/O overhead, but
-     * begin with a small window so frame zero becomes visible quickly. Once
-     * the first frame is on screen, subsequent cache fills use the full
-     * allocation.
+     * begin with a small exact-size read for frame zero. Subsequent cache
+     * fills use a bounded 16 MiB window to amortize UEFI file-I/O overhead.
      */
     size_t cache_buffer_size = 64U * 1024U * 1024U;
-    size_t cache_window_size = 4U * 1024U * 1024U;
+    size_t cache_window_size = 16U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
