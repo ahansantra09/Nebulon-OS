@@ -1018,57 +1018,62 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                     playback_status = read_status;
                     break;
                 }
-                if (fi >= batch_verified_until) {
-                    int batch_done = 0;
-                    /* Keep frame zero on the single-frame fast-start path.
-                     * Starting at frame one, authenticate up to four
-                     * consecutive cached payloads before decoding any of
-                     * them. If a group crosses a cache boundary, retain the
-                     * normal per-frame verification path. */
-                    if (fi != 0 && ((fi - 1U) & 3U) == 0U) {
-                        const uint8_t *batch_data[4] = { NULL, NULL, NULL, NULL };
-                        size_t batch_sizes[4] = { 0, 0, 0, 0 };
-                        uint32_t batch_count = hdr->frame_count - fi;
-                        if (batch_count > 4U)
-                            batch_count = 4U;
-                        int batch_cached = 1;
-                        for (uint32_t bi = 0; bi < batch_count; ++bi) {
-                            const NBA_INDEX_ENTRY *be = &index_entries[fi + bi];
-                            uint64_t bend = (uint64_t)be->offset + be->size;
-                            if (be->size < 2 || be->offset < cache_start ||
-                                bend > cache_start + cache_valid) {
-                                batch_cached = 0;
-                                break;
-                            }
-                            batch_data[bi] = cache_buffer +
-                                ((size_t)be->offset - (size_t)cache_start);
-                            batch_sizes[bi] = be->size;
+            }
+
+            /* Authenticate regardless of whether this payload was read now
+             * or supplied by the one-frame prefetch. Previously the preloaded
+             * branch bypassed the four-frame verifier entirely, forcing a
+             * scalar hash for every streamed frame. */
+            if (fi >= batch_verified_until) {
+                int batch_done = 0;
+                /* Keep frame zero on the single-frame fast-start path.
+                 * Starting at frame one, authenticate up to four
+                 * consecutive cached payloads before decoding any of
+                 * them. If a group crosses a cache boundary, retain the
+                 * normal per-frame verification path. */
+                if (fi != 0 && ((fi - 1U) & 3U) == 0U) {
+                    const uint8_t *batch_data[4] = { NULL, NULL, NULL, NULL };
+                    size_t batch_sizes[4] = { 0, 0, 0, 0 };
+                    uint32_t batch_count = hdr->frame_count - fi;
+                    if (batch_count > 4U)
+                        batch_count = 4U;
+                    int batch_cached = 1;
+                    for (uint32_t bi = 0; bi < batch_count; ++bi) {
+                        const NBA_INDEX_ENTRY *be = &index_entries[fi + bi];
+                        uint64_t bend = (uint64_t)be->offset + be->size;
+                        if (be->size < 2 || be->offset < cache_start ||
+                            bend > cache_start + cache_valid) {
+                            batch_cached = 0;
+                            break;
                         }
-                        if (batch_cached) {
-                            uint64_t hash_start = timer_read();
-                            int verify = nba_manifest_verify_frame_data_batch(
-                                manifest, manifest_size, fi, batch_data,
-                                batch_sizes, batch_count);
-                            frame_hash_ticks_total += timer_read() - hash_start;
-                            if (verify != 0) {
-                                playback_status = verify == -2
-                                    ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
-                                break;
-                            }
-                            batch_verified_until = fi + batch_count;
-                            batch_done = 1;
-                        }
+                        batch_data[bi] = cache_buffer +
+                            ((size_t)be->offset - (size_t)cache_start);
+                        batch_sizes[bi] = be->size;
                     }
-                    if (!batch_done) {
+                    if (batch_cached) {
                         uint64_t hash_start = timer_read();
-                        int verify = nba_manifest_verify_frame_data(
-                            manifest, manifest_size, fi, frame_data, entry->size);
+                        int verify = nba_manifest_verify_frame_data_batch(
+                            manifest, manifest_size, fi, batch_data,
+                            batch_sizes, batch_count);
                         frame_hash_ticks_total += timer_read() - hash_start;
                         if (verify != 0) {
                             playback_status = verify == -2
                                 ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
                             break;
                         }
+                        batch_verified_until = fi + batch_count;
+                        batch_done = 1;
+                    }
+                }
+                if (!batch_done) {
+                    uint64_t hash_start = timer_read();
+                    int verify = nba_manifest_verify_frame_data(
+                        manifest, manifest_size, fi, frame_data, entry->size);
+                    frame_hash_ticks_total += timer_read() - hash_start;
+                    if (verify != 0) {
+                        playback_status = verify == -2
+                            ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
+                        break;
                     }
                 }
             }
@@ -1414,14 +1419,23 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 }
             }
 
-            uint64_t frame_hash_start = timer_read();
-            if (nba_manifest_verify_frame_data(
-                    manifest, manifest_size, fi + 1U,
-                    next_frame_data, next_entry->size) != 0) {
-                playback_status = EFI_SECURITY_VIOLATION;
-                break;
+            /* A four-frame group is authenticated together at the next
+             * loop head. Do not hash its first frame here and then hash it
+             * again as part of the batch. Frames already covered by the
+             * previous batch likewise need no second authentication. */
+            uint32_t next_fi = fi + 1U;
+            int next_is_batch_start =
+                next_fi != 0 && ((next_fi - 1U) & 3U) == 0U;
+            if (next_fi >= batch_verified_until && !next_is_batch_start) {
+                uint64_t frame_hash_start = timer_read();
+                if (nba_manifest_verify_frame_data(
+                        manifest, manifest_size, next_fi,
+                        next_frame_data, next_entry->size) != 0) {
+                    playback_status = EFI_SECURITY_VIOLATION;
+                    break;
+                }
+                frame_hash_ticks_total += timer_read() - frame_hash_start;
             }
-            frame_hash_ticks_total += timer_read() - frame_hash_start;
             preloaded_frame_data = next_frame_data;
         }
 
