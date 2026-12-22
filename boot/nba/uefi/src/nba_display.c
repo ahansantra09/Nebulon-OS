@@ -1185,138 +1185,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         if(!decode_ok)
             continue;
 
-        /* Downsample only after decoding each source frame. This preserves
-         * the full dirty-rectangle history while rendering at <= target FPS. */
-        if (hdr->fps > target_fps && fi != 0) {
-            render_accumulator += target_fps;
-            if (render_accumulator < hdr->fps) {
-                continue;
-            }
-            render_accumulator -= hdr->fps;
-        }
-
-        uint64_t render_start_ticks = timer_read();
-        decode_render_gap_ticks_total += render_start_ticks - decode_end_ticks;
-
-        /*
-         * Fast path for a native-size BGRA animation: the decoded frame is
-         * already in the GOP's native pixel layout. Copy scanlines directly
-         * into the linear framebuffer instead of running a per-pixel scaler
-         * and the firmware's comparatively expensive GOP.Blt implementation.
-         *
-         * FrameBufferBase/FrameBufferSize are the GOP-defined linear
-         * framebuffer mapping. Keep GOP.Blt as the compatibility fallback
-         * for PixelBltOnly devices and for unusual GOP layouts.
-         */
-        if(direct_framebuffer)
-        {
-            uint8_t *framebuffer =
-                (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
-            uint32_t framebuffer_stride =
-                Gop->Mode->Info->PixelsPerScanLine * 4u;
-
-            /* Present one merged dirty span per visible source row. The
-             * span may include unchanged pixels between rectangles, but those
-             * bytes come from anim_buf's retained prior-frame content. This
-             * preserves the exact image while avoiding thousands of tiny
-             * REP MOVSQ invocations per frame. */
-            uint32_t visible_x1 = src_x + blt_w;
-            uint32_t visible_y1 = src_y + blt_h;
-            for(uint32_t sy = src_y; sy < visible_y1; ++sy)
-            {
-                uint32_t min_x = (uint32_t)(row_bounds[sy] >> 32);
-                uint32_t max_x = (uint32_t)row_bounds[sy];
-                if(min_x == UINT32_MAX || max_x <= min_x)
-                    continue;
-                uint32_t cx0 = min_x > src_x ? min_x : src_x;
-                uint32_t cx1 = max_x < visible_x1 ? max_x : visible_x1;
-                if(cx0 >= cx1)
-                    continue;
-
-                uint32_t copy_bytes = (cx1 - cx0) * 4u;
-                const uint8_t *src_row =
-                    anim_buf + ((UINTN)sy * img_w + cx0) * 4u;
-                uint8_t *dst_row =
-                    framebuffer
-                    + (UINTN)(dst_y + sy - src_y) * framebuffer_stride
-                    + (UINTN)(dst_x + cx0 - src_x) * 4u;
-                nba_framebuffer_copy(dst_row, src_row, copy_bytes);
-                framebuffer_copy_calls++;
-                framebuffer_copy_bytes += copy_bytes;
-            }
-        }
-        else
-        {
-            /* Scale/convert once, then use linear framebuffer copies when
-             * possible. This avoids GOP.Blt's per-pixel firmware overhead. */
-            scale_and_convert(
-                anim_buf, img_w, img_h,
-                dst_bgra, dst_w, dst_h,
-                dst_w * 4,
-                pixel_fmt,
-                &Gop->Mode->Info->PixelInformation
-            );
-
-            if(Gop->Mode->FrameBufferBase != 0 &&
-               pixel_fmt != PixelBltOnly &&
-               Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
-               Gop->Mode->FrameBufferSize >=
-                   (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4)
-            {
-                uint8_t *framebuffer =
-                    (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
-                uint32_t framebuffer_stride =
-                    Gop->Mode->Info->PixelsPerScanLine * 4;
-                for(uint32_t row = 0; row < blt_h; row++)
-                    CopyMem(framebuffer + (UINTN)(dst_y + row) * framebuffer_stride
-                                          + (UINTN)dst_x * 4,
-                            dst_bgra + (UINTN)(src_y + row) * dst_w * 4
-                                      + (UINTN)src_x * 4,
-                            (UINTN)blt_w * 4);
-            }
-            else
-            {
-                uefi_call_wrapper(
-                    Gop->Blt, 10,
-                    Gop, (EFI_GRAPHICS_OUTPUT_BLT_PIXEL *)dst_bgra, EfiBltBufferToVideo,
-                    src_x, src_y, dst_x, dst_y, blt_w, blt_h, dst_w * 4
-                );
-            }
-        }
-
-        /* Keep letterbox/pillarbox margins black after the first frame. */
-        if (rendered_frames == 0) {
-            if (Gop->Mode->FrameBufferBase != 0 &&
-                pixel_fmt == PixelBlueGreenRedReserved8BitPerColor &&
-                Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
-                Gop->Mode->FrameBufferSize >=
-                    (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4) {
-                uint8_t *fb = (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
-                UINTN stride = (UINTN)Gop->Mode->Info->PixelsPerScanLine * 4;
-                /* Clear only the letterbox/pillarbox margins; the rendered
-                 * frame has already replaced its own native-resolution area. */
-                if (dst_x != 0 || dst_y != 0 ||
-                    dst_w < scr_w || dst_h < scr_h) {
-                    for (uint32_t y = 0; y < scr_h; ++y) {
-                        if (y < dst_y || y >= dst_y + blt_h) {
-                            SetMem(fb + (UINTN)y * stride, stride, 0);
-                        } else {
-                            if (dst_x)
-                                SetMem(fb + (UINTN)y * stride, (UINTN)dst_x * 4, 0);
-                            uint32_t right = dst_x + blt_w;
-                            if (right < scr_w)
-                                SetMem(fb + (UINTN)y * stride + (UINTN)right * 4,
-                                       (UINTN)(scr_w - right) * 4, 0);
-                        }
-                    }
-                }
-            }
-        }
-
-        render_ticks_total += timer_read() - render_start_ticks;
-        /* The current frame is visible before next-frame I/O/authentication.
-         * Absolute-deadline pacing below absorbs this work whenever possible;
-         * every prefetched payload is still authenticated before next decode. */
         /*
          * Read a bounded group into independent storage, then authenticate all
          * payloads with the four-lane BLAKE2s verifier before decoding any of
@@ -1474,6 +1342,135 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             }
         }
 
+        /* Downsample only after decoding each source frame. This preserves
+         * the full dirty-rectangle history while rendering at <= target FPS. */
+        if (hdr->fps > target_fps && fi != 0) {
+            render_accumulator += target_fps;
+            if (render_accumulator < hdr->fps) {
+                continue;
+            }
+            render_accumulator -= hdr->fps;
+        }
+
+        uint64_t render_start_ticks = timer_read();
+        decode_render_gap_ticks_total += render_start_ticks - decode_end_ticks;
+
+        /*
+         * Fast path for a native-size BGRA animation: the decoded frame is
+         * already in the GOP's native pixel layout. Copy scanlines directly
+         * into the linear framebuffer instead of running a per-pixel scaler
+         * and the firmware's comparatively expensive GOP.Blt implementation.
+         *
+         * FrameBufferBase/FrameBufferSize are the GOP-defined linear
+         * framebuffer mapping. Keep GOP.Blt as the compatibility fallback
+         * for PixelBltOnly devices and for unusual GOP layouts.
+         */
+        if(direct_framebuffer)
+        {
+            uint8_t *framebuffer =
+                (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
+            uint32_t framebuffer_stride =
+                Gop->Mode->Info->PixelsPerScanLine * 4u;
+
+            /* Present one merged dirty span per visible source row. The
+             * span may include unchanged pixels between rectangles, but those
+             * bytes come from anim_buf's retained prior-frame content. This
+             * preserves the exact image while avoiding thousands of tiny
+             * REP MOVSQ invocations per frame. */
+            uint32_t visible_x1 = src_x + blt_w;
+            uint32_t visible_y1 = src_y + blt_h;
+            for(uint32_t sy = src_y; sy < visible_y1; ++sy)
+            {
+                uint32_t min_x = (uint32_t)(row_bounds[sy] >> 32);
+                uint32_t max_x = (uint32_t)row_bounds[sy];
+                if(min_x == UINT32_MAX || max_x <= min_x)
+                    continue;
+                uint32_t cx0 = min_x > src_x ? min_x : src_x;
+                uint32_t cx1 = max_x < visible_x1 ? max_x : visible_x1;
+                if(cx0 >= cx1)
+                    continue;
+
+                uint32_t copy_bytes = (cx1 - cx0) * 4u;
+                const uint8_t *src_row =
+                    anim_buf + ((UINTN)sy * img_w + cx0) * 4u;
+                uint8_t *dst_row =
+                    framebuffer
+                    + (UINTN)(dst_y + sy - src_y) * framebuffer_stride
+                    + (UINTN)(dst_x + cx0 - src_x) * 4u;
+                nba_framebuffer_copy(dst_row, src_row, copy_bytes);
+                framebuffer_copy_calls++;
+                framebuffer_copy_bytes += copy_bytes;
+            }
+        }
+        else
+        {
+            /* Scale/convert once, then use linear framebuffer copies when
+             * possible. This avoids GOP.Blt's per-pixel firmware overhead. */
+            scale_and_convert(
+                anim_buf, img_w, img_h,
+                dst_bgra, dst_w, dst_h,
+                dst_w * 4,
+                pixel_fmt,
+                &Gop->Mode->Info->PixelInformation
+            );
+
+            if(Gop->Mode->FrameBufferBase != 0 &&
+               pixel_fmt != PixelBltOnly &&
+               Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
+               Gop->Mode->FrameBufferSize >=
+                   (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4)
+            {
+                uint8_t *framebuffer =
+                    (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
+                uint32_t framebuffer_stride =
+                    Gop->Mode->Info->PixelsPerScanLine * 4;
+                for(uint32_t row = 0; row < blt_h; row++)
+                    CopyMem(framebuffer + (UINTN)(dst_y + row) * framebuffer_stride
+                                          + (UINTN)dst_x * 4,
+                            dst_bgra + (UINTN)(src_y + row) * dst_w * 4
+                                      + (UINTN)src_x * 4,
+                            (UINTN)blt_w * 4);
+            }
+            else
+            {
+                uefi_call_wrapper(
+                    Gop->Blt, 10,
+                    Gop, (EFI_GRAPHICS_OUTPUT_BLT_PIXEL *)dst_bgra, EfiBltBufferToVideo,
+                    src_x, src_y, dst_x, dst_y, blt_w, blt_h, dst_w * 4
+                );
+            }
+        }
+
+        /* Keep letterbox/pillarbox margins black after the first frame. */
+        if (rendered_frames == 0) {
+            if (Gop->Mode->FrameBufferBase != 0 &&
+                pixel_fmt == PixelBlueGreenRedReserved8BitPerColor &&
+                Gop->Mode->Info->PixelsPerScanLine >= scr_w &&
+                Gop->Mode->FrameBufferSize >=
+                    (UINT64)Gop->Mode->Info->PixelsPerScanLine * scr_h * 4) {
+                uint8_t *fb = (uint8_t *)(uintptr_t)Gop->Mode->FrameBufferBase;
+                UINTN stride = (UINTN)Gop->Mode->Info->PixelsPerScanLine * 4;
+                /* Clear only the letterbox/pillarbox margins; the rendered
+                 * frame has already replaced its own native-resolution area. */
+                if (dst_x != 0 || dst_y != 0 ||
+                    dst_w < scr_w || dst_h < scr_h) {
+                    for (uint32_t y = 0; y < scr_h; ++y) {
+                        if (y < dst_y || y >= dst_y + blt_h) {
+                            SetMem(fb + (UINTN)y * stride, stride, 0);
+                        } else {
+                            if (dst_x)
+                                SetMem(fb + (UINTN)y * stride, (UINTN)dst_x * 4, 0);
+                            uint32_t right = dst_x + blt_w;
+                            if (right < scr_w)
+                                SetMem(fb + (UINTN)y * stride + (UINTN)right * 4,
+                                       (UINTN)(scr_w - right) * 4, 0);
+                        }
+                    }
+                }
+            }
+        }
+
+        render_ticks_total += timer_read() - render_start_ticks;
         rendered_frames++;
         if (rendered_frames == 1 && timer_ticks_per_us != 0 &&
             nba_startup_ticks != 0) {
