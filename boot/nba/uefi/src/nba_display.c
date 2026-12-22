@@ -910,18 +910,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     uint64_t stream_position = prefix_size;
     uint64_t cache_start = 0;
     size_t cache_valid = 0;
-    const uint8_t *prefetched_frame_data[4] = { NULL, NULL, NULL, NULL };
-    uint32_t prefetched_first_frame = 0;
-    uint32_t prefetched_count = 0;
-    uint8_t *batch_frame_storage = NULL;
-    size_t batch_frame_stride = frame_buffer_size;
-    if (stream_file != NULL && manifest != NULL &&
-        batch_frame_stride != 0 && batch_frame_stride <= SIZE_MAX / 4U) {
-        (void)uefi_call_wrapper(
-            BS->AllocatePool, 3, EfiLoaderData,
-            (UINTN)(batch_frame_stride * 4U),
-            (VOID **)&batch_frame_storage);
-    }
+    const uint8_t *preloaded_frame_data = NULL;
 
     /* Scaling maps removed: frames are presented at native resolution. */
 
@@ -990,12 +979,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
 
         const uint8_t *frame_data;
         if (stream_file != NULL) {
-            if (prefetched_count != 0 && fi == prefetched_first_frame) {
-                frame_data = prefetched_frame_data[0];
-                for (uint32_t p = 1; p < prefetched_count; ++p)
-                    prefetched_frame_data[p - 1U] = prefetched_frame_data[p];
-                prefetched_count--;
-                prefetched_first_frame++;
+            if (preloaded_frame_data != NULL) {
+                frame_data = preloaded_frame_data;
+                preloaded_frame_data = NULL;
             } else {
                 uint64_t read_start = timer_read();
                 EFI_STATUS read_status = nba_get_frame_data(
@@ -1193,183 +1179,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         if(!decode_ok)
             continue;
 
-        /*
-         * Read and authenticate the next batch before presenting the current
-         * frame, so the next frame is ready on time. The first cache fill is
-         * capped at 16 MiB to keep first visibility below one second; later
-         * cache refills use the full 64 MiB window for steady-state throughput.
-         * All frame hashes are checked before decode, using synchronous UEFI
-         * Read only. No pixel, ordering, pacing, or trust semantics change.
-         */
-        /*
-         * Read a bounded group into independent storage, then authenticate all
-         * payloads with the four-lane BLAKE2s verifier before decoding any of
-         * them. If the extra storage cannot be allocated, retain the safe
-         * single-frame streaming path.
-         */
-        if (stream_file != NULL && prefetched_count == 0 &&
-            fi + 1U < hdr->frame_count) {
-            uint32_t batch_count = hdr->frame_count - (fi + 1U);
-            if (batch_count > 4U)
-                batch_count = 4U;
-
-            if (batch_frame_storage != NULL) {
-                const uint8_t *batch_data[4] = { NULL, NULL, NULL, NULL };
-                size_t batch_sizes[4] = { 0, 0, 0, 0 };
-                int batch_read_ok = 1;
-                int direct_batch = 1;
-                uint64_t batch_start = index_entries[fi + 1U].offset;
-                uint64_t batch_end = batch_start;
-                uint64_t read_start = timer_read();
-
-                /*
-                 * The frame index is ordered by payload offset. Keep the
-                 * complete batch in one cache window and hash directly from
-                 * that window: the old path copied every payload into a
-                 * second four-frame allocation, doubling memory traffic.
-                 * If the group crosses the window boundary, retain the
-                 * independent-copy fallback below so a cache refill can
-                 * never invalidate an earlier frame pointer.
-                 */
-                for (uint32_t b = 0; b < batch_count; ++b) {
-                    const NBA_INDEX_ENTRY *next_entry =
-                        &index_entries[fi + 1U + b];
-                    uint64_t end = (uint64_t)next_entry->offset +
-                                   (uint64_t)next_entry->size;
-                    if (next_entry->size == 0 || end > blob_size ||
-                        next_entry->offset < batch_start) {
-                        playback_status = EFI_BAD_BUFFER_SIZE;
-                        batch_read_ok = 0;
-                        break;
-                    }
-                    if (end > batch_end)
-                        batch_end = end;
-                    batch_sizes[b] = next_entry->size;
-                    if (next_entry->size > batch_frame_stride)
-                        direct_batch = 0;
-                }
-                if (!batch_read_ok)
-                    break;
-
-                if (batch_end - batch_start > cache_window_size)
-                    direct_batch = 0;
-
-                if (direct_batch) {
-                    uint64_t cache_end = cache_start + cache_valid;
-                    if (cache_valid == 0 || batch_start < cache_start ||
-                        batch_end > cache_end) {
-                        /*
-                         * Keep the first visible frame prompt without paying
-                         * the full 64 MiB read before it appears. A 16 MiB
-                         * first window is enough for the initial batch; once
-                         * playback is underway, refill with the full 64 MiB
-                         * window to preserve the higher-throughput steady path.
-                         */
-                        size_t window_size = cache_window_size;
-                        if (fi == 0 && batch_end - batch_start <= 16U * 1024U * 1024U &&
-                            window_size > 16U * 1024U * 1024U)
-                            window_size = 16U * 1024U * 1024U;
-                        if (window_size > blob_size - (size_t)batch_start)
-                            window_size = blob_size - (size_t)batch_start;
-                        if (window_size < batch_end - batch_start) {
-                            direct_batch = 0;
-                        } else {
-                            EFI_STATUS read_status = nba_read_cache_window(
-                                stream_file, batch_start, window_size,
-                                cache_buffer, &stream_position);
-                            if (EFI_ERROR(read_status)) {
-                                playback_status = read_status;
-                                batch_read_ok = 0;
-                            } else {
-                                cache_start = batch_start;
-                                cache_valid = window_size;
-                            }
-                        }
-                    }
-                }
-                if (!batch_read_ok)
-                    break;
-
-                if (direct_batch) {
-                    for (uint32_t b = 0; b < batch_count; ++b) {
-                        const NBA_INDEX_ENTRY *next_entry =
-                            &index_entries[fi + 1U + b];
-                        batch_data[b] = cache_buffer +
-                            ((size_t)next_entry->offset - (size_t)cache_start);
-                    }
-                } else {
-                    /* Safe fallback for groups larger than one cache window. */
-                    for (uint32_t b = 0; b < batch_count; ++b) {
-                        const NBA_INDEX_ENTRY *next_entry =
-                            &index_entries[fi + 1U + b];
-                        const uint8_t *next_data = NULL;
-                        EFI_STATUS read_status = nba_get_frame_data(
-                            stream_file, next_entry, blob_size,
-                            cache_buffer, cache_window_size,
-                            &cache_start, &cache_valid, &stream_position,
-                            frame_buffer, frame_buffer_size,
-                            cache_window_size, &next_data);
-                        if (EFI_ERROR(read_status)) {
-                            playback_status = read_status;
-                            batch_read_ok = 0;
-                            break;
-                        }
-                        uint8_t *slot = batch_frame_storage +
-                            (size_t)b * batch_frame_stride;
-                        memcpy(slot, next_data, next_entry->size);
-                        batch_data[b] = slot;
-                    }
-                }
-                frame_read_ticks_total += timer_read() - read_start;
-                if (!batch_read_ok)
-                    break;
-
-                uint64_t hash_start = timer_read();
-                int verify = nba_manifest_verify_frame_data_batch(
-                    manifest, manifest_size, fi + 1U,
-                    batch_data, batch_sizes, batch_count);
-                frame_hash_ticks_total += timer_read() - hash_start;
-                if (verify != 0) {
-                    playback_status = verify == -2
-                        ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
-                    break;
-                }
-
-                for (uint32_t b = 0; b < batch_count; ++b)
-                    prefetched_frame_data[b] = batch_data[b];
-                prefetched_first_frame = fi + 1U;
-                prefetched_count = batch_count;
-            } else {
-                const NBA_INDEX_ENTRY *next_entry = &index_entries[fi + 1U];
-                const uint8_t *next_data = NULL;
-                uint64_t read_start = timer_read();
-                EFI_STATUS read_status = nba_get_frame_data(
-                    stream_file, next_entry, blob_size,
-                    cache_buffer, cache_buffer_size,
-                    &cache_start, &cache_valid, &stream_position,
-                    frame_buffer, frame_buffer_size, cache_window_size,
-                    &next_data);
-                frame_read_ticks_total += timer_read() - read_start;
-                if (EFI_ERROR(read_status)) {
-                    playback_status = read_status;
-                    break;
-                }
-                uint64_t hash_start = timer_read();
-                int verify = nba_manifest_verify_frame_data(
-                    manifest, manifest_size, fi + 1U,
-                    next_data, next_entry->size);
-                frame_hash_ticks_total += timer_read() - hash_start;
-                if (verify != 0) {
-                    playback_status = verify == -2
-                        ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
-                    break;
-                }
-                prefetched_frame_data[0] = next_data;
-                prefetched_first_frame = fi + 1U;
-                prefetched_count = 1U;
-            }
-        }
-
         /* Downsample only after decoding each source frame. This preserves
          * the full dirty-rectangle history while rendering at <= target FPS. */
         if (hdr->fps > target_fps && fi != 0) {
@@ -1508,7 +1317,49 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             neb_serial_puts("\n");
         }
 
-        /* Keep subsequent fills bounded. Reading the entire 64 MiB cache
+        /* Read and authenticate the next frame after the current frame is
+         * visible. A synchronous UEFI read must never delay presentation of
+         * the frame that has already been decoded. Keep one authenticated
+         * payload ready; this also avoids large multi-frame cache refills. */
+        if (stream_file != NULL && fi + 1U < hdr->frame_count) {
+            const NBA_INDEX_ENTRY *next_entry = &index_entries[fi + 1U];
+            const uint8_t *next_frame_data = NULL;
+            uint64_t next_end = (uint64_t)next_entry->offset +
+                                next_entry->size;
+            int next_is_cached = cache_valid != 0 &&
+                (uint64_t)next_entry->offset >= cache_start &&
+                next_end <= cache_start + cache_valid;
+
+            if (next_is_cached) {
+                next_frame_data = cache_buffer +
+                    ((size_t)next_entry->offset - (size_t)cache_start);
+            } else {
+                uint64_t frame_read_start = timer_read();
+                EFI_STATUS read_status = nba_get_frame_data(
+                    stream_file, next_entry, blob_size,
+                    cache_buffer, cache_buffer_size,
+                    &cache_start, &cache_valid, &stream_position,
+                    frame_buffer, frame_buffer_size, cache_window_size,
+                    &next_frame_data);
+                frame_read_ticks_total += timer_read() - frame_read_start;
+                if (EFI_ERROR(read_status)) {
+                    playback_status = read_status;
+                    break;
+                }
+            }
+
+            uint64_t frame_hash_start = timer_read();
+            if (nba_manifest_verify_frame_data(
+                    manifest, manifest_size, fi + 1U,
+                    next_frame_data, next_entry->size) != 0) {
+                playback_status = EFI_SECURITY_VIOLATION;
+                break;
+            }
+            frame_hash_ticks_total += timer_read() - frame_hash_start;
+            preloaded_frame_data = next_frame_data;
+        }
+
+        /* Keep subsequent fills bounded. Reading the entire cache
          * allocation on each miss caused severe I/O stalls in QEMU and on
          * slower firmware storage paths. */
 
@@ -1633,8 +1484,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
     FreePool(row_bounds);
-    if (batch_frame_storage != NULL)
-        (void)uefi_call_wrapper(BS->FreePool, 1, batch_frame_storage);
     FreePool(rect_buf);
     FreePool(dst_bgra);
     FreePool(anim_buf);
@@ -1694,21 +1543,10 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     uint8_t *manifest = NULL;
     uint8_t *frame_buffer = NULL;
     uint8_t *cache_buffer = NULL;
-    /*
-     * Allocate a larger cache to amortize firmware file-I/O overhead, but
-     * begin with a small exact-size read for frame zero. Subsequent cache
-     * fills use the largest allocated window (up to 64 MiB) to amortize
-     * UEFI file-I/O overhead; allocation fallback keeps older firmware safe.
-     */
-    /*
-     * A larger sequential window reduces UEFI file-position and Read call
-     * overhead on recent SSD/NVMe systems. Allocation falls back by powers
-     * of two down to 4 MiB, so older/fragmented firmware memory maps remain
-     * supported. The first visible frame still uses its separate exact read
-     * and the first prefetch is capped at 16 MiB.
-     */
-    size_t cache_buffer_size = 128U * 1024U * 1024U;
-    size_t cache_window_size = 128U * 1024U * 1024U;
+    /* A compact 16 MiB sequential window was the best measured UEFI
+     * configuration; allocation still falls back for fragmented firmware. */
+    size_t cache_buffer_size = 16U * 1024U * 1024U;
+    size_t cache_window_size = 16U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
