@@ -1700,8 +1700,15 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
      * fills use the largest allocated window (up to 64 MiB) to amortize
      * UEFI file-I/O overhead; allocation fallback keeps older firmware safe.
      */
-    size_t cache_buffer_size = 64U * 1024U * 1024U;
-    size_t cache_window_size = 64U * 1024U * 1024U;
+    /*
+     * A larger sequential window reduces UEFI file-position and Read call
+     * overhead on recent SSD/NVMe systems. Allocation falls back by powers
+     * of two down to 4 MiB, so older/fragmented firmware memory maps remain
+     * supported. The first visible frame still uses its separate exact read
+     * and the first prefetch is capped at 16 MiB.
+     */
+    size_t cache_buffer_size = 128U * 1024U * 1024U;
+    size_t cache_window_size = 128U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
