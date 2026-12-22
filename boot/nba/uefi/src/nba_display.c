@@ -1194,13 +1194,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             continue;
 
         /*
-         * Present the current frame before doing synchronous storage work for
-         * the next batch. In particular, frame zero must not wait for the
-         * first four-frame prefetch: its own signed hash has already passed,
-         * so it can be decoded and displayed immediately. The next batch is
-         * still read and authenticated in full before any of those frames are
-         * decoded or displayed. This keeps the legacy synchronous UEFI Read
-         * path and does not change pixels, frame order, pacing, or trust checks.
+         * Read and authenticate the next batch before presenting the current
+         * frame, so the next frame is ready on time. The first cache fill is
+         * capped at 16 MiB to keep first visibility below one second; later
+         * cache refills use the full 64 MiB window for steady-state throughput.
+         * All frame hashes are checked before decode, using synchronous UEFI
+         * Read only. No pixel, ordering, pacing, or trust semantics change.
          */
         /*
          * Read a bounded group into independent storage, then authenticate all
