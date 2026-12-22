@@ -944,6 +944,10 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     uint64_t decoded_rectangles_total = 0;
     uint64_t framebuffer_copy_calls = 0;
     uint64_t framebuffer_copy_bytes = 0;
+    /* The first frame is authenticated independently for minimum startup.
+     * Later groups use the existing four-lane verifier when all payloads
+     * are resident in the bounded sequential cache. */
+    uint32_t batch_verified_until = 0;
     /* Start the first render immediately; subsequent frames follow the
      * absolute frame timeline. */
     uint64_t next_deadline = playback_start_ticks + frame_interval;
@@ -996,14 +1000,58 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                     playback_status = read_status;
                     break;
                 }
-                uint64_t hash_start = timer_read();
-                int verify = nba_manifest_verify_frame_data(
-                    manifest, manifest_size, fi, frame_data, entry->size);
-                frame_hash_ticks_total += timer_read() - hash_start;
-                if (verify != 0) {
-                    playback_status = verify == -2
-                        ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
-                    break;
+                if (fi >= batch_verified_until) {
+                    int batch_done = 0;
+                    /* Keep frame zero on the single-frame fast-start path.
+                     * Starting at frame one, authenticate up to four
+                     * consecutive cached payloads before decoding any of
+                     * them. If a group crosses a cache boundary, retain the
+                     * normal per-frame verification path. */
+                    if (fi != 0 && ((fi - 1U) & 3U) == 0U) {
+                        const uint8_t *batch_data[4] = { NULL, NULL, NULL, NULL };
+                        size_t batch_sizes[4] = { 0, 0, 0, 0 };
+                        uint32_t batch_count = hdr->frame_count - fi;
+                        if (batch_count > 4U)
+                            batch_count = 4U;
+                        int batch_cached = 1;
+                        for (uint32_t bi = 0; bi < batch_count; ++bi) {
+                            const NBA_INDEX_ENTRY *be = &index_entries[fi + bi];
+                            uint64_t bend = (uint64_t)be->offset + be->size;
+                            if (be->size < 2 || be->offset < cache_start ||
+                                bend > cache_start + cache_valid) {
+                                batch_cached = 0;
+                                break;
+                            }
+                            batch_data[bi] = cache_buffer +
+                                ((size_t)be->offset - (size_t)cache_start);
+                            batch_sizes[bi] = be->size;
+                        }
+                        if (batch_cached) {
+                            uint64_t hash_start = timer_read();
+                            int verify = nba_manifest_verify_frame_data_batch(
+                                manifest, manifest_size, fi, batch_data,
+                                batch_sizes, batch_count);
+                            frame_hash_ticks_total += timer_read() - hash_start;
+                            if (verify != 0) {
+                                playback_status = verify == -2
+                                    ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
+                                break;
+                            }
+                            batch_verified_until = fi + batch_count;
+                            batch_done = 1;
+                        }
+                    }
+                    if (!batch_done) {
+                        uint64_t hash_start = timer_read();
+                        int verify = nba_manifest_verify_frame_data(
+                            manifest, manifest_size, fi, frame_data, entry->size);
+                        frame_hash_ticks_total += timer_read() - hash_start;
+                        if (verify != 0) {
+                            playback_status = verify == -2
+                                ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR;
+                            break;
+                        }
+                    }
                 }
             }
         } else {
