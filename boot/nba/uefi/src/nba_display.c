@@ -1679,10 +1679,11 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     /*
      * Allocate a larger cache to amortize firmware file-I/O overhead, but
      * begin with a small exact-size read for frame zero. Subsequent cache
-     * fills use a bounded 16 MiB window to amortize UEFI file-I/O overhead.
+     * fills use the largest allocated window (up to 64 MiB) to amortize
+     * UEFI file-I/O overhead; allocation fallback keeps older firmware safe.
      */
     size_t cache_buffer_size = 64U * 1024U * 1024U;
-    size_t cache_window_size = 16U * 1024U * 1024U;
+    size_t cache_window_size = 64U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
@@ -1948,8 +1949,10 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         if (cache_window_size > cache_buffer_size)
             cache_window_size = cache_buffer_size;
 
-        neb_serial_puts("[NBA] cache window bytes ");
+        neb_serial_puts("[NBA] cache capacity bytes ");
         neb_serial_puthex64(cache_buffer_size);
+        neb_serial_puts("\n[NBA] active cache window bytes ");
+        neb_serial_puthex64(cache_window_size);
         neb_serial_puts("\n");
         neb_serial_puts("[NBA] streaming authenticated frames\n");
         neb_serial_puts("[NBA] full-file hash skipped; signed frame hashes enforced\n");
