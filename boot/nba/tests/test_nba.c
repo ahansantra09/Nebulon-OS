@@ -1667,6 +1667,42 @@ test_blake2b_vectors(void)
 }
 
 static void
+test_blake2b_batch(void)
+{
+    uint8_t payloads[4][1537];
+    const uint8_t *inputs[4] = {
+        payloads[0], payloads[1], payloads[2], payloads[3]
+    };
+    size_t lengths[4] = { 0, 127, 128, 1537 };
+    uint8_t batch[4][32], scalar[32];
+
+    for (unsigned lane = 0; lane < 4; ++lane) {
+        for (size_t i = 0; i < sizeof(payloads[lane]); ++i)
+            payloads[lane][i] = (uint8_t)(i * (lane + 13U) + lane * 29U);
+    }
+
+    check_eq(nba_blake2b_256x4(inputs, lengths, batch), 0,
+             "four-way BLAKE2b accepts mixed and empty frame lengths");
+    for (unsigned lane = 0; lane < 4; ++lane) {
+        nba_blake2b_256(inputs[lane], lengths[lane], scalar);
+        check(memcmp(batch[lane], scalar, sizeof(scalar)) == 0,
+              "four-way BLAKE2b matches scalar digest");
+    }
+
+    lengths[0] = 1;
+    lengths[1] = 129;
+    lengths[2] = 256;
+    lengths[3] = 1536;
+    check_eq(nba_blake2b_256x4(inputs, lengths, batch), 0,
+             "four-way BLAKE2b accepts full and partial final blocks");
+    for (unsigned lane = 0; lane < 4; ++lane) {
+        nba_blake2b_256(inputs[lane], lengths[lane], scalar);
+        check(memcmp(batch[lane], scalar, sizeof(scalar)) == 0,
+              "four-way BLAKE2b boundary digest matches scalar");
+    }
+}
+
+static void
 test_blake2s_vectors(void)
 {
     static const uint8_t empty_expected[32] = {
@@ -1826,6 +1862,7 @@ main(void)
     test_manifest_contract();
     test_blake2s_vectors();
     test_blake2b_vectors();
+    test_blake2b_batch();
 
     /* Part B (order matters: later tools consume earlier fixtures) */
     test_mknba_tool();
