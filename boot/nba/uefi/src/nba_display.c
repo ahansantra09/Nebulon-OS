@@ -646,6 +646,14 @@ static uint64_t ticks_per_frame(uint32_t target_fps)
  * NBA CORE PLAYBACK ENGINE
  * ================================================================ */
 
+/* Low-overhead streaming diagnostics: distinguish cache reuse from actual
+ * storage reads so performance changes are based on measured I/O behavior. */
+static uint64_t nba_cache_hits;
+static uint64_t nba_cache_fills;
+static uint64_t nba_cache_bytes_read;
+static uint64_t nba_direct_reads;
+static uint64_t nba_direct_bytes_read;
+
 static EFI_STATUS
 nba_read_frame_payload(EFI_FILE_PROTOCOL *file,
                        const NBA_INDEX_ENTRY *entry,
@@ -729,6 +737,8 @@ nba_get_frame_data(EFI_FILE_PROTOCOL *file,
         return EFI_BAD_BUFFER_SIZE;
 
     if (entry->size > cache_capacity) {
+        nba_direct_reads++;
+        nba_direct_bytes_read += entry->size;
         EFI_STATUS status = nba_read_frame_payload(
             file, entry, scratch, scratch_capacity, stream_position);
         if (EFI_ERROR(status))
@@ -740,6 +750,7 @@ nba_get_frame_data(EFI_FILE_PROTOCOL *file,
     if (*cache_valid != 0 &&
         (uint64_t)entry->offset >= *cache_start &&
         frame_end <= *cache_start + *cache_valid) {
+        nba_cache_hits++;
         *frame_data = cache + ((size_t)entry->offset - (size_t)*cache_start);
         return EFI_SUCCESS;
     }
@@ -755,6 +766,8 @@ nba_get_frame_data(EFI_FILE_PROTOCOL *file,
     if (window_size < entry->size)
         return EFI_BAD_BUFFER_SIZE;
 
+    nba_cache_fills++;
+    nba_cache_bytes_read += window_size;
     EFI_STATUS status = nba_read_cache_window(
         file, entry->offset, window_size, cache, stream_position);
     if (EFI_ERROR(status))
@@ -907,6 +920,11 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         return EFI_OUT_OF_RESOURCES;
     }
 
+    nba_cache_hits = 0;
+    nba_cache_fills = 0;
+    nba_cache_bytes_read = 0;
+    nba_direct_reads = 0;
+    nba_direct_bytes_read = 0;
     uint64_t stream_position = prefix_size;
     uint64_t cache_start = 0;
     size_t cache_valid = 0;
@@ -1492,6 +1510,16 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         neb_serial_puts("\n[NBA] average frame read us ");
         neb_serial_puthex64((frame_read_ticks_total / hdr->frame_count) /
                             timer_ticks_per_us);
+        neb_serial_puts("\n[NBA] cache hits ");
+        neb_serial_puthex64(nba_cache_hits);
+        neb_serial_puts("\n[NBA] cache fills ");
+        neb_serial_puthex64(nba_cache_fills);
+        neb_serial_puts("\n[NBA] cache bytes read ");
+        neb_serial_puthex64(nba_cache_bytes_read);
+        neb_serial_puts("\n[NBA] direct frame reads ");
+        neb_serial_puthex64(nba_direct_reads);
+        neb_serial_puts("\n[NBA] direct frame bytes read ");
+        neb_serial_puthex64(nba_direct_bytes_read);
         neb_serial_puts("\n[NBA] average frame hash us ");
         neb_serial_puthex64((frame_hash_ticks_total / hdr->frame_count) /
                             timer_ticks_per_us);
