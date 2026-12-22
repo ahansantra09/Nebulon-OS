@@ -280,6 +280,14 @@ $(OBJ_DIR)/nba/nba_blake2s.o: $(NBA_SRC_DIR)/nba_blake2s.c $(ROOT)/boot/nba/incl
 	mkdir -p $(dir $@)
 	$(CC) $(NBA_CFLAGS) -msse2 -I$(ROOT)/boot/nba/include -c $< -o $@
 
+# BLAKE2b's four-frame verifier also has an SSE2 multi-buffer path.
+# The global UEFI flags deliberately disable SIMD; opt this object back in
+# explicitly. SSE2 is part of the x86-64 baseline, so no runtime dispatch or
+# newer-CPU assumption is introduced. Keep optimization at -O1.
+$(OBJ_DIR)/nba/nba_blake2b.o: $(NBA_SRC_DIR)/nba_blake2b.c $(ROOT)/boot/nba/include/nba_blake2b.h
+	mkdir -p $(dir $@)
+	$(CC) $(NBA_CFLAGS) -msse2 -I$(ROOT)/boot/nba/include -c $< -o $@
+
 $(BUILD_DIR)/transferer.so: $(TRANSFERER_OBJ) $(TPM_OBJ) $(NBA_DISPLAY_OBJ) $(NBA_DECODER_OBJ) $(BOOTSEC_LIB) $(CRYPTO_LIB)
 	$(LD) -shared -Bsymbolic \
 		-L$(GNU_EFI_DIR)/x86_64/lib \
