@@ -456,7 +456,7 @@ jobs:
           # Keep the guest memory ceiling explicit in this step. The hosted
           # runner must not reserve QEMU's 4 GiB default while doing TCG boot.
           export NEB_QEMU_MEMORY=2G
-          export NEB_QEMU_CPUS=2
+          export NEB_QEMU_CPUS=4
           export NEB_DEBUG_FILE="$GITHUB_WORKSPACE/qemu-debugcon.log"
           export NEB_QEMU_DEBUG_LOG="$GITHUB_WORKSPACE/qemu-debug.log"
           rm -f "$NEB_DEBUG_FILE"
