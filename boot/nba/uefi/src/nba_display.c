@@ -715,6 +715,7 @@ nba_get_frame_data(EFI_FILE_PROTOCOL *file,
                    uint64_t *cache_start, size_t *cache_valid,
                    uint64_t *stream_position,
                    uint8_t *scratch, size_t scratch_capacity,
+                   size_t window_limit,
                    const uint8_t **frame_data)
 {
     uint64_t frame_end;
@@ -743,7 +744,12 @@ nba_get_frame_data(EFI_FILE_PROTOCOL *file,
         return EFI_SUCCESS;
     }
 
-    size_t window_size = cache_capacity;
+    /* The caller may cap a fill to the exact first-frame payload.
+     * This gets the first authenticated frame visible without reading an
+     * entire cache window. Later fills use the bounded streaming window. */
+    size_t window_size = window_limit;
+    if (window_size == 0 || window_size > cache_capacity)
+        window_size = cache_capacity;
     if (window_size > image_size - (size_t)entry->offset)
         window_size = image_size - (size_t)entry->offset;
     if (window_size < entry->size)
@@ -996,7 +1002,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                     stream_file, entry, blob_size,
                     cache_buffer, cache_window_size,
                     &cache_start, &cache_valid, &stream_position,
-                    frame_buffer, frame_buffer_size, &frame_data);
+                    frame_buffer, frame_buffer_size,
+                    fi == 0 ? (size_t)entry->size : cache_window_size,
+                    &frame_data);
                 frame_read_ticks_total += timer_read() - read_start;
                 if (EFI_ERROR(read_status)) {
                     playback_status = read_status;
@@ -1320,7 +1328,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                     stream_file, next_entry, blob_size,
                     cache_buffer, cache_window_size,
                     &cache_start, &cache_valid, &stream_position,
-                    frame_buffer, frame_buffer_size, &next_data);
+                    frame_buffer, frame_buffer_size, cache_window_size,
+                    &next_data);
                 frame_read_ticks_total += timer_read() - read_start;
                 if (EFI_ERROR(read_status)) {
                     playback_status = read_status;
@@ -1480,9 +1489,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             neb_serial_puts("\n");
         }
 
-        /* Expand future cache fills only after the first frame is visible. */
-        if (rendered_frames == 1U)
-            cache_window_size = cache_buffer_size;
+        /* Keep subsequent fills bounded. Reading the entire 64 MiB cache
+         * allocation on each miss caused severe I/O stalls in QEMU and on
+         * slower firmware storage paths. */
 
         /* Frame pacing - absolute deadline. Sleep through most of the
          * remaining interval, then use a short calibrated spin window.
