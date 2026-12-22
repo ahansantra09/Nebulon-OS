@@ -1672,7 +1672,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
      * the first frame is on screen, subsequent cache fills use the full
      * allocation.
      */
-    size_t cache_buffer_size = 128U * 1024U * 1024U;
+    size_t cache_buffer_size = 64U * 1024U * 1024U;
     size_t cache_window_size = 4U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
