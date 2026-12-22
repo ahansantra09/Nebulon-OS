@@ -229,8 +229,8 @@ nba_manifest_verify_frame_data_batch(
             return -1;
     }
 
-    /* Preserve legacy hash algorithms; only BLAKE2s v2 uses four lanes. */
-    if (mh->version != NBA_MANIFEST_VERSION_BLAKE2S) {
+    /* v1 SHA-256 remains scalar; v2/v3 use their matching multi-buffer hash. */
+    if (mh->version == NBA_MANIFEST_VERSION_SHA256) {
         for (uint32_t i = 0; i < frame_count; ++i) {
             if (nba_manifest_verify_frame_data(
                     manifest, manifest_size, first_frame + i,
@@ -240,8 +240,12 @@ nba_manifest_verify_frame_data_batch(
         return 0;
     }
 
-    if (nba_blake2s_256x4(frame_data, frame_sizes, frame_hashes) != 0)
+    if (mh->version == NBA_MANIFEST_VERSION_BLAKE2S) {
+        if (nba_blake2s_256x4(frame_data, frame_sizes, frame_hashes) != 0)
+            return -1;
+    } else if (nba_blake2b_256x4(frame_data, frame_sizes, frame_hashes) != 0) {
         return -1;
+    }
 
     const uint8_t *expected = manifest_hashes(manifest) +
         (size_t)first_frame * NBA_MANIFEST_HASH_SIZE;
@@ -320,9 +324,8 @@ nba_manifest_verify_frames(const uint8_t *image, size_t image_size,
             image_size - hdr->index_offset)
         return -1;
 
-    /* Older manifest versions use different hash functions; retain their
-     * exact verification semantics rather than silently changing algorithms. */
-    if (mh->version != NBA_MANIFEST_VERSION_BLAKE2S) {
+    /* v1 retains scalar SHA-256; v2/v3 use their matching multi-buffer hash. */
+    if (mh->version == NBA_MANIFEST_VERSION_SHA256) {
         for (uint32_t i = 0; i < frame_count; ++i) {
             if (nba_manifest_verify_frame(image, image_size, manifest,
                                           manifest_size, first_frame + i) != 0)
@@ -341,8 +344,12 @@ nba_manifest_verify_frames(const uint8_t *image, size_t image_size,
         frame_sizes[i] = entry->size;
     }
 
-    if (nba_blake2s_256x4(frame_data, frame_sizes, frame_hashes) != 0)
+    if (mh->version == NBA_MANIFEST_VERSION_BLAKE2S) {
+        if (nba_blake2s_256x4(frame_data, frame_sizes, frame_hashes) != 0)
+            return -1;
+    } else if (nba_blake2b_256x4(frame_data, frame_sizes, frame_hashes) != 0) {
         return -1;
+    }
 
     const uint8_t *expected = manifest_hashes(manifest) +
         (size_t)first_frame * NBA_MANIFEST_HASH_SIZE;
