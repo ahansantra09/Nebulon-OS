@@ -501,15 +501,21 @@ jobs:
               export NEB_QEMU_CPU_MODEL=qemu64
               echo "[QEMU] KVM probe passed; using KVM with baseline qemu64 CPU"
             else
-              export NEB_QEMU_ACCEL=tcg,thread=multi
+              # The boot animation and UEFI path are single-threaded. In
+              # software emulation, one TCG thread avoids SMP scheduling and
+              # cross-vCPU synchronization overhead without changing guest
+              # CPU topology or weakening any verification.
+              export NEB_QEMU_ACCEL=tcg,thread=single
               export NEB_QEMU_CPU_MODEL=max
-              echo "[QEMU] KVM probe failed (status $kvm_probe_status); using TCG"
+              echo "[QEMU] KVM probe failed (status $kvm_probe_status); using single-thread TCG for single-threaded UEFI"
               cat /tmp/nebulon-kvm-probe.log
             fi
           else
-            export NEB_QEMU_ACCEL=tcg,thread=multi
+            # Keep the guest's four-vCPU topology, but run TCG on one host
+            # thread: only the BSP executes during the boot animation.
+            export NEB_QEMU_ACCEL=tcg,thread=single
             export NEB_QEMU_CPU_MODEL=max
-            echo "[QEMU] /dev/kvm unavailable; using TCG"
+            echo "[QEMU] /dev/kvm unavailable; using single-thread TCG for single-threaded UEFI"
           fi
 
           # Run vmctl directly: GNU make converts QEMU's intentional SIGTERM
