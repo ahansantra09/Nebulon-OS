@@ -72,17 +72,19 @@ format-system: tools
 # Deploy EFI with mtools directly to the FAT32 partition. This avoids
 # FUSE mount lifecycle/metadata behavior in unattended GitHub runners.
 # SYSTEM is staged separately and written only within its GPT partition.
-# Bootstrap only the removable-media fallback loader before the first
-# OVMF pass. This creates the firmware's disk boot entry without staging
-# device-bound Stage-2 material before the vTPM identity exists.
+# Stage the complete non-device-bound EFI tree for the first OVMF pass.
+# The signed NBA payload and detached manifest are required by Stage-1;
+# device-bound Stage-2 is intentionally absent until the vTPM identity exists.
 deploy-efi-bootstrap: tools
 	@test -f "$(IMAGE)" || { echo "Run make -C vm image first"; exit 1; }
 	@"$(VMCTL)" require-stopped
 	@test -f "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" || { echo "Missing BOOTX64.EFI"; exit 1; }
+	@test -s "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/display/logo_animation.nba" || { echo "Missing staged NBA animation"; exit 1; }
+	@test -s "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/display/logo_animation.nbam" || { echo "Missing staged NBA manifest"; exit 1; }
+	@test ! -e "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/nebuloader.efi" || { echo "Device-bound Stage-2 must not be staged during bootstrap"; exit 1; }
 	@command -v mcopy >/dev/null || { echo "mtools (mcopy) is required"; exit 1; }
 	@command -v mdir >/dev/null || { echo "mtools (mdir) is required"; exit 1; }
-	@command -v mmd >/dev/null || { echo "mtools (mmd) is required"; exit 1; }
-	@set -e; echo "Installing Stage-1 EFI fallback loader"; dd if="$(IMAGE)" of="$(BUILD)/efi-bootstrap.fat32" bs=4M iflag=skip_bytes,count_bytes skip=$(EFI_OFFSET) count=$(EFI_BYTES) conv=sparse status=none; mmd -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI 2>/dev/null || true; mmd -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT 2>/dev/null || true; mcopy -o -i "$(BUILD)/efi-bootstrap.fat32" "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/; mdir -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT; mcopy -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT/BOOTX64.EFI "$(BUILD)/bootx64-bootstrap.readback"; cmp "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" "$(BUILD)/bootx64-bootstrap.readback"; rm -f "$(BUILD)/bootx64-bootstrap.readback"; dd if="$(BUILD)/efi-bootstrap.fat32" of="$(IMAGE)" bs=4M oflag=seek_bytes seek=$(EFI_OFFSET) conv=notrunc,sparse status=none; sync; rm -f "$(BUILD)/efi-bootstrap.fat32"
+	@set -e; echo "Installing non-device-bound EFI bootstrap tree"; dd if="$(IMAGE)" of="$(BUILD)/efi-bootstrap.fat32" bs=4M iflag=skip_bytes,count_bytes skip=$(EFI_OFFSET) count=$(EFI_BYTES) conv=sparse status=none; mcopy -s -o -i "$(BUILD)/efi-bootstrap.fat32" "$(ROOT)/boot/build/mnt_efi/EFI" ::/; echo "Bootstrap EFI files:"; mdir -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT; mdir -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/NEBULON/display; mcopy -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/BOOT/BOOTX64.EFI "$(BUILD)/bootx64-bootstrap.readback"; cmp "$(ROOT)/boot/build/mnt_efi/EFI/BOOT/BOOTX64.EFI" "$(BUILD)/bootx64-bootstrap.readback"; mcopy -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/NEBULON/display/logo_animation.nba "$(BUILD)/nba-bootstrap.readback"; cmp "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/display/logo_animation.nba" "$(BUILD)/nba-bootstrap.readback"; mcopy -i "$(BUILD)/efi-bootstrap.fat32" ::/EFI/NEBULON/display/logo_animation.nbam "$(BUILD)/nbam-bootstrap.readback"; cmp "$(ROOT)/boot/build/mnt_efi/EFI/NEBULON/display/logo_animation.nbam" "$(BUILD)/nbam-bootstrap.readback"; rm -f "$(BUILD)/bootx64-bootstrap.readback" "$(BUILD)/nba-bootstrap.readback" "$(BUILD)/nbam-bootstrap.readback"; dd if="$(BUILD)/efi-bootstrap.fat32" of="$(IMAGE)" bs=4M oflag=seek_bytes seek=$(EFI_OFFSET) conv=notrunc,sparse status=none; sync; rm -f "$(BUILD)/efi-bootstrap.fat32"
 
 deploy: tools
 	@test -f "$(IMAGE)" || { echo "Run make -C vm image first"; exit 1; }
