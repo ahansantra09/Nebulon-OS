@@ -27,7 +27,7 @@ extern void neb_serial_puthex64(uint64_t value);
  * exactly. The x86_64 UEFI ABI guarantees DF=0 on entry to C code, so avoid
  * executing CLD for every dirty-rectangle scanline. */
 static inline void
-nba_framebuffer_copy(void *destination, const void *source, uint32_t bytes)
+nba_memory_copy(void *destination, const void *source, uint32_t bytes)
 {
     uint64_t *dst = (uint64_t *)destination;
     const uint64_t *src = (const uint64_t *)source;
@@ -1099,7 +1099,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             break;
         }
         uint16_t rect_count;
-        memcpy(&rect_count, frame_data, 2);
+        rect_count = (uint16_t)frame_data[0] | ((uint16_t)frame_data[1] << 8);
         if (rect_count > NBA_MAX_RECTS || rect_count != entry->rect_count) {
             playback_status = EFI_LOAD_ERROR;
             break;
@@ -1200,7 +1200,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                         {
                             uint8_t *dst_row = anim_buf + ((uint32_t)(rh->y + row) * img_w + rh->x) * 4;
                             const uint8_t *src_row = rect_buf + (uint32_t)row * rh->width * 4;
-                            memcpy(dst_row, src_row, (uint32_t)rh->width * 4);
+                            nba_memory_copy(dst_row, src_row, (uint32_t)rh->width * 4);
                         }
                     }
                 }
@@ -1305,7 +1305,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                     framebuffer
                     + (UINTN)(dst_y + sy - src_y) * framebuffer_stride
                     + (UINTN)(dst_x + cx0 - src_x) * 4u;
-                nba_framebuffer_copy(dst_row, src_row, copy_bytes);
+                nba_memory_copy(dst_row, src_row, copy_bytes);
                 framebuffer_copy_calls++;
                 framebuffer_copy_bytes += copy_bytes;
             }
@@ -1705,8 +1705,8 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         goto cleanup;
     }
 
-    memcpy(&file_size, (const uint8_t *)info + sizeof(uint64_t),
-           sizeof(file_size));
+    nba_memory_copy(&file_size, (const uint8_t *)info + sizeof(uint64_t),
+                    sizeof(file_size));
     if (file_size < NBA_HEADER_SIZE + NEB_VERIFY_SIG_BLOCK_SIZE ||
         file_size > NBA_MAX_FILE_SIZE || file_size > UINT32_MAX) {
         status = EFI_BAD_BUFFER_SIZE;
@@ -1773,9 +1773,9 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
         }
 
         uint64_t manifest_file_size = 0;
-        memcpy(&manifest_file_size,
-               (const uint8_t *)manifest_info + sizeof(uint64_t),
-               sizeof(manifest_file_size));
+        nba_memory_copy(&manifest_file_size,
+                        (const uint8_t *)manifest_info + sizeof(uint64_t),
+                        sizeof(manifest_file_size));
         if (manifest_file_size < NBA_MANIFEST_HEADER_SIZE +
                                 NBA_MANIFEST_SIG_SIZE ||
             manifest_file_size > 4U * 1024U * 1024U ||
