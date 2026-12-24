@@ -53,7 +53,10 @@ nba_manifest_build(const uint8_t *image, size_t image_size,
 
     memset(&mh, 0, sizeof(mh));
     mh.magic = NBA_MANIFEST_MAGIC;
-    mh.version = NBA_MANIFEST_VERSION_BLAKE2S;
+    /* New manifests use BLAKE2b-256. Runtime dispatch selects the
+     * guarded AVX2 four-lane path when firmware-enabled state permits it;
+     * older CPUs retain the baseline SSE2/scalar implementation. */
+    mh.version = NBA_MANIFEST_VERSION;
     mh.header_size = NBA_MANIFEST_HEADER_SIZE;
     mh.frame_count = hdr->frame_count;
     mh.image_size = (uint32_t)image_size;
@@ -65,7 +68,7 @@ nba_manifest_build(const uint8_t *image, size_t image_size,
     index = (const NBA_INDEX_ENTRY *)(image + hdr->index_offset);
     for (uint32_t i = 0; i < hdr->frame_count; ++i) {
         const NBA_INDEX_ENTRY *entry = &index[i];
-        nba_blake2s_256(image + entry->offset, entry->size,
+        nba_blake2b_256(image + entry->offset, entry->size,
                         manifest + NBA_MANIFEST_HEADER_SIZE +
                         (size_t)i * NBA_MANIFEST_HASH_SIZE);
     }
