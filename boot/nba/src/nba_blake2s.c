@@ -4,6 +4,28 @@
  */
 #include "nba_blake2s.h"
 #include <string.h>
+#if defined(__x86_64__)
+static inline void nba_copy_bytes(void *destination, const void *source,
+                                  size_t length)
+{
+    void *dst = destination;
+    const void *src = source;
+    size_t count = length;
+    __asm__ volatile("rep movsb"
+                     : "+D"(dst), "+S"(src), "+c"(count)
+                     :
+                     : "memory");
+}
+#else
+static inline void nba_copy_bytes(void *destination, const void *source,
+                                  size_t length)
+{
+    volatile uint8_t *dst = (volatile uint8_t *)destination;
+    const volatile uint8_t *src = (const volatile uint8_t *)source;
+    while (length-- != 0)
+        *dst++ = *src++;
+}
+#endif
 
 static const uint32_t blake2s_iv[8] = {
     0x6A09E667U, 0xBB67AE85U, 0x3C6EF372U, 0xA54FF53AU,
@@ -27,9 +49,13 @@ static inline uint32_t
 load32_le(const uint8_t *p)
 {
     uint32_t value;
-    /* x86_64 UEFI is little-endian. memcpy also keeps this portable to
-     * big-endian host builds, where the explicit swap below restores LE. */
-    memcpy(&value, p, sizeof(value));
+#if defined(__x86_64__)
+    /* Explicit unaligned-safe x86 load; do not depend on compiler memcpy. */
+    __asm__ volatile("movl (%1), %0" : "=r"(value) : "r"(p));
+#else
+    value = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+#endif
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
     value = __builtin_bswap32(value);
 #endif
@@ -185,7 +211,7 @@ nba_blake2s_256(const uint8_t *data, size_t length, uint8_t digest[32])
 
     memset(block, 0, sizeof(block));
     if (remaining != 0)
-        memcpy(block, data, remaining);
+        nba_copy_bytes(block, data, remaining);
     count += remaining;
     blake2s_compress(h, block, count, 1);
 
@@ -306,16 +332,26 @@ nba_blake2s_256x4(const uint8_t *const data[4],
                         ? lengths[lane] - offset : 0;
                     size_t block_len = remaining > 64U ? 64U : remaining;
                     if (block_len != 0)
-                        memcpy(blocks[lane], data[lane] + offset, block_len);
+                        nba_copy_bytes(blocks[lane], data[lane] + offset, block_len);
                     message_lanes[lane] = blocks[lane];
                 }
             }
         }
 
         /*
+         * Prefetch upcoming frame data while this four-lane block is being
+         * compressed. Prefetch is advisory and does not affect verification.
+         */
+        for (unsigned lane = 0; lane < 4; ++lane) {
+            size_t prefetch_offset = offset + 256U;
+            if (prefetch_offset < lengths[lane])
+                _mm_prefetch((const char *)(data[lane] + prefetch_offset),
+                             _MM_HINT_T0);
+        }
+
+        /*
          * Transpose four 16-byte chunks at a time. Direct full-block loads
-         * avoid the previous per-lane memcpy while retaining the exact
-         * zero-padded final-block behavior.
+         * avoid per-lane copying while retaining exact zero-padded behavior.
          */
         for (unsigned group = 0; group < 4; ++group) {
             const uint8_t *base = message_lanes[0] + group * 16U;
