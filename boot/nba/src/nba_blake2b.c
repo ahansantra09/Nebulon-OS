@@ -4,6 +4,28 @@
  */
 #include "nba_blake2b.h"
 #include <string.h>
+#if defined(__x86_64__)
+static inline void nba_copy_bytes(void *destination, const void *source,
+                                  size_t length)
+{
+    void *dst = destination;
+    const void *src = source;
+    size_t count = length;
+    __asm__ volatile("rep movsb"
+                     : "+D"(dst), "+S"(src), "+c"(count)
+                     :
+                     : "memory");
+}
+#else
+static inline void nba_copy_bytes(void *destination, const void *source,
+                                  size_t length)
+{
+    volatile uint8_t *dst = (volatile uint8_t *)destination;
+    const volatile uint8_t *src = (const volatile uint8_t *)source;
+    while (length-- != 0)
+        *dst++ = *src++;
+}
+#endif
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #endif
@@ -33,12 +55,11 @@ static const uint8_t blake2b_sigma[12][16] = {
 static inline uint64_t
 load64_le(const uint8_t *p)
 {
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    /* NBA's UEFI target is x86_64.  memcpy expresses an unaligned-safe
-     * native load and lets GCC emit one qword load instead of expanding
-     * each message word into eight byte loads and shifts. */
+#if defined(__x86_64__)
+    /* x86-64 permits unaligned qword loads; use an explicit instruction
+     * rather than a compiler-provided memory-copy intrinsic. */
     uint64_t value;
-    __builtin_memcpy(&value, p, sizeof(value));
+    __asm__ volatile("movq (%1), %0" : "=r"(value) : "r"(p));
     return value;
 #else
     return (uint64_t)p[0] | ((uint64_t)p[1] << 8) |
@@ -131,7 +152,7 @@ nba_blake2b_256(const uint8_t *data, size_t length, uint8_t digest[32])
     h[0] ^= 0x01010020ULL; /* digest length 32, fanout 1, depth 1 */
 
     while (remaining > 128U) {
-        memcpy(block, data, 128U);
+        nba_copy_bytes(block, data, 128U);
         count += 128U;
         blake2b_compress(h, block, count, 0);
         data += 128U;
@@ -140,7 +161,7 @@ nba_blake2b_256(const uint8_t *data, size_t length, uint8_t digest[32])
 
     memset(block, 0, sizeof(block));
     if (remaining != 0)
-        memcpy(block, data, remaining);
+        nba_copy_bytes(block, data, remaining);
     count += remaining;
     blake2b_compress(h, block, count, 1);
 
@@ -220,7 +241,7 @@ blake2b_256x2(const uint8_t *const data[2], const size_t lengths[2],
                 ? lengths[lane] - offset : 0;
             size_t take = remain > 128U ? 128U : remain;
             if (take != 0)
-                memcpy(blocks[lane], data[lane] + offset, take);
+                nba_copy_bytes(blocks[lane], data[lane] + offset, take);
             counts[lane] = (uint64_t)offset + take;
             if (bi + 1U == block_counts[lane])
                 last[lane] = UINT64_MAX;
