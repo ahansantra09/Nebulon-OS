@@ -38,7 +38,7 @@ load64_le(const uint8_t *p)
      * native load and lets GCC emit one qword load instead of expanding
      * each message word into eight byte loads and shifts. */
     uint64_t value;
-    memcpy(&value, p, sizeof(value));
+    __builtin_memcpy(&value, p, sizeof(value));
     return value;
 #else
     return (uint64_t)p[0] | ((uint64_t)p[1] << 8) |
