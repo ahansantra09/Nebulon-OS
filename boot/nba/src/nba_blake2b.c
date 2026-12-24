@@ -33,10 +33,19 @@ static const uint8_t blake2b_sigma[12][16] = {
 static inline uint64_t
 load64_le(const uint8_t *p)
 {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    /* NBA's UEFI target is x86_64.  memcpy expresses an unaligned-safe
+     * native load and lets GCC emit one qword load instead of expanding
+     * each message word into eight byte loads and shifts. */
+    uint64_t value;
+    memcpy(&value, p, sizeof(value));
+    return value;
+#else
     return (uint64_t)p[0] | ((uint64_t)p[1] << 8) |
            ((uint64_t)p[2] << 16) | ((uint64_t)p[3] << 24) |
            ((uint64_t)p[4] << 32) | ((uint64_t)p[5] << 40) |
            ((uint64_t)p[6] << 48) | ((uint64_t)p[7] << 56);
+#endif
 }
 
 static inline void
