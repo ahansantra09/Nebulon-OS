@@ -343,7 +343,7 @@ nba_blake2s_256x4(const uint8_t *const data[4],
          * compressed. Prefetch is advisory and does not affect verification.
          */
         for (unsigned lane = 0; lane < 4; ++lane) {
-            size_t prefetch_offset = offset + 512U;
+            size_t prefetch_offset = offset + 256U;
             if (prefetch_offset < lengths[lane])
                 _mm_prefetch((const char *)(data[lane] + prefetch_offset),
                              _MM_HINT_T0);
