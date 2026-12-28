@@ -1059,20 +1059,25 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                     uint32_t batch_count = hdr->frame_count - fi;
                     if (batch_count > 4U)
                         batch_count = 4U;
-                    int batch_cached = 1;
+                    uint32_t cached_count = 0;
                     for (uint32_t bi = 0; bi < batch_count; ++bi) {
                         const NBA_INDEX_ENTRY *be = &index_entries[fi + bi];
                         uint64_t bend = (uint64_t)be->offset + be->size;
                         if (be->size < 2 || be->offset < cache_start ||
-                            bend > cache_start + cache_valid) {
-                            batch_cached = 0;
+                            bend > cache_start + cache_valid)
                             break;
-                        }
                         batch_data[bi] = cache_buffer +
                             ((size_t)be->offset - (size_t)cache_start);
                         batch_sizes[bi] = be->size;
+                        cached_count++;
                     }
-                    if (batch_cached) {
+                    /* A group that reaches a cache-window boundary can still
+                     * use the multi-buffer verifier for its cached prefix.
+                     * Two or three authenticated frames per SIMD batch are
+                     * better than falling back to scalar hashing for the
+                     * entire group. A single frame stays on the scalar path. */
+                    if (cached_count >= 2U) {
+                        batch_count = cached_count;
                         uint64_t hash_start = timer_read();
                         int verify = nba_manifest_verify_frame_data_batch(
                             manifest, manifest_size, fi, batch_data,
