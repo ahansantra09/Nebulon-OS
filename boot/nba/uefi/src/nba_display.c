@@ -1402,6 +1402,9 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 next_end <= cache_start + cache_valid;
 
             if (next_is_cached) {
+                /* Count reuse here: this prefetch path bypasses
+                 * nba_get_frame_data(), where ordinary cache hits are counted. */
+                nba_cache_hits++;
                 next_frame_data = cache_buffer +
                     ((size_t)next_entry->offset - (size_t)cache_start);
             } else {
