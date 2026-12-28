@@ -924,13 +924,11 @@ nba_mp_wait_batch(NBA_HASH_AP_JOB *job)
     UINTN event_index = 0;
     EFI_STATUS wait_status = uefi_call_wrapper(
         BS->WaitForEvent, 3, 1, &job->completion_event, &event_index);
-    if (EFI_ERROR(wait_status) || job->completed == 0) {
-        if (job->completion_event != NULL)
-            (void)uefi_call_wrapper(BS->CloseEvent, 1,
-                                    job->completion_event);
-        job->completion_event = NULL;
-        job->active = 0;
-        return EFI_DEVICE_ERROR;
+    if (EFI_ERROR(wait_status)) {
+        /* Never release or overwrite the cache while an AP may still read it.
+         * The MP completion callback is the final fallback synchronization. */
+        while (job->completed == 0)
+            __asm__ __volatile__("pause" : : : "memory");
     }
 
     __asm__ __volatile__("" : : : "memory");
