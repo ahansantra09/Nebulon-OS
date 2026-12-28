@@ -86,7 +86,6 @@ store32_le(uint8_t *p, uint32_t x)
 
 #if defined(__SSE2__)
 #include <emmintrin.h>
-#include <tmmintrin.h>
 
 /* Four independent BLAKE2s G functions are evaluated in parallel using
  * baseline x86-64 SSE2. No SHA extensions, AVX, or optional CPU features.
@@ -229,21 +228,6 @@ nba_blake2s_256(const uint8_t *data, size_t length, uint8_t digest[32])
  * operation on four frames at once. This avoids the diagonal lane shuffles
  * required by single-message SIMD and reduces per-frame hash latency.
  */
-#if defined(__SSE2__)
-static int
-nba_ssse3_supported(void)
-{
-    uint32_t eax, ebx, ecx, edx;
-    __asm__ __volatile__("cpuid"
-                         : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
-                         : "a"(1U), "c"(0U));
-    return (ecx & (1U << 9)) != 0;
-}
-#endif
-
-#if defined(__SSE2__)
-__attribute__((target("ssse3,no-avx")))
-#endif
 int
 nba_blake2s_256x4(const uint8_t *const data[4],
                   const size_t lengths[4],
@@ -257,21 +241,9 @@ nba_blake2s_256x4(const uint8_t *const data[4],
     }
 
 #if defined(__SSE2__)
-    /* SSSE3 byte shuffles replace two shift/or rotate sequences per G
-     * function. Keep the baseline SSE2/scalar fallback for older CPUs. */
-    if (!nba_ssse3_supported()) {
-        for (unsigned lane = 0; lane < 4; ++lane)
-            nba_blake2s_256(data[lane], lengths[lane], digests[lane]);
-        return 0;
-    }
-
     size_t block_counts[4];
     size_t max_blocks = 1;
     __m128i h[8];
-    const __m128i rotate16_mask =
-        _mm_setr_epi8(2,3,0,1,6,7,4,5,10,11,8,9,14,15,12,13);
-    const __m128i rotate8_mask =
-        _mm_setr_epi8(1,2,3,0,5,6,7,4,9,10,11,8,13,14,15,12);
 
     for (unsigned lane = 0; lane < 4; ++lane) {
         block_counts[lane] = lengths[lane] == 0
@@ -288,10 +260,7 @@ nba_blake2s_256x4(const uint8_t *const data[4],
     }
 
 #define B2S_MB_ROTR(x, n) \
-    ((n) == 16 ? _mm_shuffle_epi8((x), rotate16_mask) : \
-     (n) == 8 ? _mm_shuffle_epi8((x), rotate8_mask) : \
-        _mm_or_si128(_mm_srli_epi32((x), (n)), \
-                     _mm_slli_epi32((x), 32 - (n))))
+    _mm_or_si128(_mm_srli_epi32((x), (n)), _mm_slli_epi32((x), 32 - (n)))
 #define B2S_MB_G(a,b,c,d,x,y) do { \
     (a) = _mm_add_epi32(_mm_add_epi32((a), (b)), (x)); \
     (d) = B2S_MB_ROTR(_mm_xor_si128((d), (a)), 16); \
