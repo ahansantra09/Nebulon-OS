@@ -868,6 +868,12 @@ nba_mp_start_batch(EFI_MP_SERVICES_PROTOCOL *mp, UINTN processor_number,
     if (count == 0)
         return 0;
 
+    /* The SIMD verifier consumes four lanes even for a short final batch.
+     * Clear unused lanes so no stale cache pointer is dereferenced. */
+    for (uint32_t i = 0; i < 4U; ++i) {
+        job->frame_data[i] = NULL;
+        job->frame_sizes[i] = 0;
+    }
     for (uint32_t i = 0; i < count; ++i) {
         const NBA_INDEX_ENTRY *entry = &index_entries[first_frame + i];
         uint64_t end = (uint64_t)entry->offset + entry->size;
