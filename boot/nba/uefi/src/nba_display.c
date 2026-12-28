@@ -1452,23 +1452,11 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 }
             }
 
-            /* A four-frame group is authenticated together at the next
-             * loop head. Do not hash its first frame here and then hash it
-             * again as part of the batch. Frames already covered by the
-             * previous batch likewise need no second authentication. */
-            uint32_t next_fi = fi + 1U;
-            int next_is_batch_start =
-                next_fi != 0 && ((next_fi - 1U) & 3U) == 0U;
-            if (next_fi >= batch_verified_until && !next_is_batch_start) {
-                uint64_t frame_hash_start = timer_read();
-                if (nba_manifest_verify_frame_data(
-                        manifest, manifest_size, next_fi,
-                        next_frame_data, next_entry->size) != 0) {
-                    playback_status = EFI_SECURITY_VIOLATION;
-                    break;
-                }
-                frame_hash_ticks_total += timer_read() - frame_hash_start;
-            }
+            /* Authentication is deferred to the next loop head. That
+             * path chooses the largest safe cached batch, or the scalar
+             * verifier when fewer than two frames are resident. Verifying
+             * here as well can hash the first frame of a post-boundary batch
+             * twice, so keep prefetch strictly to I/O and pointer staging. */
             preloaded_frame_data = next_frame_data;
         }
 
