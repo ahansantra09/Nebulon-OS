@@ -779,122 +779,13 @@ nba_get_frame_data(EFI_FILE_PROTOCOL *file,
 }
 
 
-/*
- * Double-buffered UEFI file prefetch. ReadEx is used only when the current
- * cache window is still being consumed; the spare buffer is never exposed to
- * the decoder until the I/O token has completed. Unsupported firmware keeps
- * the existing synchronous path.
- */
-typedef struct {
-    EFI_EVENT event;
-    EFI_FILE_IO_TOKEN token;
-    uint64_t offset;
-    size_t size;
-    int pending;
-} NBA_ASYNC_CACHE_READ;
-
-static EFI_STATUS
-nba_async_cache_start(EFI_FILE_PROTOCOL *file, uint64_t offset,
-                      size_t image_size, size_t window_size,
-                      uint8_t *buffer, NBA_ASYNC_CACHE_READ *async,
-                      uint64_t *stream_position)
-{
-    if (file == NULL || buffer == NULL || async == NULL ||
-        stream_position == NULL || window_size == 0 ||
-        offset >= image_size || async->pending)
-        return EFI_INVALID_PARAMETER;
-    if (file->Revision < EFI_FILE_PROTOCOL_REVISION2 ||
-        file->ReadEx == NULL)
-        return EFI_UNSUPPORTED;
-
-    size_t length = window_size;
-    if (length > image_size - (size_t)offset)
-        length = image_size - (size_t)offset;
-    if (length == 0)
-        return EFI_END_OF_FILE;
-
-    if (async->event == NULL) {
-        EFI_STATUS event_status = uefi_call_wrapper(
-            BS->CreateEvent, 5, 0, TPL_APPLICATION,
-            NULL, NULL, &async->event);
-        if (EFI_ERROR(event_status) || async->event == NULL)
-            return EFI_UNSUPPORTED;
-    }
-
-    EFI_STATUS status = uefi_call_wrapper(
-        file->SetPosition, 2, file, (UINT64)offset);
-    *stream_position = UINT64_MAX;
-    if (EFI_ERROR(status)) {
-        (void)uefi_call_wrapper(BS->CloseEvent, 1, async->event);
-        async->event = NULL;
-        return status;
-    }
-
-    async->token.Event = async->event;
-    async->token.Status = EFI_NOT_READY;
-    async->token.BufferSize = (UINTN)length;
-    async->token.Buffer = buffer;
-    status = uefi_call_wrapper(file->ReadEx, 2, file, &async->token);
-    if (EFI_ERROR(status)) {
-        async->token.Event = NULL;
-        *stream_position = UINT64_MAX;
-        (void)uefi_call_wrapper(BS->CloseEvent, 1, async->event);
-        async->event = NULL;
-        return status;
-    }
-
-    async->offset = offset;
-    async->size = length;
-    async->pending = 1;
-    *stream_position = UINT64_MAX;
-    return EFI_SUCCESS;
-}
-
-static EFI_STATUS
-nba_async_cache_finish(NBA_ASYNC_CACHE_READ *async,
-                       uint64_t *stream_position)
-{
-    if (async == NULL || stream_position == NULL || !async->pending ||
-        async->event == NULL)
-        return EFI_NOT_READY;
-
-    UINTN event_index = 0;
-    EFI_STATUS status = uefi_call_wrapper(
-        BS->WaitForEvent, 3, 1, &async->event, &event_index);
-    if (EFI_ERROR(status)) {
-        /*
-         * Do not release or reuse the spare buffer while firmware may still
-         * be writing it. A failed event wait falls back to the token's
-         * completion status before ownership is returned to the caller.
-         */
-        while (async->token.Status == EFI_NOT_READY)
-            __asm__ __volatile__("pause" : : : "memory");
-        status = async->token.Status;
-    }
-    if (!EFI_ERROR(status) &&
-        async->token.BufferSize != (UINTN)async->size)
-        status = EFI_DEVICE_ERROR;
-
-    if (EFI_ERROR(status))
-        *stream_position = UINT64_MAX;
-    else
-        *stream_position = async->offset + async->size;
-
-    async->pending = 0;
-    async->token.Event = NULL;
-    (void)uefi_call_wrapper(BS->CloseEvent, 1, async->event);
-    async->event = NULL;
-    return status;
-}
-
-
 static EFI_STATUS
 play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
               uint32_t target_fps, const uint8_t *manifest,
               size_t manifest_size, EFI_FILE_PROTOCOL *stream_file,
               uint8_t *frame_buffer, size_t frame_buffer_size,
               uint8_t *cache_buffer, size_t cache_buffer_size,
-              uint8_t *cache_prefetch_buffer, size_t cache_window_size)
+              size_t cache_window_size)
 {
     const NBA_HEADER *hdr = (const NBA_HEADER *)blob;
 
@@ -1037,10 +928,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     uint64_t stream_position = prefix_size;
     uint64_t cache_start = 0;
     size_t cache_valid = 0;
-    uint8_t *active_cache = cache_buffer;
-    uint8_t *spare_cache = cache_prefetch_buffer;
-    NBA_ASYNC_CACHE_READ async_cache = { 0 };
-    int async_cache_enabled = spare_cache != NULL;
     const uint8_t *preloaded_frame_data = NULL;
 
     /* Scaling maps removed: frames are presented at native resolution. */
@@ -1096,31 +983,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             break;
         }
 
-        /* Complete and rotate a prefetched window only when the next frame
-         * no longer fits in the active window. Until then the BSP consumes
-         * the old cache while firmware fills the spare buffer. */
-        if (stream_file != NULL && async_cache.pending) {
-            uint64_t entry_end = (uint64_t)entry->offset + entry->size;
-            int entry_cached = cache_valid != 0 &&
-                (uint64_t)entry->offset >= cache_start &&
-                entry_end <= cache_start + cache_valid;
-            if (!entry_cached) {
-                uint64_t wait_start = timer_read();
-                EFI_STATUS async_status =
-                    nba_async_cache_finish(&async_cache, &stream_position);
-                frame_read_ticks_total += timer_read() - wait_start;
-                if (EFI_ERROR(async_status)) {
-                    playback_status = async_status;
-                    break;
-                }
-                uint8_t *swap = active_cache;
-                active_cache = spare_cache;
-                spare_cache = swap;
-                cache_start = async_cache.offset;
-                cache_valid = async_cache.size;
-            }
-        }
-
         /* Authenticate groups of four independent frames in parallel
          * before any frame in that group is decoded or displayed. */
         if (stream_file == NULL && manifest != NULL && (fi & 3U) == 0) {
@@ -1146,7 +1008,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 uint64_t read_start = timer_read();
                 EFI_STATUS read_status = nba_get_frame_data(
                     stream_file, entry, blob_size,
-                    active_cache, cache_buffer_size,
+                    cache_buffer, cache_buffer_size,
                     &cache_start, &cache_valid, &stream_position,
                     frame_buffer, frame_buffer_size,
                     fi == 0 ? (size_t)entry->size : cache_window_size,
@@ -1184,7 +1046,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                             batch_cached = 0;
                             break;
                         }
-                        batch_data[bi] = active_cache +
+                        batch_data[bi] = cache_buffer +
                             ((size_t)be->offset - (size_t)cache_start);
                         batch_sizes[bi] = be->size;
                     }
@@ -1526,14 +1388,13 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             neb_serial_puts("\n");
         }
 
-
-        /*
-         * Begin the next sequential cache read before the active window is
-         * exhausted. The current frame remains visible while ReadEx fills the
-         * spare window, and every frame is still authenticated before decode.
-         */
+        /* Read and authenticate the next frame after the current frame is
+         * visible. A synchronous UEFI read must never delay presentation of
+         * the frame that has already been decoded. Keep one authenticated
+         * payload ready; this also avoids large multi-frame cache refills. */
         if (stream_file != NULL && fi + 1U < hdr->frame_count) {
             const NBA_INDEX_ENTRY *next_entry = &index_entries[fi + 1U];
+            const uint8_t *next_frame_data = NULL;
             uint64_t next_end = (uint64_t)next_entry->offset +
                                 next_entry->size;
             int next_is_cached = cache_valid != 0 &&
@@ -1541,92 +1402,41 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 next_end <= cache_start + cache_valid;
 
             if (next_is_cached) {
-                const uint8_t *next_frame_data = active_cache +
+                next_frame_data = cache_buffer +
                     ((size_t)next_entry->offset - (size_t)cache_start);
-                uint32_t next_fi = fi + 1U;
-                int next_is_batch_start =
-                    next_fi != 0 && ((next_fi - 1U) & 3U) == 0U;
-                if (next_fi >= batch_verified_until && !next_is_batch_start) {
-                    uint64_t frame_hash_start = timer_read();
-                    if (nba_manifest_verify_frame_data(
-                            manifest, manifest_size, next_fi,
-                            next_frame_data, next_entry->size) != 0) {
-                        playback_status = EFI_SECURITY_VIOLATION;
-                        break;
-                    }
-                    frame_hash_ticks_total += timer_read() - frame_hash_start;
-                }
-                preloaded_frame_data = next_frame_data;
-            }
-
-            if (async_cache_enabled && !async_cache.pending &&
-                cache_valid != 0 && cache_start + cache_valid < blob_size &&
-                next_entry->offset + next_entry->size >=
-                    cache_start + cache_valid -
-                    (cache_valid < 8U * 1024U * 1024U
-                        ? cache_valid / 2U : 8U * 1024U * 1024U)) {
-                uint64_t active_end = cache_start + cache_valid;
-                uint32_t prefetch_index = fi + 1U;
-                /* Start at the first complete frame that crosses the active
-                 * window edge. This avoids losing a frame that straddles it. */
-                while (prefetch_index < hdr->frame_count) {
-                    const NBA_INDEX_ENTRY *candidate =
-                        &index_entries[prefetch_index];
-                    uint64_t candidate_end =
-                        (uint64_t)candidate->offset + candidate->size;
-                    if (candidate_end > active_end)
-                        break;
-                    ++prefetch_index;
-                }
-                if (prefetch_index < hdr->frame_count) {
-                    const NBA_INDEX_ENTRY *candidate =
-                        &index_entries[prefetch_index];
-                    if (candidate->size <= cache_buffer_size) {
-                        uint64_t start_ticks = timer_read();
-                        EFI_STATUS async_status = nba_async_cache_start(
-                            stream_file, candidate->offset, blob_size,
-                            cache_window_size, spare_cache, &async_cache,
-                            &stream_position);
-                        frame_read_ticks_total += timer_read() - start_ticks;
-                        if (!EFI_ERROR(async_status)) {
-                            nba_cache_fills++;
-                            nba_cache_bytes_read += async_cache.size;
-                        } else {
-                            async_cache_enabled = 0;
-                        }
-                    }
-                }
-            }
-
-            /* If ReadEx is unavailable, retain the proven synchronous path
-             * exactly at the point where the next frame leaves the cache. */
-            if (!next_is_cached && !async_cache.pending) {
+            } else {
                 uint64_t frame_read_start = timer_read();
                 EFI_STATUS read_status = nba_get_frame_data(
                     stream_file, next_entry, blob_size,
-                    active_cache, cache_buffer_size,
+                    cache_buffer, cache_buffer_size,
                     &cache_start, &cache_valid, &stream_position,
                     frame_buffer, frame_buffer_size, cache_window_size,
-                    &preloaded_frame_data);
+                    &next_frame_data);
                 frame_read_ticks_total += timer_read() - frame_read_start;
                 if (EFI_ERROR(read_status)) {
                     playback_status = read_status;
                     break;
                 }
-                uint32_t next_fi = fi + 1U;
-                int next_is_batch_start =
-                    next_fi != 0 && ((next_fi - 1U) & 3U) == 0U;
-                if (next_fi >= batch_verified_until && !next_is_batch_start) {
-                    uint64_t frame_hash_start = timer_read();
-                    if (nba_manifest_verify_frame_data(
-                            manifest, manifest_size, next_fi,
-                            preloaded_frame_data, next_entry->size) != 0) {
-                        playback_status = EFI_SECURITY_VIOLATION;
-                        break;
-                    }
-                    frame_hash_ticks_total += timer_read() - frame_hash_start;
-                }
             }
+
+            /* A four-frame group is authenticated together at the next
+             * loop head. Do not hash its first frame here and then hash it
+             * again as part of the batch. Frames already covered by the
+             * previous batch likewise need no second authentication. */
+            uint32_t next_fi = fi + 1U;
+            int next_is_batch_start =
+                next_fi != 0 && ((next_fi - 1U) & 3U) == 0U;
+            if (next_fi >= batch_verified_until && !next_is_batch_start) {
+                uint64_t frame_hash_start = timer_read();
+                if (nba_manifest_verify_frame_data(
+                        manifest, manifest_size, next_fi,
+                        next_frame_data, next_entry->size) != 0) {
+                    playback_status = EFI_SECURITY_VIOLATION;
+                    break;
+                }
+                frame_hash_ticks_total += timer_read() - frame_hash_start;
+            }
+            preloaded_frame_data = next_frame_data;
         }
 
         /* Keep subsequent fills bounded. Reading the entire cache
@@ -1763,11 +1573,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
     }
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
-    if (async_cache.pending)
-        (void)nba_async_cache_finish(&async_cache, &stream_position);
-    else if (async_cache.event != NULL)
-        (void)uefi_call_wrapper(BS->CloseEvent, 1, async_cache.event);
-
     FreePool(row_bounds);
     FreePool(rect_buf);
     FreePool(dst_bgra);
@@ -1828,7 +1633,6 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     uint8_t *manifest = NULL;
     uint8_t *frame_buffer = NULL;
     uint8_t *cache_buffer = NULL;
-    uint8_t *cache_prefetch_buffer = NULL;
     /* Retain the 16 MiB sequential window from the faster measured run.
      * Larger 32 MiB refills regressed QEMU frame-read and hash throughput. */
     size_t cache_buffer_size = 16U * 1024U * 1024U;
@@ -2095,11 +1899,6 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
             status = EFI_OUT_OF_RESOURCES;
             goto cleanup;
         }
-        status = uefi_call_wrapper(BS->AllocatePool, 3, EfiLoaderData,
-                                   (UINTN)cache_window_size,
-                                   (VOID **)&cache_prefetch_buffer);
-        if (EFI_ERROR(status))
-            cache_prefetch_buffer = NULL;
         if (cache_window_size > cache_buffer_size)
             cache_window_size = cache_buffer_size;
 
@@ -2116,7 +1915,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
                                manifest, manifest_size, file,
                                frame_buffer, frame_buffer_size,
                                cache_buffer, cache_buffer_size,
-                               cache_prefetch_buffer, cache_window_size);
+                               cache_window_size);
         if (EFI_ERROR(status))
             goto cleanup;
     } else if (status == EFI_NOT_FOUND) {
@@ -2165,7 +1964,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
 
         neb_serial_puts("[NBA] animation playback starting\n");
         status = play_nba_core(blob, blob_size, blob_size, 60,
-                               NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0);
+                               NULL, 0, NULL, NULL, 0, NULL, 0, 0);
         if (EFI_ERROR(status))
             goto cleanup;
 
@@ -2199,8 +1998,6 @@ cleanup:
         (void)uefi_call_wrapper(BS->FreePool, 1, manifest);
     if (frame_buffer != NULL)
         (void)uefi_call_wrapper(BS->FreePool, 1, frame_buffer);
-    if (cache_prefetch_buffer != NULL)
-        (void)uefi_call_wrapper(BS->FreePool, 1, cache_prefetch_buffer);
     if (cache_buffer != NULL)
         (void)uefi_call_wrapper(BS->FreePool, 1, cache_buffer);
     if (blob != NULL)
