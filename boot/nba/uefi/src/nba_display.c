@@ -1635,8 +1635,10 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     uint8_t *cache_buffer = NULL;
     /* Retain the 16 MiB sequential window from the faster measured run.
      * Larger 32 MiB refills regressed QEMU frame-read and hash throughput. */
-    size_t cache_buffer_size = 16U * 1024U * 1024U;
-    size_t cache_window_size = 16U * 1024U * 1024U;
+    /* 8 MiB bounded fills reduce the synchronous FAT/UEFI read burst.
+     * Compare this against the 16 MiB baseline in the next QEMU benchmark. */
+    size_t cache_buffer_size = 8U * 1024U * 1024U;
+    size_t cache_window_size = 8U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
