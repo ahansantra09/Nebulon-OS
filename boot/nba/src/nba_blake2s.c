@@ -345,11 +345,8 @@ nba_blake2s_256x4(const uint8_t *const data[4],
         for (unsigned lane = 0; lane < 4; ++lane) {
             size_t prefetch_offset = offset + 128U;
             if (prefetch_offset < lengths[lane])
-                /* Frame payloads are consumed once by the verifier. Use the
-                 * non-temporal hint to avoid displacing decoder and index data
-                 * from the small caches on older x86-64 CPUs. */
                 _mm_prefetch((const char *)(data[lane] + prefetch_offset),
-                             _MM_HINT_NTA);
+                             _MM_HINT_T0);
         }
 
         /*
