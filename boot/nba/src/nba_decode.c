@@ -29,7 +29,8 @@ static inline void nba_copy_dwords(uint32_t *dst, const uint32_t *src,
         :
         : "memory");
 #else
-    memcpy(dst, src, count * sizeof(uint32_t));
+    for (size_t i = 0; i < count; ++i)
+        dst[i] = src[i];
 #endif
 }
 
@@ -73,8 +74,12 @@ nba_decode_rle_rect(const uint8_t *data, size_t data_size,
             if (ctrl & 0x80U) {
                 if (data_size - src_pos < 4U)
                     return NBA_ERROR_DATA_TRUNCATED;
-                uint32_t pixel;
-                memcpy(&pixel, data + src_pos, sizeof(pixel));
+                /* Decode the little-endian pixel explicitly. This
+                 * avoids compiler/library memcpy lowering in the boot path. */
+                uint32_t pixel = (uint32_t)data[src_pos]
+                    | ((uint32_t)data[src_pos + 1U] << 8)
+                    | ((uint32_t)data[src_pos + 2U] << 16)
+                    | ((uint32_t)data[src_pos + 3U] << 24);
                 uint32_t *run_dst =
                     (uint32_t *)(row_dst + pixels_written * 4U);
                 if(count <= 4U) {
