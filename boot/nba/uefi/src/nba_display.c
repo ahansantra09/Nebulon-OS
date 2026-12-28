@@ -48,42 +48,13 @@ nba_memory_copy(void *destination, const void *source, uint32_t bytes)
     }
 }
 
-/* Write large dirty spans directly to the write-combined GOP
- * framebuffer with SSE2 non-temporal stores. Keep ordinary cached copies
- * for small spans and animation-buffer updates. The destination is aligned
- * before MOVNTDQ; every byte, including the unaligned prefix and tail, is
- * copied without resampling or changing pixel values. */
+/* UEFI is built with SSE/SSE2 disabled. Use the same explicit qword
+ * copy routine for framebuffer spans; it preserves every pixel and avoids
+ * compiler-provided memcpy while remaining valid for the freestanding target. */
 static inline void
 nba_framebuffer_copy(void *destination, const void *source, uint32_t bytes)
 {
-    uint8_t *dst = (uint8_t *)destination;
-    const uint8_t *src = (const uint8_t *)source;
-
-    if (bytes < 256U) {
-        nba_memory_copy(dst, src, bytes);
-        return;
-    }
-
-    while (bytes != 0 && ((uintptr_t)dst & 15U) != 0) {
-        *dst++ = *src++;
-        --bytes;
-    }
-
-    while (bytes >= 16U) {
-        __asm__ __volatile__(
-            "movdqu (%1), %%xmm0\\n\\t"
-            "movntdq %%xmm0, (%0)"
-            :
-            : "r"(dst), "r"(src)
-            : "xmm0", "memory");
-        dst += 16U;
-        src += 16U;
-        bytes -= 16U;
-    }
-
-    __asm__ __volatile__("sfence" : : : "memory");
-    while (bytes-- != 0)
-        *dst++ = *src++;
+    nba_memory_copy(destination, source, bytes);
 }
 
 static int
