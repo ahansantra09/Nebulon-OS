@@ -268,6 +268,10 @@ nba_blake2s_256x4(const uint8_t *const data[4],
     size_t block_counts[4];
     size_t max_blocks = 1;
     __m128i h[8];
+    const __m128i rotate16_mask =
+        _mm_setr_epi8(2,3,0,1,6,7,4,5,10,11,8,9,14,15,12,13);
+    const __m128i rotate8_mask =
+        _mm_setr_epi8(1,2,3,0,5,6,7,4,9,10,11,8,13,14,15,12);
 
     for (unsigned lane = 0; lane < 4; ++lane) {
         block_counts[lane] = lengths[lane] == 0
@@ -284,10 +288,8 @@ nba_blake2s_256x4(const uint8_t *const data[4],
     }
 
 #define B2S_MB_ROTR(x, n) \
-    ((n) == 16 ? _mm_shuffle_epi8((x), \
-        _mm_setr_epi8(2,3,0,1,6,7,4,5,10,11,8,9,14,15,12,13)) : \
-     (n) == 8 ? _mm_shuffle_epi8((x), \
-        _mm_setr_epi8(1,2,3,0,5,6,7,4,9,10,11,8,13,14,15,12)) : \
+    ((n) == 16 ? _mm_shuffle_epi8((x), rotate16_mask) : \
+     (n) == 8 ? _mm_shuffle_epi8((x), rotate8_mask) : \
         _mm_or_si128(_mm_srli_epi32((x), (n)), \
                      _mm_slli_epi32((x), 32 - (n))))
 #define B2S_MB_G(a,b,c,d,x,y) do { \
