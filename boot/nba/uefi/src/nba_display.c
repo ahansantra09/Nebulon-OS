@@ -823,6 +823,7 @@ nba_async_cache_start(EFI_FILE_PROTOCOL *file, uint64_t offset,
 
     EFI_STATUS status = uefi_call_wrapper(
         file->SetPosition, 2, file, (UINT64)offset);
+    *stream_position = UINT64_MAX;
     if (EFI_ERROR(status)) {
         (void)uefi_call_wrapper(BS->CloseEvent, 1, async->event);
         async->event = NULL;
@@ -836,6 +837,7 @@ nba_async_cache_start(EFI_FILE_PROTOCOL *file, uint64_t offset,
     status = uefi_call_wrapper(file->ReadEx, 2, file, &async->token);
     if (EFI_ERROR(status)) {
         async->token.Event = NULL;
+        *stream_position = UINT64_MAX;
         (void)uefi_call_wrapper(BS->CloseEvent, 1, async->event);
         async->event = NULL;
         return status;
@@ -859,8 +861,16 @@ nba_async_cache_finish(NBA_ASYNC_CACHE_READ *async,
     UINTN event_index = 0;
     EFI_STATUS status = uefi_call_wrapper(
         BS->WaitForEvent, 3, 1, &async->event, &event_index);
-    if (!EFI_ERROR(status))
+    if (EFI_ERROR(status)) {
+        /*
+         * Do not release or reuse the spare buffer while firmware may still
+         * be writing it. A failed event wait falls back to the token's
+         * completion status before ownership is returned to the caller.
+         */
+        while (async->token.Status == EFI_NOT_READY)
+            __asm__ __volatile__("pause" : : : "memory");
         status = async->token.Status;
+    }
     if (!EFI_ERROR(status) &&
         async->token.BufferSize != (UINTN)async->size)
         status = EFI_DEVICE_ERROR;
