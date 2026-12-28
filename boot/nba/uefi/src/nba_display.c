@@ -2165,7 +2165,7 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
 
         neb_serial_puts("[NBA] animation playback starting\n");
         status = play_nba_core(blob, blob_size, blob_size, 60,
-                               NULL, 0, NULL, NULL, 0, NULL, 0, 0);
+                               NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0);
         if (EFI_ERROR(status))
             goto cleanup;
 
