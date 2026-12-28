@@ -666,6 +666,7 @@ static uint64_t nba_cache_read_bytes_returned;
 static uint64_t nba_cache_max_read_bytes;
 static uint64_t nba_hash_batches;
 static uint64_t nba_hash_batched_frames;
+static uint64_t nba_hash_scalar_frames;
 static uint64_t nba_direct_reads;
 static uint64_t nba_direct_bytes_read;
 
@@ -1096,6 +1097,7 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                     }
                 }
                 if (!batch_done) {
+                    nba_hash_scalar_frames++;
                     uint64_t hash_start = timer_read();
                     int verify = nba_manifest_verify_frame_data(
                         manifest, manifest_size, fi, frame_data, entry->size);
@@ -1563,6 +1565,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         neb_serial_puthex64(nba_hash_batches);
         neb_serial_puts("\n[NBA] hash batched frames ");
         neb_serial_puthex64(nba_hash_batched_frames);
+        neb_serial_puts("\n[NBA] hash scalar frames ");
+        neb_serial_puthex64(nba_hash_scalar_frames);
         neb_serial_puts("\n[NBA] direct frame reads ");
         neb_serial_puthex64(nba_direct_reads);
         neb_serial_puts("\n[NBA] direct frame bytes read ");
