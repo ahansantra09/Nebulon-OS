@@ -779,6 +779,166 @@ nba_get_frame_data(EFI_FILE_PROTOCOL *file,
 }
 
 
+/* Optional asynchronous MP Services verifier. The BSP owns all filesystem
+ * I/O; the AP only reads immutable payloads in the active cache window. */
+typedef struct {
+    const uint8_t *manifest;
+    size_t manifest_size;
+    const uint8_t *frame_data[4];
+    size_t frame_sizes[4];
+    uint32_t first_frame;
+    uint32_t frame_count;
+    volatile UINT32 completed;
+    int result;
+    EFI_EVENT completion_event;
+    int active;
+} NBA_HASH_AP_JOB;
+
+static EFI_GUID nba_mp_services_guid = EFI_MP_SERVICES_PROTOCOL_GUID;
+
+static VOID EFIAPI
+nba_hash_ap_worker(VOID *argument)
+{
+    NBA_HASH_AP_JOB *job = (NBA_HASH_AP_JOB *)argument;
+    job->result = nba_manifest_verify_frame_data_batch(
+        job->manifest, job->manifest_size, job->first_frame,
+        job->frame_data, job->frame_sizes, job->frame_count);
+    __asm__ __volatile__("" : : : "memory");
+}
+
+static VOID EFIAPI
+nba_hash_ap_notify(EFI_EVENT event, VOID *context)
+{
+    NBA_HASH_AP_JOB *job = (NBA_HASH_AP_JOB *)context;
+    (void)event;
+    __asm__ __volatile__("" : : : "memory");
+    job->completed = 1;
+}
+
+static EFI_MP_SERVICES_PROTOCOL *
+nba_mp_find_worker(UINTN *processor_number)
+{
+    EFI_MP_SERVICES_PROTOCOL *mp = NULL;
+    UINTN bsp = 0, total = 0, enabled = 0;
+    EFI_STATUS status;
+
+    if (processor_number == NULL)
+        return NULL;
+    status = uefi_call_wrapper(BS->LocateProtocol, 3,
+        &nba_mp_services_guid, NULL, (VOID **)&mp);
+    if (EFI_ERROR(status) || mp == NULL)
+        return NULL;
+    status = uefi_call_wrapper(mp->WhoAmI, 2, mp, &bsp);
+    if (EFI_ERROR(status))
+        return NULL;
+    status = uefi_call_wrapper(mp->GetNumberOfProcessors, 3,
+        mp, &total, &enabled);
+    if (EFI_ERROR(status) || enabled < 2 || total < 2)
+        return NULL;
+
+    for (UINTN cpu = 0; cpu < total; ++cpu) {
+        EFI_PROCESSOR_INFORMATION info;
+        if (cpu == bsp)
+            continue;
+        status = uefi_call_wrapper(mp->GetProcessorInfo, 3,
+            mp, cpu, &info);
+        if (!EFI_ERROR(status) &&
+            (info.StatusFlag & PROCESSOR_ENABLED_BIT) != 0) {
+            *processor_number = cpu;
+            return mp;
+        }
+    }
+    return NULL;
+}
+
+static int
+nba_mp_start_batch(EFI_MP_SERVICES_PROTOCOL *mp, UINTN processor_number,
+                   NBA_HASH_AP_JOB *job, const uint8_t *manifest,
+                   size_t manifest_size, uint32_t first_frame,
+                   const NBA_INDEX_ENTRY *index_entries,
+                   uint32_t total_frames, const uint8_t *cache,
+                   uint64_t cache_start, size_t cache_valid)
+{
+    uint32_t count = total_frames - first_frame;
+    if (mp == NULL || job == NULL || manifest == NULL ||
+        index_entries == NULL || cache == NULL || job->active)
+        return 0;
+    if (count > 4U)
+        count = 4U;
+    if (count == 0)
+        return 0;
+
+    for (uint32_t i = 0; i < count; ++i) {
+        const NBA_INDEX_ENTRY *entry = &index_entries[first_frame + i];
+        uint64_t end = (uint64_t)entry->offset + entry->size;
+        if (entry->size < 2 || end < entry->offset ||
+            entry->offset < cache_start ||
+            end > cache_start + cache_valid)
+            return 0;
+        job->frame_data[i] = cache +
+            ((size_t)entry->offset - (size_t)cache_start);
+        job->frame_sizes[i] = entry->size;
+    }
+
+    job->manifest = manifest;
+    job->manifest_size = manifest_size;
+    job->first_frame = first_frame;
+    job->frame_count = count;
+    job->completed = 0;
+    job->result = -1;
+    job->completion_event = NULL;
+
+    EFI_STATUS status = uefi_call_wrapper(BS->CreateEvent, 5,
+        EVT_NOTIFY_SIGNAL, TPL_CALLBACK, nba_hash_ap_notify, job,
+        &job->completion_event);
+    if (EFI_ERROR(status) || job->completion_event == NULL)
+        return 0;
+
+    status = uefi_call_wrapper(mp->StartupThisAP, 7, mp,
+        nba_hash_ap_worker, processor_number, job->completion_event,
+        0, job, NULL);
+    if (EFI_ERROR(status)) {
+        (void)uefi_call_wrapper(BS->CloseEvent, 1,
+                                job->completion_event);
+        job->completion_event = NULL;
+        return 0;
+    }
+    job->active = 1;
+    return 1;
+}
+
+static EFI_STATUS
+nba_mp_wait_batch(NBA_HASH_AP_JOB *job)
+{
+    if (job == NULL || !job->active)
+        return EFI_SUCCESS;
+
+    /* Wait on the MP Services completion event once, rather than repeatedly
+     * arming 100-us timer events while the AP hashes the same immutable data. */
+    UINTN event_index = 0;
+    EFI_STATUS wait_status = uefi_call_wrapper(
+        BS->WaitForEvent, 3, 1, &job->completion_event, &event_index);
+    if (EFI_ERROR(wait_status) || job->completed == 0) {
+        if (job->completion_event != NULL)
+            (void)uefi_call_wrapper(BS->CloseEvent, 1,
+                                    job->completion_event);
+        job->completion_event = NULL;
+        job->active = 0;
+        return EFI_DEVICE_ERROR;
+    }
+
+    __asm__ __volatile__("" : : : "memory");
+    EFI_STATUS status = job->result == 0 ? EFI_SUCCESS :
+        (job->result == -2 ? EFI_SECURITY_VIOLATION : EFI_LOAD_ERROR);
+    if (job->completion_event != NULL)
+        (void)uefi_call_wrapper(BS->CloseEvent, 1,
+                                job->completion_event);
+    job->completion_event = NULL;
+    job->active = 0;
+    return status;
+}
+
+
 static EFI_STATUS
 play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
               uint32_t target_fps, const uint8_t *manifest,
@@ -966,6 +1126,15 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
      * Later groups use the existing four-lane verifier when all payloads
      * are resident in the bounded sequential cache. */
     uint32_t batch_verified_until = 0;
+    NBA_HASH_AP_JOB hash_ap_job;
+    SetMem(&hash_ap_job, sizeof(hash_ap_job), 0);
+    UINTN hash_ap_processor = 0;
+    EFI_MP_SERVICES_PROTOCOL *hash_mp =
+        stream_file != NULL ? nba_mp_find_worker(&hash_ap_processor) : NULL;
+    if (hash_mp != NULL)
+        neb_serial_puts("[NBA] asynchronous frame authentication enabled\\n");
+    else if (stream_file != NULL)
+        neb_serial_puts("[NBA] MP Services unavailable; synchronous authentication\\n");
     /* Start the first render immediately; subsequent frames follow the
      * absolute frame timeline. */
     uint64_t next_deadline = playback_start_ticks + frame_interval;
@@ -981,6 +1150,16 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             entry->rect_count > NBA_MAX_RECTS) {
             playback_status = EFI_LOAD_ERROR;
             break;
+        }
+
+        if (hash_ap_job.active && fi == hash_ap_job.first_frame) {
+            EFI_STATUS hash_status = nba_mp_wait_batch(&hash_ap_job);
+            if (EFI_ERROR(hash_status)) {
+                playback_status = hash_status;
+                break;
+            }
+            batch_verified_until = hash_ap_job.first_frame +
+                                   hash_ap_job.frame_count;
         }
 
         /* Authenticate groups of four independent frames in parallel
@@ -1437,6 +1616,15 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                 frame_hash_ticks_total += timer_read() - frame_hash_start;
             }
             preloaded_frame_data = next_frame_data;
+            uint32_t next_batch_start = next_fi != 0 &&
+                ((next_fi - 1U) & 3U) == 0U;
+            if (next_batch_start && hash_mp != NULL &&
+                !hash_ap_job.active) {
+                (void)nba_mp_start_batch(hash_mp, hash_ap_processor,
+                    &hash_ap_job, manifest, manifest_size, next_fi,
+                    index_entries, hdr->frame_count, cache_buffer,
+                    cache_start, cache_valid);
+            }
         }
 
         /* Keep subsequent fills bounded. Reading the entire cache
@@ -1570,6 +1758,11 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         neb_serial_puts("\n[NBA] framebuffer copy bytes ");
         neb_serial_puthex64(framebuffer_copy_bytes);
         neb_serial_puts("\n");
+    }
+    if (hash_ap_job.active) {
+        EFI_STATUS hash_status = nba_mp_wait_batch(&hash_ap_job);
+        if (EFI_ERROR(hash_status) && !EFI_ERROR(playback_status))
+            playback_status = hash_status;
     }
     /* Keep the UEFI console clear: the boot display is animation-only. */
 
