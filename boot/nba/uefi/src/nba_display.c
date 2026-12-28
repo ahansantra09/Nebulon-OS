@@ -660,6 +660,12 @@ static uint64_t ticks_per_frame(uint32_t target_fps)
 static uint64_t nba_cache_hits;
 static uint64_t nba_cache_fills;
 static uint64_t nba_cache_bytes_read;
+static uint64_t nba_cache_read_calls;
+static uint64_t nba_cache_short_reads;
+static uint64_t nba_cache_read_bytes_returned;
+static uint64_t nba_cache_max_read_bytes;
+static uint64_t nba_hash_batches;
+static uint64_t nba_hash_batched_frames;
 static uint64_t nba_direct_reads;
 static uint64_t nba_direct_bytes_read;
 
@@ -714,9 +720,16 @@ nba_read_cache_window(EFI_FILE_PROTOCOL *file, uint64_t offset,
             return status;
     }
     while (done < length) {
-        UINTN amount = (UINTN)(length - done);
+        UINTN requested = (UINTN)(length - done);
+        UINTN amount = requested;
         status = uefi_call_wrapper(file->Read, 3, file, &amount,
                                    buffer + done);
+        nba_cache_read_calls++;
+        nba_cache_read_bytes_returned += amount;
+        if (amount > nba_cache_max_read_bytes)
+            nba_cache_max_read_bytes = amount;
+        if (amount < requested)
+            nba_cache_short_reads++;
         if (EFI_ERROR(status) || amount == 0)
             return EFI_DEVICE_ERROR;
         done += amount;
@@ -1064,6 +1077,8 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
                         int verify = nba_manifest_verify_frame_data_batch(
                             manifest, manifest_size, fi, batch_data,
                             batch_sizes, batch_count);
+                        nba_hash_batches++;
+                        nba_hash_batched_frames += batch_count;
                         frame_hash_ticks_total += timer_read() - hash_start;
                         if (verify != 0) {
                             playback_status = verify == -2
@@ -1542,6 +1557,18 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
         neb_serial_puthex64(nba_cache_fills);
         neb_serial_puts("\n[NBA] cache bytes read ");
         neb_serial_puthex64(nba_cache_bytes_read);
+        neb_serial_puts("\n[NBA] cache read calls ");
+        neb_serial_puthex64(nba_cache_read_calls);
+        neb_serial_puts("\n[NBA] cache short reads ");
+        neb_serial_puthex64(nba_cache_short_reads);
+        neb_serial_puts("\n[NBA] cache read bytes returned ");
+        neb_serial_puthex64(nba_cache_read_bytes_returned);
+        neb_serial_puts("\n[NBA] cache max read bytes ");
+        neb_serial_puthex64(nba_cache_max_read_bytes);
+        neb_serial_puts("\n[NBA] hash batches ");
+        neb_serial_puthex64(nba_hash_batches);
+        neb_serial_puts("\n[NBA] hash batched frames ");
+        neb_serial_puthex64(nba_hash_batched_frames);
         neb_serial_puts("\n[NBA] direct frame reads ");
         neb_serial_puthex64(nba_direct_reads);
         neb_serial_puts("\n[NBA] direct frame bytes read ");
