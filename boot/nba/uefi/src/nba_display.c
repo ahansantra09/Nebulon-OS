@@ -1049,11 +1049,12 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             if (fi >= batch_verified_until) {
                 int batch_done = 0;
                 /* Keep frame zero on the single-frame fast-start path.
-                 * Starting at frame one, authenticate up to four
-                 * consecutive cached payloads before decoding any of
-                 * them. If a group crosses a cache boundary, retain the
-                 * normal per-frame verification path. */
-                if (fi != 0 && ((fi - 1U) & 3U) == 0U) {
+                 * Every subsequent unverified frame may start a new batch.
+                 * This lets batching resume immediately after a cache-window
+                 * boundary instead of leaving the rest of a fixed four-frame
+                 * group on the scalar path. A successful batch advances
+                 * batch_verified_until, so batches never overlap. */
+                if (fi != 0) {
                     const uint8_t *batch_data[4] = { NULL, NULL, NULL, NULL };
                     size_t batch_sizes[4] = { 0, 0, 0, 0 };
                     uint32_t batch_count = hdr->frame_count - fi;
