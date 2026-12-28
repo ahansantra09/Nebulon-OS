@@ -1550,13 +1550,6 @@ play_nba_core(const uint8_t *blob, uint32_t blob_size, size_t prefix_size,
             }
 
             if (async_cache_enabled && !async_cache.pending &&
-                cache_valid != 0 && cache_valid < cache_buffer_size) {
-                /* A reduced allocation may still be used by the synchronous
-                 * fallback; do not launch a speculative read in that case. */
-                async_cache_enabled = 0;
-            }
-
-            if (async_cache_enabled && !async_cache.pending &&
                 cache_valid != 0 && cache_start + cache_valid < blob_size &&
                 next_entry->offset + next_entry->size >=
                     cache_start + cache_valid -
