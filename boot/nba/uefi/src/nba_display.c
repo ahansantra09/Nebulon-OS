@@ -1633,14 +1633,10 @@ NbaDisplayFromFile(EFI_HANDLE ImageHandle)
     uint8_t *manifest = NULL;
     uint8_t *frame_buffer = NULL;
     uint8_t *cache_buffer = NULL;
-    /* A compact 16 MiB sequential window was the best measured UEFI
-     * configuration; allocation still falls back for fragmented firmware. */
-    /* A 32 MiB sequential window halves UEFI file-read refill count
-     * for the current animation while retaining the exact first-frame
-     * read path. Allocation fallback below still supports constrained
-     * firmware by stepping down to 16/8/4 MiB. */
-    size_t cache_buffer_size = 32U * 1024U * 1024U;
-    size_t cache_window_size = 32U * 1024U * 1024U;
+    /* Retain the 16 MiB sequential window from the faster measured run.
+     * Larger 32 MiB refills regressed QEMU frame-read and hash throughput. */
+    size_t cache_buffer_size = 16U * 1024U * 1024U;
+    size_t cache_window_size = 16U * 1024U * 1024U;
     uint32_t blob_size = 0;       /* NBA payload size, excluding trailer */
     uint32_t manifest_size = 0;
     uint64_t file_size = 0;       /* Signed .nba file size */
